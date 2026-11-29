@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["layer_is_feature_constant","recolor_cpu_bucket","sync_bucket_entries","sync_symbol_tile_states","sync_tile_feature_states","sync_vector_tile_states","tile_has_dirty_feature_state_geometry"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Completion","ProcessVectorError"],"fn":["process_decoded_vector_tile_with_assets","process_mvt_tile_with_assets","process_vector_tile","process_vector_tile_with_assets"],"mod":["geometry_tags","mlt_tessellate","processing","shared_geometry"],"struct":["ProcessVectorContext","VectorTileRequest"]};

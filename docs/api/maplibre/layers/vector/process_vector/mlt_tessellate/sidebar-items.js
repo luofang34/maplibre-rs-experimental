@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["decode_wanted_mlt_layers","emit_mlt_query_index","filter_columnar_features","process_columnar_style_layer","process_mlt_tile_with_assets","process_style_entry","slice_ids_and_props"],"mod":["columnar"]};

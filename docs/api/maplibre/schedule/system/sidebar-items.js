@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SystemError"],"mod":["heap","stage","timings"],"struct":["SystemContainer"],"trait":["IntoSystemContainer","System"],"type":["BoxedSystem","SystemResult"]};

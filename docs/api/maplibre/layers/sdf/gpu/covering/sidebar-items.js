@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["compute_visible_symbols","covering_selection_key","frame_gpu_view_projection","metadata","ready","refresh_reused_covering","select","select_with_status","sync_visible_symbols","targets","update","upload_covering_tiles","upload_tiles","visible_key_matches","visible_symbols_band"],"struct":["CoveringViewKey","SymbolCovering"],"type":["SelectionKey"]};

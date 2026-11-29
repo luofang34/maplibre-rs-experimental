@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["join_font_stack","section_color_json","section_to_json","wrap_sections_json"],"struct":["Formatted","FormattedSection","ResolvedImage"]};

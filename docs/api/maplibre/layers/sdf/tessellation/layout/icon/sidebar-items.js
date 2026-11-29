@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["append_icon","emit_icon_pieces","fit_to_text"],"struct":["IconPiecesSpec"]};

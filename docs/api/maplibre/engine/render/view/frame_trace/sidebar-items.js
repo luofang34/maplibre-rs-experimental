@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Clock"],"fn":["record_finished_frame","record_gpu_time"],"struct":["DeviceSample","FrameRecord","FrameTrace","FrameTraceSlot","Percentiles","Span","TraceExport","TraceSummary"]};

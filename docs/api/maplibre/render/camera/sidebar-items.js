@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_PITCH","FLIP_Y","MAX_YAW","MIN_PITCH","MIN_YAW","OPENGL_TO_WGPU_MATRIX","REVERSED_Z"],"mod":["frustum"],"struct":["Camera","EdgeInsets","EyeFrustum","InvertedViewProjection","ModelViewProjection","Perspective","ViewProjection","ViewProjectionError"]};
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_PITCH","FLIP_Y","OPENGL_TO_WGPU_MATRIX","REVERSED_Z"],"struct":["Camera","EdgeInsets","EyeFrustum","InvertedViewProjection","ModelViewProjection","Perspective","ViewProjection","ViewProjectionError"]};

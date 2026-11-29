@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DEPTH","SCHEME"],"enum":["PmtilesUrl"],"fn":["build_range_request","build_tile_json_document","failed","parse_dir","parse_header","range"],"mod":["format"],"struct":["Archive","ArchiveRequest","PmtilesClient","PmtilesError","PmtilesReader"]};

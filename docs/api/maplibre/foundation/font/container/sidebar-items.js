@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["FontContainerFormat"],"fn":["detect_container_format","unpack_font_container"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["queue_system","source_draws"]};

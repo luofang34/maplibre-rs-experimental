@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_dash_bind_group","create_dash_texture_view","create_entry"],"struct":["DashEntry","DashSpec"]};

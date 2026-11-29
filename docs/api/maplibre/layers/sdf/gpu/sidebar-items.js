@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["covering","depth","paint","textures","translation"]};

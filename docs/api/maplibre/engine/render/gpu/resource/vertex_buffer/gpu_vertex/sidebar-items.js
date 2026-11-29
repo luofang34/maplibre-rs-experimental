@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["GpuVertexKind"],"fn":["can_encode_compact_extrusion","encode_compact_extrusion_words","is_compact_extrusion_vertex","unpack_compact_extrusion_vertices","unpack_compact_extrusion_word"],"mod":["pack"],"struct":["EmptyLayerMetadata","GpuShaderVertex"],"trait":["PoolVertex"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_VERTICES"],"enum":["StructureKind"],"fn":["centroid_ground","elevate","elevate_span","is_pure_msl_bucket","kind","number","prepare","profile","refresh_gpu"],"mod":["cache"],"type":["SpatialBuffer"]};

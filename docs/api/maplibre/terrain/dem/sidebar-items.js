@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["DemError"],"mod":["spikes"],"struct":["DemTile"]};
+window.SIDEBAR_ITEMS = {"enum":["DemError"],"fn":["dem_tile_coords"],"struct":["DemTile"]};

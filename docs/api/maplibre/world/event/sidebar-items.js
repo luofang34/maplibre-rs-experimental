@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["MapErrorKind","MapEvent"],"struct":["ListenerId","MapEventBus","MapEventBusInner","MapEventReceiver"],"type":["SharedCallback"]};

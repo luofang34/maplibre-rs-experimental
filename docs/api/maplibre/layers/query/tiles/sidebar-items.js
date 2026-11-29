@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_QUERY_ZOOM","MAX_TILES"],"fn":["build_query_tile","candidates_in","collect_uncovered_subtrees","emit_subtiles","grid_window","is_strict_descendant","select_query_entries","tiles_in"],"struct":["GridWindow","QueryEntry","QueryTile"]};

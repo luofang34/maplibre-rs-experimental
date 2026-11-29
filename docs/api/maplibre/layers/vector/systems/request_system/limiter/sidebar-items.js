@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["clear_upload_permits","reconcile_upload_permits","snapshot_permit_sources"]};

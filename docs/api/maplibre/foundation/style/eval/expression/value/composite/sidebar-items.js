@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ProjectionDefinition"],"fn":["interpolate_offset_pair","premultiplied_color_object","values_json"],"struct":["ColorArray","NumberArray","Padding","VariableAnchorOffsetCollection"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["compute_needs_persistent_depth","depth_texture_usage","register_persistent_depth_check"],"struct":["CachedDepthBind","CachedDepthFormatFeatures","CachedDepthLayerScan","DepthCopyNode","DepthCopyPipeline","PersistentDepthChecks"]};

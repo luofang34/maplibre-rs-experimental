@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["content","intern","line_dash","pattern"]};

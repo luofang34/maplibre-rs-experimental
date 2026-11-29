@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CompiledExprKind","CompiledProperty"],"fn":["compile_expression","constant_or_camera","evaluate_expr"],"struct":["ZoomCurve"]};

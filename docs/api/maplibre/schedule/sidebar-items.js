@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ScheduleError","StageError"],"struct":["Entry","NopStage","Schedule"],"trait":["Stage","StageLabel"],"type":["BoxedStageLabel","StageResult"]};
+window.SIDEBAR_ITEMS = {"enum":["RenderStageLabel","ScheduleError","StageError"],"mod":["system"],"struct":["NopStage","Schedule"],"trait":["Stage","StageLabel"],"type":["StageResult"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["background_clear_color","build_drape_phase","build_target_drape","drape_metadata_sized","encode_drapes","push_shape_items"],"type":["TargetSlots"]};

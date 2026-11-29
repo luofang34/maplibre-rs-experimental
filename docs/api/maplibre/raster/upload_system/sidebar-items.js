@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["upload_dem_layers","upload_imagery","upload_raster_layer","upload_system"]};

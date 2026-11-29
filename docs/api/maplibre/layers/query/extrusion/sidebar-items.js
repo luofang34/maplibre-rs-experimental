@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["eval_extrusion_datum","eval_extrusion_metres","extruded_depth","extrusion_rings","face","face_depth","intersection_depth_part","ring_from_projected","sample_extrusion_ground","to_projected"],"struct":["Projected"]};

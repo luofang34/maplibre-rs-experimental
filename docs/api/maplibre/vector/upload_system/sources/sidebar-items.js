@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["frame_sources_and_painted","terrain_sources"],"struct":["VectorFallbackTiles"],"type":["FrameSourcesAndPainted"]};

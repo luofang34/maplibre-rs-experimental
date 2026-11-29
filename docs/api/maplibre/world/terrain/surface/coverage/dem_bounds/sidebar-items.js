@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_dem_bounds","cache_prepared_region","clear_missing_dem_state","coverage_system","dem_bounds_signature","get_elevation_source","install_elevation_bridge","rebuild_coverage_index","resolve_dem_signature","sync_dem_bounds_system"],"struct":["DemBoundsSyncKey","DemBoundsSyncState"]};

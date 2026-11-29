@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["circle_alpha_blend","circle_feature_layout","circle_layer_layout","circle_tile_layout","circle_vertex_layout","pack_dynamic_circle_radii","pack_dynamic_circle_radius_uniform","pack_f16_radii_bits"],"struct":["CircleDynamicRadiusShader","CircleFeatureStrokeShader","CircleShader"]};

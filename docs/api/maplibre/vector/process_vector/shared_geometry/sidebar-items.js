@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["GeometryBucketKey","SelectedSet"],"fn":["bucket_key","process_ordered_layers","process_shared_group"],"mod":["fill_outlined","union"],"static":["NEXT_SHARED_GEOMETRY_KEY"]};

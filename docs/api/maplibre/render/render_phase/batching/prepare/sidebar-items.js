@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["batch_and_prepare_binned_render_phase","batch_and_prepare_binned_render_phase_cpu"],"mod":["bins"],"type":["BorrowedMdGroup","BorrowedSingleBin"]};

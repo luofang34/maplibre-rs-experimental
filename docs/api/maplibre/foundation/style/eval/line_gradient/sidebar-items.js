@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["HIGH_RES_RAMP_TEXELS","RAMP_TEXELS","STEP_RAMP_SPAN_BITS","STEP_RAMP_TEXELS"],"fn":["expr_needs_high_res","is_stepped","needs_high_res_linear","ramp","stepped_progress"]};

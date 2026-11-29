@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["compile_symbol_layers","glyphs","needs_label_shaping","record_feature_symbol_requests","symbol_requests","symbol_requests_from_mlt","symbol_requests_from_mvt","symbol_requests_from_tile"],"struct":["CompiledSymbolLayer","FeatureRequestContext","NamesAsked","SymbolRequests"],"type":["GlyphRequests"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["camera_moved","camera_of"]};

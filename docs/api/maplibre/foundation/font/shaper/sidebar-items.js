@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CLUSTER_CONTINUATION_RANGES"],"enum":["GlyphKey"],"fn":["face_glyph_atlas_key","is_bidi_isolate_or_override","is_cluster_continuation","shape_single_line","shape_slice_with_font","shape_slice_with_font_vertical","shape_text_runs","shape_text_runs_vertical","split_by_face"],"struct":["ShapedGlyph"]};

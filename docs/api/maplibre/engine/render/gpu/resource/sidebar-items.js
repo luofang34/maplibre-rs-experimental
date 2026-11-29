@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["share_gpu"],"mod":["buffer_pool","mipmap","pipeline","pipeline_cache","shader","surface","texture","tile_pipeline","vertex_buffer"],"struct":["BackingBufferDescriptor"],"trait":["Queue"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["has_celestial_sun"],"struct":["ResourceSystem"]};

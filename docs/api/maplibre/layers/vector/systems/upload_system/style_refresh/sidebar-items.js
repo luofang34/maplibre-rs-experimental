@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_dirty_style","sync_symbol_pool_layers"],"mod":["feature_state","vector_pool"],"struct":["DirtyVectorStyle"]};

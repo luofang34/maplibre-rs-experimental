@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["accept_symbols","begin_symbols","commit_symbols","discard_pending_symbols","ensure","has_evicted_symbol_geometry","intern_symbol_bucket","purge_symbol_layers","sync_arriving_symbol_bucket_for_layer"],"struct":["SymbolContentClock","SymbolLayerReplacements"]};

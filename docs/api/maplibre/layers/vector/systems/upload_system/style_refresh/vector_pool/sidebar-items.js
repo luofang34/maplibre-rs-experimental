@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_gpu_paint_updates","collect_vector_pool_sync_maps","commit_vector_pool_updates","entry_uniform_info","push_uniform_only_update","refresh_committed_cpu_bucket","refresh_style_layer_buckets","refresh_tile_layer_bucket","refresh_vector_pool"],"struct":["GpuPaintUpdate","VectorPoolSyncMaps"]};

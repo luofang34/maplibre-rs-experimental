@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["diff_media_source","diff_replaced_source_kind","diff_retained_source","diff_sources","mark_added_source"],"struct":["MediaFrameDiff"]};

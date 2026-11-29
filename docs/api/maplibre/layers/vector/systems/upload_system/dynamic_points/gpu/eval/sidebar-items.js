@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["circle_paint_is_zoom_constant","col_index","eval_fast_general_pairs","eval_fast_pairs","eval_slow_pairs","eval_zoom_key","evaluate_circle_metadata_into","fallback_dynamic_circle_from_vertices","populate_and_check_unchanged","populate_eval_cache"],"struct":["CircleEvalInput","CompiledCircleRamps"]};

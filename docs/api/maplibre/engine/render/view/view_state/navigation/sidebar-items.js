@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["VERTICAL_TILT"],"enum":["NavigationError","NavigationLimit","NavigationMode"],"fn":["frame_at","supports_free_navigation","turn_between","view_rotation"],"mod":["gestures","globe_camera","grounding","jump","placement"],"struct":["FreeGlobe","GlobePose","PoseView"]};

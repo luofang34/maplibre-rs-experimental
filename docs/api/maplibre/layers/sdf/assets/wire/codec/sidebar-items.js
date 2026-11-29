@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_shared_tables","decode_feature","decode_feature_properties","decode_geometry_type","decode_layout_runs","decode_line_label","decode_parts","decode_tables","encode_feature","encode_feature_header","encode_feature_layout_runs","write_shared_tables"],"struct":["DecodedTables","SharedTables"],"type":["LayoutRuns"]};

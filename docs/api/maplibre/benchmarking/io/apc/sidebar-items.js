@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CallError","ProcedureError","ProcedureTag","SendError"],"struct":["Input","Message","MessageError","OffscreenKernelConfig","SchedulerAsyncProcedureCall","SchedulerContext"],"trait":["AsyncProcedureCall","Context","IntoMessage","MessageTag","OffscreenKernel"],"type":["AsyncProcedure","AsyncProcedureFuture"]};

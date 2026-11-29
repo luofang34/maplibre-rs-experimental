@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_ZOOM"],"fn":["dem_source"],"struct":["DemSource"]};
+window.SIDEBAR_ITEMS = {"fn":["dem_source"],"struct":["DemSource"]};

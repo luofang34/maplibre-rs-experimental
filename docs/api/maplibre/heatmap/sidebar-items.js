@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["density_pass","prepare_system","queue_system","render_commands","resource_system","resources"],"struct":["HeatmapDensityPhase","HeatmapPlugin"]};
+window.SIDEBAR_ITEMS = {"mod":["render_commands","resources"],"struct":["HeatmapDensityPhase","HeatmapPlugin","HeatmapResources"]};

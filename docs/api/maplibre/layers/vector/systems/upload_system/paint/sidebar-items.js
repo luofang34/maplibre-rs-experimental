@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["FLAG_UNSET"],"fn":["feature_colors_depend_on_zoom","feature_paint_depends_on_zoom","feature_zoom_threshold","layer_paint_flags","quantized_layer_opacity"],"mod":["refresh","slots"],"struct":["PaintRefreshScratch"]};

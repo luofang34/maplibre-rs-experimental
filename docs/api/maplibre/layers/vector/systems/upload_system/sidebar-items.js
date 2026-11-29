@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["check_pending_vector_uploads","init_upload_resources","layer_is_dynamic_circle","upload_system"],"mod":["bucket","dynamic_points","frame_state","metadata","paint","shared_fallback","sources","style_refresh","tile_pass"],"type":["DynPoints"]};

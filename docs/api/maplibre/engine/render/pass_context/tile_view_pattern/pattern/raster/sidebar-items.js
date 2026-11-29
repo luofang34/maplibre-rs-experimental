@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["generate_raster_shapes","raster_shapes","with_departing"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["classify_font_chars","combined_stack","ensure_style_font_faces","fetch_font_inputs","pack_font_inputs","pack_pbf_and_local_fallback","pack_registered_and_cjk","shape_and_pack_direction","shape_stack_labels"],"struct":["FetchedFontInputs","PendingFont"]};

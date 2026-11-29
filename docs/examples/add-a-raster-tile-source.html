@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-1cdf82b0.js";
+            window.path_to_searchindex_js = "../searchindex-e372832f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ae8692d6.js"></script>
@@ -197,13 +197,13 @@ use maplibre::{
     style::{
         layer::{LayerPaint, RasterPaint, StyleLayer},
         source::{Source, VectorSource},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [(
             "raster-tiles".to_string(),
@@ -234,7 +234,7 @@ pub fn style() -&gt; Style {
         center: Some([0.0, 0.0]),
         zoom: Some(0.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {

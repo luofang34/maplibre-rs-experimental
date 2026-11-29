@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {};
+window.SIDEBAR_ITEMS = {"fn":["build_world","resolve_renderer_and_prewarm"],"struct":["FlushRequestsSystem","WorldInitParts"]};

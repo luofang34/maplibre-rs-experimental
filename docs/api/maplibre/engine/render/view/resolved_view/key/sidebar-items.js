@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["camera_angles_bits","camera_pos_bits","insets_bits","matrix_bits","pose_bits"],"struct":["ViewSnapshotKey"]};

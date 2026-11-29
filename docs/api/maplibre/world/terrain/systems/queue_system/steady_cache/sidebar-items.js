@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_COALESCE_FRAMES","MAX_STATIC_CACHE_ENTRIES"],"enum":["TileStaticRef"],"fn":["needs_eye_frame","populate_copies"],"struct":["AcquireScratch","CachedTileStatic","DrapeCoalesceState","PreparedTerrain","StaticFrameKey","TerrainDrawCache","TerrainQueueScratch","TileStaticUniformCache"],"type":["StaticTileKey","TileSources"]};

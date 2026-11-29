@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["FontError"],"fn":["global_font_system","register_font_bytes"],"mod":["cjk","container","glyphs","sdf","sfnt","shaper","spec","system","woff1","woff2"],"static":["GLOBAL_FONT_SYSTEM"]};

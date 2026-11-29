@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_COLOR","RAMP_TEXELS"],"fn":["default_color","eval_heatmap_density_color","eval_heatmap_ramp_texel","quantize_texel_rgba","texel_density"],"struct":["HeatmapPaint"]};

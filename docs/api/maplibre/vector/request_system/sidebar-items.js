@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["depends_on_overscaling","is_current","refresh_only","release_unwanted_tiles","request_tile"],"mod":["fallback","group_tile","limiter","memo","rescale","velocity","worker"],"struct":["RequestSystem"]};

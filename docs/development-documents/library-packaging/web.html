@@ -37,7 +37,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-1cdf82b0.js";
+            window.path_to_searchindex_js = "../../searchindex-e372832f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-ae8692d6.js"></script>
@@ -257,7 +257,7 @@ npm ci
 node build.mjs --release --webgl --esm --cjs --iife
 </code></pre>
 <h2 id="wasm-dependency-hygiene-guard"><a class="header" href="#wasm-dependency-hygiene-guard">Wasm Dependency Hygiene Guard</a></h2>
-<p>Because <code>maplibre</code> disables <code>native-io</code> on <code>wasm32-unknown-unknown</code>, no native async runtime, socket, TLS, or SQLite crate is permitted in the browser build. CI enforces this on every pull request via <code>python3 scripts/check-wasm-deps.py</code>, which inspects <code>cargo tree -p web --target wasm32-unknown-unknown -e normal</code> (both default WebGPU and <code>--features web-webgl</code>) and fails if <code>tokio</code>, <code>mio</code>, <code>hyper</code>, <code>rusqlite</code>, <code>openssl</code>, <code>openssl-sys</code>, <code>rustls</code>, <code>socket2</code>, <code>curl</code>, <code>reqwest-middleware</code>, or <code>http-cache-reqwest</code> appear anywhere in the normal dependency graph (or if <code>reqwest</code> appears in <code>maplibre</code>’s own <code>wasm32</code> graph).</p>
+<p>Because <code>maplibre</code> disables <code>native-io</code> on <code>wasm32-unknown-unknown</code>, no native async runtime, socket, TLS, or SQLite crate is permitted in the browser build. CI enforces this on every pull request via <code>cargo evidence gate</code> (<code>[[architecture.dep_closures]]</code> in <code>evidence.toml</code>), which inspects <code>wasm32-unknown-unknown</code> dependency closures for <code>web</code> (default WebGPU and <code>web-webgl</code>), <code>web-tile-worker</code>, and <code>maplibre</code>, failing if <code>tokio</code>, <code>mio</code>, <code>hyper</code>, <code>rusqlite</code>, <code>libsqlite3-sys</code>, <code>openssl*</code>, <code>rustls</code>, <code>socket2</code>, <code>curl*</code>, <code>reqwest-middleware</code>, or <code>http-cache-reqwest</code> appear anywhere in the normal dependency graph (or if <code>reqwest</code> appears in <code>maplibre</code> or <code>web-tile-worker</code>), alongside a single-package <code>cargo tree -p web-tile-worker</code> check in the <code>wasm32-clippy</code> verify harness ensuring <code>winit</code> and <code>wgpu</code> stay out of the tile worker.</p>
 
                     </main>
 

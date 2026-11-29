@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["QueriedFeatureId"],"fn":["queried_id_from_f64","resolve_effective_expr_id"]};

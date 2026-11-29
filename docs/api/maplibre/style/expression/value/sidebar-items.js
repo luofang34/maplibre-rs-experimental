@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Value"],"fn":["js_number"],"mod":["composite","formatted","types"],"struct":["Color"]};

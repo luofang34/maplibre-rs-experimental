@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-1cdf82b0.js";
+            window.path_to_searchindex_js = "searchindex-e372832f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-ae8692d6.js"></script>
@@ -201,7 +201,7 @@
 <tr><td><strong>Linux</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code> / <code>aarch64</code>)</td><td>Vulkan, OpenGL ES (<code>wgpu</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (Vulkan + validation layers + Lavapipe conformance)</td></tr>
 <tr><td><strong>macOS</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code>, <code>apple</code> (<code>aarch64</code> / <code>x86_64</code>)</td><td>Metal</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (<code>macos-15</code> with Metal shader &amp; debug validation)</td></tr>
 <tr><td><strong>Windows</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code>)</td><td>DirectX 12, Vulkan</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Built and tested in CI</td></tr>
-<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + dedicated Web Workers (<code>FlatBufferTransferable</code> or shared-memory atomics)</td><td>Built, dependency-audited (<code>check-wasm-deps.py</code>), and tested in headless browsers</td></tr>
+<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + dedicated Web Workers (<code>FlatBufferTransferable</code> or shared-memory atomics)</td><td>Built, dependency-audited (<code>cargo evidence gate</code>), and tested in headless browsers</td></tr>
 <tr><td><strong>visionOS</strong></td><td><code>apple/visionos</code> (<code>aarch64-apple-visionos</code>, <code>aarch64-apple-visionos-sim</code>)</td><td>Shared <code>MTLDevice</code> / <code>MTLCommandQueue</code> + CompositorServices stereo <code>MTLTexture</code> targets</td><td>Tokio worker pool + disk/bundle <code>SharedLoader</code></td><td>Checked &amp; clippy-gated on <code>macos-15</code> (<code>build-visionos</code>)</td></tr>
 <tr><td><strong>iOS</strong></td><td><code>apple</code> (<code>aarch64-apple-ios</code>, <code>aarch64-apple-ios-sim</code>)</td><td>Metal (<code>.xcframework</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in <code>library-apple</code> workflow</td></tr>
 <tr><td><strong>Android</strong></td><td><code>android</code> (<code>aarch64-linux-android</code> / <code>arm64-v8a</code>, <code>x86_64-linux-android</code> / <code>x86_64</code>; <code>minSdk 23</code>)</td><td>Vulkan, OpenGL ES 3.1+ (<code>ndk</code> / JNI)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in Android packaging workflow</td></tr>
@@ -494,13 +494,13 @@ use maplibre::{
     style::{
         layer::{LayerPaint, RasterPaint, StyleLayer},
         source::{Source, VectorSource},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [(
             "satellite".to_string(),
@@ -529,7 +529,7 @@ pub fn style() -&gt; Style {
         center: Some([137.9150899566626, 36.25956997955441]),
         zoom: Some(9.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -746,13 +746,13 @@ use maplibre::{
         light::{LightAnchor, LightSpecification},
         sky::SkySpecification,
         source::{Source, VectorSource},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         projection: Some(ProjectionSpecification {
             projection_type: ProjectionType::Globe,
@@ -800,7 +800,7 @@ pub fn style() -&gt; Style {
         center: Some([137.9150899566626, 36.25956997955441]),
         zoom: Some(0.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -945,13 +945,13 @@ use maplibre::{
         sky::SkySpecification,
         source::{RasterDemSource, Source, VectorSource},
         terrain::TerrainSpecification,
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [
             (
@@ -1019,7 +1019,7 @@ pub fn style() -&gt; Style {
         zoom: Some(12.0),
         pitch: Some(70.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -1188,13 +1188,13 @@ use maplibre::{
         layer::{LayerPaint, StyleLayer, StyleProperty},
         property::NumberList,
         source::{RasterDemSource, Source},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [(
             "hillshadeSource".to_string(),
@@ -1235,7 +1235,7 @@ pub fn style() -&gt; Style {
         zoom: Some(10.0),
         pitch: Some(0.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -1373,14 +1373,14 @@ use maplibre::{
         hillshade::{ColorReliefPaint, HillshadeMethod, HillshadePaint},
         layer::{BackgroundPaint, LayerPaint, StyleLayer, StyleProperty},
         source::{RasterDemSource, Source},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 use serde_json::json;
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [(
             "elevationSource".to_string(),
@@ -1453,7 +1453,7 @@ pub fn style() -&gt; Style {
         zoom: Some(10.5),
         pitch: Some(0.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -2434,13 +2434,13 @@ use maplibre::{
     style::{
         layer::{LayerPaint, RasterPaint, StyleLayer},
         source::{Source, VectorSource},
-        Style,
+        Style, StyleDocument,
     },
 };
 use maplibre_winit::{run_headed_map, HeadedMapOptions, WinitMapWindowConfig};
 
 pub fn style() -&gt; Style {
-    Style {
+    Style::from_document(StyleDocument {
         version: 8,
         sources: [(
             "raster-tiles".to_string(),
@@ -2471,7 +2471,7 @@ pub fn style() -&gt; Style {
         center: Some([0.0, 0.0]),
         zoom: Some(0.0),
         ..Default::default()
-    }
+    })
 }
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -5710,7 +5710,7 @@ cargo run --release -p render-tests -- --ci
 <h2 id="2-explicit-schedule-stages-and-fallible-lifecycle"><a class="header" href="#2-explicit-schedule-stages-and-fallible-lifecycle">2. Explicit <code>Schedule</code> Stages and Fallible Lifecycle</a></h2>
 <p>GPU applications in browsers, mobile apps, and XR headsets routinely face recoverable environment failures: lost GPU surfaces, suspended windows, invalid user styles, or exhausted memory budgets.</p>
 <ul>
-<li><strong>No non-test panics</strong>: production crates enforce <code>#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]</code> alongside <code>scripts/check-panics.mjs</code> in CI.</li>
+<li><strong>No non-test panics</strong>: production crates inherit <code>[workspace.lints]</code> (<code>unwrap_used</code>, <code>expect_used</code>, <code>panic</code>, <code>todo</code>, <code>unimplemented = "deny"</code>) and <code>#![cfg_attr(not(test), forbid(...))]</code>, enforced alongside ratcheted <code>[floors]</code> ceilings in <code>evidence.toml</code> (<code>cargo evidence gate</code>).</li>
 <li><strong>Fallible <code>Plugin::build</code> and <code>Stage::run</code></strong>: plugin installation returns <code>Result&lt;(), PluginError&gt;</code> and frame execution returns <code>StageResult</code>.</li>
 <li><strong>Guaranteed frame cleanup (<code>Schedule::run_after_failure</code>)</strong>: <code>RenderStageLabel::Cleanup</code> runs even when an earlier stage errors, ensuring transient per-frame <code>RenderPhase</code> vectors and tile retention budgets never leak across frames.</li>
 </ul>
@@ -5745,7 +5745,7 @@ cargo run --release -p render-tests -- --ci
 <p>Correctness and architectural hygiene are enforced continuously in CI:</p>
 <ul>
 <li><strong>MapLibre Style Spec Conformance</strong>: <code>render-tests</code> runs 1,700+ pixel (<code>expected.png</code>) and query (<code>expected.json</code>) fixtures on software Vulkan (<code>lavapipe</code>) with a ratcheted <code>render-tests/ignores.json</code> baseline (any unexpected failure <em>or</em> unremoved newly-passing ignore fails CI), complemented by <code>maplibre/tests/expression_conformance.rs</code>.</li>
-<li><strong>Static guards</strong>: <code>scripts/check-file-length.mjs</code> (<code>&lt;= 500</code> lines per <code>.rs</code> file), <code>scripts/check-module-layout.py</code> (no <code>mod.rs</code>), <code>scripts/check-panics.mjs</code>, <code>scripts/check-wasm-deps.py</code> (forbids native OS/runtime/TLS crates in <code>wasm32-unknown-unknown</code> trees), and <code>cargo-deny</code> (<code>deny.toml</code>) keep crate boundaries clean as the engine grows.</li>
+<li><strong>Static &amp; verification guards</strong>: <a href="../evidence.toml"><code>evidence.toml</code></a> (<code>cargo evidence gate --format=jsonl</code> and <code>cargo evidence check --tier=verify</code>) enforces crate layering DAGs, <code>wasm32</code> native-dependency closures, file/function size limits (<code>&lt;= 500</code> lines/file, <code>&lt;= 80</code> lines/fn, zero <code>mod.rs</code>), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and <code>cargo-deny</code> (<code>deny.toml</code>) as the engine grows. See <a href="development-documents/agent-rules.html">Agent Rules &amp; Verification Gates</a>.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="caching"><a class="header" href="#caching">Caching</a></h1>
@@ -11874,7 +11874,7 @@ npm ci
 node build.mjs --release --webgl --esm --cjs --iife
 </code></pre>
 <h2 id="wasm-dependency-hygiene-guard"><a class="header" href="#wasm-dependency-hygiene-guard">Wasm Dependency Hygiene Guard</a></h2>
-<p>Because <code>maplibre</code> disables <code>native-io</code> on <code>wasm32-unknown-unknown</code>, no native async runtime, socket, TLS, or SQLite crate is permitted in the browser build. CI enforces this on every pull request via <code>python3 scripts/check-wasm-deps.py</code>, which inspects <code>cargo tree -p web --target wasm32-unknown-unknown -e normal</code> (both default WebGPU and <code>--features web-webgl</code>) and fails if <code>tokio</code>, <code>mio</code>, <code>hyper</code>, <code>rusqlite</code>, <code>openssl</code>, <code>openssl-sys</code>, <code>rustls</code>, <code>socket2</code>, <code>curl</code>, <code>reqwest-middleware</code>, or <code>http-cache-reqwest</code> appear anywhere in the normal dependency graph (or if <code>reqwest</code> appears in <code>maplibre</code>’s own <code>wasm32</code> graph).</p>
+<p>Because <code>maplibre</code> disables <code>native-io</code> on <code>wasm32-unknown-unknown</code>, no native async runtime, socket, TLS, or SQLite crate is permitted in the browser build. CI enforces this on every pull request via <code>cargo evidence gate</code> (<code>[[architecture.dep_closures]]</code> in <code>evidence.toml</code>), which inspects <code>wasm32-unknown-unknown</code> dependency closures for <code>web</code> (default WebGPU and <code>web-webgl</code>), <code>web-tile-worker</code>, and <code>maplibre</code>, failing if <code>tokio</code>, <code>mio</code>, <code>hyper</code>, <code>rusqlite</code>, <code>libsqlite3-sys</code>, <code>openssl*</code>, <code>rustls</code>, <code>socket2</code>, <code>curl*</code>, <code>reqwest-middleware</code>, or <code>http-cache-reqwest</code> appear anywhere in the normal dependency graph (or if <code>reqwest</code> appears in <code>maplibre</code> or <code>web-tile-worker</code>), alongside a single-package <code>cargo tree -p web-tile-worker</code> check in the <code>wasm32-clippy</code> verify harness ensuring <code>winit</code> and <code>wgpu</code> stay out of the tile worker.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="appendix"><a class="header" href="#appendix">Appendix</a></h1>
 <h2 id="goals"><a class="header" href="#goals">Goals</a></h2>

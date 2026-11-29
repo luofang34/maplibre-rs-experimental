@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_bidi_control","is_combining_mark","is_rtl","mirror_bidi_char","reorder_and_strip_controls","reorder_lines","reverse_clusters_in_run","split_paragraphs","visual_order_for_line"]};

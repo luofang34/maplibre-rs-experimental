@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Head"],"fn":["acquire_headed_view","clamp_size","headless_format","pick_surface_format","reconfigure_headed","reconfigure_headless"],"mod":["acquisition","offscreen","window"],"struct":["Surface"]};

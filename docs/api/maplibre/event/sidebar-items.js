@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["MapErrorKind","MapEvent"],"fn":["collect_visible_missing_style_images"],"struct":["ListenerId","MapEventBus","MapEventBusInner","MapEventReceiver"],"type":["SharedCallback"]};
+window.SIDEBAR_ITEMS = {"enum":["MapErrorKind","MapEvent"],"struct":["ListenerId","MapEventBus","MapEventReceiver"]};

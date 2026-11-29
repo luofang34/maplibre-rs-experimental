@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["base_auto_tilt_degrees","is_free_globe","normalize_angle_signed","rotate_bearing_around_cursor","rotate_flat_around_pivot","rotate_globe_around_pivot","set_bearing_keeping_center","set_pitch_keeping_center","smoothstep_stop","try_orbit_free_globe"]};

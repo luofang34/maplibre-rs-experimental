@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_TILES"],"fn":["candidates_in","tiles_in"],"struct":["QueryTile"]};

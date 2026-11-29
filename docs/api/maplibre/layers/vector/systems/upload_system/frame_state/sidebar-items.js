@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["frame_paint"],"struct":["VectorPaintFrame"]};

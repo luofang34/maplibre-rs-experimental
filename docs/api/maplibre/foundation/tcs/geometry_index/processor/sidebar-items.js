@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["column_value","decode_json_column_value","resolve_feature_properties","scale_checked_xy","unpack_multipart_geometry"],"struct":["IndexProcessor","LayerIndexConfig"]};

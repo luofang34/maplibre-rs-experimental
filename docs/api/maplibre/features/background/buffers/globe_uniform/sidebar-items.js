@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["UNIFORM_SIZE"],"fn":["create_uniform_bind_group","create_uniform_buffer","globe_layer_bind_group_layout"],"struct":["GlobeLayerUniformPool"]};

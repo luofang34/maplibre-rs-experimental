@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["create_symbol_descriptor","resource_system"]};

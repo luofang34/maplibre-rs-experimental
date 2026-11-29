@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["digest_style_structures","empty_profiles","fast_precheck_key","fingerprint","for_frame","hash_sources","marker_drawn_signature","resolve_style_structures","vector_pool_revision"],"struct":["CachedProfiles","EmptyStyleMeta"],"type":["PrecheckKey","StyleStructuresMeta"]};

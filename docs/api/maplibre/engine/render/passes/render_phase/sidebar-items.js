@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["LayerDrawKind","MaskGroup"],"mod":["batching","binned","draw","indirect","indirect_buffers"],"struct":["LayerItem","RenderPhase","SortedRun","TileMaskItem","TranslucentItem"]};

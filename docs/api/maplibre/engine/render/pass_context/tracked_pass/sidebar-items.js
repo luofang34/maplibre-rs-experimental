@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["BoundState","PassStats","RenderStats","TrackedRenderPass"]};

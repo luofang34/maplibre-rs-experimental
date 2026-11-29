@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_STAGED_WRITE_BYTES","MAX_STAGING_BUFFER_CAPACITY","SHRINK_STAGING_BUFFER_CAPACITY"],"fn":["append_staged_copy","can_stage_write","flush_copies_direct","try_coalesce_staged_write"],"mod":["native_ring"],"struct":["StagedCopy","StagingBeltState","UploadQueue"]};

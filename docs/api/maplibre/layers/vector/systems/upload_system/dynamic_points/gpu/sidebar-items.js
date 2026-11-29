@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["check_tile_vertex_match","ensure_seeded_for_style","populate_dynamic_circle_bucket","record_uploaded_dynamic_circle","refresh_dynamic_point_layers","refresh_source_layer_tiles","refresh_tile_layer","resolve_tile_layer_slot","trigger_mismatched_source_refresh","write_evaluated_tile_layer"],"mod":["eval"],"struct":["DynamicCircleBucketInput"]};

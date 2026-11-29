@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["HUD_HEIGHT","HUD_MARGIN_RIGHT","HUD_MARGIN_TOP","HUD_WIDTH"],"enum":["HudButton"],"fn":["build_hud_frame","draw","has_work","queue_system","resource_system","shown_in_current_view"],"struct":["HudFrame","HudShader","HudViewSlots","NavigationHudGpu","NavigationHudPipeline","NavigationHudPlugin","NavigationHudState"]};

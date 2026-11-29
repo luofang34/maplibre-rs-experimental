@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["PowerPreference","SurfaceType","TerrainDrapeMode","TextureFormat"],"struct":["Backends","BufferPoolSizes","Features","Limits","Msaa","ProceduralReliefStyle","RendererSettings","TightTileRequests","WgpuSettings"]};
+window.SIDEBAR_ITEMS = {"constant":["DRAPE_SIZE"],"enum":["PowerPreference","SurfaceType","TerrainDrapeMode","TextureFormat"],"struct":["Backends","BufferPoolSizes","Features","Limits","Msaa","ProceduralReliefStyle","RendererSettings","TightTileRequests","WgpuSettings"]};

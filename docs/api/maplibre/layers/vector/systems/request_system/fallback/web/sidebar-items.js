@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["all_children_uploaded","collect_coarse_ancestors","collect_pan_lookahead","ensure_seen","plan_web_fallbacks","tile_geometry_uploaded"],"struct":["WebFallbackPlan"]};

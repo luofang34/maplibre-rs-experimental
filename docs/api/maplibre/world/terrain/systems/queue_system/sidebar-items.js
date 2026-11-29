@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EYE_DRAPES_PER_FRAME","MAX_DRAPES_PER_FRAME","SKIRT_DIVISOR"],"fn":["next_drape_fingerprint_zoom"],"mod":["acquire","activity","cohort","covering","edges","prefetch","steady_cache","surface_covering","uniforms"],"struct":["DrapeBudget"]};

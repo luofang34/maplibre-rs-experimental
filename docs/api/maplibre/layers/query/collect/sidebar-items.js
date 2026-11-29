@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Identity"],"fn":["candidate_hit_depth","candidate_matches","collect","flat_hit","layer_reach_px","record_query_hit","resolve_search_footprint","search_tiles","select_candidates","vector_features"],"struct":["Search"],"type":["Found","TopDown"]};

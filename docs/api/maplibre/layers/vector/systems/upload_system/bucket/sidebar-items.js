@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["UploadOutcome"],"fn":["finalize_uploaded_bucket","handle_upload_error","prepare_feature_metadata","replace_bucket_in_pool","upload_bucket"],"struct":["BucketFinalizeMeta","BucketUploadInput","BucketUploadScratch","SharedStyleLayers"]};

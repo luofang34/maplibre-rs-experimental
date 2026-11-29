@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["populate_background_pass_refs"],"mod":["altitude","buffers","globe_sky","pattern","queue_system","render_commands","resource_system","visibility"],"struct":["BackgroundPlugin"]};

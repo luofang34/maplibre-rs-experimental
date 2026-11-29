@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["enqueue_background_layers","insert_background_buffers","publish_background_buffers","push_background_layer","queue_sky_and_atmosphere","stage_background_buffers","upload_and_publish_background"],"struct":["BackgroundFrameParams"]};

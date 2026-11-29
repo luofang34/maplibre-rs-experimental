@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["prepack_buffer"],"struct":["DefaultLayerIndexed","DefaultLayerMissing","DefaultLayerTessellated","DefaultTileTessellated","DefaultVectorTransferables"]};

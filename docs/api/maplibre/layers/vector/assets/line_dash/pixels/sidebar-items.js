@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ROUND_HALF_ROWS","WIDTH"],"fn":["build_dash_texture_pixels","dash_pixels","dash_scale","normalize_pattern","round_dash_pixels"]};

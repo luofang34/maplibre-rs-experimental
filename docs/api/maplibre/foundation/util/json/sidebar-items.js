@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["serialize_tagged_object"],"mod":["encode","extract","value_ref"]};

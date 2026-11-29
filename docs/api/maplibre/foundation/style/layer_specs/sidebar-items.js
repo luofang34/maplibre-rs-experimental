@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["circle","heatmap","hillshade","light","sky","source","symbol","terrain"]};

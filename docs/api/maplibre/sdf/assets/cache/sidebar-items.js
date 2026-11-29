@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_BUDGET_BYTES","NEGATIVE_TTL"],"enum":["AssetFailure","Claim","Slot"],"fn":["decode_glyphs","fetch"],"mod":["flight","tiles"],"struct":["AssetCache","Entry","Shared","SpriteSheet","State"]};

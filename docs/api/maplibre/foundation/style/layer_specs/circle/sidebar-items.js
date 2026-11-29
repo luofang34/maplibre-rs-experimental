@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CirclePitchAlignment","CirclePitchScale"],"fn":["eval_constant_color_rgba","feature_varying_color","number_at","prop_or_constant_f32"],"struct":["CirclePaint"]};

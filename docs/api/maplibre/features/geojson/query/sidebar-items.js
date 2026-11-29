@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SourceQueryError"],"fn":["match_source_feature","parse_source_filter","resolve_geojson_source","resolve_source_document"],"struct":["SourceFeature","SourceQueryOptions"]};

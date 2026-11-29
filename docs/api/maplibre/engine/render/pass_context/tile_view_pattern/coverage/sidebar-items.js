@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["COMPLETE_CHILDREN_SEARCH_DEPTH"],"fn":["complete_cover","covers_subtree","covers_target","disjoint_tiles","loaded_cover","loaded_descendants","loaded_or_partial_cover"]};

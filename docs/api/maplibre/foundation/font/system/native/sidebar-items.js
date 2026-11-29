@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["db_face_has_char","is_cjk_or_hangul_or_kana","load_existing_font_files","load_tier1_system_fonts","load_tier2_cjk_system_fonts","preferred_system_fallbacks","query_preferred_fallbacks","to_db_style"],"struct":["NativeFontDb"]};

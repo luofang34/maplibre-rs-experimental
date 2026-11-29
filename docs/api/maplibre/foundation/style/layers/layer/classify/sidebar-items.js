@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_data_driven","layer_paint_reads_feature_state","layer_paint_varies_by_feature","layer_retains_feature_paint","needs_paint_retessellation","needs_tile_redraw","per_feature_pattern","push_unique","same_prop","set_member","sort_key_name"]};

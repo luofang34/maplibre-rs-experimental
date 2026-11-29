@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_basis_or_clear","apply_globe_basis","compute_basis","dem_matrix","drape_matrix","frame_globe_camera","frame_view_projection_globe_and_eye","has_present_ancestor","nearest_present_ancestor","procedural_uniforms","replay","set_globe_uniforms","terrain_fog_with_camera","with_world_copies"],"struct":["TerrainEyeFrame"]};

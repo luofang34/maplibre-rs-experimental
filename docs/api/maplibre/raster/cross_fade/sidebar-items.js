@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["DepartingTiles","RasterCrossFade"]};
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_RASTER_FADE_DURATION_MS"],"struct":["DepartingTiles","RasterCrossFade"]};

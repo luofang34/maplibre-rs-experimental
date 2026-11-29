@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-1cdf82b0.js";
+            window.path_to_searchindex_js = "searchindex-e372832f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-ae8692d6.js"></script>
@@ -194,7 +194,7 @@
 <tr><td><strong>Linux</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code> / <code>aarch64</code>)</td><td>Vulkan, OpenGL ES (<code>wgpu</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (Vulkan + validation layers + Lavapipe conformance)</td></tr>
 <tr><td><strong>macOS</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code>, <code>apple</code> (<code>aarch64</code> / <code>x86_64</code>)</td><td>Metal</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (<code>macos-15</code> with Metal shader &amp; debug validation)</td></tr>
 <tr><td><strong>Windows</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code>)</td><td>DirectX 12, Vulkan</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Built and tested in CI</td></tr>
-<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + dedicated Web Workers (<code>FlatBufferTransferable</code> or shared-memory atomics)</td><td>Built, dependency-audited (<code>check-wasm-deps.py</code>), and tested in headless browsers</td></tr>
+<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + dedicated Web Workers (<code>FlatBufferTransferable</code> or shared-memory atomics)</td><td>Built, dependency-audited (<code>cargo evidence gate</code>), and tested in headless browsers</td></tr>
 <tr><td><strong>visionOS</strong></td><td><code>apple/visionos</code> (<code>aarch64-apple-visionos</code>, <code>aarch64-apple-visionos-sim</code>)</td><td>Shared <code>MTLDevice</code> / <code>MTLCommandQueue</code> + CompositorServices stereo <code>MTLTexture</code> targets</td><td>Tokio worker pool + disk/bundle <code>SharedLoader</code></td><td>Checked &amp; clippy-gated on <code>macos-15</code> (<code>build-visionos</code>)</td></tr>
 <tr><td><strong>iOS</strong></td><td><code>apple</code> (<code>aarch64-apple-ios</code>, <code>aarch64-apple-ios-sim</code>)</td><td>Metal (<code>.xcframework</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in <code>library-apple</code> workflow</td></tr>
 <tr><td><strong>Android</strong></td><td><code>android</code> (<code>aarch64-linux-android</code> / <code>arm64-v8a</code>, <code>x86_64-linux-android</code> / <code>x86_64</code>; <code>minSdk 23</code>)</td><td>Vulkan, OpenGL ES 3.1+ (<code>ndk</code> / JNI)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in Android packaging workflow</td></tr>

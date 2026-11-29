@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Type"],"fn":["array_is_subtype_of","format_array_type_name"]};

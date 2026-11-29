@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["measure"],"struct":["SymbolBounds"]};
+window.SIDEBAR_ITEMS = {"struct":["SymbolBounds"]};

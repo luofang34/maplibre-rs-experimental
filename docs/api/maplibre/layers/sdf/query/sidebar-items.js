@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["QueryError","QueryGeometry"],"fn":["build_rendered_symbol","evaluate_symbol_hit","query_rendered_symbols","query_rendered_symbols_in","resolve_symbol_properties","symbol_draw_order"],"struct":["PlacedSymbol","PlacedSymbols","PlacementBearing","QueryOptions","RenderedSymbol"],"type":["SymbolHitMatch"]};

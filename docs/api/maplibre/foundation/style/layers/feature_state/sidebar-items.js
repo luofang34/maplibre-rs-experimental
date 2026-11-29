@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["STATE_ID_PROPERTY"],"fn":["ever_mutated"],"mod":["feature_id","sync"],"static":["FEATURE_STATE_EVER_USED"],"struct":["FeatureId","FeatureStateStore","FeatureStateSyncContext","FeatureStateTarget","SourceFeatureState"]};

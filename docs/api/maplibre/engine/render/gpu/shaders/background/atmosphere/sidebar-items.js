@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AtmosphereMetadataError"],"fn":["atmosphere_buffers","matrix_attribute","premultiplied_color_target","resolve_sun_direction","sky_vertex_attribute"],"struct":["AtmosphereLayerMetadata","AtmosphereShader","SkyLayerMetadata","SkyShader"]};

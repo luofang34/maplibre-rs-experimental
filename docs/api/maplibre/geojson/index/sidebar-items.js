@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["BUFFER","EXTENT"],"enum":["GeoJsonError"],"fn":["feature_ids","integer_id","is_single_point","numeric_feature_id","source_filter"],"mod":["clip","coverage","encode","line_metrics","read","simplify"],"struct":["Entry","GeoJsonIndex","Geometry","IndexedFeature"],"type":["Point","Ring"]};
+window.SIDEBAR_ITEMS = {"constant":["EXTENT"],"enum":["GeoJsonError"],"struct":["GeoJsonIndex"]};

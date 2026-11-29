@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["N"],"fn":["touches"],"mod":["sample"],"struct":["EdgeCache","EdgeHeights","TileHasher"],"type":["FastTileMap","Signature"]};

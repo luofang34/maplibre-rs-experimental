@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["image_name","parse_font_list"],"struct":["FormattedText","ImageName","PatternName","TextField","TextSection"]};

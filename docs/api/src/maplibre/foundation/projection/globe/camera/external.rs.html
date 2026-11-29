@@ -1,0 +1,226 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `maplibre/src/foundation/projection/globe/camera/external.rs`."><title>external.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../../" data-static-root-path="../../../../../../static.files/" data-current-crate="maplibre" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../../src-files.js"></script><script defer src="../../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">maplibre/foundation/projection/globe/camera/</div>external.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! A globe camera driven by an eye the host tracks, rather than by center, zoom and angles.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! The eye arrives in unit-sphere coordinates with its own frustum. The matrices use the same
+<a href=#4 id=4 data-nosnippet>4</a>//! pixel units as a camera built from map angles, so the tile covering, symbol placement and
+<a href=#5 id=5 data-nosnippet>5</a>//! depth read them the way they read any globe camera.
+<a href=#6 id=6 data-nosnippet>6</a>
+<a href=#7 id=7 data-nosnippet>7</a></span><span class="kw">use </span>cgmath::{InnerSpace, Matrix, Matrix3, Matrix4, SquareMatrix, Vector3, Vector4};
+<a href=#8 id=8 data-nosnippet>8</a>
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use super</span>::{validate_options, GlobeCameraError, GlobeCameraOptions, GlobeCameraState};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::projection::EyeFrustum;
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="doccomment">/// An eye placed in unit-sphere coordinates.
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="attr">#[derive(Clone, Copy, Debug)]
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">pub struct </span>ExternalGlobeEye {
+<a href=#15 id=15 data-nosnippet>15</a>    <span class="doccomment">/// Where the eye is; a length of one sits on the surface.
+<a href=#16 id=16 data-nosnippet>16</a>    </span><span class="kw">pub </span>position: Vector3&lt;f64&gt;,
+<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// Axes of the eye's space in unit-sphere coordinates, columns x right, y up and z
+<a href=#18 id=18 data-nosnippet>18</a>    /// backwards, as OpenGL orders them.
+<a href=#19 id=19 data-nosnippet>19</a>    </span><span class="kw">pub </span>axes: Matrix3&lt;f64&gt;,
+<a href=#20 id=20 data-nosnippet>20</a>    <span class="doccomment">/// The eye's frustum with clip distances in screen pixels.
+<a href=#21 id=21 data-nosnippet>21</a>    </span><span class="kw">pub </span>frustum: EyeFrustum,
+<a href=#22 id=22 data-nosnippet>22</a>    <span class="doccomment">/// Distance from the eye to the map center in screen pixels, which the zoom-dependent
+<a href=#23 id=23 data-nosnippet>23</a>    /// readers of the camera take as its distance to the surface.
+<a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">pub </span>camera_to_center_distance: f64,
+<a href=#25 id=25 data-nosnippet>25</a>}
+<a href=#26 id=26 data-nosnippet>26</a>
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">impl </span>ExternalGlobeEye {
+<a href=#28 id=28 data-nosnippet>28</a>    <span class="doccomment">/// The eye a unit-sphere-to-eye view matrix places; `None` when the matrix is singular.
+<a href=#29 id=29 data-nosnippet>29</a>    </span><span class="kw">pub fn </span>from_view(
+<a href=#30 id=30 data-nosnippet>30</a>        view: Matrix4&lt;f64&gt;,
+<a href=#31 id=31 data-nosnippet>31</a>        frustum: EyeFrustum,
+<a href=#32 id=32 data-nosnippet>32</a>        camera_to_center_distance: f64,
+<a href=#33 id=33 data-nosnippet>33</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
+<a href=#34 id=34 data-nosnippet>34</a>        <span class="kw">let </span>inverse = view.invert()<span class="question-mark">?</span>;
+<a href=#35 id=35 data-nosnippet>35</a>        <span class="kw">let </span>position = inverse * Vector4::new(<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0</span>);
+<a href=#36 id=36 data-nosnippet>36</a>        <span class="kw">if </span>position.w.abs() &lt;= f64::EPSILON {
+<a href=#37 id=37 data-nosnippet>37</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#38 id=38 data-nosnippet>38</a>        }
+<a href=#39 id=39 data-nosnippet>39</a>        <span class="kw">let </span>axis =
+<a href=#40 id=40 data-nosnippet>40</a>            |direction: Vector3&lt;f64&gt;| (inverse * direction.extend(<span class="number">0.0</span>)).truncate().normalize();
+<a href=#41 id=41 data-nosnippet>41</a>        <span class="prelude-val">Some</span>(<span class="self">Self </span>{
+<a href=#42 id=42 data-nosnippet>42</a>            position: position.truncate() / position.w,
+<a href=#43 id=43 data-nosnippet>43</a>            axes: Matrix3::from_cols(
+<a href=#44 id=44 data-nosnippet>44</a>                axis(Vector3::unit_x()),
+<a href=#45 id=45 data-nosnippet>45</a>                axis(Vector3::unit_y()),
+<a href=#46 id=46 data-nosnippet>46</a>                axis(Vector3::unit_z()),
+<a href=#47 id=47 data-nosnippet>47</a>            ),
+<a href=#48 id=48 data-nosnippet>48</a>            frustum,
+<a href=#49 id=49 data-nosnippet>49</a>            camera_to_center_distance,
+<a href=#50 id=50 data-nosnippet>50</a>        })
+<a href=#51 id=51 data-nosnippet>51</a>    }
+<a href=#52 id=52 data-nosnippet>52</a>}
+<a href=#53 id=53 data-nosnippet>53</a>
+<a href=#54 id=54 data-nosnippet>54</a><span class="kw">impl </span>GlobeCameraState {
+<a href=#55 id=55 data-nosnippet>55</a>    <span class="doccomment">/// Builds the camera an external eye sees the globe with.
+<a href=#56 id=56 data-nosnippet>56</a>    ///
+<a href=#57 id=57 data-nosnippet>57</a>    /// The options give the map center, zoom and angles the eye's pose derives to, which
+<a href=#58 id=58 data-nosnippet>58</a>    /// scale the globe to pixels and orient the readers that sort or cull by map angles; the
+<a href=#59 id=59 data-nosnippet>59</a>    /// eye itself sets the matrices.
+<a href=#60 id=60 data-nosnippet>60</a>    </span><span class="kw">pub fn </span>from_external_eye(
+<a href=#61 id=61 data-nosnippet>61</a>        options: GlobeCameraOptions,
+<a href=#62 id=62 data-nosnippet>62</a>        eye: ExternalGlobeEye,
+<a href=#63 id=63 data-nosnippet>63</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, GlobeCameraError&gt; {
+<a href=#64 id=64 data-nosnippet>64</a>        validate_options(options)<span class="question-mark">?</span>;
+<a href=#65 id=65 data-nosnippet>65</a>        <span class="comment">// The eye is where the host placed it; it orbits nothing, so no elevation raises the
+<a href=#66 id=66 data-nosnippet>66</a>        // point the camera reports as its target.
+<a href=#67 id=67 data-nosnippet>67</a>        </span><span class="kw">let </span>options = GlobeCameraOptions {
+<a href=#68 id=68 data-nosnippet>68</a>            target_elevation_meters: <span class="number">0.0</span>,
+<a href=#69 id=69 data-nosnippet>69</a>            ..options
+<a href=#70 id=70 data-nosnippet>70</a>        };
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">let </span>horizon_radius = external_horizon_radius(options.body, eye.position.magnitude());
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">let </span>clipping_plane = <span class="kw">super</span>::horizon_plane(eye.position, horizon_radius)<span class="question-mark">?</span>;
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">let </span>radius = <span class="kw">super</span>::radius_pixels(options);
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>view = external_view_matrix(<span class="kw-2">&amp;</span>eye, radius);
+<a href=#75 id=75 data-nosnippet>75</a>        <span class="kw">let </span>far_z = <span class="kw">if </span>eye.frustum.far.is_finite() {
+<a href=#76 id=76 data-nosnippet>76</a>            eye.frustum.far
+<a href=#77 id=77 data-nosnippet>77</a>        } <span class="kw">else </span>{
+<a href=#78 id=78 data-nosnippet>78</a>            eye.camera_to_center_distance + radius * <span class="number">2.0
+<a href=#79 id=79 data-nosnippet>79</a>        </span>};
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="kw">let </span>frustum = EyeFrustum {
+<a href=#81 id=81 data-nosnippet>81</a>            far: far_z,
+<a href=#82 id=82 data-nosnippet>82</a>            ..eye.frustum
+<a href=#83 id=83 data-nosnippet>83</a>        };
+<a href=#84 id=84 data-nosnippet>84</a>        <span class="kw">let </span>projection = frustum.projection();
+<a href=#85 id=85 data-nosnippet>85</a>        <span class="kw">let </span>inverse_projection = invert_matrix_checked(projection)<span class="question-mark">?</span>;
+<a href=#86 id=86 data-nosnippet>86</a>        <span class="kw">let </span>view_projection = projection * view;
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="kw">let </span>inverse_view_projection = invert_matrix_checked(view_projection)<span class="question-mark">?</span>;
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="prelude-val">Ok</span>(<span class="self">Self </span>{
+<a href=#89 id=89 data-nosnippet>89</a>            options,
+<a href=#90 id=90 data-nosnippet>90</a>            projection,
+<a href=#91 id=91 data-nosnippet>91</a>            inverse_projection,
+<a href=#92 id=92 data-nosnippet>92</a>            view,
+<a href=#93 id=93 data-nosnippet>93</a>            view_projection,
+<a href=#94 id=94 data-nosnippet>94</a>            inverse_view_projection,
+<a href=#95 id=95 data-nosnippet>95</a>            camera_position: eye.position,
+<a href=#96 id=96 data-nosnippet>96</a>            clipping_plane,
+<a href=#97 id=97 data-nosnippet>97</a>            globe_radius_pixels: radius,
+<a href=#98 id=98 data-nosnippet>98</a>            camera_to_center_distance: eye.camera_to_center_distance,
+<a href=#99 id=99 data-nosnippet>99</a>            near_z: frustum.near,
+<a href=#100 id=100 data-nosnippet>100</a>            far_z,
+<a href=#101 id=101 data-nosnippet>101</a>            external_eye: <span class="bool-val">true</span>,
+<a href=#102 id=102 data-nosnippet>102</a>        })
+<a href=#103 id=103 data-nosnippet>103</a>    }
+<a href=#104 id=104 data-nosnippet>104</a>}
+<a href=#105 id=105 data-nosnippet>105</a>
+<a href=#106 id=106 data-nosnippet>106</a><span class="attr">#[inline]
+<a href=#107 id=107 data-nosnippet>107</a></span><span class="kw">fn </span>external_horizon_radius(body: <span class="kw">crate</span>::projection::body::Body, distance: f64) -&gt; f64 {
+<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>lowest_radius = body.unit_radius_at(body.lowest_ground_meters).min(<span class="number">1.0</span>);
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">let </span>clearance = <span class="number">0.25 </span>/ body.radius_meters;
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">if </span>distance &gt; lowest_radius {
+<a href=#111 id=111 data-nosnippet>111</a>        (distance - clearance).clamp(lowest_radius, <span class="number">1.0</span>)
+<a href=#112 id=112 data-nosnippet>112</a>    } <span class="kw">else </span>{
+<a href=#113 id=113 data-nosnippet>113</a>        lowest_radius
+<a href=#114 id=114 data-nosnippet>114</a>    }
+<a href=#115 id=115 data-nosnippet>115</a>}
+<a href=#116 id=116 data-nosnippet>116</a>
+<a href=#117 id=117 data-nosnippet>117</a><span class="attr">#[inline]
+<a href=#118 id=118 data-nosnippet>118</a></span><span class="kw">fn </span>external_view_matrix(eye: <span class="kw-2">&amp;</span>ExternalGlobeEye, radius: f64) -&gt; Matrix4&lt;f64&gt; {
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="comment">// The eye's axes are expressed in sphere space, so their transpose takes sphere
+<a href=#120 id=120 data-nosnippet>120</a>    // space into the eye's; the sphere is scaled to pixels first.
+<a href=#121 id=121 data-nosnippet>121</a>    </span>Matrix4::from(eye.axes.transpose())
+<a href=#122 id=122 data-nosnippet>122</a>        * Matrix4::from_translation(-eye.position * radius)
+<a href=#123 id=123 data-nosnippet>123</a>        * Matrix4::from_scale(radius)
+<a href=#124 id=124 data-nosnippet>124</a>}
+<a href=#125 id=125 data-nosnippet>125</a>
+<a href=#126 id=126 data-nosnippet>126</a><span class="attr">#[inline]
+<a href=#127 id=127 data-nosnippet>127</a></span><span class="kw">fn </span>invert_matrix_checked(matrix: Matrix4&lt;f64&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;Matrix4&lt;f64&gt;, GlobeCameraError&gt; {
+<a href=#128 id=128 data-nosnippet>128</a>    matrix
+<a href=#129 id=129 data-nosnippet>129</a>        .invert()
+<a href=#130 id=130 data-nosnippet>130</a>        .ok_or(GlobeCameraError::NonInvertibleViewProjection)
+<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#132 id=132 data-nosnippet>132</a>
+<a href=#133 id=133 data-nosnippet>133</a><span class="kw">const </span>GAZE_REACH_HEIGHTS: f64 = <span class="number">2.0</span>;
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>focus_unit_sphere(
+<a href=#136 id=136 data-nosnippet>136</a>    eye: Vector3&lt;f64&gt;,
+<a href=#137 id=137 data-nosnippet>137</a>    view: <span class="kw-2">&amp;</span>Matrix4&lt;f64&gt;,
+<a href=#138 id=138 data-nosnippet>138</a>    external_eye: bool,
+<a href=#139 id=139 data-nosnippet>139</a>) -&gt; Vector3&lt;f64&gt; {
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">let </span>forward_raw = -Vector3::new(view.x.z, view.y.z, view.z.z);
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">let </span>len2 = forward_raw.magnitude2();
+<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">if </span>len2 &lt;= <span class="kw">super</span>::MIN_DIRECTION_LENGTH_SQUARED || eye.magnitude2() &lt;= <span class="number">1.0 </span>{
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">return if </span>eye.magnitude2() &gt; <span class="kw">super</span>::MIN_DIRECTION_LENGTH_SQUARED {
+<a href=#144 id=144 data-nosnippet>144</a>            eye.normalize()
+<a href=#145 id=145 data-nosnippet>145</a>        } <span class="kw">else </span>{
+<a href=#146 id=146 data-nosnippet>146</a>            Vector3::unit_z()
+<a href=#147 id=147 data-nosnippet>147</a>        };
+<a href=#148 id=148 data-nosnippet>148</a>    }
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">let </span>forward = forward_raw / len2.sqrt();
+<a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">if </span>external_eye {
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="kw">return </span>external_focus_unit_sphere(eye, forward);
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="kw">let </span>b = eye.dot(forward);
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="kw">let </span>disc = b * b - (eye.magnitude2() - <span class="number">1.0</span>);
+<a href=#155 id=155 data-nosnippet>155</a>    <span class="kw">let </span>t = <span class="kw">if </span>b &lt; <span class="number">0.0 </span>&amp;&amp; disc &gt;= <span class="number">0.0 </span>{
+<a href=#156 id=156 data-nosnippet>156</a>        -b - disc.sqrt()
+<a href=#157 id=157 data-nosnippet>157</a>    } <span class="kw">else </span>{
+<a href=#158 id=158 data-nosnippet>158</a>        (-b).max(<span class="number">0.0</span>)
+<a href=#159 id=159 data-nosnippet>159</a>    };
+<a href=#160 id=160 data-nosnippet>160</a>    (eye + forward * t).normalize()
+<a href=#161 id=161 data-nosnippet>161</a>}
+<a href=#162 id=162 data-nosnippet>162</a>
+<a href=#163 id=163 data-nosnippet>163</a><span class="kw">fn </span>external_focus_unit_sphere(origin: Vector3&lt;f64&gt;, direction: Vector3&lt;f64&gt;) -&gt; Vector3&lt;f64&gt; {
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">let </span>distance = origin.magnitude();
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="kw">if </span>distance &lt;= <span class="number">1.0 </span>{
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">return if </span>distance &gt; <span class="kw">super</span>::MIN_DIRECTION_LENGTH_SQUARED.sqrt() {
+<a href=#167 id=167 data-nosnippet>167</a>            origin / distance
+<a href=#168 id=168 data-nosnippet>168</a>        } <span class="kw">else </span>{
+<a href=#169 id=169 data-nosnippet>169</a>            Vector3::unit_z()
+<a href=#170 id=170 data-nosnippet>170</a>        };
+<a href=#171 id=171 data-nosnippet>171</a>    }
+<a href=#172 id=172 data-nosnippet>172</a>    <span class="kw">let </span>beneath = origin / distance;
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">let </span>along = origin.dot(direction);
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="kw">let </span>discriminant = along * along - (distance * distance - <span class="number">1.0</span>);
+<a href=#175 id=175 data-nosnippet>175</a>    <span class="kw">let </span>reach = (GAZE_REACH_HEIGHTS * (distance - <span class="number">1.0</span>) / distance).atan();
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="kw">if </span>discriminant &gt;= <span class="number">0.0 </span>{
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="kw">let </span>t = -along - discriminant.sqrt();
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="kw">if </span>t &gt;= <span class="number">0.0 </span>{
+<a href=#179 id=179 data-nosnippet>179</a>            <span class="kw">let </span>center = (origin + direction * t).normalize();
+<a href=#180 id=180 data-nosnippet>180</a>            <span class="kw">let </span>cosine = beneath.dot(center).clamp(-<span class="number">1.0</span>, <span class="number">1.0</span>);
+<a href=#181 id=181 data-nosnippet>181</a>            <span class="kw">if </span>cosine.acos() &lt;= reach {
+<a href=#182 id=182 data-nosnippet>182</a>                <span class="kw">return </span>center;
+<a href=#183 id=183 data-nosnippet>183</a>            }
+<a href=#184 id=184 data-nosnippet>184</a>            <span class="kw">let </span>tangent = center - beneath * cosine;
+<a href=#185 id=185 data-nosnippet>185</a>            <span class="kw">if </span>tangent.magnitude2() &lt;= <span class="kw">super</span>::MIN_DIRECTION_LENGTH_SQUARED {
+<a href=#186 id=186 data-nosnippet>186</a>                <span class="kw">return </span>beneath;
+<a href=#187 id=187 data-nosnippet>187</a>            }
+<a href=#188 id=188 data-nosnippet>188</a>            <span class="kw">return </span>beneath * reach.cos() + tangent.normalize() * reach.sin();
+<a href=#189 id=189 data-nosnippet>189</a>        }
+<a href=#190 id=190 data-nosnippet>190</a>    }
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">let </span>up_dot = beneath.dot(direction);
+<a href=#192 id=192 data-nosnippet>192</a>    <span class="kw">let </span>tangent = direction - beneath * up_dot;
+<a href=#193 id=193 data-nosnippet>193</a>    <span class="kw">let </span>tangent_len = tangent.magnitude();
+<a href=#194 id=194 data-nosnippet>194</a>    <span class="kw">if </span>tangent_len &lt;= <span class="kw">super</span>::MIN_DIRECTION_LENGTH_SQUARED.sqrt() {
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">return </span>beneath;
+<a href=#196 id=196 data-nosnippet>196</a>    }
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>limb_angle = (<span class="number">1.0 </span>/ distance).clamp(-<span class="number">1.0</span>, <span class="number">1.0</span>).acos();
+<a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">let </span>base_angle = reach.min(limb_angle);
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">let </span>angle = <span class="kw">if </span>up_dot &gt; <span class="number">0.0 </span>{
+<a href=#200 id=200 data-nosnippet>200</a>        base_angle * tangent_len.clamp(<span class="number">0.0</span>, <span class="number">1.0</span>)
+<a href=#201 id=201 data-nosnippet>201</a>    } <span class="kw">else </span>{
+<a href=#202 id=202 data-nosnippet>202</a>        base_angle
+<a href=#203 id=203 data-nosnippet>203</a>    };
+<a href=#204 id=204 data-nosnippet>204</a>    beneath * angle.cos() + (tangent / tangent_len) * angle.sin()
+<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a><span class="kw">impl </span><span class="kw">crate</span>::style::light::LightSpecification {
+<a href=#208 id=208 data-nosnippet>208</a>    <span class="doccomment">/// Evaluates the light and returns the sun direction in camera-view axes.
+<a href=#209 id=209 data-nosnippet>209</a>    </span><span class="kw">pub fn </span>sun_direction_in_view(
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#211 id=211 data-nosnippet>211</a>        camera: <span class="kw-2">&amp;</span>GlobeCameraState,
+<a href=#212 id=212 data-nosnippet>212</a>        zoom: f64,
+<a href=#213 id=213 data-nosnippet>213</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vector3&lt;f64&gt;, <span class="kw">crate</span>::style::light::LightError&gt; {
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="kw">let </span>(anchor, sun) = <span class="self">self</span>.evaluate_sun_direction(zoom)<span class="question-mark">?</span>;
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="kw">match </span>anchor {
+<a href=#216 id=216 data-nosnippet>216</a>            <span class="kw">crate</span>::style::light::LightAnchor::Viewport =&gt; <span class="prelude-val">Ok</span>(sun),
+<a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">crate</span>::style::light::LightAnchor::Map =&gt; camera
+<a href=#218 id=218 data-nosnippet>218</a>                .world_direction_to_view(sun)
+<a href=#219 id=219 data-nosnippet>219</a>                .ok_or(<span class="kw">crate</span>::style::light::LightError::InvalidViewDirection),
+<a href=#220 id=220 data-nosnippet>220</a>        }
+<a href=#221 id=221 data-nosnippet>221</a>    }
+<a href=#222 id=222 data-nosnippet>222</a>}
+<a href=#223 id=223 data-nosnippet>223</a>
+<a href=#224 id=224 data-nosnippet>224</a><span class="attr">#[cfg(test)]
+<a href=#225 id=225 data-nosnippet>225</a></span><span class="kw">mod </span>tests;
+</code></pre></div></section></main></body></html>

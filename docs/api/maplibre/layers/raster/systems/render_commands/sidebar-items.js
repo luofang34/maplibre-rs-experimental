@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bind_raster_item_buffers","draw_raster_item","resolve_raster_cross_fade","resolve_raster_resources","try_draw_raster_group","try_draw_raster_group_impl"],"struct":["DrawRasterTile","DrawRasterTiles","RasterGroupResources","RasterGroupState","SetRasterPaintBindGroup","SetRasterTilePipeline","SetRasterViewBindGroup"]};

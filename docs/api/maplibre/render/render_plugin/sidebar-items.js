@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["add_draw_passes"],"mod":["draw_graph"],"struct":["MaskPipeline","RenderPlugin","StopCancelledSystem"]};

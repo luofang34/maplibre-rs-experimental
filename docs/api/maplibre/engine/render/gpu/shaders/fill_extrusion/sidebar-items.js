@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ExtrusionPass"],"fn":["extrusion_compact_vertex_layout","extrusion_feature_layout","extrusion_fragment_entry","extrusion_layer_layout","extrusion_vertex_layout","extrusion_vertex_source"],"struct":["FillExtrusionCompactShader","FillExtrusionShader","StencilClearShader"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["UniformFeatureBinding"],"struct":["FeaturePipelinePair","RenderPipelineDescriptor"],"trait":["RenderPipeline"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ELEVATED_3D_HEADROOM_METERS","OPAQUE_EXTRUSION_HEADROOM_METERS"],"enum":["TileElevation"],"fn":["dem_tile_coords_for","nadir_ground_elevation","style_elevated_headroom_meters","tile_elevation"],"struct":["BorrowedTileElevation","ElevationBoundsView","HeadroomTileElevation","TerrainElevationBridge"],"trait":["TerrainElevationSource"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["format_invalid_value","format_mismatch_reason","format_rgba_error_value","interpolate_number_items","interpolate_values","rgba","scale_rgb_channel","validate_rgba_channels"]};

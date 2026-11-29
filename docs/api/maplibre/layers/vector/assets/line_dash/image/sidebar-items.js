@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["LineImage"],"fn":["build_dash_uniforms","line_image","pattern_image","ramp_texture"]};

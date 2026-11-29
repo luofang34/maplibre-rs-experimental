@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["clip_polygon_rings","rect_contains_point","rescale_aabb","scale_coord"]};

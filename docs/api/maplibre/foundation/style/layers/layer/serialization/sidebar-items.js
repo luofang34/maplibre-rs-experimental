@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["compute_input_flags","feed_json","feed_style_prop","is_gpu_feature_state_paint_key","json_reads_geometry","merge_symbol_layout_ref","parse_layer_paint","parse_layer_transitions","parse_layer_visibility","populate_layout_properties"],"struct":["LayerProperties"]};

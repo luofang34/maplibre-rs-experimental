@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["SKY_SPACE_CUTOFF_RATIO"],"fn":["build_atmosphere_metadata","flush_atmosphere_system","queue_system","resolve_sky_and_atmosphere"],"mod":["upload"],"struct":["PendingAtmosphere"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DECOMPRESSED_FONT_BYTES"],"fn":["assemble_sfnt","sfnt_checksum"],"struct":["SfntTable"]};

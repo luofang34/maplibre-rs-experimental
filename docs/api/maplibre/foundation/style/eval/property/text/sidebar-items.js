@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["image_name","parse_font_list","plain_if_unstyled","push_encoded_section","push_section_json","section_from_formatted"],"struct":["FormattedText","ImageName","PatternName","TextField","TextSection"]};

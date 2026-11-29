@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CHILDREN_SEARCH_DEPTH","DEFAULT_TILE_VIEW_PATTERN_SIZE"],"mod":["cover","memo","raster"],"struct":["BackingBuffer","HookedVectorAvailability","PatternDomainHooks","PatternScratch","TileMetadataOverflow","TileViewPattern"],"type":["RasterCoverings","RasterDepartingVisitor","VectorStateFn"]};

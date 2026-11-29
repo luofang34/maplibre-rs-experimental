@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_TERRAIN_DEM_TEXTURES"],"fn":["create_dem_texture","dem_interior_dim","next_dem_tick","touch_dem_lru","write_dem_pixels"],"static":["DEM_TOUCH_TICK"],"struct":["DemTexture"]};

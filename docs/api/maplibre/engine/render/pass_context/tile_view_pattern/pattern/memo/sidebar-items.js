@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["hash_shape_topology","refresh_shapes","view_proj_bits"],"mod":["key"],"struct":["PatternUpload","TileViewPatternMemo"],"type":["PatternUploadParams"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["UNSET_ENTRY_SLOT"],"enum":["BackingBufferType"],"fn":["fitting_buffer_size","live_slab"],"mod":["allocator","device","growth","index","page","prepacked","reclaim","shared","u16_chunks","updates","upload"],"struct":["BackingBuffer","BufferPool"],"type":["PatternRuns","SortRuns"]};

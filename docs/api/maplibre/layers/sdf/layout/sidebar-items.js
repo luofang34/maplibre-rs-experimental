@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["collision_grid","line_glyphs","obstacles","placement","visibility"]};

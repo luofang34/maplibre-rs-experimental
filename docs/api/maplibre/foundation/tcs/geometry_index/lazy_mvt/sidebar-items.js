@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFLATE_MAGIC","MAX_DECOMPRESSED_MVT_BYTES"],"fn":["checked_lz4_len","compress_packed","copy_lz4_match","decompress_lz4_block","decompress_packed_bytes","read_lz4_extra","read_lz4_offset","read_u32_le_prefix","register_mvt_materializer"],"static":["MVT_MATERIALIZER"],"struct":["LazyMvtIndex","LazyMvtWire"],"type":["MvtMaterializer"]};

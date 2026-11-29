@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_HEATMAP_RADIUS","DEFAULT_RADIUS"],"fn":["circle_margin_pixels","heatmap_margin_pixels","heatmap_radius","in_drawing_order","line_margin_pixels","size_pixels"],"struct":["Candidate"]};

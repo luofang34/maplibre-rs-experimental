@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["current_zoom","drape_paint_zoom","next_zoom","stabilize_zoom"],"struct":["PaintZoom"]};

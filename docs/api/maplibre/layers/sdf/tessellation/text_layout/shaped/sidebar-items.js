@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_shaped_block","place_shaped_line","shaped_line_width","shaped_vertical_length","unwrapped_shaped_width","vertical_advance","wrap_ltr_paragraph","wrap_shaped_block_lines","wrap_shaped_paragraphs","wrap_vertical_paragraphs"],"struct":["ShapedBlock"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["formats","gpu_vertex","symbol_vertex"],"struct":["OverAlignedVertexBuffer","PrepackedGpuGeometry","PrepackedSlices","RawVertexBufferParts"],"type":["IndexDataType"]};

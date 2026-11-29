@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["check_extrusion_pipeline_needed","check_pattern_needs","check_pipeline_needs","collect_prepared_flags","is_extrusion_complete","line_pipeline_needed","resolve_extrusion_needs","vector_pipeline_needed"],"struct":["PipelineNeedsCheck","PreparedFlags"]};

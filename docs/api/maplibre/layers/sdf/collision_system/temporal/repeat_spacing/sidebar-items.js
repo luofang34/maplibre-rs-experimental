@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MIN_REPEAT_DISTANCE"],"fn":["has_nearby_position"],"struct":["Repeat","RepeatSpacing"],"type":["Positions"]};

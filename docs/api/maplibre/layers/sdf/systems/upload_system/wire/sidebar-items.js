@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["DefaultSymbolLayerTessellated","SymbolMessageTag"],"trait":["SymbolLayerTessellated","SymbolTransferables"]};

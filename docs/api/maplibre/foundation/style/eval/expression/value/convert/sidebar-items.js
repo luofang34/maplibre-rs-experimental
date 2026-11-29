@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["VALID_ANCHORS"],"fn":["is_valid_anchor","padding_from_shorthand"]};

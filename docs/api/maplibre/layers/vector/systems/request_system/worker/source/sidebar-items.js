@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["emit_geometry_index","make_tile_request","poll_ready_once","process_source","process_source_with_symbols","retain_symbol_mvt_layers"],"struct":["SourceSlots","SourceSymbolsArgs"]};

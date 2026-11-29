@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["TILE_UNITS_PER_PIXEL"],"enum":["LinePlacement"],"fn":["is_line_placed","line_placement"],"mod":["draw_order","icon_quads","layout","line","pole","prune","text_layout","text_offset"],"struct":["TextTessellator"],"type":["GeoResult"]};

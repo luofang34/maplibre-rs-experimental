@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["acquire_and_ensure_scratch","build_prep_key","compute_or_reuse_drape_prep","drape_frame_budget","loaded_content","prepare_drapes","record_drape_activity","resolve_prep_digests"],"struct":["LoadedContent","PrepDigests","PreparedDrapes"],"type":["AcquiredDrapes"]};

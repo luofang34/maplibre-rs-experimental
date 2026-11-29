@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["layer_is_dynamic_circle","upload_system","upload_tessellated_layer_with_uncovered"],"mod":["bucket","frame_state","metadata","paint","shared_fallback","sources","style_refresh"],"type":["DynPoints"]};

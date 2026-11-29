@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["StyleProperty"],"fn":["eval_expr_at"],"mod":["compiled","resampling","spec_bridge","text","transition"],"struct":["ColorList","NumberList","PropertyExpression","UnsupportedProperty"],"trait":["PropertyValue"]};

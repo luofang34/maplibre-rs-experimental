@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["TranslateAnchor"],"fn":["translation_at"],"struct":["Pair","Translation"]};

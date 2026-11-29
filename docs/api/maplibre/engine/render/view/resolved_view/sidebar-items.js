@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GLOBE_Z_CLIPPING_START"],"enum":["ProjectionMode"],"fn":["clip_to_projected_window","globe_transition_for","resolve_projection_and_shader"],"mod":["key","shader"],"struct":["ProjectedWindowPoint","ResolvedFrameView"]};

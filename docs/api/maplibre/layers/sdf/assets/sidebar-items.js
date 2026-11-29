@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["TextFit"],"fn":["fallback_atlas"],"mod":["builder","cache","load","packing","provided","sprite","wire"],"struct":["AtlasEntry","IconStretch","SymbolAtlas"]};

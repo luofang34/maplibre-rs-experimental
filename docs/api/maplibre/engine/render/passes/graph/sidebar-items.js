@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["needs_symbol_depth_copy"],"mod":["draw_graph"],"struct":["EmptyNode","LayerPassHooks","Pass","RenderContext","RenderGraph","ResolvedOrder","SymbolPassHooks"],"trait":["Node"],"type":["LayerGroupDrawHook"]};

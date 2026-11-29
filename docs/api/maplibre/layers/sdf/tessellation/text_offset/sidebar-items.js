@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BASELINE"],"fn":["anchor_fractions","anchor_offsets","anchored_offset","from_radial","from_text_offset","offset","quad","resolve_block_placement","variable_anchors"],"struct":["BlockPlacement","CollectedSymbol","SourceFeature"],"type":["LineContext"]};

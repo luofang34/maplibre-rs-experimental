@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_TRANSITION_DURATION_MS"],"fn":["extract_layer_transitions_ref"],"struct":["ActiveTransition","ActiveTransitions","TransitionSpec"]};

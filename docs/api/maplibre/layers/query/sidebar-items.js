@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["query_rendered_features","source_promote_property"],"mod":["circle","collect","extrusion","globe","ground","order","overzoomed","surface","tiles"],"struct":["QueriedFeature"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["grid_dims","intersects"],"struct":["CollisionGrid"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["POLE_PRECISION"],"fn":["anchor_fractions","anchors","append","bounds","fit_to_text","offset","quad","repeat_key"],"mod":["avoid_edges"],"struct":["CollectedSymbol","SourceFeature"],"type":["LineContext"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_drape_texture","drape_mip_levels"],"struct":["DrapeTexture"],"type":["DrapeKey"]};

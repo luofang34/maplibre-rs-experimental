@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["background","circle","fill","fill_extrusion","heatmap","line","symbol","terrain","texture","tile_mask"],"trait":["Shader"],"type":["Vec3f32"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["fetch_vector_apc","finish","prioritize_remote_sources","process_source","source_empty","source_failed","source_processor","tessellate"],"mod":["provided"],"struct":["SourcePass"]};

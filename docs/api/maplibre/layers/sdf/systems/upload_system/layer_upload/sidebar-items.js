@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["all_tiles_uploaded","commit_symbol_upload","prepare_committed_atlas","record_gpu_work","symbol_upload_bytes","time_budget_spent","update_committed_atlases","upload_single_symbol_layer","upload_symbol_layer","upload_tile_symbols"],"struct":["SymbolLayerUploadCtx","UploadProgress"]};

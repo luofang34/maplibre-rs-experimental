@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["LayerStep"],"fn":["all_tiles_uploaded","collect_tile_style_candidates","commit_tile_layer_step","execute_bucket_upload","process_tile_style_layer","upload_tessellated_layer_with_uncovered","upload_tile_buckets"],"struct":["TessellatedUploadPlan","TessellatedUploadState","TilePassScratch"],"type":["BucketUploadSpec"]};

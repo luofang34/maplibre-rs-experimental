@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_pipeline_setup","detect_extrusion_encodings","inspect_extrusion_bucket","install_pattern_resources","resource_system","scan_pool_extrusion_encodings"],"mod":["extrusion_setup","pipeline_checks","prepared_state","setup"],"struct":["PipelineSetupContext"]};

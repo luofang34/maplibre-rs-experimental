@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["queue_custom_layers_system"],"struct":["CustomLayerContext","CustomLayerFrameState","CustomLayerRegistry","DrawCustomLayer","RegisteredCustomLayer"],"trait":["CustomStyleLayer"]};
+window.SIDEBAR_ITEMS = {"struct":["CustomLayerContext","CustomLayerRegistry","DrawCustomLayer"],"trait":["CustomStyleLayer"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KNOWN_TAGS","WOFF2_HEADER_SIZE"],"fn":["decode_transform_flag","read_collection_first_face","read_woff2_dir_entry","read_woff2_directory","read_woff2_header","reconstruct_woff2_tables","unpack_woff2"],"mod":["glyf_reconstruct"],"struct":["Cursor","Woff2DirEntry","Woff2Header"]};

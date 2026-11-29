@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Value"],"fn":["color_channel_byte","color_to_json","infer_array_item_type","number_to_json"],"mod":["collation","color","composite","convert","formatted","types"],"struct":["Color"]};

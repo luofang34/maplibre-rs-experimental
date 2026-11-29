@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ANCHOR_SAFETY_FACTOR"],"fn":["compute_globe_anchor","eligible_globe_anchor_key","needs_vector_stencil_borders"],"struct":["GlobeAnchorKey","GlobeCoveringAnchor"]};

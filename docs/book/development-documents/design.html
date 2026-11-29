@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-1cdf82b0.js";
+            window.path_to_searchindex_js = "../searchindex-e372832f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ae8692d6.js"></script>
@@ -199,7 +199,7 @@
 <h2 id="2-explicit-schedule-stages-and-fallible-lifecycle"><a class="header" href="#2-explicit-schedule-stages-and-fallible-lifecycle">2. Explicit <code>Schedule</code> Stages and Fallible Lifecycle</a></h2>
 <p>GPU applications in browsers, mobile apps, and XR headsets routinely face recoverable environment failures: lost GPU surfaces, suspended windows, invalid user styles, or exhausted memory budgets.</p>
 <ul>
-<li><strong>No non-test panics</strong>: production crates enforce <code>#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]</code> alongside <code>scripts/check-panics.mjs</code> in CI.</li>
+<li><strong>No non-test panics</strong>: production crates inherit <code>[workspace.lints]</code> (<code>unwrap_used</code>, <code>expect_used</code>, <code>panic</code>, <code>todo</code>, <code>unimplemented = "deny"</code>) and <code>#![cfg_attr(not(test), forbid(...))]</code>, enforced alongside ratcheted <code>[floors]</code> ceilings in <code>evidence.toml</code> (<code>cargo evidence gate</code>).</li>
 <li><strong>Fallible <code>Plugin::build</code> and <code>Stage::run</code></strong>: plugin installation returns <code>Result&lt;(), PluginError&gt;</code> and frame execution returns <code>StageResult</code>.</li>
 <li><strong>Guaranteed frame cleanup (<code>Schedule::run_after_failure</code>)</strong>: <code>RenderStageLabel::Cleanup</code> runs even when an earlier stage errors, ensuring transient per-frame <code>RenderPhase</code> vectors and tile retention budgets never leak across frames.</li>
 </ul>
@@ -234,7 +234,7 @@
 <p>Correctness and architectural hygiene are enforced continuously in CI:</p>
 <ul>
 <li><strong>MapLibre Style Spec Conformance</strong>: <code>render-tests</code> runs 1,700+ pixel (<code>expected.png</code>) and query (<code>expected.json</code>) fixtures on software Vulkan (<code>lavapipe</code>) with a ratcheted <code>render-tests/ignores.json</code> baseline (any unexpected failure <em>or</em> unremoved newly-passing ignore fails CI), complemented by <code>maplibre/tests/expression_conformance.rs</code>.</li>
-<li><strong>Static guards</strong>: <code>scripts/check-file-length.mjs</code> (<code>&lt;= 500</code> lines per <code>.rs</code> file), <code>scripts/check-module-layout.py</code> (no <code>mod.rs</code>), <code>scripts/check-panics.mjs</code>, <code>scripts/check-wasm-deps.py</code> (forbids native OS/runtime/TLS crates in <code>wasm32-unknown-unknown</code> trees), and <code>cargo-deny</code> (<code>deny.toml</code>) keep crate boundaries clean as the engine grows.</li>
+<li><strong>Static &amp; verification guards</strong>: <a href="../../evidence.toml"><code>evidence.toml</code></a> (<code>cargo evidence gate --format=jsonl</code> and <code>cargo evidence check --tier=verify</code>) enforces crate layering DAGs, <code>wasm32</code> native-dependency closures, file/function size limits (<code>&lt;= 500</code> lines/file, <code>&lt;= 80</code> lines/fn, zero <code>mod.rs</code>), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and <code>cargo-deny</code> (<code>deny.toml</code>) as the engine grows. See <a href="./agent-rules.html">Agent Rules &amp; Verification Gates</a>.</li>
 </ul>
 
                     </main>

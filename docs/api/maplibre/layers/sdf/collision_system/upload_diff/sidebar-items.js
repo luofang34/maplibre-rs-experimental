@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_CLEAN_GAP_QUADS","MAX_RECYCLE_QUADS","MAX_UPLOAD_QUADS_PER_CHUNK"],"fn":["diff_and_upload_bucket_with_scratch","dirty_runs","rebase_uploaded_metadata","summarize_bucket_fade","write_quad_chunks","zero_dirty_quads"],"struct":["CachedBucketMetadata","MetadataScratchPool"]};

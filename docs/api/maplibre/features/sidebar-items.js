@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["background","benchmarking","geojson","heatmap","input"]};

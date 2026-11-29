@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_patterned_fill","normalized_frame","tile_entries_stamp"],"struct":["PaintChangeFlags","PaintEvalEnv","PaintRefreshContext"]};

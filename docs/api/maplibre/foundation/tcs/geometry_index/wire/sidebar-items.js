@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KIND_LINESTRING","KIND_POINT","KIND_POLYGON"],"fn":["decode_polygon_rings","decode_prop_table","lazy_mvt_marker","push_ring_coords","slice_linestring"],"mod":["codec"],"struct":["WireGeometry","WireTileIndex"]};

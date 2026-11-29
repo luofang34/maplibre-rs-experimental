@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["clamp_finite_unit","eval_premultiplied_sky_color","eval_sky_blend","parse_sky_color_prop","parse_sky_f32_prop"],"struct":["SkyColors","SkySpecification"]};

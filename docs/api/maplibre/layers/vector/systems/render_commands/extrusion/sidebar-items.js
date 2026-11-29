@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["DrawExtrusion","DrawExtrusionStencilClear","SetExtrusionPipeline"],"type":["DrawExtrusionColor","DrawExtrusionDepth","DrawExtrusionPatternColor","DrawExtrusionTranslucentBack","DrawExtrusionTranslucentFront"]};

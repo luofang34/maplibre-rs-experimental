@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["cancel_unwanted","needs_frame_indexed","next_retry_delay_indexed","queue_cancelled","stop_cancelled","want"],"struct":["CancelledAttempts","RetryIndex","WantedRequests"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["FEATURE_BATCH_CHECK"],"fn":["build_layer_frame","record_feature_outcome"],"struct":["FeatureOutcomeRecord","LayerSliceProgress","SlicePlacementState","SliceStepContext"]};

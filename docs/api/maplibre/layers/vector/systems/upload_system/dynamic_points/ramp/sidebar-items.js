@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Stops"],"fn":["compile_input","eval_general","inv_span","lerp_t","literal_str","stop_color","stop_number"],"struct":["ColorRamp","PropertyInput","ScalarRamp"]};

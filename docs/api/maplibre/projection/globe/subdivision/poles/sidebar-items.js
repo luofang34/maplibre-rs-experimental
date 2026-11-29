@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["append_pole_quad","append_pole_quads","extrude_boundary_at_y"]};

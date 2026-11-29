@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Property"],"fn":["follows_zoom","is_layout","property","supports","valid_literal"]};

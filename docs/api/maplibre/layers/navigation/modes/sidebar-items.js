@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["AUTO_TILT_TOLERANCE_DEG"],"fn":["apply_initial_auto_tilt","capture_home_camera","style_uses_globe"]};

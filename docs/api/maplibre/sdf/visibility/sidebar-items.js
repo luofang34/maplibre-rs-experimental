@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["distance_opacity"],"struct":["SymbolVisibility"]};
+window.SIDEBAR_ITEMS = {"struct":["SymbolVisibility"]};

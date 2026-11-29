@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["VectorMessageTag"],"mod":["defaults"],"trait":["LayerIndexed","LayerMissing","LayerTessellated","SymbolLayerTessellated","TileTessellated","VectorTransferables"]};

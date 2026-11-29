@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["debug","event","hud","plugin","terrain"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GLOBE_TRANSITION_END_ZOOM","GLOBE_TRANSITION_START_ZOOM"],"enum":["ProjectionType"],"fn":["transition_for_zoom"],"mod":["expr","wire"],"struct":["ProjectionSpecification"]};

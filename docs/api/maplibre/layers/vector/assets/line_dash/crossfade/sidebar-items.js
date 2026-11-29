@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_FADE_DURATION"],"fn":["eval_floor_width","evaluate_dash_patterns","parse_dasharray"],"struct":["CrossfadeParameters","DashUniforms","ZoomHistory"]};

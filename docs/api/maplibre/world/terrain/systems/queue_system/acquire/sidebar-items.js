@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["acquire_drapes","choose_redraws_into","collect_drape_states","drape_sources_into","fill_budget_redraws","finish_acquire_drapes"]};

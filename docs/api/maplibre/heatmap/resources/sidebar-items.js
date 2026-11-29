@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["write_ramp"],"struct":["HeatmapResources","LayerTargets"]};
+window.SIDEBAR_ITEMS = {"struct":["HeatmapResources"]};

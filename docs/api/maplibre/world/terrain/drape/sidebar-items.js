@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["drape_cache","drape_pass","drape_share","drape_targets","drape_timing","draw","gpu_dem_pool","resources","rtt"]};

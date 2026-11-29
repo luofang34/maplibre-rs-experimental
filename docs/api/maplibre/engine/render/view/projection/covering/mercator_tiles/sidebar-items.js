@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["covering_tiles","covering_tiles_with_history","covering_tiles_with_resolved","lod_context","sort_by_planar","tile_intersection"],"struct":["MercatorCoveringOptions"]};

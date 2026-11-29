@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["current_zoom","feature_colors_depend_on_zoom","feature_paint_depends_on_zoom","feature_zoom_threshold","layer_paint_flags","next_zoom","quantized_layer_opacity","refresh_layer_paint","stabilize_zoom"],"mod":["slots","uniform"],"struct":["PaintRefreshScratch","PaintZoom"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["PREFETCH_BYTES","STANDARD_PREFETCH_BYTES"],"fn":["collect_prefetch_candidates","has_ahead_view","prefetch_limit","prepare","select_with_budget"],"struct":["PrefetchCadence"]};

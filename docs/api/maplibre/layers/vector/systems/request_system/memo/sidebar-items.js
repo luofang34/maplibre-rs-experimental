@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ResolvedViewTiles"],"fn":["check_settled_unchanged","display_pixel_ratio","pixel_ratio","resolve_view_tiles","update_loose_covering_cache","vector_eviction_generation"],"struct":["RequestMemo","RequestViewKey","ViewTileResolutionRequest"]};

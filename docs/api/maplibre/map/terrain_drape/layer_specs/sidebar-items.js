@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_target_spec","collect_layer_specs","select_targets","select_targets_as","shape_raster_layers","source_tile_missing","vector_layer_specs","visible_raster_layers"],"type":["RasterCtx","RasterLayerRef"]};

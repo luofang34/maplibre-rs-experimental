@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["instance_buffer","prepare","unbatched"],"trait":["GetBatchData","GetFullBatchData"]};

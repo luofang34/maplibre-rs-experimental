@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["IndirectMeshMetadata"],"struct":["DrawIndexedIndirectArgs","DrawIndirectArgs","IndirectBatchSet","IndirectParametersCpuMetadata"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["GLOBE_Z_CLIPPING_START"],"enum":["ProjectionMode"],"fn":["resolve_frame_view_system"],"mod":["key"],"struct":["ProjectedWindowPoint","ResolvedFrameView"]};
+window.SIDEBAR_ITEMS = {"enum":["ProjectionMode"],"struct":["ProjectedWindowPoint","ResolvedFrameView","ShaderProjectionData"]};

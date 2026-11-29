@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GAZE_REACH_HEIGHTS"],"fn":["external_focus_unit_sphere","external_horizon_radius","external_view_matrix","focus_unit_sphere","invert_matrix_checked"],"struct":["ExternalGlobeEye"]};

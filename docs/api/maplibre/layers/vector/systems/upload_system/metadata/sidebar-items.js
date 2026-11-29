@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_extrusion_metadata","apply_paint_metadata","feature_metadata","feature_metadata_into","layer_translate_tile_units","metadata_for_layer","paint_depends_on_bearing","paint_metadata_depends_on_zoom","pattern_runs","same_quantized_rgba","sort_runs","uniform_color_depends_on_zoom","upload_size"]};

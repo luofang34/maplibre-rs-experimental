@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["parse_opt_section","parse_optional_root_sections","parse_root_projection","parse_sources","parse_state_decl_map","parse_style_images"],"type":["RootSections"]};

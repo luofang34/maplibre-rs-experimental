@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DemTileComponent","TerrainSkirts"],"fn":["populate_terrain_pass_refs"],"mod":["data","drape","surface","systems"],"struct":["DrapePhase","DrapeTarget","PolarPoleElevations","TerrainFrame"]};

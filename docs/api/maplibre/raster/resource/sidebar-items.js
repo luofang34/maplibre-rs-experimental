@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["raster"],"struct":["RasterResources"]};
+window.SIDEBAR_ITEMS = {"struct":["RasterResources"]};

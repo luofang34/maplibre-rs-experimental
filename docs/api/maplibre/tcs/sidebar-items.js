@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["disjoint","pyramid","resources","system","tiles","world"]};
+window.SIDEBAR_ITEMS = {"mod":["disjoint","frame_input","geometry_index","memory_budget","pyramid","resources","tiles","world"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["decode_triplet","encode_loca_offsets","encode_truetype_points","has_bitmap_bit","open_glyf_streams","reconstruct_composite_glyph","reconstruct_glyf_loca","reconstruct_hmtx","reconstruct_simple_glyph","scan_composite_components"],"struct":["GlyfStreams","ReconstructedGlyf"]};

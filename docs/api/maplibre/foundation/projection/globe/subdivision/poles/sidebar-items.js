@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["append_pole_quad","append_pole_quads","collect_boundary_edges_at_y","collect_edge_counts","decode_triangle","extrude_boundary_at_y","triangle_edges"],"type":["BoundaryEdge"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["feature_geometry"],"mod":["coercions","error","images","operations"],"struct":["EvaluationContext"],"trait":["ImageSet"],"type":["FeatureProperties","Result"]};

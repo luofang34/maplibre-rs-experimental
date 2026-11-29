@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_mipmap_bind_group_layout","create_mipmap_pipeline","mip_level_count"],"struct":["MipmapGenerator"]};

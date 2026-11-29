@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["circle_hit","geometry_hit","heatmap_hit"]};

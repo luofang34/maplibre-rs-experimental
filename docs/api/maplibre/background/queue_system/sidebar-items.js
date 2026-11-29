@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["atmosphere_blend","flat_viewport_covered","queue_system"]};
+window.SIDEBAR_ITEMS = {"fn":["flush_atmosphere_system","queue_system"],"struct":["BackgroundBuffers","BackgroundGpuBuffers"]};

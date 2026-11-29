@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CachePolicy","ResourceKind"],"fn":["is_remote_http_url"],"struct":["DataUrlError","HttpRequest"],"type":["RequestTransform"]};

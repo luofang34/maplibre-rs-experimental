@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["globe_background_buffers"],"mod":["atmosphere"],"struct":["BackgroundLayerMetadata","BackgroundPatternShader","BackgroundShader","GlobeBackgroundPatternShader","GlobeBackgroundShader"]};

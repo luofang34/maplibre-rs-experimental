@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["follows_zoom","valid_literal"]};

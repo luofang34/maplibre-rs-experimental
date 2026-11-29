@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["resource_system"],"mod":["style_cache"],"struct":["AtmosphereRenderPipeline","BackgroundRenderPipeline","GlobeBackgroundRenderPipeline","SkyRenderPipeline"]};

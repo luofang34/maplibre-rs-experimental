@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["atmosphere_blend","atmosphere_blend_state","atmosphere_blend_state_with","flat_viewport_covered","flat_viewport_covered_precomputed"]};

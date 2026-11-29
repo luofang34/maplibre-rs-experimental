@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["layer_is_feature_constant","recolor_cpu_bucket","sync_tile_feature_states"]};

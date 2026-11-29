@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["ops"],"struct":["SqliteOfflineStore"]};
+window.SIDEBAR_ITEMS = {"struct":["SqliteOfflineStore"]};

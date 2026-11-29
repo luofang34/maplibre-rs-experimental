@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_COLOR","RAMP_TEXELS"],"fn":["default_color"],"struct":["HeatmapPaint"]};
+window.SIDEBAR_ITEMS = {"constant":["RAMP_TEXELS"],"struct":["HeatmapPaint"]};

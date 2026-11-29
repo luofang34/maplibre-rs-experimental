@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["UploadOutcome"],"fn":["upload_bucket"],"struct":["SharedStyleLayers"]};

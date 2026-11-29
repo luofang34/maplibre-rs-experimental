@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CIRCLE_SAMPLES","HORIZON_BISECT_STEPS"],"fn":["bisect_world_horizon","circle_map_screen_hit","project_clipped_ring_3d","project_clipped_segments","ring_world_coords","segment_reaches_screen","visible_in_screen_box"]};

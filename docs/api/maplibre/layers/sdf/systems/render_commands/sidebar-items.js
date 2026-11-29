@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["draw_indices","draw_symbol_fill_pass","draw_symbol_halo_pass","resolve_symbol_instances","resolve_symbol_resources","try_draw_symbol_group"],"struct":["DeferredSymbolFill","DrawSymbols","SymbolPassResources"]};

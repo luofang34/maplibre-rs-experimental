@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["empty_metadata"],"mod":["anchors","avoid_edges","metadata","slice"],"struct":["FeaturePlacement","LayerFrame"]};

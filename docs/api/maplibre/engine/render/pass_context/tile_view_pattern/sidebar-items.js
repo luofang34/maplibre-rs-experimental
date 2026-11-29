@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SourceShapes"],"mod":["coverage","pattern"],"struct":["ShapeDrawData","TileShape","ViewTile"],"type":["WgpuTileViewPattern"]};

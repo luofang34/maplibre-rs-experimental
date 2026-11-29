@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_key","compute_fast_memo_key","compute_memo_key","digest_of"],"struct":["FastPatternKey","PatternEpochSnapshot","PatternMemoKey"],"type":["TileVectorStamp"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_local_fallback_stack","face_matches_name","inspect_face_metadata","is_non_renderable_char","normalize_family_token","resolve_face_families","score_registered_face","stack_style_suffix"]};

@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["Head"],"fn":["clamp_size"],"mod":["acquisition","offscreen","window"],"struct":["Surface"]};

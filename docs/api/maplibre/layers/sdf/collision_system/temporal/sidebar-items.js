@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_FADE_DURATION_MS"],"fn":["clock_delta_ms","tile_center_and_half_span"],"mod":["repeat_spacing","state"],"struct":["FadeRamp","PlacementHistory"]};
