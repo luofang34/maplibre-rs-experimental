@@ -104,24 +104,21 @@ impl SymbolDepth {
         queue: &crate::render::upload_queue::UploadQueue,
         fade_time_ms: f32,
         fade_duration_ms: f32,
-        skip_depth_occlusion: bool,
+        depth_occlusion_bypass: f32,
     ) {
-        if !skip_depth_occlusion {
+        let bypass = depth_occlusion_bypass.clamp(0.0, 1.0);
+        let skip_copy = bypass >= 0.999;
+        if !skip_copy {
             self.ensure_allocated(device);
         }
-        self.skip_depth_copy = skip_depth_occlusion;
-        let skip_flag = if skip_depth_occlusion {
-            1.0_f32
-        } else {
-            0.0_f32
-        };
+        self.skip_depth_copy = skip_copy;
         let bits = [
             fade_time_ms.to_bits(),
             fade_duration_ms.to_bits(),
-            skip_flag.to_bits(),
+            bypass.to_bits(),
         ];
         if self.last_fade_bits != Some(bits) {
-            let payload = [fade_time_ms, fade_duration_ms, skip_flag, 0.0_f32];
+            let payload = [fade_time_ms, fade_duration_ms, bypass, 0.0_f32];
             queue.write_buffer(&self.fade_buffer, 0, bytemuck::bytes_of(&payload));
             self.last_fade_bits = Some(bits);
         }

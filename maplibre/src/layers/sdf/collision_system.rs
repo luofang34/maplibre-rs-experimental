@@ -51,6 +51,7 @@ pub struct CollisionSystem {
     last_terrain_signature: Option<u64>,
     last_external_view: Option<bool>,
     history: temporal::PlacementHistory,
+    depth_occlusion: upload_flush::DepthOcclusionState,
     uploaded:
         FxHashMap<(WorldTileCoords, crate::style::StyleLayerId), upload_diff::CachedBucketMetadata>,
     scratch: upload_diff::MetadataScratchPool,
@@ -168,14 +169,16 @@ impl CollisionSystem {
         sort_pending: bool,
     ) {
         self.history.touch_active_states(now);
-        active::sync_and_prune(
+        let depth_fading = active::sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
             &self.history,
+            &mut self.depth_occlusion,
             &self.uploaded,
             ctx.view_state.camera().get_pitch().0,
         );
-        if self.history.is_fading() || self.controller.is_pending() || sort_pending {
+        if self.history.is_fading() || depth_fading || self.controller.is_pending() || sort_pending
+        {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
         } else if self.initial_boot_loading
             && active::can_finish_initial_boot(&ctx.world, in_flight)
@@ -203,13 +206,16 @@ impl CollisionSystem {
             return false;
         }
         self.controller.advance_clock(now);
-        active::sync_and_prune(
+        if active::sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
             &self.history,
+            &mut self.depth_occlusion,
             &self.uploaded,
             ctx.view_state.camera().get_pitch().0,
-        );
+        ) {
+            crate::render::frame_signals::keep_animating(&mut ctx.world);
+        }
         true
     }
 
@@ -337,6 +343,7 @@ impl CollisionSystem {
         self.history.set_fade_duration(effective_fade_duration);
         self.history.advance_clock(now);
         if self.history.rebase_clock_if_idle() {
+            self.depth_occlusion.rebase_clock();
             if let Some(Eventually::Initialized(pool)) =
                 ctx.world.resources.get::<Eventually<SymbolBufferPool>>()
             {
@@ -391,13 +398,16 @@ impl System for CollisionSystem {
             .unwrap_or_default();
         let caller_immediate = config.fade_duration.is_zero();
         if crate::render::eye_covering::EyeInFrame::reuses_content(&ctx.world) {
-            active::sync_and_prune(
+            if active::sync_and_prune(
                 &mut ctx.world,
                 &ctx.renderer,
                 &self.history,
+                &mut self.depth_occlusion,
                 &self.uploaded,
                 ctx.view_state.camera().get_pitch().0,
-            );
+            ) {
+                crate::render::frame_signals::keep_animating(&mut ctx.world);
+            }
             return Ok(());
         }
         self.run_placement_step(ctx, config, caller_immediate)

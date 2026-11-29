@@ -164,3 +164,78 @@ pub(super) fn flush_pending_uploads(
         uploaded.insert(key, next_cached);
     }
 }
+
+/// Tracks continuous `[0.0, 1.0]` transitions of symbol depth-occlusion bypass when 3D occluders appear or disappear.
+pub(super) struct DepthOcclusionState {
+    initialized: bool,
+    start_bypass: f32,
+    target_bypass: f32,
+    start_ms: f32,
+    duration_ms: f32,
+}
+
+impl Default for DepthOcclusionState {
+    fn default() -> Self {
+        Self {
+            initialized: false,
+            start_bypass: 1.0,
+            target_bypass: 1.0,
+            start_ms: 0.0,
+            duration_ms: 0.0,
+        }
+    }
+}
+
+impl DepthOcclusionState {
+    #[inline]
+    fn sample(&self, clock_ms: f32) -> f32 {
+        if self.duration_ms <= 0.0 {
+            return self.target_bypass;
+        }
+        let t = ((clock_ms - self.start_ms) / self.duration_ms).clamp(0.0, 1.0);
+        self.start_bypass + (self.target_bypass - self.start_bypass) * t
+    }
+
+    /// Resets the stored timestamp when [`super::temporal::PlacementHistory::rebase_clock_if_idle`] rebases to `0.0`.
+    pub(super) fn rebase_clock(&mut self) {
+        self.start_ms = 0.0;
+        if self.duration_ms > 0.0 {
+            self.start_bypass = self.target_bypass;
+            self.duration_ms = 0.0;
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        has_occluders: bool,
+        clock_ms: f32,
+        fade_duration_ms: f32,
+    ) -> (f32, bool) {
+        let desired = if has_occluders { 0.0_f32 } else { 1.0_f32 };
+        if !self.initialized || fade_duration_ms <= 0.0 {
+            self.initialized = true;
+            self.start_bypass = desired;
+            self.target_bypass = desired;
+            self.start_ms = clock_ms;
+            self.duration_ms = 0.0;
+            return (desired, false);
+        }
+        let current = self.sample(clock_ms);
+        if (desired - self.target_bypass).abs() > 1e-4 {
+            self.start_bypass = current;
+            self.target_bypass = desired;
+            self.start_ms = clock_ms;
+            self.duration_ms = fade_duration_ms;
+        }
+        let elapsed = (clock_ms - self.start_ms).max(0.0);
+        let active = self.duration_ms > 0.0
+            && elapsed < self.duration_ms
+            && (self.target_bypass - self.start_bypass).abs() > 1e-4;
+        if !active {
+            self.start_bypass = self.target_bypass;
+            self.duration_ms = 0.0;
+            return (self.target_bypass, false);
+        }
+        (self.sample(clock_ms), true)
+    }
+}

@@ -394,3 +394,35 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
     assert!(uploaded.contains_key(&(coords_a, layer_id)));
     assert!(uploaded.contains_key(&(coords_b, layer_id)));
 }
+
+#[test]
+fn depth_occlusion_bypass_ramps_smoothly_and_settles_while_immediate_snaps() {
+    let mut occlusion = super::upload_flush::DepthOcclusionState::default();
+    assert_eq!(occlusion.advance(false, 0.0, 300.0), (1.0, false));
+
+    let (start, active0) = occlusion.advance(true, 100.0, 300.0);
+    assert_eq!(start, 1.0);
+    assert!(active0);
+
+    let (mid, active_mid) = occlusion.advance(true, 250.0, 300.0);
+    assert!(
+        (mid - 0.5).abs() < 1e-4,
+        "expected 0.5 bypass at midpoint, got {mid}"
+    );
+    assert!(active_mid);
+
+    assert_eq!(occlusion.advance(true, 400.0, 300.0), (0.0, false));
+
+    let (back_start, active_back) = occlusion.advance(false, 500.0, 300.0);
+    assert_eq!(back_start, 0.0);
+    assert!(active_back);
+    let (back_mid, active_back_mid) = occlusion.advance(false, 650.0, 300.0);
+    assert!(
+        (back_mid - 0.5).abs() < 1e-4,
+        "expected 0.5 bypass return, got {back_mid}"
+    );
+    assert!(active_back_mid);
+    assert_eq!(occlusion.advance(false, 800.0, 300.0), (1.0, false));
+
+    assert_eq!(occlusion.advance(true, 900.0, 0.0), (0.0, false));
+}

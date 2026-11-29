@@ -21,7 +21,8 @@ const POSED_GLYPH: f32 = 65536.0;
 
 fn anchor_visibility(clip: vec4<f32>) -> f32 {
     if clip.w <= 0.0 { return 0.0; }
-    if symbol_fade.z > 0.5 { return 1.0; }
+    let bypass = clamp(symbol_fade.z, 0.0, 1.0);
+    if bypass >= 0.999 { return 1.0; }
     // The snapshot holds one texel per device pixel of the whole target, which on a denser
     // display is not the viewport's layout pixel.
     let size = vec2<i32>(textureDimensions(scene_depth));
@@ -41,7 +42,8 @@ fn anchor_visibility(clip: vec4<f32>) -> f32 {
     // A finite occlusion band prevents a subpixel ridge from toggling an entire label.
     // Reversed depth measures a relative distance margin, independent of eye-plane scale.
     let tolerance = max(abs(anchor) * 4e-3, 1e-8);
-    return smoothstep(-tolerance, tolerance, anchor + tolerance - surface);
+    let occ = smoothstep(-tolerance, tolerance, anchor + tolerance - surface);
+    return mix(occ, 1.0, bypass);
 }
 
 @vertex

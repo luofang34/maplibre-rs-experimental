@@ -67,33 +67,39 @@ pub(super) fn sync_and_prune(
     world: &mut World,
     renderer: &Renderer,
     history: &temporal::PlacementHistory,
+    depth_occlusion: &mut super::upload_flush::DepthOcclusionState,
     uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     pitch: f64,
-) {
-    sync_symbol_depth_fade(world, renderer, history, pitch);
+) -> bool {
+    let depth_fading = sync_symbol_depth_fade(world, renderer, history, depth_occlusion, pitch);
     super::upload_flush::sync_active_symbol_layers(world, history, uploaded);
     super::upload_flush::prune_inactive_symbol_draws(world, history, uploaded);
+    depth_fading
 }
 
 fn sync_symbol_depth_fade(
     world: &mut World,
     renderer: &Renderer,
     history: &temporal::PlacementHistory,
+    depth_occlusion: &mut super::upload_flush::DepthOcclusionState,
     pitch: f64,
-) {
+) -> bool {
     let time_ms = history.effective_shader_time_ms();
     let duration_ms = history.fade_duration_ms();
-    let skip_depth_occlusion =
-        !signatures::has_symbol_depth_occluders(world, &renderer.render_graph, pitch);
+    let has_occluders =
+        signatures::has_symbol_depth_occluders(world, &renderer.render_graph, pitch);
+    let (bypass, depth_fading) =
+        depth_occlusion.advance(has_occluders, history.clock_ms(), duration_ms);
     if let Some(Initialized(depth)) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
         depth.write_fade_time(
             &renderer.device,
             &renderer.queue,
             time_ms,
             duration_ms,
-            skip_depth_occlusion,
+            bypass,
         );
     }
+    depth_fading
 }
 
 impl super::CollisionSystem {
@@ -127,6 +133,7 @@ impl super::CollisionSystem {
                     &mut ctx.world,
                     &ctx.renderer,
                     &self.history,
+                    &mut self.depth_occlusion,
                     &self.uploaded,
                     ctx.view_state.camera().get_pitch().0,
                 );
@@ -153,13 +160,15 @@ impl super::CollisionSystem {
             && env.earlier_stage_spent > Duration::from_micros(2_000)
         {
             self.active_epoch = Some(epoch);
-            sync_and_prune(
+            let depth_fading = sync_and_prune(
                 &mut ctx.world,
                 &ctx.renderer,
                 &self.history,
+                &mut self.depth_occlusion,
                 &self.uploaded,
                 ctx.view_state.camera().get_pitch().0,
             );
+            let _ = depth_fading;
             crate::render::frame_signals::keep_animating(&mut ctx.world);
             return Some(Ok(()));
         }
@@ -234,15 +243,17 @@ impl super::CollisionSystem {
             self.active_epoch = Some(epoch);
             false
         };
-        sync_and_prune(
+        let depth_fading = sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
             &self.history,
+            &mut self.depth_occlusion,
             &self.uploaded,
             ctx.view_state.camera().get_pitch().0,
         );
         if self.active_epoch.is_some()
             || self.history.is_fading()
+            || depth_fading
             || self.controller.is_pending()
             || sort_pending
         {
@@ -416,15 +427,17 @@ impl super::CollisionSystem {
         } else {
             self.active_epoch = Some(epoch);
         }
-        sync_and_prune(
+        let depth_fading = sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
             &self.history,
+            &mut self.depth_occlusion,
             &self.uploaded,
             ctx.view_state.camera().get_pitch().0,
         );
         if self.active_epoch.is_some()
             || self.history.is_fading()
+            || depth_fading
             || self.controller.is_pending()
             || sort_pending
         {
