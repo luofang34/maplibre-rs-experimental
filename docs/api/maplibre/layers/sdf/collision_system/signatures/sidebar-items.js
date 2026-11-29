@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["content_signature_for_seen","has_symbol_depth_occluders","hash_layer_entry","populate_obstructed_grid","terrain_signature","visible_layers"],"struct":["SignatureCache"],"type":["VisibleLayer"]};
+window.SIDEBAR_ITEMS = {"fn":["build_epoch_groups","content_signature_for_seen","epoch_layers","has_symbol_depth_occluders","hash_layer_entry","populate_obstructed_grid","terrain_signature","visible_layers"],"struct":["EpochGroup","SignatureCache"],"type":["EpochLayer","VisibleLayer"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["flush_pending_uploads"]};
+window.SIDEBAR_ITEMS = {"fn":["flush_pending_uploads","flush_reanchored_uploads","prune_inactive_symbol_draws","reanchor_pending_uploads","sync_active_symbol_layers"],"struct":["DepthOcclusionState"]};

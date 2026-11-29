@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["can_finish_initial_boot","prune_inactive_symbol_draws","sync_and_prune","sync_symbol_depth_fade"],"struct":["ActiveStepEnv"]};
+window.SIDEBAR_ITEMS = {"fn":["can_finish_initial_boot","resolve_fade_duration","sync_and_prune","sync_symbol_depth_fade"],"struct":["ActiveStepEnv","EpochStartParams"]};
