@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["all_children_uploaded","collect_coarse_ancestors","collect_pan_lookahead","ensure_seen","plan_web_fallbacks","tile_geometry_uploaded"],"struct":["WebFallbackPlan"]};
+window.SIDEBAR_ITEMS = {"constant":["COLD_BOOT_OVERVIEW_DELTA","MAX_COLD_BOOT_OVERVIEW_ANCESTORS"],"fn":["all_children_uploaded","child_uploaded","collect_coarse_ancestors","collect_cold_boot_overview","collect_pan_lookahead","ensure_seen","plan_web_fallbacks","tile_geometry_uploaded"],"struct":["WebFallbackPlan"]};

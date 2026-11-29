@@ -24,8 +24,8 @@
 <a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub const </span>DRAPE_TEXTURES_WHEN_CRITICAL: usize = <span class="number">12</span>;
 <a href=#25 id=25 data-nosnippet>25</a><span class="doccomment">/// Tiles in flight while memory is low.
 <a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">pub const </span>TILES_IN_FLIGHT_WHEN_LOW: usize = <span class="number">4</span>;
-<a href=#27 id=27 data-nosnippet>27</a><span class="kw">const </span>WASM_BOOT_UPLOADS_PER_FRAME: usize = <span class="number">4</span>;
-<a href=#28 id=28 data-nosnippet>28</a><span class="kw">const </span>WASM_BOOT_GEOMETRY_UPLOAD_BYTES: usize = <span class="number">3 </span>&lt;&lt; <span class="number">20</span>;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">const </span>WASM_BOOT_UPLOADS_PER_FRAME: usize = <span class="number">6</span>;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">const </span>WASM_BOOT_GEOMETRY_UPLOAD_BYTES: usize = <span class="number">5 </span>&lt;&lt; <span class="number">20</span>;
 <a href=#29 id=29 data-nosnippet>29</a><span class="kw">const </span>NATIVE_UPLOADS_PER_FRAME: usize = <span class="number">8</span>;
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">const </span>WASM_MOVING_UPLOADS_PER_FRAME: usize = <span class="number">2</span>;
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">const </span>NATIVE_MOVING_UPLOADS_PER_FRAME: usize = <span class="number">2</span>;
@@ -35,7 +35,7 @@
 <a href=#35 id=35 data-nosnippet>35</a><span class="kw">const </span>WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = <span class="number">2560 </span>&lt;&lt; <span class="number">10</span>;
 <a href=#36 id=36 data-nosnippet>36</a><span class="kw">const </span>WASM_POST_BOOT_UPLOADS_PER_FRAME: usize = <span class="number">2</span>;
 <a href=#37 id=37 data-nosnippet>37</a><span class="kw">const </span>WASM_POST_BOOT_GEOMETRY_UPLOAD_BYTES: usize = <span class="number">1 </span>&lt;&lt; <span class="number">20</span>;
-<a href=#38 id=38 data-nosnippet>38</a><span class="kw">const </span>WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (<span class="number">1_500</span>, <span class="number">1_800</span>, <span class="number">2_500</span>);
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">const </span>WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (<span class="number">1_500</span>, <span class="number">1_800</span>, <span class="number">4_000</span>);
 <a href=#39 id=39 data-nosnippet>39</a><span class="kw">const </span>WASM_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (<span class="number">600</span>, <span class="number">750</span>, <span class="number">1_000</span>);
 <a href=#40 id=40 data-nosnippet>40</a>
 <a href=#41 id=41 data-nosnippet>41</a><span class="doccomment">/// Tiles whose geometry is uploaded in one frame; the rest wait for the next, so a burst of
