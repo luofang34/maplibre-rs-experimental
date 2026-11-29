@@ -131,6 +131,7 @@ pub(crate) const LINE_CLIP_START_PROPERTY: &str = "\u{1}clip_start";
 pub(crate) const LINE_CLIP_END_PROPERTY: &str = "\u{1}clip_end";
 
 /// Vector source layer identifier for GeoJSON sources.
+#[cfg(any(test, feature = "geojson"))]
 pub(crate) fn promoted_geojson_property(source: &GeoJsonSource) -> Option<String> {
     match source.promote_id.as_ref()? {
         PromoteId::Property(name) => Some(name.clone()),

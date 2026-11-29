@@ -54,6 +54,11 @@ impl<E: Environment> Plugin<E> for BackgroundPlugin {
             >::Uninitialized,
         );
         world.resources.init::<buffers::BackgroundGpuBuffers>();
+        crate::render::pass_refs::PassRefPopulators::register(
+            world,
+            crate::render::pass_refs::PassFrameRefs::DOMAIN_VECTOR,
+            populate_background_pass_refs,
+        );
 
         #[cfg(not(feature = "experimental"))]
         let _ = renderer;
@@ -94,6 +99,18 @@ impl<E: Environment> Plugin<E> for BackgroundPlugin {
         )?;
         Ok(())
     }
+}
+
+fn populate_background_pass_refs<'w>(
+    world: &'w crate::tcs::world::World,
+    refs: &mut crate::render::pass_refs::PassFrameRefs<'w>,
+) {
+    refs.set_slot(
+        crate::render::pass_refs::DomainPassSlot::PatternResources,
+        world
+            .resources
+            .get::<crate::vector::pattern::PatternResources>(),
+    );
 }
 
 #[cfg(feature = "experimental")]

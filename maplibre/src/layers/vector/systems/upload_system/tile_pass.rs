@@ -404,6 +404,8 @@ fn execute_bucket_upload(
             s.committed.get(&style_layer.id).map(Vec::as_slice)
         }
     });
+    #[cfg(not(feature = "geojson"))]
+    let _ = overscaled_zoom;
     let outcome = upload_bucket(
         buffer_pool,
         queue,
@@ -412,6 +414,7 @@ fn execute_bucket_upload(
             bucket,
             fallback_vertices,
             paint_entries,
+            #[cfg(feature = "geojson")]
             overscaled_zoom,
             is_dynamic_circle,
             spatial: plan.spatial,

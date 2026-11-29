@@ -56,6 +56,7 @@ pub(super) struct BucketUploadInput<'a> {
     pub bucket: &'a AvailableVectorLayerBucket,
     pub fallback_vertices: Option<&'a [ShaderVertex]>,
     pub paint_entries: Option<&'a [BucketFeatureEntry]>,
+    #[cfg(feature = "geojson")]
     pub overscaled_zoom: u8,
     pub is_dynamic_circle: bool,
     pub spatial: &'a [SpatialBuffer],

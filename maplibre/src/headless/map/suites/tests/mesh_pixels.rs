@@ -147,7 +147,7 @@ impl Harness {
             })
             .expect("terrain resources");
         let mut tiles = Vec::with_capacity(terrain.draw_count());
-        let _ = terrain.try_for_each_draw::<()>(|coords, _, _| {
+        let Ok(()) = terrain.try_for_each_draw::<std::convert::Infallible>(|coords, _, _| {
             tiles.push(coords);
             Ok(())
         });

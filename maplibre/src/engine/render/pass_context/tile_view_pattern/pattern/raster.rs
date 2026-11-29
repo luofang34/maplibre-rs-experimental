@@ -4,10 +4,12 @@ use super::{
     cover::{covering_shapes_for, selected_shapes, source_shapes, CoverTiles},
     RasterCoverings,
 };
+#[cfg(feature = "raster")]
+use crate::render::tile_view_pattern::TileShape;
 use crate::{
     coords::{WorldTileCoords, Zoom},
     io::tile_sources::{RasterSourceId, TileKind},
-    render::tile_view_pattern::{HasTile, SourceShapes, TileShape, ViewTileSources},
+    render::tile_view_pattern::{HasTile, SourceShapes, ViewTileSources},
     tcs::world::World,
 };
 

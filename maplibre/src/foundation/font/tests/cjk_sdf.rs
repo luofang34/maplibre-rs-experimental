@@ -1,5 +1,7 @@
 use super::synth_font::build_synthetic_sfnt;
-use crate::font::{rasterize_char_sdf, rasterize_glyph_sdf, FontSystem, SDF_BUFFER};
+#[cfg(target_os = "macos")]
+use crate::font::FontSystem;
+use crate::font::{rasterize_char_sdf, rasterize_glyph_sdf, SDF_BUFFER};
 
 #[test]
 fn cjk_sdf_rasterization_enforces_buffer_symmetry_and_empty_glyph_safety(

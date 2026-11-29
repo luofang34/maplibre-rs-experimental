@@ -56,7 +56,7 @@ pub enum MapEvent {
         source: String,
     },
     /// Emitted once per missing icon or pattern identifier when a layer requests an image
-    /// absent from the style's sprites, runtime images, and [`ImageProviders`].
+    /// absent from the style's sprites, runtime images, and [`ImageProviders`](crate::io::source_client::ImageProviders).
     StyleImageMissing {
         /// Identifier of the requested missing style image.
         id: String,

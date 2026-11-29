@@ -114,6 +114,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             bucket: &bucket_a,
             fallback_vertices: None,
             paint_entries: None,
+            #[cfg(feature = "geojson")]
             overscaled_zoom: 0,
             is_dynamic_circle: false,
             spatial: &[],
@@ -145,6 +146,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             bucket: &bucket_b,
             fallback_vertices: None,
             paint_entries: None,
+            #[cfg(feature = "geojson")]
             overscaled_zoom: 0,
             is_dynamic_circle: false,
             spatial: &[],
@@ -284,6 +286,7 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
                     bucket: &bucket,
                     fallback_vertices: None,
                     paint_entries: None,
+                    #[cfg(feature = "geojson")]
                     overscaled_zoom: 0,
                     is_dynamic_circle: false,
                     spatial: &[],

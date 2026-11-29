@@ -54,21 +54,6 @@ pub struct RasterizedGlyph {
     pub bitmap: Vec<u8>,
 }
 
-impl RasterizedGlyph {
-    /// Converts this rasterised glyph into a decoded PBF `Glyph` record.
-    pub fn to_pbf_glyph(&self, id: u32) -> crate::font::glyphs::Glyph {
-        crate::font::glyphs::Glyph {
-            id,
-            bitmap: (!self.bitmap.is_empty()).then(|| self.bitmap.clone()),
-            width: self.width,
-            height: self.height,
-            left: self.left,
-            top: self.top,
-            advance: self.advance,
-        }
-    }
-}
-
 /// Rasterises the nominal `cmap` glyph of `ch` from `font_bytes` (face `face_index`).
 ///
 /// Returns `None` if `font_bytes` cannot be parsed or the font lacks a mapping for `ch`

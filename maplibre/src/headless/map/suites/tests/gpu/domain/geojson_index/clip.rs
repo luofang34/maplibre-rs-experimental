@@ -59,7 +59,7 @@ fn a_tile_inside_a_large_polygon_carries_only_its_own_square() {
     let index = index(rectangle(-170.0, -80.0, 170.0, 80.0));
     let rings = rings(&index.tile(tile(4, 5, 6)));
     assert_eq!(rings.len(), 1, "one ring: {rings:?}");
-    let edge = BUFFER as i32;
+    let edge = BUFFER;
     let far = EXTENT as i32 + edge;
     let mut corners = rings[0].clone();
     corners.sort_unstable();

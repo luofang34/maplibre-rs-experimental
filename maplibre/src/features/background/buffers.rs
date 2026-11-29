@@ -28,7 +28,7 @@ use crate::{
 pub struct BackgroundBuffers {
     /// Background layer paint metadata.
     pub metadata_buffer: wgpu::Buffer,
-    /// Dynamic uniform bind group supplying [`GlobeBackgroundUniform`] at `@group(1)`.
+    /// Dynamic uniform bind group supplying [`GlobeBackgroundUniform`](crate::render::shaders::GlobeBackgroundUniform) at `@group(1)`.
     pub globe_layer_bind_group: wgpu::BindGroup,
     /// Byte stride between entries in [`Self::globe_layer_bind_group`].
     pub globe_layer_stride: u32,

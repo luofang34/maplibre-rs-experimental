@@ -3,7 +3,7 @@
 //! Freshly deserialized styles draw their declared paint values immediately without initial
 //! fade-in. Subsequent [`Style::set_paint_property`] and [`Style::diff_and_replace`] mutations
 //! interpolate smoothly when the target property's layer `<prop>-transition` (or root
-//! [`Style::transition`]) specifies a positive `duration` or `delay`.
+//! `Style::transition`) specifies a positive `duration` or `delay`.
 
 use serde_json::Value;
 
@@ -43,7 +43,7 @@ impl Style {
     ) -> Result<StyleChange, StyleMutationError> {
         self.apply_paint_with_transition(layer, name, value)
     }
-    /// Effective transition timing for `property` on `layer`, falling back to root [`Self::transition`].
+    /// Effective transition timing for `property` on `layer`, falling back to root `Self::transition`.
     pub fn effective_transition(&self, layer_id: &str, property: &str) -> Option<TransitionSpec> {
         let layer_spec = self
             .layers

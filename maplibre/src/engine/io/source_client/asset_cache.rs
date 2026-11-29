@@ -280,6 +280,7 @@ impl AssetCache {
     }
 
     /// Increments the count of raster tile images decoded through this cache.
+    #[cfg(feature = "raster")]
     pub(crate) fn record_raster_decode(&self) {
         self.0.raster_decodes.fetch_add(1, Ordering::Relaxed);
     }

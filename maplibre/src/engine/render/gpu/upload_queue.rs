@@ -448,7 +448,6 @@ impl UploadQueue {
     }
 
     /// The wrapped queue, for the wgpu calls that take one without uploading through it.
-    #[cfg(test)]
     pub fn inner(&self) -> &wgpu::Queue {
         &self.queue
     }

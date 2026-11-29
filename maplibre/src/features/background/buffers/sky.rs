@@ -12,7 +12,8 @@ pub fn sky_metadata(
     sky_metadata_with_camera(sky, view_state, projection_transition, frame_height, None)
 }
 
-/// Same as [`sky_metadata`], reusing an already-resolved [`GlobeCameraState`] when available.
+/// Same as [`sky_metadata`], reusing an already-resolved
+/// [`GlobeCameraState`](crate::projection::globe::camera::GlobeCameraState) when available.
 pub fn sky_metadata_with_camera(
     sky: &crate::style::sky::SkySpecification,
     view_state: &ViewState,

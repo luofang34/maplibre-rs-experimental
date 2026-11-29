@@ -55,11 +55,16 @@ pub(crate) enum DomainPassSlot {
     SymbolDepth = 8,
     SymbolCovering = 9,
     SymbolTextures = 10,
+    #[cfg(feature = "raster")]
     RasterResources = 11,
+    #[cfg(feature = "raster")]
     RasterCrossFade = 12,
 }
 
+#[cfg(feature = "raster")]
 const DOMAIN_SLOT_COUNT: usize = 13;
+#[cfg(not(feature = "raster"))]
+const DOMAIN_SLOT_COUNT: usize = 11;
 
 /// Callback populating one domain's slots into [`PassFrameRefs`] at render-pass start.
 pub(crate) type PassRefPopulator = for<'w> fn(&'w World, &mut PassFrameRefs<'w>);

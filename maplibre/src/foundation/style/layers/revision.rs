@@ -31,12 +31,16 @@ struct WorkerSnapshots<S> {
     derived: Option<DerivedStyleFacts>,
     covering_bounds: Option<(u8, f64)>,
     has_symbol_layers: Option<bool>,
+    #[cfg(feature = "raster")]
     has_raster_layer: Option<bool>,
     has_any_raster_type: Option<bool>,
     has_visible_raster_type: Option<bool>,
+    #[cfg(feature = "raster")]
     has_raster_or_media_sources: Option<bool>,
     has_heatmap_layer: Option<bool>,
+    #[cfg(feature = "raster")]
     has_dem_layer: Option<bool>,
+    #[cfg(feature = "raster")]
     has_media_source: Option<bool>,
     has_vector_source_layers: Option<bool>,
     symbol_layer_indices: Option<Arc<[usize]>>,
@@ -56,12 +60,16 @@ impl<S> Default for WorkerSnapshots<S> {
             derived: None,
             covering_bounds: None,
             has_symbol_layers: None,
+            #[cfg(feature = "raster")]
             has_raster_layer: None,
             has_any_raster_type: None,
             has_visible_raster_type: None,
+            #[cfg(feature = "raster")]
             has_raster_or_media_sources: None,
             has_heatmap_layer: None,
+            #[cfg(feature = "raster")]
             has_dem_layer: None,
+            #[cfg(feature = "raster")]
             has_media_source: None,
             has_vector_source_layers: None,
             symbol_layer_indices: None,
@@ -281,6 +289,7 @@ impl Style {
     }
 
     /// Cached check for whether the style declares any `"raster"` layer.
+    #[cfg(feature = "raster")]
     pub(crate) fn cached_has_raster_layer(&self) -> bool {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);
         if let Some(has) = guard.has_raster_layer {
@@ -322,6 +331,7 @@ impl Style {
     }
 
     /// Cached check for whether the style declares any `"hillshade"` or `"color-relief"` layer.
+    #[cfg(feature = "raster")]
     pub(crate) fn cached_has_dem_layers(&self) -> bool {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);
         if let Some(has) = guard.has_dem_layer {
@@ -336,6 +346,7 @@ impl Style {
     }
 
     /// Cached check for whether the style declares any `image`, `video`, or `canvas` source.
+    #[cfg(feature = "raster")]
     pub(crate) fn cached_has_media_sources(&self) -> bool {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);
         if let Some(has) = guard.has_media_source {
@@ -401,6 +412,7 @@ impl Style {
     }
 
     /// Cached check for whether the style declares any raster, DEM, image, video, or canvas source.
+    #[cfg(feature = "raster")]
     pub(crate) fn cached_has_raster_or_media_sources(&self) -> bool {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);
         if let Some(has) = guard.has_raster_or_media_sources {

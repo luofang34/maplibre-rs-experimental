@@ -210,7 +210,7 @@ impl PolarMap {
         assert!(matches!(terrain_res, Some(Initialized(_))), "terrain");
         if let Some(Initialized(terrain)) = terrain_res {
             assert!(terrain.draw_count() > 0, "terrain is drawn");
-            let _ = terrain.try_for_each_draw::<()>(|coords, _, _| {
+            let Ok(()) = terrain.try_for_each_draw::<std::convert::Infallible>(|coords, _, _| {
                 if let Some(texture) = terrain.drape_texture(coords) {
                     clear_drape_white(&self.map, texture.as_ref());
                 }

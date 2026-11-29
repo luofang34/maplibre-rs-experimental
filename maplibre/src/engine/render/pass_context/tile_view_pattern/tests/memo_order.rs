@@ -15,7 +15,7 @@ fn memo_for(tiles: Vec<WorldTileCoords>) -> TileViewPatternMemo {
             &[],
             7,
             super::super::PatternEpochSnapshot::default(),
-            &|_| None,
+            |_| None,
         ),
         Zoom::new(3.0),
     );
@@ -33,7 +33,7 @@ fn a_reordered_covering_reuses_the_pattern() {
         &[],
         7,
         super::super::PatternEpochSnapshot::default(),
-        &|_| None,
+        |_| None,
     );
     assert!(memo.matches_key(next.as_ref(), false));
 }
@@ -47,7 +47,7 @@ fn a_reordered_covering_rebuilds_a_pattern_that_dropped_shapes() {
         &[],
         7,
         super::super::PatternEpochSnapshot::default(),
-        &|_| None,
+        |_| None,
     );
     assert!(!memo.matches_key(next.as_ref(), true));
 }
@@ -61,7 +61,7 @@ fn a_different_covering_of_the_same_size_rebuilds_the_pattern() {
         &[],
         7,
         super::super::PatternEpochSnapshot::default(),
-        &|_| None,
+        |_| None,
     );
     assert!(!memo.matches_key(next.as_ref(), false));
     let restyled = compute_memo_key(
@@ -69,7 +69,7 @@ fn a_different_covering_of_the_same_size_rebuilds_the_pattern() {
         &[],
         8,
         super::super::PatternEpochSnapshot::default(),
-        &|_| None,
+        |_| None,
     );
     assert!(!memo.matches_key(restyled.as_ref(), false));
 }
@@ -93,13 +93,13 @@ fn a_reordered_raster_covering_reuses_the_pattern() {
     let snap = super::super::PatternEpochSnapshot::default();
     let mut memo = TileViewPatternMemo::default();
     memo.record_key(
-        compute_memo_key(&reg, &raster_a, 7, snap, &|_| None),
+        compute_memo_key(&reg, &raster_a, 7, snap, |_| None),
         Zoom::new(3.0),
     );
 
-    let reordered = compute_memo_key(&reg, &raster_b, 7, snap, &|_| None);
+    let reordered = compute_memo_key(&reg, &raster_b, 7, snap, |_| None);
     assert!(memo.matches_key(reordered.as_ref(), false));
-    let changed = compute_memo_key(&reg, &raster_c, 7, snap, &|_| None);
+    let changed = compute_memo_key(&reg, &raster_c, 7, snap, |_| None);
     assert!(!memo.matches_key(changed.as_ref(), false));
 }
 

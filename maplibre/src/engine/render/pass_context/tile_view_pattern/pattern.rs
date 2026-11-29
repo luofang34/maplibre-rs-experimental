@@ -16,6 +16,7 @@ use crate::{
 };
 
 pub(crate) type VectorStateFn = fn(&World) -> (bool, Option<u8>);
+#[cfg(feature = "raster")]
 pub(crate) type RasterDepartingVisitor = fn(&World, Option<&str>, &mut dyn FnMut(WorldTileCoords));
 
 /// Domain hooks registered by vector/raster plugins so [`TileViewPattern`] avoids upward imports.
@@ -23,6 +24,7 @@ pub(crate) type RasterDepartingVisitor = fn(&World, Option<&str>, &mut dyn FnMut
 pub(crate) struct PatternDomainHooks {
     pub vector_state: Option<VectorStateFn>,
     pub vector_geometry_uploaded: Option<fn(WorldTileCoords, &World) -> bool>,
+    #[cfg(feature = "raster")]
     pub for_each_raster_departing: Option<RasterDepartingVisitor>,
 }
 

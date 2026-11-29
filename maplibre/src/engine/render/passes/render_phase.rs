@@ -203,7 +203,7 @@ pub struct LayerItem {
     pub projection: ProjectionBinding,
     /// Stencil mask discipline for this draw item.
     pub mask_group: MaskGroup,
-    /// Domain batching tag used by [`LayerPassHooks`](crate::render::graph::LayerPassHooks).
+    /// Domain batching tag used by `LayerPassHooks`.
     pub draw_kind: LayerDrawKind,
     /// The part of the layer's geometry this draw covers, when features draw in the order of a
     /// sort key across tiles; the whole layer otherwise.

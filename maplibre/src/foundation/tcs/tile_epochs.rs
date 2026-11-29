@@ -47,6 +47,7 @@ pub(crate) fn vector_upload_stamp_epoch(world: &World) -> u64 {
 pub(crate) struct RasterArrivalEpoch(pub u64);
 
 /// Bumps the raster arrival epoch after committing raster results or evicting tiles.
+#[cfg(feature = "raster")]
 pub(crate) fn bump_raster_arrival_epoch(world: &mut World) {
     let epoch = world.resources.get_or_init_mut::<RasterArrivalEpoch>();
     epoch.0 = next_epoch(epoch.0);

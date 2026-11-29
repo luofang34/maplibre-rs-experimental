@@ -37,6 +37,10 @@ use memo::{
 };
 pub use worker::fetch_vector_apc;
 
+#[cfg(any(
+    feature = "geojson",
+    all(target_arch = "wasm32", target_feature = "atomics")
+))]
 pub(crate) use crate::io::source_client::limiter::PendingUploadPermits;
 
 pub struct RequestSystem<E: Environment, T> {

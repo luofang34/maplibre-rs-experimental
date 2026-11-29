@@ -6,7 +6,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 mod cjk;
 mod container;
-pub mod glyphs;
+pub(crate) mod glyphs;
 mod sdf;
 #[cfg(any(
     test,

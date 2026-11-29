@@ -213,7 +213,7 @@ fn create(
         Box::new(maplibre::heatmap::HeatmapPlugin),
     ];
     if has_terrain {
-        plugins.push(Box::new(maplibre::terrain::TerrainPlugin::<
+        plugins.push(Box::new(maplibre::map::TerrainPlugin::<
             maplibre::terrain::DefaultDemTransferables,
         >::default()));
     }
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn maplibre_visionos_command_queue(
         return ptr::null();
     };
     // SAFETY: the map owns the queue, keeping the borrowed Metal object alive.
-    unsafe { handle.map.queue().as_hal::<wgpu::hal::api::Metal>() }
+    unsafe { handle.map.queue().inner().as_hal::<wgpu::hal::api::Metal>() }
         .map_or(ptr::null(), |queue| ptr::from_ref(queue.as_raw()).cast())
 }
 

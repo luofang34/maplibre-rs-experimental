@@ -171,6 +171,8 @@ fn can_unproject_pixel_at_plane(
         .is_some()
 }
 
+/// Zooms the globe camera toward `next_zoom` (and optional `next_pitch`) while keeping the surface
+/// location under `screen` anchored, returning `true` when the camera moved.
 pub fn zoom_globe_around_pixel_with_pitch(
     style: &Style,
     view_state: &mut ViewState,

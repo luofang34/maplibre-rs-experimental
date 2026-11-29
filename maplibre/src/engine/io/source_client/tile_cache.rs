@@ -90,6 +90,7 @@ pub(crate) fn dem_cache_key(
     )
 }
 
+#[cfg(feature = "raster")]
 pub(crate) fn raster_cache_key(url: &str, coords: &WorldTileCoords) -> String {
     format!(
         "raster:{url}:{}:{}:{}",

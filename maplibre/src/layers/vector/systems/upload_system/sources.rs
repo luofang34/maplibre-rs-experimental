@@ -39,18 +39,18 @@ use cache::{
 type FreshTightTiles = (ZoomLevel, Arc<[WorldTileCoords]>);
 
 #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
+type FrameSourcesAndPainted = (
+    Arc<[WorldTileCoords]>,
+    Arc<[WorldTileCoords]>,
+    Arc<FxHashSet<WorldTileCoords>>,
+);
+
+#[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
 pub(super) fn frame_sources_and_painted(
     world: &World,
     style: &Style,
     view_state: &ViewState,
-) -> Result<
-    (
-        Arc<[WorldTileCoords]>,
-        Arc<[WorldTileCoords]>,
-        Arc<FxHashSet<WorldTileCoords>>,
-    ),
-    SystemError,
-> {
+) -> Result<FrameSourcesAndPainted, SystemError> {
     let resolved = frame_upload_sources(world, style, view_state)?;
     Ok((
         resolved.source_tiles,

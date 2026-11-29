@@ -165,9 +165,11 @@ fn cancelled_attempt_stays_suppressed_until_active_call_finishes_and_peek_preser
         platform::ReqwestOffscreenKernelEnvironment,
     };
 
+    type PendingTasks = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+
     #[derive(Clone, Default)]
     struct QueuedTestScheduler {
-        tasks: Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>,
+        tasks: PendingTasks,
     }
 
     impl Scheduler for QueuedTestScheduler {

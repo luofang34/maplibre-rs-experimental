@@ -141,7 +141,7 @@ impl SyncWakeHost for CondvarWake {
 /// JNI threads and C FFI callers).
 ///
 /// Dropping or calling [`Self::shutdown`] wakes the worker thread, closes pending replies with
-/// [`super::MapClosed`], drops the map inside its Tokio runtime context, and joins the thread.
+/// [`MapClosed`](crate::map::handle::MapClosed), drops the map inside its Tokio runtime context, and joins the thread.
 pub struct HeadlessRuntimeThread {
     handle: SyncHeadlessHandle,
     signal: Arc<(Mutex<WorkerState>, Condvar)>,
@@ -364,7 +364,6 @@ fn standard_headless_plugins() -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
 }
 
 #[cfg(test)]
-#[expect(clippy::expect_used, reason = "integration tests unwrap test setup")]
 mod tests {
     use std::thread;
 
