@@ -80,6 +80,7 @@ fn create_window_and_kernel(
 
     let offscreen_kernel_config = OffscreenKernelConfig {
         cache_directory: None,
+        pixel_ratio: scale as f32,
         image_providers: platform::image_providers().clone(),
         ..Default::default()
     };

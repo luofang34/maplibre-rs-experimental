@@ -240,3 +240,135 @@ fn road_names_and_shields_draw_on_the_globe_and_over_terrain() {
         }
     })
 }
+
+fn png_solid(side: u32, color: [u8; 3]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(side, side, image::Rgba([color[0], color[1], color[2], 255]))
+        .write_to(&mut png, image::ImageFormat::Png)?;
+    Ok(png.into_inner())
+}
+
+fn poi_tile() -> Vec<u8> {
+    geozero::mvt::Tile {
+        layers: vec![tile::Layer {
+            version: 2,
+            name: "poi".into(),
+            extent: Some(4096),
+            features: vec![tile::Feature {
+                r#type: Some(tile::GeomType::Point as i32),
+                geometry: vec![9, 4096, 4096],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    }
+    .encode_to_vec()
+}
+
+fn hi_icon_server() -> Result<AssetServer, Box<dyn std::error::Error>> {
+    let server = AssetServer::default();
+    server.serve("https://tiles.test/", poi_tile());
+    server.serve(
+        "https://sprites.test/hi@2x.json",
+        br#"{"pin":{"x":0,"y":0,"width":32,"height":32,"pixelRatio":2}}"#.to_vec(),
+    );
+    server.serve(
+        "https://sprites.test/hi@2x.png",
+        png_solid(32, [0, 200, 255])?,
+    );
+    server.serve(
+        "https://sprites.test/hi.json",
+        br#"{"pin":{"x":0,"y":0,"width":16,"height":16,"pixelRatio":1}}"#.to_vec(),
+    );
+    server.serve("https://sprites.test/hi.png", png_solid(16, [255, 0, 255])?);
+    Ok(server)
+}
+
+fn hi_icon_style() -> Result<Style, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "center": [0.010986328, 0.010986328],
+        "zoom": 14,
+        "sprite": "https://sprites.test/hi",
+        "sources": {
+            "pois": {"type": "vector", "tiles": ["https://tiles.test/{z}/{x}/{y}.pbf"], "maxzoom": 14}
+        },
+        "layers": [
+            {"id": "bg", "type": "background", "paint": {"background-color": "#101010"}},
+            {"id": "poi-pin", "type": "symbol", "source": "pois", "source-layer": "poi",
+                "layout": {"icon-image": "pin", "icon-allow-overlap": true}}
+        ]
+    }))
+}
+
+#[test]
+fn retina_screen_fetches_and_renders_2x_sprite_without_1x_request(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ONE_X: [u8; 3] = [255, 0, 255];
+    const TWO_X: [u8; 3] = [0, 200, 255];
+    let style = hi_icon_style()?;
+    let server = hi_icon_server()?;
+    crate::headless::map::test_async::run_async(async move {
+        let mut map = SymbolMap::serving(style, server).await;
+        map.map.set_pixel_ratio(2.0);
+        let pixels = map.settle().await;
+        let urls = map.server.requested();
+        assert!(
+            urls.iter().any(|u| u == "https://sprites.test/hi@2x.png"),
+            "retina frame must fetch @2x sprite: {urls:?}"
+        );
+        assert!(
+            !urls.iter().any(|u| u == "https://sprites.test/hi.png"),
+            "retina frame must not fetch 1x sprite when @2x is available: {urls:?}"
+        );
+        let two_x_px = count(&pixels, TWO_X, WHOLE).len();
+        let one_x_px = count(&pixels, ONE_X, WHOLE).len();
+        assert!(
+            two_x_px > 200 && one_x_px == 0,
+            "expected @2x pixels ({two_x_px}) and no 1x pixels ({one_x_px})"
+        );
+    });
+    Ok(())
+}
+
+#[test]
+fn changing_pixel_ratio_across_density_threshold_refreshes_sprite_icons(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ONE_X: [u8; 3] = [255, 0, 255];
+    const TWO_X: [u8; 3] = [0, 200, 255];
+    let style = hi_icon_style()?;
+    let server = hi_icon_server()?;
+    crate::headless::map::test_async::run_async(async move {
+        let mut map = SymbolMap::serving(style, server).await;
+        map.map.set_pixel_ratio(1.0);
+        let pixels_1x = map.settle().await;
+        assert!(
+            count(&pixels_1x, ONE_X, WHOLE).len() > 100
+                && count(&pixels_1x, TWO_X, WHOLE).is_empty(),
+            "1x screen must render 1x sprite first"
+        );
+        assert!(
+            !map.server
+                .requested()
+                .iter()
+                .any(|u| u == "https://sprites.test/hi@2x.png"),
+            "1x screen must not request @2x"
+        );
+        map.map.set_pixel_ratio(2.0);
+        let pixels_2x = map.settle().await;
+        assert!(
+            map.server
+                .requested()
+                .iter()
+                .any(|u| u == "https://sprites.test/hi@2x.png"),
+            "switching to 2x must request @2x sprite"
+        );
+        let two_x_px = count(&pixels_2x, TWO_X, WHOLE).len();
+        let one_x_px = count(&pixels_2x, ONE_X, WHOLE).len();
+        assert!(
+            two_x_px > 200 && one_x_px == 0,
+            "switching to 2x must replace 1x icon pixels (2x={two_x_px}, 1x={one_x_px})"
+        );
+    });
+    Ok(())
+}

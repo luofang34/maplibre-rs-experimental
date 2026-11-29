@@ -99,6 +99,15 @@ pub(crate) struct TileProvidedImages {
 
 impl TileComponent for TileProvidedImages {}
 
+/// Records the display density class (`pixel_ratio > 1.0`) a tile's sprite icons were loaded for.
+#[derive(Default)]
+struct TileSpriteDensity {
+    retina: bool,
+    has_icons: bool,
+}
+
+impl TileComponent for TileSpriteDensity {}
+
 /// Applies a worker's report, unless a newer request for the tile replaced the one it is from.
 pub(crate) fn apply(world: &mut World, report: ProvidedImagesReport) {
     let coords = report.coords;
@@ -156,16 +165,39 @@ pub(crate) fn awaiting(world: &World) -> bool {
         })
 }
 
-/// Whether the tile drew provided images for another pixel ratio than `pixel_ratio`.
+/// Notes that `coords` committed symbol geometry backed by sprite icons.
+pub(crate) fn mark_sprite_icons(world: &mut World, coords: WorldTileCoords) {
+    let retina = world
+        .resources
+        .get::<DisplayPixelRatio>()
+        .is_some_and(|ratio| ratio.0 > 1.0);
+    if let Some(density) = world.tiles.query_mut::<&mut TileSpriteDensity>(coords) {
+        density.has_icons = true;
+        return;
+    }
+    if let Some(mut tile) = world.tiles.spawn_mut(coords) {
+        tile.insert(TileSpriteDensity {
+            retina,
+            has_icons: true,
+        });
+    }
+}
+
+/// Whether the tile drew provided images or sprite icons for another pixel ratio than `pixel_ratio`.
 pub(crate) fn drawn_for_another_ratio(
     world: &World,
     coords: WorldTileCoords,
     pixel_ratio: f32,
 ) -> bool {
-    world
+    let provided_mismatch = world
         .tiles
         .query::<&TileProvidedImages>(coords)
-        .is_some_and(|images| !images.names.is_empty() && images.pixel_ratio != pixel_ratio)
+        .is_some_and(|images| !images.names.is_empty() && images.pixel_ratio != pixel_ratio);
+    let sprite_mismatch = world
+        .tiles
+        .query::<&TileSpriteDensity>(coords)
+        .is_some_and(|density| density.has_icons && density.retina != (pixel_ratio > 1.0));
+    provided_mismatch || sprite_mismatch
 }
 
 /// Notes that a tile was requested anew for `pixel_ratio`, so it is not requested again for
@@ -177,6 +209,15 @@ pub(crate) fn restarted(
     coords: WorldTileCoords,
     pixel_ratio: f32,
 ) -> Option<u64> {
+    if let Some(density) = world.tiles.query_mut::<&mut TileSpriteDensity>(coords) {
+        density.retina = pixel_ratio > 1.0;
+        density.has_icons = false;
+    } else if let Some(mut tile) = world.tiles.spawn_mut(coords) {
+        tile.insert(TileSpriteDensity {
+            retina: pixel_ratio > 1.0,
+            has_icons: false,
+        });
+    }
     let images = world.tiles.query_mut::<&mut TileProvidedImages>(coords)?;
     images.pixel_ratio = pixel_ratio;
     // The new request reports the names it draws; a style that dropped them leaves none.

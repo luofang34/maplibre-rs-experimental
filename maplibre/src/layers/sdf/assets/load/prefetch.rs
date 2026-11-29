@@ -7,7 +7,7 @@ use super::sprite_sources;
 ))]
 use super::{fetch_sprite_sheet, glyph_range};
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-use super::{glyph_url, sprite_url};
+use super::{glyph_url, sprite_scale_suffix, sprite_url_with_scale};
 use crate::{
     io::source_client::{HttpClient, SourceClient},
     style::{layer::LayerPaint, Style},
@@ -15,6 +15,11 @@ use crate::{
 
 pub(crate) struct PrefetchPlan {
     has_symbols: bool,
+    #[cfg(any(
+        target_arch = "wasm32",
+        all(feature = "native-io", feature = "thread-safe-futures")
+    ))]
+    pixel_ratio: f32,
     sources: Vec<(String, String)>,
     stacks: Vec<String>,
     #[cfg_attr(
@@ -28,7 +33,7 @@ pub(crate) struct PrefetchPlan {
 }
 
 impl PrefetchPlan {
-    pub(crate) fn from_style(style: &Style) -> Self {
+    pub(crate) fn from_style(style: &Style, pixel_ratio: f32) -> Self {
         let mut stacks = Vec::new();
         let mut has_symbols = false;
         for layer in &style.layers {
@@ -57,8 +62,18 @@ impl PrefetchPlan {
             .flatten()
             .filter(|url| url.starts_with("https://"))
             .map(str::to_owned);
+        #[cfg(not(any(
+            target_arch = "wasm32",
+            all(feature = "native-io", feature = "thread-safe-futures")
+        )))]
+        let _ = pixel_ratio;
         Self {
             has_symbols,
+            #[cfg(any(
+                target_arch = "wasm32",
+                all(feature = "native-io", feature = "thread-safe-futures")
+            ))]
+            pixel_ratio,
             sources,
             stacks,
             glyph_template,
@@ -79,10 +94,11 @@ impl PrefetchPlan {
             return;
         }
         let tpl = self.glyph_template.as_deref();
+        let pixel_ratio = self.pixel_ratio;
         let sprite_fut = futures::future::join_all(
             self.sources
                 .iter()
-                .map(|(prefix, url)| fetch_sprite_sheet(client, prefix, url)),
+                .map(|(prefix, url)| fetch_sprite_sheet(client, prefix, url, pixel_ratio)),
         );
         let glyph_fut = futures::future::join_all(tpl.into_iter().flat_map(|t| {
             self.stacks
@@ -98,10 +114,16 @@ impl PrefetchPlan {
         if self.is_empty() {
             return;
         }
+        let scale = sprite_scale_suffix(self.pixel_ratio);
         let urls: Vec<String> = self
             .sources
             .iter()
-            .flat_map(|(_, url)| [sprite_url(url, "json"), sprite_url(url, "png")])
+            .flat_map(|(_, url)| {
+                [
+                    sprite_url_with_scale(url, scale, "json"),
+                    sprite_url_with_scale(url, scale, "png"),
+                ]
+            })
             .chain(self.glyph_template.as_deref().into_iter().flat_map(|tpl| {
                 self.stacks
                     .iter()
@@ -121,11 +143,12 @@ impl PrefetchPlan {
             return;
         }
         let tpl = self.glyph_template.as_deref();
+        let pixel_ratio = self.pixel_ratio;
         let sprite_fut = async {
             let _ = crate::util::async_join::join_all_concurrent(
                 self.sources
                     .iter()
-                    .map(|(prefix, url)| fetch_sprite_sheet(client, prefix, url)),
+                    .map(|(prefix, url)| fetch_sprite_sheet(client, prefix, url, pixel_ratio)),
             )
             .await;
             Ok::<(), ()>(())
@@ -152,8 +175,9 @@ impl PrefetchPlan {
 pub fn spawn_worker_symbol_prefetch<HC: HttpClient + 'static>(
     client: SourceClient<HC>,
     style: &Style,
+    pixel_ratio: f32,
 ) {
-    let plan = PrefetchPlan::from_style(style);
+    let plan = PrefetchPlan::from_style(style, pixel_ratio);
     if plan.is_empty() {
         return;
     }
@@ -168,8 +192,12 @@ pub fn spawn_worker_symbol_prefetch<HC: HttpClient + 'static>(
 /// Fires `HTTPS` sprite and `0-255` glyph prefetch in the background without blocking map
 /// initialization on remote asset latency.
 #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-pub(crate) fn spawn_style_symbol_prefetch<HC: HttpClient>(client: SourceClient<HC>, style: &Style) {
-    let plan = PrefetchPlan::from_style(style);
+pub(crate) fn spawn_style_symbol_prefetch<HC: HttpClient>(
+    client: SourceClient<HC>,
+    style: &Style,
+    pixel_ratio: f32,
+) {
+    let plan = PrefetchPlan::from_style(style, pixel_ratio);
     if plan.is_empty() {
         return;
     }

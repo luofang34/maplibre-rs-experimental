@@ -153,7 +153,7 @@ pub(crate) async fn fetch_symbol_asset_inputs<HC: HttpClient>(
             sources
                 .into_iter()
                 .map(|(prefix, url)| async move {
-                    let sheet = fetch_sprite_sheet(client, &prefix, &url)
+                    let sheet = fetch_sprite_sheet(client, &prefix, &url, config.pixel_ratio)
                         .await?
                         .map(|(_, s)| s);
                     Ok(sheet.map(|s| (prefix, s)))
@@ -357,17 +357,62 @@ pub(super) async fn fetch_sprite_sheet<'a, HC: HttpClient>(
     client: &SourceClient<HC>,
     prefix: &'a str,
     url: &str,
+    pixel_ratio: f32,
 ) -> Result<Option<(&'a str, std::sync::Arc<SpriteSheet>)>, SymbolAssetError> {
-    let json_url = sprite_url(url, "json");
-    let png_url = sprite_url(url, "png");
-    match super::cache::load_sprites(client.assets(), client, &json_url, &png_url).await {
+    let json_1x = sprite_url(url, "json");
+    let png_1x = sprite_url(url, "png");
+    let scale = sprite_scale_suffix(pixel_ratio);
+    if !scale.is_empty() {
+        let json_hi = sprite_url_with_scale(url, scale, "json");
+        if json_hi != json_1x {
+            let png_hi = sprite_url_with_scale(url, scale, "png");
+            match super::cache::load_sprites(client.assets(), client, &json_hi, &png_hi).await {
+                Ok(sheet) => return Ok(Some((prefix, sheet))),
+                Err(AssetFailure::Retryable(reason)) => {
+                    return Err(SymbolAssetError {
+                        url: json_hi,
+                        reason,
+                    });
+                }
+                Err(AssetFailure::NotFound | AssetFailure::Terminal(_)) => {}
+            }
+        }
+    }
+    match super::cache::load_sprites(client.assets(), client, &json_1x, &png_1x).await {
         Ok(sheet) => Ok(Some((prefix, sheet))),
         Err(AssetFailure::Retryable(reason)) => Err(SymbolAssetError {
-            url: json_url,
+            url: json_1x,
             reason,
         }),
         Err(_) => Ok(None),
     }
+}
+
+pub(super) fn sprite_scale_suffix(pixel_ratio: f32) -> &'static str {
+    if pixel_ratio > 1.0 {
+        "@2x"
+    } else {
+        ""
+    }
+}
+
+pub(super) fn sprite_url_with_scale(url: &str, scale_suffix: &str, extension: &str) -> String {
+    let (path, query) = url
+        .split_once('?')
+        .map_or((url, None), |(path, query)| (path, Some(query)));
+    let suffix = if scale_suffix.is_empty() || path.ends_with(scale_suffix) {
+        ""
+    } else {
+        scale_suffix
+    };
+    format!(
+        "{path}{suffix}.{extension}{}",
+        query.map_or_else(String::new, |query| format!("?{query}"))
+    )
+}
+
+pub(super) fn sprite_url(url: &str, extension: &str) -> String {
+    sprite_url_with_scale(url, "", extension)
 }
 
 fn pack_sprites(
@@ -400,16 +445,6 @@ fn pack_sprites(
             },
         );
     }
-}
-
-pub(super) fn sprite_url(url: &str, extension: &str) -> String {
-    let (path, query) = url
-        .split_once('?')
-        .map_or((url, None), |(path, query)| (path, Some(query)));
-    format!(
-        "{path}.{extension}{}",
-        query.map_or_else(String::new, |query| format!("?{query}"))
-    )
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

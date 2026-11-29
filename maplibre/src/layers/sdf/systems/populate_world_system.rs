@@ -85,7 +85,11 @@ impl<E: Environment, T: SymbolTransferables> System for PopulateWorldSystem<E, T
                         &mut bucket,
                         &mut state_memo,
                     );
+                    let has_icons = bucket.atlas.as_ref().is_some_and(|atlas| atlas.has_icons());
                     replacements::accept_symbols(world, bucket);
+                    if has_icons {
+                        crate::sdf::provided::mark_sprite_icons(world, coords);
+                    }
                     if retessellate {
                         tile_retry::refresh_tiles(world, RequestKind::Vector, &[coords]);
                     }

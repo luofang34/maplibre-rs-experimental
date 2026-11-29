@@ -8,11 +8,14 @@ use crate::io::{
 };
 
 /// Configuration passed across worker boundaries to construct source services.
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct OffscreenKernelConfig {
     /// Filesystem cache directory for hosts that support persistent HTTP caching.
     /// `None` disables that cache; browser-only kernels may ignore the setting.
     pub cache_directory: Option<String>,
+    /// Display pixel ratio used to prefetch resolution-matched (`@2x`) symbol sprites.
+    #[serde(default = "default_pixel_ratio")]
+    pub pixel_ratio: f32,
     /// Decoded glyphs and sprites shared by every call made from clones of this configuration.
     /// It is not serialized: a worker that receives the configuration over a channel starts
     /// with its own empty cache.
@@ -29,12 +32,29 @@ pub struct OffscreenKernelConfig {
     pub loader: Option<SharedLoader>,
 }
 
+fn default_pixel_ratio() -> f32 {
+    1.0
+}
+
+impl Default for OffscreenKernelConfig {
+    fn default() -> Self {
+        Self {
+            cache_directory: None,
+            pixel_ratio: default_pixel_ratio(),
+            asset_cache: AssetCache::default(),
+            image_providers: ImageProviders::default(),
+            loader: None,
+        }
+    }
+}
+
 impl OffscreenKernelConfig {
     /// Decodes serialized worker config bytes without instantiating `serde::Deserialize` glue.
     pub fn from_json_slice(bytes: &[u8]) -> Result<Self, serde_json::Error> {
         let map = parse_json_object(bytes, "config")?;
         Ok(Self {
             cache_directory: parse_cache_directory(&map)?,
+            pixel_ratio: crate::util::json::extract::json_f64_or(&map, "pixel_ratio", 1.0)? as f32,
             ..Self::default()
         })
     }

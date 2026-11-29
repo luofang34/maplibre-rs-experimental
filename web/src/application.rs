@@ -185,6 +185,7 @@ pub fn create_kernel(
 ) -> Result<Kernel<CurrentEnvironment>, JSError> {
     let offscreen_kernel_config = OffscreenKernelConfig {
         cache_directory: None,
+        pixel_ratio: web_sys::window().map_or(1.0, |w| w.device_pixel_ratio()) as f32,
         image_providers: crate::platform::image_providers().clone(),
         ..Default::default()
     };

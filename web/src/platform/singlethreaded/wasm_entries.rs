@@ -139,8 +139,10 @@ impl TileWorkerCalls {
             maplibre::style::Style::from_json_str(&style).map_err(WebError::StyleDecoding)?;
         #[cfg(all(target_arch = "wasm32", not(test)))]
         if prefetch.unwrap_or(true) && CONFIG.with(|slot| slot.borrow().is_some()) {
-            let client = UsedOffscreenKernelEnvironment::create(kernel_config()).source_client();
-            maplibre::sdf::assets::spawn_worker_symbol_prefetch(client, &style);
+            let config = kernel_config();
+            let pixel_ratio = config.pixel_ratio;
+            let client = UsedOffscreenKernelEnvironment::create(config).source_client();
+            maplibre::sdf::assets::spawn_worker_symbol_prefetch(client, &style, pixel_ratio);
         }
         #[cfg(not(all(target_arch = "wasm32", not(test))))]
         let _ = prefetch;

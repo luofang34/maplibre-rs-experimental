@@ -35,7 +35,7 @@ pub fn spawn_wasm_style_prefetch<K: crate::io::apc::OffscreenKernel>(
     style: &crate::style::Style,
     config: crate::io::apc::OffscreenKernelConfig,
 ) {
-    let plan = PrefetchPlan::from_style(style);
+    let plan = PrefetchPlan::from_style(style, config.pixel_ratio);
     if !plan.is_empty() {
         wasm_bindgen_futures::spawn_local(async move {
             let kernel = K::create(config);
@@ -137,6 +137,12 @@ impl SymbolAtlas {
         } else {
             self.icons.get(name)
         }
+    }
+
+    /// Returns whether this atlas holds any packed sprite or host-provided icons.
+    #[inline]
+    pub(crate) fn has_icons(&self) -> bool {
+        !self.icons.is_empty()
     }
 
     /// Resolves the glyph map for `font`, falling back to `fallback` or any populated font stack.
