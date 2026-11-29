@@ -73,7 +73,7 @@ pub(super) async fn prepare_io_and_prewarm<
     source_client: &SourceClient<H>,
     apc: &A,
 ) -> PrewarmedRequests {
-    #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+    #[cfg(not(target_arch = "wasm32"))]
     crate::sdf::assets::spawn_style_symbol_prefetch(
         source_client.clone(),
         style,
@@ -144,6 +144,45 @@ fn dispatch_vector_tile<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn cold_boot_overview_tile(
+    tiles: impl Iterator<Item = WorldTileCoords>,
+    level: u8,
+    max_zoom: Option<u8>,
+    min_zoom: Option<u8>,
+) -> Option<WorldTileCoords> {
+    let source_z = max_zoom.map_or(level, |m| level.min(m));
+    if source_z < 4 {
+        return None;
+    }
+    let overview_z = source_z - 4;
+    if min_zoom.is_some_and(|min| overview_z < min) {
+        return None;
+    }
+    let mut counts = rustc_hash::FxHashMap::<WorldTileCoords, usize>::default();
+    for raw in tiles {
+        let Some((wrapped, _)) = raw.wrapped() else {
+            continue;
+        };
+        let clamped = crate::io::tile_sources::clamp_to_max_zoom(wrapped, max_zoom);
+        let cz = u8::from(clamped.z);
+        if cz <= overview_z {
+            continue;
+        }
+        let shift = u32::from(cz - overview_z);
+        let ancestor = WorldTileCoords {
+            x: clamped.x >> shift,
+            y: clamped.y >> shift,
+            z: ZoomLevel::new(overview_z),
+        };
+        *counts.entry(ancestor).or_insert(0) += 1;
+    }
+    counts
+        .into_iter()
+        .min_by_key(|(coords, count)| (std::cmp::Reverse(*count), coords.x, coords.y))
+        .map(|(coords, _)| coords)
+}
+
 fn prewarm_vector_tiles<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
     ctx: &PrewarmContext<'_>,
     frame_style: &mut FrameStyle,
@@ -196,6 +235,12 @@ fn prewarm_vector_tiles<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
     ) else {
         return;
     };
+    #[cfg(target_arch = "wasm32")]
+    if style.terrain.is_none() {
+        if let Some(overview) = cold_boot_overview_tile(region.iter(), level, max_zoom, min_zoom) {
+            dispatch_vector_tile(&mut state, overview, 0);
+        }
+    }
     for raw in region.iter() {
         if min_zoom.is_some_and(|min| u8::from(raw.z) < min) {
             continue;

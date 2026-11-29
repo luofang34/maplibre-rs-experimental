@@ -170,6 +170,10 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
         (WASM_BOOT_UPLOADS_PER_FRAME, WASM_BOOT_GEOMETRY_UPLOAD_BYTES)
     );
     assert_eq!(
+        (WASM_BOOT_UPLOADS_PER_FRAME, WASM_BOOT_GEOMETRY_UPLOAD_BYTES),
+        (6, 5 << 20)
+    );
+    assert_eq!(
         geometry_limits_for_platform(false, true, false, true),
         (2, 1 << 20)
     );
@@ -208,7 +212,7 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
             true,
             WASM_VECTOR_UPLOAD_TIME_BUDGET_US
         ),
-        Some(Duration::from_micros(2_500))
+        Some(Duration::from_micros(4_000))
     );
     assert_eq!(
         FrameUploads::upload_time_budget_for_platform(
@@ -257,7 +261,7 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
     );
 
     let mut frame = FrameUploads::default();
-    // Cold boot: capped at 4 tiles / 3 MiB on wasm, still admitting an oversized first tile.
+    // Cold boot: capped at 6 tiles / 5 MiB on wasm, still admitting an oversized first tile.
     assert!(frame.can_take_geometry_for_platform(WASM_BOOT_GEOMETRY_UPLOAD_BYTES + 1, false, true));
     for _ in 0..(WASM_BOOT_UPLOADS_PER_FRAME - 1) {
         frame.count_geometry_tile();

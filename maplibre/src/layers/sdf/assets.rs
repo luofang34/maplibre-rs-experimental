@@ -11,7 +11,7 @@ mod packing;
 mod sprite;
 pub mod wire;
 pub(crate) use builder::AtlasBuilder;
-#[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use load::spawn_style_symbol_prefetch;
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
 pub(crate) use load::PrefetchPlan;

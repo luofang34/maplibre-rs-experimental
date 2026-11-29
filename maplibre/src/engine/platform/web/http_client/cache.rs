@@ -187,6 +187,12 @@ pub(super) fn memory_cache_key(
     key
 }
 
+/// Seeds a preloaded GET response body into the process-wide in-memory cache so subsequent
+/// worker fetches for `url` hit memory immediately without issuing a network request.
+pub fn seed_memory_cache(url: &str, bytes: &[u8]) {
+    SHARED_MEMORY_CACHE.insert(&memory_cache_key(url, None, &[]), bytes);
+}
+
 /// Whether a fetched response is eligible for persistent storage in the browser Cache Storage API.
 pub(super) fn should_store_in_browser_cache(
     status: u16,
@@ -313,4 +319,22 @@ pub(crate) fn put_decoded_rgba_memory(url: &str, image: &Arc<image::RgbaImage>) 
         url: Arc::from(url),
         image: Arc::clone(image),
     });
+}
+
+/// Seeds a pre-decoded RGBA sprite sheet into the worker-local decoded sprite cache.
+pub fn seed_decoded_rgba_memory(url: &str, width: u32, height: u32, rgba: Vec<u8>) -> bool {
+    if width == 0 || height == 0 {
+        return false;
+    }
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    if rgba.len() != expected {
+        return false;
+    }
+    let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+        return false;
+    };
+    put_decoded_rgba_memory(url, &Arc::new(image));
+    true
 }

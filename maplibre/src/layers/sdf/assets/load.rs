@@ -15,7 +15,7 @@ use crate::{
 mod local_fonts;
 mod prefetch;
 mod requests;
-#[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use prefetch::spawn_style_symbol_prefetch;
 pub use prefetch::spawn_worker_symbol_prefetch;
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]

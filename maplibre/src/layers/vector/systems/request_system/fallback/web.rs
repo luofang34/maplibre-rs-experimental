@@ -1,5 +1,8 @@
 use super::*;
 
+const MAX_COLD_BOOT_OVERVIEW_ANCESTORS: usize = 1;
+const COLD_BOOT_OVERVIEW_DELTA: u8 = 4;
+
 pub(super) struct WebFallbackPlan {
     pub extra_requests: Vec<WorldTileCoords>,
     pub handoff_parents: Vec<WorldTileCoords>,
@@ -41,6 +44,15 @@ pub(super) fn plan_web_fallbacks(
             &mut view_set,
             &mut extra_requests,
             &mut handoff_parents,
+        );
+    }
+    if !allow_new_coarse && extra_requests.is_empty() && source_z >= COLD_BOOT_OVERVIEW_DELTA {
+        collect_cold_boot_overview(
+            world,
+            view_tiles,
+            (source_z - COLD_BOOT_OVERVIEW_DELTA, max_zoom, min_zoom),
+            &mut view_set,
+            &mut extra_requests,
         );
     }
     if let Some(ahead) = ahead_view {
@@ -124,6 +136,61 @@ fn collect_coarse_ancestors(
     }
 }
 
+fn child_uploaded(coords: WorldTileCoords, world: &World, pool: Option<&VectorBufferPool>) -> bool {
+    match pool {
+        Some(pool) => tile_geometry_uploaded(coords, world, pool),
+        None => world
+            .tiles
+            .query::<&VectorLayerBucketComponent>(coords)
+            .is_some_and(|b| b.done && b.uploaded_stamp.is_some()),
+    }
+}
+
+fn collect_cold_boot_overview(
+    world: &World,
+    view_tiles: &[WorldTileCoords],
+    (overview_z, max_zoom, min_zoom): (u8, Option<u8>, Option<u8>),
+    view_set: &mut Option<FxHashSet<WorldTileCoords>>,
+    extra_requests: &mut Vec<WorldTileCoords>,
+) {
+    if min_zoom.is_some_and(|m| overview_z < m) {
+        return;
+    }
+    let pool = match world.resources.get::<Eventually<VectorBufferPool>>() {
+        Some(Eventually::Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    if pool.is_some_and(|p| !p.has_capacity()) {
+        return;
+    }
+    let mut uncovered_counts = rustc_hash::FxHashMap::<WorldTileCoords, usize>::default();
+    for &coords in view_tiles {
+        let Some((wrapped, _)) = coords.wrapped() else {
+            continue;
+        };
+        let source_child = clamp_to_max_zoom(wrapped, max_zoom);
+        let cz = u8::from(source_child.z);
+        if cz <= overview_z || child_uploaded(source_child, world, pool) {
+            continue;
+        }
+        let shift = u32::from(cz - overview_z);
+        let ancestor = WorldTileCoords {
+            x: source_child.x >> shift,
+            y: source_child.y >> shift,
+            z: ZoomLevel::new(overview_z),
+        };
+        *uncovered_counts.entry(ancestor).or_insert(0) += 1;
+    }
+    let mut best: Vec<(WorldTileCoords, usize)> = uncovered_counts.into_iter().collect();
+    best.sort_by_key(|(coords, count)| (std::cmp::Reverse(*count), coords.x, coords.y));
+    let seen_extra = ensure_seen(view_set, view_tiles);
+    for (ancestor, _) in best.into_iter().take(MAX_COLD_BOOT_OVERVIEW_ANCESTORS) {
+        if seen_extra.insert(ancestor) {
+            extra_requests.push(ancestor);
+        }
+    }
+}
+
 fn tile_geometry_uploaded(coords: WorldTileCoords, world: &World, pool: &VectorBufferPool) -> bool {
     let Some(buckets) = world.tiles.query::<&VectorLayerBucketComponent>(coords) else {
         return false;
@@ -152,9 +219,9 @@ fn all_children_uploaded(
     max_zoom: Option<u8>,
     ancestor: WorldTileCoords,
 ) -> bool {
-    let Some(pool) = pool.filter(|p| p.has_capacity()) else {
+    if pool.is_some_and(|p| !p.has_capacity()) {
         return false;
-    };
+    }
     let az = u8::from(ancestor.z);
     let mut any_covered = false;
     for &child in view_tiles {
@@ -169,7 +236,7 @@ fn all_children_uploaded(
         let shift = u32::from(cz - az);
         if source_child.x >> shift == ancestor.x && source_child.y >> shift == ancestor.y {
             any_covered = true;
-            if !tile_geometry_uploaded(source_child, world, pool) {
+            if !child_uploaded(source_child, world, pool) {
                 return false;
             }
         }

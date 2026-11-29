@@ -1,6 +1,7 @@
 import * as maplibre from "../wasm/maplibre_tile_worker"
 import {initializeWorkerWasm} from "../wasm-worker-instance.mjs";
 import {decodeBatchAttempt, partitionBatchWords, registerBatchCalls} from "./st-call-batch.mjs";
+import {installPreloadFetchInterceptor} from "../style-preload.mjs";
 
 type BatchAttempts = ArrayLike<bigint> & Iterable<bigint>
 
@@ -25,6 +26,22 @@ type MessageData = { type: 'wasm_init', module: WebAssembly.Module, port?: Messa
     | { type: 'cancel', attempt: bigint }
     | { type: 'cancel_batch', attempts: BatchAttempts }
     | { type: 'image_provider_modules', urls: string[] }
+    | { type: 'preload_begin', urls: string[] }
+    | { type: 'preload_asset', url: string, buffer: ArrayBuffer | null }
+    | { type: 'preload_sprite_rgba', url: string, width: number, height: number, rgba: ArrayBuffer, rawBuffer?: ArrayBuffer | null }
+
+const preloadInterceptor = installPreloadFetchInterceptor(self);
+let preloadedBootStyle = false;
+let wasmReady = false;
+const pendingWasmSeeds: Array<() => void> = [];
+
+const runOrQueueWasmSeed = (fn: () => void) => {
+    if (wasmReady) {
+        fn();
+    } else {
+        pendingWasmSeeds.push(fn);
+    }
+};
 
 let initialised: Promise<maplibre.InitOutput> = null
 
@@ -111,6 +128,32 @@ const handleMessage = async (message: MessageEvent<MessageData>) => {
         }
     }
 
+    if (message.data.type === 'preload_begin') {
+        preloadedBootStyle = true;
+        preloadInterceptor.begin(message.data.urls);
+        return
+    }
+    if (message.data.type === 'preload_asset') {
+        const {url, buffer} = message.data;
+        preloadInterceptor.deliver(url, buffer);
+        if (buffer) {
+            const bytes = new Uint8Array(buffer);
+            runOrQueueWasmSeed(() => {
+                (maplibre as any).seed_preloaded_asset?.(url, bytes);
+            });
+        }
+        return
+    }
+    if (message.data.type === 'preload_sprite_rgba') {
+        const {url, width, height, rgba, rawBuffer} = message.data;
+        preloadInterceptor.deliver(url, rawBuffer ?? null);
+        const rgbaBytes = new Uint8Array(rgba);
+        runOrQueueWasmSeed(() => {
+            (maplibre as any).seed_preloaded_sprite_rgba?.(url, width, height, rgbaBytes);
+        });
+        return
+    }
+
     if (message.data.type === 'image_provider_modules') {
         providersRegistered = registerProviders(message.data.urls).catch(err => {
             globalThis.reportError?.(err);
@@ -131,6 +174,10 @@ const handleMessage = async (message: MessageEvent<MessageData>) => {
         initialised = initializeWorkerWasm(module, undefined).then(out => {
             if (port) {
                 (maplibre as any).bind_worker_reply_port?.(port);
+            }
+            wasmReady = true;
+            for (const seed of pendingWasmSeeds.splice(0)) {
+                seed();
             }
             return out;
         }).catch(err => {
@@ -196,7 +243,10 @@ const handleMessage = async (message: MessageEvent<MessageData>) => {
         // Ordered behind `providersRegistered` like `call`, so queued startup calls see their
         // style revision before later style updates can evict it.
         await providersRegistered;
-        workerCalls().set_style(message.data.revision, message.data.style, message.data.prefetch ?? true)
+        const shouldPrefetch =
+            (message.data.prefetch ?? true)
+            && !(preloadedBootStyle && message.data.revision === 1n);
+        workerCalls().set_style(message.data.revision, message.data.style, shouldPrefetch)
     } else if (type === 'cancel') {
         calls?.cancel(message.data.attempt)
     } else if (type === 'cancel_batch') {

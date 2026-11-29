@@ -6,6 +6,7 @@ import {
     computeMtTargetWorkerCount,
     createDormantPortSlotController,
 } from "./mt-pool-slots.mjs";
+import {preloadStyleAssets} from "./style-preload.mjs";
 
 type Waiter = { resolve: (v: any) => void, reject: (e: any) => void };
 
@@ -326,6 +327,106 @@ export const startOffscreenController = async ({
               )
             : Promise.resolve(resolvedStyleValue);
         stylePromise.catch(() => {});
+
+        const broadcastArrayBuffer = (
+            workers: Worker[],
+            type: string,
+            url: string,
+            buffer: ArrayBuffer | null,
+        ) => {
+            if (closed || workers.length === 0) return;
+            if (!buffer) {
+                for (const worker of workers) {
+                    worker.postMessage({type, url, buffer: null});
+                }
+                return;
+            }
+            const last = workers.length - 1;
+            for (let i = 0; i < workers.length; i++) {
+                const copy = i === last ? buffer : buffer.slice(0);
+                workers[i].postMessage({type, url, buffer: copy}, [copy]);
+            }
+        };
+
+        const broadcastSpriteRgba = (
+            workers: Worker[],
+            url: string,
+            payload: {width: number, height: number, rgba: Uint8Array, rawBuffer: ArrayBuffer},
+        ) => {
+            if (closed || workers.length === 0) return;
+            const rgbaBuf =
+                payload.rgba.byteOffset === 0
+                && payload.rgba.byteLength === payload.rgba.buffer.byteLength
+                    ? (payload.rgba.buffer as ArrayBuffer)
+                    : (payload.rgba.slice().buffer as ArrayBuffer);
+            const rawBuf = payload.rawBuffer;
+            const last = workers.length - 1;
+            for (let i = 0; i < workers.length; i++) {
+                const rgbaCopy = i === last ? rgbaBuf : rgbaBuf.slice(0);
+                const rawCopy = i === last ? rawBuf : rawBuf.slice(0);
+                workers[i].postMessage(
+                    {
+                        type: "preload_sprite_rgba",
+                        url,
+                        width: payload.width,
+                        height: payload.height,
+                        rgba: rgbaCopy,
+                        rawBuffer: rawCopy,
+                    },
+                    [rgbaCopy, rawCopy],
+                );
+            }
+        };
+
+        stylePromise.then(resolvedStyle => {
+            if (closed || !resolvedStyle) return;
+            const symbolTargets = MULTITHREADED ? [renderWorker] : tileWorkers;
+            preloadStyleAssets(resolvedStyle, {
+                pixelRatio: initial.scaleFactor,
+                signal: styleAbort?.signal,
+                onBegin: plan => {
+                    if (closed) return;
+                    const renderUrls = MULTITHREADED
+                        ? [
+                              ...plan.tileJsonUrls,
+                              ...plan.spriteJsonUrls,
+                              ...plan.spritePngUrls,
+                              ...plan.glyphUrls,
+                          ]
+                        : plan.tileJsonUrls;
+                    if (renderUrls.length > 0) {
+                        renderWorker.postMessage({type: "preload_begin", urls: renderUrls});
+                    }
+                    if (!MULTITHREADED) {
+                        const workerUrls = [
+                            ...plan.spriteJsonUrls,
+                            ...plan.spritePngUrls,
+                            ...plan.glyphUrls,
+                        ];
+                        if (workerUrls.length > 0) {
+                            for (const worker of tileWorkers) {
+                                worker.postMessage({type: "preload_begin", urls: workerUrls});
+                            }
+                        }
+                    }
+                },
+                onTileJson: (url, buffer) => {
+                    broadcastArrayBuffer([renderWorker], "preload_asset", url, buffer);
+                },
+                onSpriteJson: (url, buffer) => {
+                    broadcastArrayBuffer(symbolTargets, "preload_asset", url, buffer);
+                },
+                onGlyph: (url, buffer) => {
+                    broadcastArrayBuffer(symbolTargets, "preload_asset", url, buffer);
+                },
+                onSpriteImage: (url, payload) => {
+                    broadcastSpriteRgba(symbolTargets, url, payload);
+                },
+                onSpritePngRaw: (url, buffer) => {
+                    broadcastArrayBuffer(symbolTargets, "preload_asset", url, buffer);
+                },
+            }).catch(() => {});
+        }).catch(() => {});
 
         const postStaggeredMtWasmInit = (module: WebAssembly.Module, memory: WebAssembly.Memory) => {
             for (const worker of tileWorkers) {

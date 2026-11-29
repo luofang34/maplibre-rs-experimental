@@ -6,8 +6,6 @@ use super::sprite_sources;
     all(feature = "native-io", feature = "thread-safe-futures")
 ))]
 use super::{fetch_sprite_sheet, glyph_range};
-#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-use super::{glyph_url, sprite_scale_suffix, sprite_url_with_scale};
 use crate::{
     io::source_client::{HttpClient, SourceClient},
     style::{layer::LayerPaint, Style},
@@ -108,34 +106,6 @@ impl PrefetchPlan {
         let _ = futures::future::join(sprite_fut, glyph_fut).await;
     }
 
-    /// Warms raw HTTP/CacheStorage entries once on the map worker without PNG/PBF CPU decoding.
-    #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-    async fn execute_warm_raw<HC: HttpClient>(self, client: &SourceClient<HC>) {
-        if self.is_empty() {
-            return;
-        }
-        let scale = sprite_scale_suffix(self.pixel_ratio);
-        let urls: Vec<String> = self
-            .sources
-            .iter()
-            .flat_map(|(_, url)| {
-                [
-                    sprite_url_with_scale(url, scale, "json"),
-                    sprite_url_with_scale(url, scale, "png"),
-                ]
-            })
-            .chain(self.glyph_template.as_deref().into_iter().flat_map(|tpl| {
-                self.stacks
-                    .iter()
-                    .map(move |stack| glyph_url(tpl, stack, 0))
-            }))
-            .collect();
-        let _ = crate::util::async_join::join_all_concurrent(
-            urls.iter().map(|url| client.fetch_url(url)),
-        )
-        .await;
-    }
-
     /// Pre-fetches and decodes sprites and `0-255` glyph ranges into `client`'s `AssetCache`.
     #[cfg(target_arch = "wasm32")]
     pub(crate) async fn execute_decoded_wasm<HC: HttpClient>(self, client: &SourceClient<HC>) {
@@ -191,7 +161,7 @@ pub fn spawn_worker_symbol_prefetch<HC: HttpClient + 'static>(
 
 /// Fires `HTTPS` sprite and `0-255` glyph prefetch in the background without blocking map
 /// initialization on remote asset latency.
-#[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn spawn_style_symbol_prefetch<HC: HttpClient>(
     client: SourceClient<HC>,
     style: &Style,
@@ -201,23 +171,12 @@ pub(crate) fn spawn_style_symbol_prefetch<HC: HttpClient>(
     if plan.is_empty() {
         return;
     }
-    #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(async move {
-        plan.execute_warm_raw(&client).await;
-    });
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "native-io",
-        feature = "thread-safe-futures"
-    ))]
+    #[cfg(all(feature = "native-io", feature = "thread-safe-futures"))]
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         handle.spawn(async move {
             plan.execute_decoded(&client).await;
         });
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(all(feature = "native-io", feature = "thread-safe-futures"))
-    ))]
+    #[cfg(not(all(feature = "native-io", feature = "thread-safe-futures")))]
     let _ = (client, plan);
 }

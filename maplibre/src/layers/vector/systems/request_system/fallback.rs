@@ -194,7 +194,7 @@ mod tests {
     };
 
     #[test]
-    fn stationary_web_cold_boot_requests_zero_extra_tiles_and_pan_requests_coarse_cover() {
+    fn stationary_web_cold_boot_requests_single_z4_overview_and_drops_once_uploaded() {
         let style: Style = serde_json::from_str(
             r#"{
                 "version": 8,
@@ -213,25 +213,70 @@ mod tests {
             cgmath::Deg(0.0),
             cgmath::Deg(45.0),
         );
-        let tile = WorldTileCoords {
+        // Three z14 tiles spanning two z10 ancestors: two in 10/525/336 and one in 10/526/336.
+        let tile_a = WorldTileCoords {
             x: 8411,
             y: 5386,
             z: ZoomLevel::new(14),
         };
+        let tile_b = WorldTileCoords {
+            x: 8412,
+            y: 5386,
+            z: ZoomLevel::new(14),
+        };
+        let tile_c = WorldTileCoords {
+            x: 8416,
+            y: 5386,
+            z: ZoomLevel::new(14),
+        };
+        let view_tiles = [tile_a, tile_b, tile_c];
         assert!(!crate::render::frame_signals::camera_moved(
             &world,
             &view_state
         ));
-        let stationary = plan_non_terrain_fallbacks_for_platform(
+        let overview = WorldTileCoords {
+            x: 525,
+            y: 336,
+            z: ZoomLevel::new(10),
+        };
+        let cold_boot = plan_non_terrain_fallbacks_for_platform(
             &style,
             &view_state,
             &mut world,
             (false, false, true),
-            &[tile],
+            &view_tiles,
             (14, false),
             true,
         );
-        assert!(stationary.is_empty());
+        assert_eq!(
+            cold_boot,
+            vec![overview],
+            "cold boot requests exactly one z-4 overview tile covering the most uncovered view tiles"
+        );
+
+        // Once all visible view tiles have uploaded on GPU, drop the z-4 overview tile even if spawned.
+        world.tiles.spawn_mut(overview).expect("valid overview");
+        for coords in view_tiles {
+            let mut tile = world.tiles.spawn_mut(coords).expect("valid child");
+            tile.insert(VectorLayerBucketComponent {
+                done: true,
+                uploaded_stamp: Some((1, 0)),
+                ..Default::default()
+            });
+        }
+        let settled = plan_non_terrain_fallbacks_for_platform(
+            &style,
+            &view_state,
+            &mut world,
+            (false, false, true),
+            &view_tiles,
+            (14, false),
+            true,
+        );
+        assert!(
+            settled.is_empty(),
+            "settled view with uploaded tiles drops cold-boot overview tile"
+        );
 
         let ahead = ViewState::new(
             size,
@@ -244,20 +289,62 @@ mod tests {
             view_state: Some(ahead),
             placement: None,
         });
+        let unuploaded_panned_tile = WorldTileCoords {
+            x: 8411,
+            y: 5387,
+            z: ZoomLevel::new(14),
+        };
         let moving = plan_non_terrain_fallbacks_for_platform(
             &style,
             &view_state,
             &mut world,
             (false, false, true),
-            &[tile],
+            &[unuploaded_panned_tile],
             (14, false),
             true,
         );
         assert!(moving.contains(&WorldTileCoords {
             x: 8411 >> 3,
-            y: 5386 >> 3,
+            y: 5387 >> 3,
             z: ZoomLevel::new(11),
         }));
+    }
+
+    #[test]
+    fn stationary_web_cold_boot_skips_overview_below_source_z4() {
+        let style: Style = serde_json::from_str(
+            r#"{
+                "version": 8,
+                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"], "maxzoom": 14 } },
+                "layers": []
+            }"#,
+        )
+        .expect("valid style");
+        let mut world = World::default();
+        let size = PhysicalSize::new(800, 600).expect("valid");
+        let zoom = Zoom::new(3.0);
+        let view_state = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(52.3702, 4.8952), zoom),
+            zoom,
+            cgmath::Deg(0.0),
+            cgmath::Deg(0.0),
+        );
+        let tile = WorldTileCoords {
+            x: 4,
+            y: 2,
+            z: ZoomLevel::new(3),
+        };
+        let cold_boot = plan_non_terrain_fallbacks_for_platform(
+            &style,
+            &view_state,
+            &mut world,
+            (false, false, true),
+            &[tile],
+            (3, false),
+            true,
+        );
+        assert!(cold_boot.is_empty());
     }
 
     #[test]
