@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["parse_cache_directory","parse_json_object"],"struct":["OffscreenKernelConfig"],"trait":["OffscreenKernel"]};
+window.SIDEBAR_ITEMS = {"fn":["default_pixel_ratio","parse_cache_directory","parse_json_object"],"struct":["OffscreenKernelConfig"],"trait":["OffscreenKernel"]};

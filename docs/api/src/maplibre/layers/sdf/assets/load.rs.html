@@ -153,7 +153,7 @@
 <a href=#153 id=153 data-nosnippet>153</a>            sources
 <a href=#154 id=154 data-nosnippet>154</a>                .into_iter()
 <a href=#155 id=155 data-nosnippet>155</a>                .map(|(prefix, url)| <span class="kw">async move </span>{
-<a href=#156 id=156 data-nosnippet>156</a>                    <span class="kw">let </span>sheet = fetch_sprite_sheet(client, <span class="kw-2">&amp;</span>prefix, <span class="kw-2">&amp;</span>url)
+<a href=#156 id=156 data-nosnippet>156</a>                    <span class="kw">let </span>sheet = fetch_sprite_sheet(client, <span class="kw-2">&amp;</span>prefix, <span class="kw-2">&amp;</span>url, config.pixel_ratio)
 <a href=#157 id=157 data-nosnippet>157</a>                        .<span class="kw">await</span><span class="question-mark">?
 <a href=#158 id=158 data-nosnippet>158</a>                        </span>.map(|(<span class="kw">_</span>, s)| s);
 <a href=#159 id=159 data-nosnippet>159</a>                    <span class="prelude-val">Ok</span>(sheet.map(|s| (prefix, s)))
@@ -357,61 +357,96 @@
 <a href=#357 id=357 data-nosnippet>357</a>    client: <span class="kw-2">&amp;</span>SourceClient&lt;HC&gt;,
 <a href=#358 id=358 data-nosnippet>358</a>    prefix: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
 <a href=#359 id=359 data-nosnippet>359</a>    url: <span class="kw-2">&amp;</span>str,
-<a href=#360 id=360 data-nosnippet>360</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str, std::sync::Arc&lt;SpriteSheet&gt;)&gt;, SymbolAssetError&gt; {
-<a href=#361 id=361 data-nosnippet>361</a>    <span class="kw">let </span>json_url = sprite_url(url, <span class="string">"json"</span>);
-<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>png_url = sprite_url(url, <span class="string">"png"</span>);
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">match </span><span class="kw">super</span>::cache::load_sprites(client.assets(), client, <span class="kw-2">&amp;</span>json_url, <span class="kw-2">&amp;</span>png_url).<span class="kw">await </span>{
-<a href=#364 id=364 data-nosnippet>364</a>        <span class="prelude-val">Ok</span>(sheet) =&gt; <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>((prefix, sheet))),
-<a href=#365 id=365 data-nosnippet>365</a>        <span class="prelude-val">Err</span>(AssetFailure::Retryable(reason)) =&gt; <span class="prelude-val">Err</span>(SymbolAssetError {
-<a href=#366 id=366 data-nosnippet>366</a>            url: json_url,
-<a href=#367 id=367 data-nosnippet>367</a>            reason,
-<a href=#368 id=368 data-nosnippet>368</a>        }),
-<a href=#369 id=369 data-nosnippet>369</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>),
-<a href=#370 id=370 data-nosnippet>370</a>    }
-<a href=#371 id=371 data-nosnippet>371</a>}
-<a href=#372 id=372 data-nosnippet>372</a>
-<a href=#373 id=373 data-nosnippet>373</a><span class="kw">fn </span>pack_sprites(
-<a href=#374 id=374 data-nosnippet>374</a>    builder: <span class="kw-2">&amp;mut </span>AtlasBuilder,
-<a href=#375 id=375 data-nosnippet>375</a>    prefix: <span class="kw-2">&amp;</span>str,
-<a href=#376 id=376 data-nosnippet>376</a>    wanted: <span class="kw-2">&amp;</span>HashSet&lt;String&gt;,
-<a href=#377 id=377 data-nosnippet>377</a>    sheet: <span class="kw-2">&amp;</span>SpriteSheet,
-<a href=#378 id=378 data-nosnippet>378</a>) {
-<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">let </span>image = <span class="kw-2">&amp;</span>sheet.image;
-<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">for </span>wanted_name <span class="kw">in </span>wanted {
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(local_name) = wanted_name.strip_prefix(prefix) <span class="kw">else </span>{
-<a href=#382 id=382 data-nosnippet>382</a>            <span class="kw">continue</span>;
-<a href=#383 id=383 data-nosnippet>383</a>        };
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = sheet.document.get(local_name) <span class="kw">else </span>{
-<a href=#385 id=385 data-nosnippet>385</a>            <span class="kw">continue</span>;
-<a href=#386 id=386 data-nosnippet>386</a>        };
-<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">let </span>(x, y, width, height) = (entry.x, entry.y, entry.width, entry.height);
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="comment">// Colour icons are stored premultiplied, so filtering them never darkens an edge with
-<a href=#389 id=389 data-nosnippet>389</a>        // the colour of the clear texels around it.
-<a href=#390 id=390 data-nosnippet>390</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(rect) = builder.pack_cropped_rgba(image, [x, y, width, height], !entry.sdf) <span class="kw">else </span>{
-<a href=#391 id=391 data-nosnippet>391</a>            <span class="kw">continue</span>;
-<a href=#392 id=392 data-nosnippet>392</a>        };
-<a href=#393 id=393 data-nosnippet>393</a>        builder.insert_icon(
-<a href=#394 id=394 data-nosnippet>394</a>            wanted_name.clone(),
-<a href=#395 id=395 data-nosnippet>395</a>            AtlasEntry {
-<a href=#396 id=396 data-nosnippet>396</a>                rect,
-<a href=#397 id=397 data-nosnippet>397</a>                metrics: [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>, entry.pixel_ratio],
-<a href=#398 id=398 data-nosnippet>398</a>                kind: <span class="kw">if </span>entry.sdf { <span class="number">2 </span>} <span class="kw">else </span>{ <span class="number">1 </span>},
-<a href=#399 id=399 data-nosnippet>399</a>                stretch: entry.stretch.clone(),
-<a href=#400 id=400 data-nosnippet>400</a>            },
-<a href=#401 id=401 data-nosnippet>401</a>        );
-<a href=#402 id=402 data-nosnippet>402</a>    }
-<a href=#403 id=403 data-nosnippet>403</a>}
-<a href=#404 id=404 data-nosnippet>404</a>
-<a href=#405 id=405 data-nosnippet>405</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>sprite_url(url: <span class="kw-2">&amp;</span>str, extension: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">let </span>(path, query) = url
-<a href=#407 id=407 data-nosnippet>407</a>        .split_once(<span class="string">'?'</span>)
-<a href=#408 id=408 data-nosnippet>408</a>        .map_or((url, <span class="prelude-val">None</span>), |(path, query)| (path, <span class="prelude-val">Some</span>(query)));
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="macro">format!</span>(
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="string">"{path}.{extension}{}"</span>,
-<a href=#411 id=411 data-nosnippet>411</a>        query.map_or_else(String::new, |query| <span class="macro">format!</span>(<span class="string">"?{query}"</span>))
-<a href=#412 id=412 data-nosnippet>412</a>    )
-<a href=#413 id=413 data-nosnippet>413</a>}
-<a href=#414 id=414 data-nosnippet>414</a>
-<a href=#415 id=415 data-nosnippet>415</a><span class="attr">#[cfg(all(test, not(target_arch = <span class="string">"wasm32"</span>)))]
-<a href=#416 id=416 data-nosnippet>416</a></span><span class="kw">mod </span>tests;
+<a href=#360 id=360 data-nosnippet>360</a>    pixel_ratio: f32,
+<a href=#361 id=361 data-nosnippet>361</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str, std::sync::Arc&lt;SpriteSheet&gt;)&gt;, SymbolAssetError&gt; {
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>json_1x = sprite_url(url, <span class="string">"json"</span>);
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>png_1x = sprite_url(url, <span class="string">"png"</span>);
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">let </span>scale = sprite_scale_suffix(pixel_ratio);
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">if </span>!scale.is_empty() {
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">let </span>json_hi = sprite_url_with_scale(url, scale, <span class="string">"json"</span>);
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">if </span>json_hi != json_1x {
+<a href=#368 id=368 data-nosnippet>368</a>            <span class="kw">let </span>png_hi = sprite_url_with_scale(url, scale, <span class="string">"png"</span>);
+<a href=#369 id=369 data-nosnippet>369</a>            <span class="kw">match </span><span class="kw">super</span>::cache::load_sprites(client.assets(), client, <span class="kw-2">&amp;</span>json_hi, <span class="kw-2">&amp;</span>png_hi).<span class="kw">await </span>{
+<a href=#370 id=370 data-nosnippet>370</a>                <span class="prelude-val">Ok</span>(sheet) =&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>((prefix, sheet))),
+<a href=#371 id=371 data-nosnippet>371</a>                <span class="prelude-val">Err</span>(AssetFailure::Retryable(reason)) =&gt; {
+<a href=#372 id=372 data-nosnippet>372</a>                    <span class="kw">return </span><span class="prelude-val">Err</span>(SymbolAssetError {
+<a href=#373 id=373 data-nosnippet>373</a>                        url: json_hi,
+<a href=#374 id=374 data-nosnippet>374</a>                        reason,
+<a href=#375 id=375 data-nosnippet>375</a>                    });
+<a href=#376 id=376 data-nosnippet>376</a>                }
+<a href=#377 id=377 data-nosnippet>377</a>                <span class="prelude-val">Err</span>(AssetFailure::NotFound | AssetFailure::Terminal(<span class="kw">_</span>)) =&gt; {}
+<a href=#378 id=378 data-nosnippet>378</a>            }
+<a href=#379 id=379 data-nosnippet>379</a>        }
+<a href=#380 id=380 data-nosnippet>380</a>    }
+<a href=#381 id=381 data-nosnippet>381</a>    <span class="kw">match </span><span class="kw">super</span>::cache::load_sprites(client.assets(), client, <span class="kw-2">&amp;</span>json_1x, <span class="kw-2">&amp;</span>png_1x).<span class="kw">await </span>{
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="prelude-val">Ok</span>(sheet) =&gt; <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>((prefix, sheet))),
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="prelude-val">Err</span>(AssetFailure::Retryable(reason)) =&gt; <span class="prelude-val">Err</span>(SymbolAssetError {
+<a href=#384 id=384 data-nosnippet>384</a>            url: json_1x,
+<a href=#385 id=385 data-nosnippet>385</a>            reason,
+<a href=#386 id=386 data-nosnippet>386</a>        }),
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>),
+<a href=#388 id=388 data-nosnippet>388</a>    }
+<a href=#389 id=389 data-nosnippet>389</a>}
+<a href=#390 id=390 data-nosnippet>390</a>
+<a href=#391 id=391 data-nosnippet>391</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>sprite_scale_suffix(pixel_ratio: f32) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">if </span>pixel_ratio &gt; <span class="number">1.0 </span>{
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="string">"@2x"
+<a href=#394 id=394 data-nosnippet>394</a>    </span>} <span class="kw">else </span>{
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="string">""
+<a href=#396 id=396 data-nosnippet>396</a>    </span>}
+<a href=#397 id=397 data-nosnippet>397</a>}
+<a href=#398 id=398 data-nosnippet>398</a>
+<a href=#399 id=399 data-nosnippet>399</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>sprite_url_with_scale(url: <span class="kw-2">&amp;</span>str, scale_suffix: <span class="kw-2">&amp;</span>str, extension: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="kw">let </span>(path, query) = url
+<a href=#401 id=401 data-nosnippet>401</a>        .split_once(<span class="string">'?'</span>)
+<a href=#402 id=402 data-nosnippet>402</a>        .map_or((url, <span class="prelude-val">None</span>), |(path, query)| (path, <span class="prelude-val">Some</span>(query)));
+<a href=#403 id=403 data-nosnippet>403</a>    <span class="kw">let </span>suffix = <span class="kw">if </span>scale_suffix.is_empty() || path.ends_with(scale_suffix) {
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="string">""
+<a href=#405 id=405 data-nosnippet>405</a>    </span>} <span class="kw">else </span>{
+<a href=#406 id=406 data-nosnippet>406</a>        scale_suffix
+<a href=#407 id=407 data-nosnippet>407</a>    };
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="macro">format!</span>(
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="string">"{path}{suffix}.{extension}{}"</span>,
+<a href=#410 id=410 data-nosnippet>410</a>        query.map_or_else(String::new, |query| <span class="macro">format!</span>(<span class="string">"?{query}"</span>))
+<a href=#411 id=411 data-nosnippet>411</a>    )
+<a href=#412 id=412 data-nosnippet>412</a>}
+<a href=#413 id=413 data-nosnippet>413</a>
+<a href=#414 id=414 data-nosnippet>414</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>sprite_url(url: <span class="kw-2">&amp;</span>str, extension: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#415 id=415 data-nosnippet>415</a>    sprite_url_with_scale(url, <span class="string">""</span>, extension)
+<a href=#416 id=416 data-nosnippet>416</a>}
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a><span class="kw">fn </span>pack_sprites(
+<a href=#419 id=419 data-nosnippet>419</a>    builder: <span class="kw-2">&amp;mut </span>AtlasBuilder,
+<a href=#420 id=420 data-nosnippet>420</a>    prefix: <span class="kw-2">&amp;</span>str,
+<a href=#421 id=421 data-nosnippet>421</a>    wanted: <span class="kw-2">&amp;</span>HashSet&lt;String&gt;,
+<a href=#422 id=422 data-nosnippet>422</a>    sheet: <span class="kw-2">&amp;</span>SpriteSheet,
+<a href=#423 id=423 data-nosnippet>423</a>) {
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span>image = <span class="kw-2">&amp;</span>sheet.image;
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">for </span>wanted_name <span class="kw">in </span>wanted {
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(local_name) = wanted_name.strip_prefix(prefix) <span class="kw">else </span>{
+<a href=#427 id=427 data-nosnippet>427</a>            <span class="kw">continue</span>;
+<a href=#428 id=428 data-nosnippet>428</a>        };
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = sheet.document.get(local_name) <span class="kw">else </span>{
+<a href=#430 id=430 data-nosnippet>430</a>            <span class="kw">continue</span>;
+<a href=#431 id=431 data-nosnippet>431</a>        };
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="kw">let </span>(x, y, width, height) = (entry.x, entry.y, entry.width, entry.height);
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="comment">// Colour icons are stored premultiplied, so filtering them never darkens an edge with
+<a href=#434 id=434 data-nosnippet>434</a>        // the colour of the clear texels around it.
+<a href=#435 id=435 data-nosnippet>435</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(rect) = builder.pack_cropped_rgba(image, [x, y, width, height], !entry.sdf) <span class="kw">else </span>{
+<a href=#436 id=436 data-nosnippet>436</a>            <span class="kw">continue</span>;
+<a href=#437 id=437 data-nosnippet>437</a>        };
+<a href=#438 id=438 data-nosnippet>438</a>        builder.insert_icon(
+<a href=#439 id=439 data-nosnippet>439</a>            wanted_name.clone(),
+<a href=#440 id=440 data-nosnippet>440</a>            AtlasEntry {
+<a href=#441 id=441 data-nosnippet>441</a>                rect,
+<a href=#442 id=442 data-nosnippet>442</a>                metrics: [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>, entry.pixel_ratio],
+<a href=#443 id=443 data-nosnippet>443</a>                kind: <span class="kw">if </span>entry.sdf { <span class="number">2 </span>} <span class="kw">else </span>{ <span class="number">1 </span>},
+<a href=#444 id=444 data-nosnippet>444</a>                stretch: entry.stretch.clone(),
+<a href=#445 id=445 data-nosnippet>445</a>            },
+<a href=#446 id=446 data-nosnippet>446</a>        );
+<a href=#447 id=447 data-nosnippet>447</a>    }
+<a href=#448 id=448 data-nosnippet>448</a>}
+<a href=#449 id=449 data-nosnippet>449</a>
+<a href=#450 id=450 data-nosnippet>450</a><span class="attr">#[cfg(all(test, not(target_arch = <span class="string">"wasm32"</span>)))]
+<a href=#451 id=451 data-nosnippet>451</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
