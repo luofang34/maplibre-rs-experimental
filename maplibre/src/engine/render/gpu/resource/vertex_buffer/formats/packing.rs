@@ -105,6 +105,13 @@ pub(super) fn rebase_fade_words_to_zero(packed: &mut [u32; 4]) {
 }
 
 #[inline]
+pub(super) fn set_fade_start_ms_words(packed: &mut [u32; 4], start_time_ms: f32) {
+    let start_ticks = quantize_fade_ticks(start_time_ms);
+    packed[0] = (packed[0] & 0x1fff_ffff) | (((start_ticks >> 16) & 0x7) << 29);
+    packed[2] = (packed[2] & 0x0000_ffff) | ((start_ticks & 0xffff) << 16);
+}
+
+#[inline]
 pub(super) fn decode_fade_start_ms(packed: &[u32; 4]) -> f32 {
     let ticks = (packed[2] >> 16) | (((packed[0] >> 29) & 0x7) << 16);
     (ticks as f32) * 4.0

@@ -36,6 +36,7 @@ struct LayerFrame<'a> {
     paint: &'a crate::style::layer::SymbolPaint,
     uniforms: SymbolUniforms,
     zoom_limits: [f64; 2],
+    in_zoom_range: bool,
     glyphs_stay_upright: bool,
     has_data_driven_sizes: bool,
     has_terrain_or_height: bool,
@@ -175,6 +176,9 @@ impl LayerFrame<'_> {
         (ground, suppressed, relevance, was_visible): (f32, bool, f32, bool),
         anchor_clip: Option<cgmath::Vector4<f64>>,
     ) -> bool {
+        if !self.in_zoom_range {
+            return false;
+        }
         let limits = self.limits_for(was_visible);
         !suppressed
             && relevance > 0.0

@@ -12,14 +12,30 @@ use crate::{
     coords::WorldTileCoords,
     render::{
         eventually::{Eventually, Eventually::Initialized},
-        render_phase::{RenderPhase, TranslucentItem},
         Renderer,
     },
     schedule::system::SystemResult,
-    sdf::{depth::SymbolDepth, SymbolBufferPool},
+    sdf::depth::SymbolDepth,
     style::{Style, StyleLayerId},
     tcs::world::World,
 };
+
+pub(super) struct EpochStartParams<'a> {
+    pub(super) view: super::ViewSignature,
+    pub(super) view_valid: bool,
+    pub(super) obstacles: u64,
+    pub(super) content_sig: u64,
+    pub(super) vis_hash: u64,
+    pub(super) terrain_sig: u64,
+    pub(super) triggers: PlacementTriggers,
+    pub(super) zoom: f64,
+    pub(super) now: Duration,
+    pub(super) in_flight: usize,
+    pub(super) caller_immediate: bool,
+    pub(super) boot_final_settle: bool,
+    pub(super) config: super::PlacementConfig,
+    pub(super) sort_pending: &'a mut bool,
+}
 
 pub(super) struct ActiveStepEnv<'a> {
     pub(super) triggers: &'a PlacementTriggers,
@@ -33,6 +49,20 @@ pub(super) struct ActiveStepEnv<'a> {
     pub(super) earlier_stage_spent: Duration,
 }
 
+pub(super) fn resolve_fade_duration(style: &Style, config: super::PlacementConfig) -> Duration {
+    if config.fade_duration.is_zero() {
+        return Duration::ZERO;
+    }
+    if config == super::PlacementConfig::default() {
+        if let Some(spec) = style.transition {
+            if spec.duration.is_finite() && spec.duration >= 0.0 {
+                return Duration::from_secs_f64(spec.duration / 1000.0);
+            }
+        }
+    }
+    config.fade_duration
+}
+
 pub(super) fn sync_and_prune(
     world: &mut World,
     renderer: &Renderer,
@@ -41,7 +71,8 @@ pub(super) fn sync_and_prune(
     pitch: f64,
 ) {
     sync_symbol_depth_fade(world, renderer, history, pitch);
-    prune_inactive_symbol_draws(world, history, uploaded);
+    super::upload_flush::sync_active_symbol_layers(world, history, uploaded);
+    super::upload_flush::prune_inactive_symbol_draws(world, history, uploaded);
 }
 
 fn sync_symbol_depth_fade(
@@ -63,49 +94,6 @@ fn sync_symbol_depth_fade(
             skip_depth_occlusion,
         );
     }
-}
-
-fn prune_inactive_symbol_draws(
-    world: &mut World,
-    history: &temporal::PlacementHistory,
-    uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
-) {
-    let has_symbol_items = world
-        .resources
-        .get::<RenderPhase<TranslucentItem>>()
-        .is_some_and(|phase| {
-            phase
-                .into_iter()
-                .any(|item| item.style_layer != StyleLayerId::ATMOSPHERE && item.index != u32::MAX)
-        });
-    if !has_symbol_items {
-        return;
-    }
-    let now_ms = history.effective_shader_time_ms();
-    let fade_duration_ms = history.fade_duration_ms();
-    let Some((phase, Initialized(pool))) = world.resources.query_mut::<(
-        &mut RenderPhase<TranslucentItem>,
-        &Eventually<SymbolBufferPool>,
-    )>() else {
-        return;
-    };
-    phase.retain(|item| {
-        if item.style_layer == StyleLayerId::ATMOSPHERE || item.index == u32::MAX {
-            return true;
-        }
-        let Some(entry) =
-            pool.as_ref()
-                .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)
-        else {
-            return false;
-        };
-        uploaded
-            .get(&(item.tile.coords, item.style_layer))
-            .is_some_and(|cached| {
-                cached.allocation_id == entry.allocation_id()
-                    && cached.is_active_at(now_ms, fade_duration_ms)
-            })
-    });
 }
 
 impl super::CollisionSystem {
@@ -268,12 +256,120 @@ impl super::CollisionSystem {
         world: &World,
         style: &Style,
         zoom: f64,
-    ) -> (u64, u64) {
-        let content_sig = self
+    ) -> (u64, u64, u64) {
+        let (content_sig, vis_hash) = self
             .sig_cache
             .resolve_content_sig(world, style, zoom, &self.seen);
         let terrain_sig = signatures::terrain_signature(world);
-        (content_sig, terrain_sig)
+        (content_sig, vis_hash, terrain_sig)
+    }
+
+    fn prepare_epoch_layers<'a>(
+        &mut self,
+        ctx: &'a MapContext,
+        params: &mut EpochStartParams<'_>,
+        use_slicing: bool,
+        bearing: f64,
+    ) -> (Vec<signatures::EpochLayer<'a>>, bool) {
+        let effective_fade = if self.initial_boot_loading {
+            Duration::ZERO
+        } else {
+            resolve_fade_duration(&ctx.style, params.config)
+        };
+        self.history.begin_with_duration(params.now, effective_fade);
+        let allow_fade_out = !effective_fade.is_zero() && !self.initial_boot_loading;
+        let mut layers = signatures::epoch_layers(
+            &ctx.world,
+            &ctx.style,
+            params.zoom,
+            &self.seen,
+            &self.history,
+            &self.uploaded,
+            allow_fade_out,
+        );
+        if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
+            let vis = signatures::visible_layers(&ctx.world, &ctx.style, params.zoom, &self.seen);
+            self.draw_sort.follow_bearing(
+                &ctx.world,
+                &ctx.renderer.queue,
+                (bearing, params.zoom),
+                &vis,
+                None,
+            );
+            *params.sort_pending = false;
+        }
+        layers.sort_by_key(|(index, layer, _, _)| {
+            (
+                std::cmp::Reverse(*index),
+                std::cmp::Reverse(u8::from(layer.coords.z)),
+                layer.coords.x,
+                layer.coords.y,
+            )
+        });
+        let has_symbols = layers.iter().any(|(_, _, _, in_range)| *in_range);
+        (layers, has_symbols)
+    }
+
+    pub(super) fn start_new_epoch(
+        &mut self,
+        ctx: &mut MapContext,
+        mut params: EpochStartParams<'_>,
+    ) -> SystemResult {
+        self.obstacles = params.obstacles;
+        if params.view_valid {
+            self.placed_view = Some(params.view);
+        }
+        self.last_content_signature = Some(params.content_sig);
+        self.last_vis_hash = Some(params.vis_hash);
+        self.last_terrain_signature = Some(params.terrain_sig);
+        self.last_external_view = Some(params.triggers.external_view);
+
+        let use_slicing = !params.caller_immediate
+            && !params.boot_final_settle
+            && self.controller.last_dt_non_zero()
+            && !params.triggers.obstructed
+            && (self.initial_boot_loading
+                || self.controller.has_ever_placed()
+                || self.controller.is_initialized());
+        let bearing = ctx.view_state.camera().get_bearing().0;
+        let grid = std::mem::take(&mut self.grid_cache);
+        let clock_ms = self.history.clock_ms();
+        let (epoch, has_symbols) = {
+            let (layers, has_symbols) =
+                self.prepare_epoch_layers(ctx, &mut params, use_slicing, bearing);
+            let projection =
+                crate::render::projection::projection_data_for_view(&ctx.style, &ctx.view_state)
+                    .map_err(|error| {
+                        tracing::error!(%error, "symbol projection failed");
+                        crate::schedule::system::SystemError::Setup
+                    })?;
+            let epoch = sliced::ActiveEpoch::begin(
+                &ctx.world,
+                &ctx.style,
+                &ctx.view_state,
+                projection,
+                layers,
+                grid,
+                clock_ms,
+            );
+            (epoch, has_symbols)
+        };
+        self.uploaded.retain(|(coords, _), cached| {
+            let keep = self.seen.contains(coords);
+            if !keep {
+                self.scratch.recycle(std::mem::take(&mut cached.quads));
+            }
+            keep
+        });
+        self.grid_cache = self.finish_new_epoch(
+            ctx,
+            epoch,
+            (params.zoom, bearing, params.in_flight, *params.sort_pending),
+            has_symbols,
+            use_slicing,
+            params.triggers.moving_this_frame,
+        );
+        Ok(())
     }
 
     pub(super) fn finish_new_epoch(

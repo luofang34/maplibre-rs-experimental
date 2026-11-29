@@ -14,8 +14,8 @@ use super::placement::canonical_tile;
 use crate::{
     context::MapContext,
     coords::WorldTileCoords,
-    render::{eventually::Eventually, projection::projection_data_for_view},
-    schedule::system::{System, SystemError, SystemResult},
+    render::eventually::Eventually,
+    schedule::system::{System, SystemResult},
     sdf::SymbolBufferPool,
 };
 
@@ -47,6 +47,7 @@ pub struct CollisionSystem {
     /// View seen on the immediately preceding frame, used to detect single-step XR movement.
     last_frame_view: Option<ViewSignature>,
     last_content_signature: Option<u64>,
+    last_vis_hash: Option<u64>,
     last_terrain_signature: Option<u64>,
     last_external_view: Option<bool>,
     history: temporal::PlacementHistory,
@@ -89,6 +90,7 @@ impl CollisionSystem {
         ctx: &MapContext,
         content_sig: u64,
         terrain_sig: u64,
+        zoom_band_changed: bool,
     ) -> (PlacementTriggers, ViewSignature, bool, u64) {
         let external_view = ctx.view_state.has_external_view();
         let view = (
@@ -123,6 +125,7 @@ impl CollisionSystem {
             environment_changed: self.last_terrain_signature != Some(terrain_sig)
                 || self.last_external_view != Some(external_view),
             obstructed: obstacles != self.obstacles,
+            zoom_band_changed,
         };
         (triggers, view, view_valid, obstacles)
     }
@@ -243,11 +246,13 @@ impl CollisionSystem {
             .resources
             .get::<crate::render::frame_input::FrameInput>()
             .map_or(std::time::Duration::ZERO, |input| input.timestamp);
-        let in_flight = self.prepare_boot_and_clock(ctx, now, caller_immediate);
+        let in_flight = self.prepare_boot_and_clock(ctx, now, config, caller_immediate);
         let zoom = ctx.view_state.style_zoom().value();
-        let (content_sig, terrain_sig) = self.resolve_signatures(&ctx.world, &ctx.style, zoom);
+        let (content_sig, vis_hash, terrain_sig) =
+            self.resolve_signatures(&ctx.world, &ctx.style, zoom);
+        let zoom_band_changed = self.last_vis_hash.is_some_and(|prev| prev != vis_hash);
         let (triggers, view, view_valid, obstacles) =
-            self.build_triggers(ctx, content_sig, terrain_sig);
+            self.build_triggers(ctx, content_sig, terrain_sig, zoom_band_changed);
 
         let earlier_stage_spent = ctx
             .world
@@ -282,7 +287,7 @@ impl CollisionSystem {
                 && !caller_immediate
                 && !self.initial_boot_loading
                 && earlier_stage_spent > std::time::Duration::from_micros(2_200)
-                && self.controller.defer_for_frame_budget(triggers))
+                && self.controller.defer_for_frame_budget(zoom, triggers))
         {
             self.run_skipped_or_deferred(ctx, now, in_flight, sort_pending);
             return Ok(());
@@ -290,11 +295,12 @@ impl CollisionSystem {
 
         self.start_new_epoch(
             ctx,
-            EpochStartParams {
+            active::EpochStartParams {
                 view,
                 view_valid,
                 obstacles,
                 content_sig,
+                vis_hash,
                 terrain_sig,
                 triggers,
                 zoom,
@@ -302,7 +308,7 @@ impl CollisionSystem {
                 in_flight,
                 caller_immediate,
                 boot_final_settle,
-                fade_duration: config.fade_duration,
+                config,
                 sort_pending: &mut sort_pending,
             },
         )
@@ -312,6 +318,7 @@ impl CollisionSystem {
         &mut self,
         ctx: &mut MapContext,
         now: std::time::Duration,
+        config: PlacementConfig,
         caller_immediate: bool,
     ) -> usize {
         let total_requests = crate::io::tile_backpressure::total_tile_requests(&ctx.world);
@@ -325,10 +332,7 @@ impl CollisionSystem {
         let effective_fade_duration = if self.initial_boot_loading {
             std::time::Duration::ZERO
         } else {
-            ctx.world
-                .resources
-                .get::<PlacementConfig>()
-                .map_or(std::time::Duration::from_millis(160), |c| c.fade_duration)
+            active::resolve_fade_duration(&ctx.style, config)
         };
         self.history.set_fade_duration(effective_fade_duration);
         self.history.advance_clock(now);
@@ -359,85 +363,6 @@ impl CollisionSystem {
             self.seen.clear();
         }
         in_flight
-    }
-
-    fn start_new_epoch(
-        &mut self,
-        ctx: &mut MapContext,
-        params: EpochStartParams<'_>,
-    ) -> SystemResult {
-        self.obstacles = params.obstacles;
-        if params.view_valid {
-            self.placed_view = Some(params.view);
-        }
-        self.last_content_signature = Some(params.content_sig);
-        self.last_terrain_signature = Some(params.terrain_sig);
-        self.last_external_view = Some(params.triggers.external_view);
-
-        let use_slicing = !params.caller_immediate
-            && !params.boot_final_settle
-            && self.controller.last_dt_non_zero()
-            && !params.triggers.obstructed
-            && (self.initial_boot_loading
-                || self.controller.has_ever_placed()
-                || self.controller.is_initialized());
-        let bearing = ctx.view_state.camera().get_bearing().0;
-        let mut layers = visible_layers(&ctx.world, &ctx.style, params.zoom, &self.seen);
-        if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
-            self.draw_sort.follow_bearing(
-                &ctx.world,
-                &ctx.renderer.queue,
-                (bearing, params.zoom),
-                &layers,
-                None,
-            );
-            *params.sort_pending = false;
-        }
-        layers.sort_by_key(|(index, layer, _)| {
-            (
-                std::cmp::Reverse(*index),
-                std::cmp::Reverse(u8::from(layer.coords.z)),
-                layer.coords.x,
-                layer.coords.y,
-            )
-        });
-        let projection =
-            projection_data_for_view(&ctx.style, &ctx.view_state).map_err(|error| {
-                tracing::error!(%error, "symbol projection failed");
-                SystemError::Setup
-            })?;
-        let effective_fade = if self.initial_boot_loading {
-            std::time::Duration::ZERO
-        } else {
-            params.fade_duration
-        };
-        let has_symbols = !layers.is_empty();
-        self.history.begin_with_duration(params.now, effective_fade);
-        self.uploaded.retain(|(coords, _), cached| {
-            let keep = self.seen.contains(coords);
-            if !keep {
-                self.scratch.recycle(std::mem::take(&mut cached.quads));
-            }
-            keep
-        });
-        let grid = std::mem::take(&mut self.grid_cache);
-        let epoch = sliced::ActiveEpoch::begin(
-            &ctx.world,
-            &ctx.style,
-            &ctx.view_state,
-            projection,
-            layers,
-            grid,
-        );
-        self.grid_cache = self.finish_new_epoch(
-            ctx,
-            epoch,
-            (params.zoom, bearing, params.in_flight, *params.sort_pending),
-            has_symbols,
-            use_slicing,
-            params.triggers.moving_this_frame,
-        );
-        Ok(())
     }
 }
 
@@ -477,20 +402,4 @@ impl System for CollisionSystem {
         }
         self.run_placement_step(ctx, config, caller_immediate)
     }
-}
-
-struct EpochStartParams<'a> {
-    view: ViewSignature,
-    view_valid: bool,
-    obstacles: u64,
-    content_sig: u64,
-    terrain_sig: u64,
-    triggers: PlacementTriggers,
-    zoom: f64,
-    now: std::time::Duration,
-    in_flight: usize,
-    caller_immediate: bool,
-    boot_final_settle: bool,
-    fade_duration: std::time::Duration,
-    sort_pending: &'a mut bool,
 }

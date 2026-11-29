@@ -8,14 +8,14 @@
 
 use std::{collections::VecDeque, time::Duration};
 
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use rustc_hash::FxHashMap as HashMap;
 
 use super::{
     layer_pass::{
         family,
         slice::{LayerSliceProgress, SlicePlacementState, SliceStepContext},
     },
-    signatures::{populate_obstructed_grid, VisibleLayer},
+    signatures::{build_epoch_groups, populate_obstructed_grid, EpochGroup, EpochLayer},
     temporal, upload_diff,
 };
 use crate::{
@@ -46,16 +46,6 @@ const SLICE_BUDGET_MOVING: Duration = Duration::from_micros(if cfg!(target_arch 
     550
 });
 
-struct EpochGroup {
-    style_layer_id: String,
-    layer_id: StyleLayerId,
-    style_layer_idx: Option<usize>,
-    zoom_limits: [f64; 2],
-    is_leader: bool,
-    leader_of: Option<String>,
-    coords: Vec<WorldTileCoords>,
-}
-
 /// Outputs extracted from a finished [`ActiveEpoch`].
 pub(super) struct CommittedEpoch {
     pub(super) placed: PlacedSymbols,
@@ -81,6 +71,7 @@ pub(super) struct ActiveEpoch {
     projection: ShaderProjectionData,
     pub(super) zoom: f64,
     pub(super) bearing: f64,
+    epoch_start_clock_ms: f32,
     pub(super) has_symbols: bool,
     saw_background_change: bool,
     boxes: CollisionGrid,
@@ -111,8 +102,9 @@ impl ActiveEpoch {
         style: &Style,
         view_state: &ViewState,
         projection: ShaderProjectionData,
-        layers: Vec<VisibleLayer<'_>>,
+        layers: Vec<EpochLayer<'_>>,
         mut boxes: CollisionGrid,
+        epoch_start_clock_ms: f32,
     ) -> Self {
         populate_obstructed_grid(
             &mut boxes,
@@ -120,49 +112,8 @@ impl ActiveEpoch {
             view_state.height(),
             world.resources.get(),
         );
-        let has_symbols = !layers.is_empty();
-        let mut raw_groups: Vec<(u32, String, Vec<WorldTileCoords>)> = Vec::new();
-        for (index, layer, _) in layers {
-            match raw_groups.last_mut() {
-                Some((last, id, coords)) if *last == index && *id == layer.style_layer_id => {
-                    coords.push(layer.coords);
-                }
-                _ => raw_groups.push((index, layer.style_layer_id.clone(), vec![layer.coords])),
-            }
-        }
-        let leaders = style.cached_symbol_leaders(family::leaders);
-        let layer_by_id = style.cached_layer_index_by_id();
-        let present: HashSet<String> = raw_groups.iter().map(|(_, id, _)| id.clone()).collect();
-        let groups = raw_groups
-            .into_iter()
-            .map(|(_, id, coords)| {
-                let leader_of = leaders
-                    .get(&id)
-                    .filter(|leader| **leader != id && present.contains(*leader))
-                    .cloned();
-                let is_leader = leaders.get(&id) == Some(&id);
-                let style_layer_idx = layer_by_id.get(&id).copied();
-                let zoom_limits = style_layer_idx
-                    .and_then(|idx| style.layers.get(idx))
-                    .map(|l| {
-                        [
-                            l.minzoom.filter(|&m| m > 0.0).unwrap_or(f64::NEG_INFINITY),
-                            l.maxzoom.unwrap_or(24.0),
-                        ]
-                    })
-                    .unwrap_or([f64::NEG_INFINITY, 24.0]);
-                let layer_id = StyleLayerId::intern(&id);
-                EpochGroup {
-                    style_layer_id: id,
-                    layer_id,
-                    style_layer_idx,
-                    zoom_limits,
-                    is_leader,
-                    leader_of,
-                    coords,
-                }
-            })
-            .collect();
+        let has_symbols = layers.iter().any(|(_, _, _, in_range)| *in_range);
+        let groups = build_epoch_groups(style, layers);
         let gpu_vp = crate::sdf::covering::frame_gpu_view_projection(world, style, view_state);
 
         Self {
@@ -171,6 +122,7 @@ impl ActiveEpoch {
             projection,
             zoom: view_state.style_zoom().value(),
             bearing: view_state.camera().get_bearing().0,
+            epoch_start_clock_ms,
             has_symbols,
             saw_background_change: false,
             boxes,
@@ -297,6 +249,7 @@ impl ActiveEpoch {
                 style_layer_id: group.layer_id,
                 paint,
                 zoom_limits: group.zoom_limits,
+                in_zoom_range: group.in_zoom_range,
             },
             SlicePlacementState {
                 boxes: &mut self.boxes,
@@ -358,9 +311,11 @@ impl ActiveEpoch {
             {
                 return false;
             }
-            super::upload_flush::flush_pending_uploads(
+            super::upload_flush::flush_reanchored_uploads(
                 pool,
                 &mut self.pending_uploads,
+                self.epoch_start_clock_ms,
+                ctx.history,
                 ctx.queue,
                 ctx.uploaded,
                 ctx.scratch,
@@ -451,6 +406,7 @@ impl ActiveEpoch {
             projection: bytemuck::Zeroable::zeroed(),
             zoom: 12.0,
             bearing: 0.0,
+            epoch_start_clock_ms: 0.0,
             has_symbols: true,
             saw_background_change: false,
             boxes: CollisionGrid::new(0.0, 0.0),

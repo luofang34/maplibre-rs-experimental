@@ -46,7 +46,7 @@ pub(crate) struct SymbolCovering {
     metadata_scratch: Vec<ShaderTileMetadata>,
     last_uploaded_bytes: Vec<u8>,
     pub(in crate::layers::sdf) tiles_version: u64,
-    pub(in crate::layers::sdf) phase_key: Option<(u64, u64, u64, u64, u64)>,
+    pub(in crate::layers::sdf) phase_key: Option<(u64, u64, u64, u64, u64, u64)>,
     pub(in crate::layers::sdf) queue_scratch: Vec<crate::render::render_phase::TranslucentItem>,
     visible_key: Option<(u64, f64, f64)>,
     pub(in crate::layers::sdf) visible_hash: u64,

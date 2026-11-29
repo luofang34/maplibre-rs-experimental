@@ -45,9 +45,9 @@ fn parent_child_replacement_keeps_opacity_and_suppresses_the_duplicate() {
     let city_id = StyleLayerId::intern(&parent.style_layer_id);
     history.begin(Duration::ZERO);
     assert_eq!(history.opacity(&parent, &a, [true, false]), [0.0, 0.0]);
-    history.begin(Duration::from_millis(200));
+    history.begin(Duration::from_millis(350));
     assert_eq!(history.opacity(&parent, &a, [true, false]), [1.0, 0.0]);
-    history.begin(Duration::from_millis(216));
+    history.begin(Duration::from_millis(366));
     assert!(history.was_visible(city_id, child.coords, &b));
     assert!(
         !history.shown_elsewhere(city_id, child.coords, &b),
@@ -67,11 +67,11 @@ fn transient_collision_fades_instead_of_switching_off_and_history_expires() {
     let feature = feature(1000.0);
     history.begin(Duration::ZERO);
     history.opacity(&layer, &feature, [true, false]);
-    history.begin(Duration::from_millis(200));
+    history.begin(Duration::from_millis(350));
     history.opacity(&layer, &feature, [true, false]);
-    history.begin(Duration::from_millis(216));
+    history.begin(Duration::from_millis(366));
     assert_eq!(history.opacity(&layer, &feature, [false, false])[0], 1.0);
-    history.begin(Duration::from_millis(232));
+    history.begin(Duration::from_millis(382));
     let alpha = history.opacity(&layer, &feature, [true, false])[0];
     assert!(alpha > 0.8 && alpha < 1.0);
     history.begin(Duration::from_secs(2));
@@ -86,7 +86,7 @@ fn distinct_features_of_one_tile_with_the_same_key_fade_on_their_own_results() {
     history.begin(Duration::ZERO);
     history.opacity(&layer, &a, [true, false]);
     history.opacity(&layer, &b, [false, false]);
-    history.begin(Duration::from_millis(200));
+    history.begin(Duration::from_millis(350));
     assert_eq!(history.opacity(&layer, &a, [true, false]), [1.0, 0.0]);
     assert_eq!(
         history.opacity(&layer, &b, [false, false]),
@@ -103,7 +103,7 @@ fn placed_features_of_one_tile_with_the_same_key_are_each_drawn() {
     history.begin(Duration::ZERO);
     history.opacity(&layer, &a, [true, false]);
     history.opacity(&layer, &b, [true, false]);
-    history.begin(Duration::from_millis(200));
+    history.begin(Duration::from_millis(350));
     assert_eq!(history.opacity(&layer, &a, [true, false]), [1.0, 0.0]);
     assert_eq!(
         history.opacity(&layer, &b, [true, false]),
@@ -205,4 +205,115 @@ fn fade_duration_over_one_second_retains_fading_state() {
         mid > 0.7 && mid < 0.8,
         "expected ~0.75 opacity at 1.5s/2s, got {mid}"
     );
+}
+
+fn line_feature(
+    z: u8,
+    tile_x: i32,
+    anchor: f32,
+    id: Option<u64>,
+    p0: [f32; 2],
+    p1: [f32; 2],
+) -> (SymbolLayerData, Feature) {
+    let f = Feature {
+        parts: [None; 3],
+        data: crate::sdf::SymbolFeatureData {
+            id,
+            ..Default::default()
+        },
+        bbox: Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(1.0, 1.0)),
+        indices: 0..0,
+        text_anchor: Point2D::new(anchor, anchor),
+        anchor_shifts: Vec::new(),
+        text_sets: Vec::new(),
+        anchor_sets: Vec::new(),
+        text_colors: Vec::new(),
+        fallback: false,
+        repeat_key: None,
+        str: "Broadway".into(),
+        line: Some(crate::sdf::LineLabel {
+            polyline: std::sync::Arc::from([p0, p1]),
+            anchor_distance: 0.0,
+            glyph_offsets: Vec::new(),
+            image_sizes: Vec::new(),
+            first_glyph_index: 0,
+            text_offset_y: 0.0,
+        }),
+    };
+    let mut l = layer(z);
+    l.coords.x = tile_x;
+    l.style_layer_id = "roads".into();
+    (l, f)
+}
+
+#[test]
+fn default_fade_duration_is_300ms() {
+    let mut history = PlacementHistory::default();
+    let layer = layer(14);
+    let feat = feature(1000.0);
+    history.begin(Duration::ZERO);
+    assert_eq!(history.fade_duration_ms(), 300.0);
+    assert_eq!(history.opacity(&layer, &feat, [true, false])[0], 0.0);
+    history.begin(Duration::from_millis(150));
+    let mid = history.opacity(&layer, &feat, [true, false])[0];
+    assert!(
+        (mid - 0.5).abs() < 0.05,
+        "expected ~0.5 at 150ms/300ms, got {mid}"
+    );
+    history.begin(Duration::from_millis(300));
+    assert_eq!(history.opacity(&layer, &feat, [true, false])[0], 1.0);
+}
+
+#[test]
+fn cross_zoom_line_label_matches_when_anchor_shifts_along_road() {
+    let mut history = PlacementHistory::default();
+    // Same road segment re-tiled z13 -> z14 with different MVT id and far-shifted anchor along line.
+    let (z13, road13) = line_feature(13, 0, 100.0, Some(101), [100.0, 100.0], [3900.0, 100.0]);
+    let (z14, road14) = line_feature(14, 1, 3200.0, Some(999), [0.0, 200.0], [4096.0, 200.0]);
+    history.begin(Duration::ZERO);
+    history.opacity(&z13, &road13, [true, false]);
+    history.begin(Duration::from_millis(320));
+    assert_eq!(history.opacity(&z13, &road13, [true, false])[0], 1.0);
+    history.begin(Duration::from_millis(340));
+    assert_eq!(history.opacity(&z14, &road14, [true, false])[0], 1.0);
+}
+
+#[test]
+fn reanchor_epoch_ramps_shifts_newly_started_fades_to_commit_clock() {
+    let mut history = PlacementHistory::default();
+    let layer_data = layer(14);
+    let older = feature(500.0);
+    let newer = feature(1500.0);
+    let layer_id = StyleLayerId::intern(&layer_data.style_layer_id);
+
+    // Epoch 1 starts at 0ms and keeps an older symbol fading from 0ms.
+    history.begin_with_duration(Duration::ZERO, Duration::from_millis(300));
+    history.fade_ramps(layer_id, &layer_data, &older, [true, false]);
+
+    // Epoch 2 starts at 60ms, slices across frames until 150ms, and introduces `newer`.
+    history.begin_with_duration(Duration::from_millis(60), Duration::from_millis(300));
+    let epoch_start = history.clock_ms();
+    history.fade_ramps(layer_id, &layer_data, &older, [true, false]);
+    history.fade_ramps(layer_id, &layer_data, &newer, [true, false]);
+    history.advance_clock(Duration::from_millis(150));
+    let commit_ms = history.reanchor_epoch_ramps_to_commit(epoch_start);
+    assert_eq!(commit_ms, 150.0);
+
+    let older_state = history
+        .find_state(layer_id, layer_data.coords, &older)
+        .expect("older");
+    let newer_state = history
+        .find_state(layer_id, layer_data.coords, &newer)
+        .expect("newer");
+    assert_eq!(
+        older_state.ramps()[0].start_time_ms,
+        0.0,
+        "older ramp stays anchored"
+    );
+    assert_eq!(
+        newer_state.ramps()[0].start_time_ms,
+        150.0,
+        "new ramp starts at commit"
+    );
+    assert_eq!(newer_state.ramps()[0].at(150.0, 300.0), 0.0);
 }

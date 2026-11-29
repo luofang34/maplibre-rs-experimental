@@ -135,6 +135,121 @@ fn can_finish_initial_boot_blocks_on_pending_retry_upload_or_provided_image() {
     assert!(super::active::can_finish_initial_boot(&world, 0));
 }
 
+#[test]
+fn crossing_minzoom_fades_symbol_out_over_300ms_instead_of_snapping() {
+    use rustc_hash::{FxHashMap, FxHashSet};
+
+    use crate::{
+        euclid::{Box2D, Point2D},
+        render::resource::OverAlignedVertexBuffer,
+        sdf::{Feature, SymbolFeatureData, SymbolLayerData, SymbolLayersDataComponent},
+        style::{Style, StyleLayerId},
+        tcs::world::World,
+    };
+
+    let style: Style = serde_json::from_str(
+        r#"{"version":8,"sources":{"v":{"type":"vector","tiles":["https://x/{z}/{x}/{y}.pbf"]}},
+            "layers":[{"id":"poi","type":"symbol","source":"v","source-layer":"poi","minzoom":14,"layout":{"text-field":"{name}"}}]}"#,
+    )
+    .expect("style parses");
+    let coords = WorldTileCoords::from((0, 0, ZoomLevel::new(14)));
+    let feature = Feature {
+        parts: [None; 3],
+        data: SymbolFeatureData {
+            id: Some(7),
+            ..Default::default()
+        },
+        bbox: Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(10.0, 10.0)),
+        indices: 0..0,
+        text_anchor: Point2D::new(2048.0, 2048.0),
+        anchor_shifts: Vec::new(),
+        text_sets: Vec::new(),
+        anchor_sets: Vec::new(),
+        text_colors: Vec::new(),
+        fallback: false,
+        repeat_key: None,
+        str: "Cafe".to_owned(),
+        line: None,
+    };
+    let layer_data = SymbolLayerData {
+        atlas: None,
+        coords,
+        source_layer: "poi".to_owned(),
+        style_layer_id: "poi".to_owned(),
+        buffer: OverAlignedVertexBuffer::empty(),
+        features: vec![feature],
+    };
+    let mut world = World::default();
+    if let Some(mut tile) = world.tiles.spawn_mut(coords) {
+        tile.insert(SymbolLayersDataComponent {
+            layers: vec![layer_data],
+            ..Default::default()
+        });
+    }
+    let tile_comp = world
+        .tiles
+        .query::<&SymbolLayersDataComponent>(coords)
+        .expect("tile");
+    let layer_data = &tile_comp.layers[0];
+    let feature = &layer_data.features[0];
+    let seen = FxHashSet::from_iter([coords]);
+    let layer_id = StyleLayerId::intern("poi");
+    let uploaded = FxHashMap::default();
+    let mut history = super::temporal::PlacementHistory::default();
+
+    history.begin(std::time::Duration::ZERO);
+    let in_layers =
+        super::signatures::epoch_layers(&world, &style, 14.2, &seen, &history, &uploaded, true);
+    assert!(in_layers.len() == 1 && in_layers[0].3);
+    history.fade_ramps(layer_id, layer_data, feature, [true, false]);
+    history.begin(std::time::Duration::from_millis(320));
+    history.fade_ramps(layer_id, layer_data, feature, [true, false]);
+
+    history.begin_with_duration(
+        std::time::Duration::from_millis(350),
+        std::time::Duration::from_millis(300),
+    );
+    let out_layers =
+        super::signatures::epoch_layers(&world, &style, 13.8, &seen, &history, &uploaded, true);
+    assert!(out_layers.len() == 1 && !out_layers[0].3);
+    let ramps = history.fade_ramps(layer_id, layer_data, feature, [false, false]);
+    assert!((ramps[0].start - 1.0).abs() < 1e-3 && ramps[0].target == 0.0);
+    history.advance_clock(std::time::Duration::from_millis(500));
+    assert!(history.is_fading());
+    let mid = ramps[0].at(history.clock_ms(), 300.0);
+    assert!(mid > 0.4 && mid < 0.6, "expected ~0.5 mid-fade, got {mid}");
+    history.advance_clock(std::time::Duration::from_millis(700));
+    assert!(!history.is_fading());
+    assert!(super::signatures::epoch_layers(
+        &world, &style, 13.8, &seen, &history, &uploaded, false
+    )
+    .is_empty());
+}
+
+#[test]
+fn sliced_epoch_commit_reanchors_pending_upload_timestamps() {
+    use std::collections::VecDeque;
+
+    use crate::render::shaders::{SDFShaderFeatureMetadata, SymbolPlacementMetadata};
+
+    let coords = WorldTileCoords::from((0, 0, ZoomLevel::new(14)));
+    let layer_id = crate::style::StyleLayerId::intern("places");
+    let new_quad = SDFShaderFeatureMetadata::from_placement(SymbolPlacementMetadata {
+        target_opacity: 1.0,
+        elevation: 0.0,
+        start_opacity: 0.0,
+        start_time_ms: 0.0,
+        shift: [0.0, 0.0],
+        color: [1.0; 4],
+        halo: [0.0; 4],
+        params: [14.0, 0.0, 0.0, 1.0],
+    });
+    let mut pending = VecDeque::from([(layer_id, coords, vec![new_quad])]);
+    super::upload_flush::reanchor_pending_uploads(&mut pending, 0.0, 120.0, 300.0);
+    let updated = &pending[0].2[0];
+    assert_eq!(updated.start_time_ms(), 120.0);
+}
+
 #[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
 #[tokio::test]
 async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {

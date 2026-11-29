@@ -322,3 +322,100 @@ fn transient_empty_frames_preserve_ever_placed_while_aborted_motion_keeps_cadenc
         }
     ));
 }
+
+#[test]
+fn zoom_out_accelerates_placement_via_zoom_adjustment() {
+    let mut ctrl = PlacementController::default();
+    let cfg = PlacementConfig::default();
+
+    assert!(ctrl.should_place(
+        Duration::ZERO,
+        14.0,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            new_content: true,
+            ..Default::default()
+        }
+    ));
+    ctrl.record_commit(14.0, true, false);
+
+    // Zooming out by 0.75 levels sets zoom_adjustment = 0.5 -> period = 125 ms.
+    assert!(!ctrl.should_place(
+        Duration::from_millis(100),
+        13.25,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            ..Default::default()
+        }
+    ));
+    assert!(ctrl.should_place(
+        Duration::from_millis(130),
+        13.25,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            ..Default::default()
+        }
+    ));
+    ctrl.record_commit(13.25, true, false);
+
+    // Rapid zoom out by >= 1.5 levels accelerates period down to 30 ms.
+    assert!(ctrl.should_place(
+        Duration::from_millis(165),
+        11.75,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            ..Default::default()
+        }
+    ));
+}
+
+#[test]
+fn zoom_in_crossing_integer_zoom_with_new_content_places_within_100ms() {
+    let mut ctrl = PlacementController::default();
+    let cfg = PlacementConfig::default();
+
+    assert!(ctrl.should_place(
+        Duration::ZERO,
+        13.8,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            new_content: true,
+            ..Default::default()
+        }
+    ));
+    ctrl.record_commit(13.8, true, false);
+
+    // Crossing into z14 with newly arrived tiles places at ~100 ms rather than waiting 250 ms.
+    assert!(!ctrl.should_place(
+        Duration::from_millis(80),
+        14.1,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            new_content: true,
+            ..Default::default()
+        }
+    ));
+    assert!(ctrl.should_place(
+        Duration::from_millis(105),
+        14.1,
+        cfg,
+        PlacementTriggers {
+            moved: true,
+            moving_this_frame: true,
+            new_content: true,
+            ..Default::default()
+        }
+    ));
+}

@@ -13,8 +13,8 @@ use crate::{
     style::StyleLayerId,
 };
 
-/// Default duration in milliseconds of a symbol collision opacity transition (`160 ms`).
-pub(crate) const DEFAULT_FADE_DURATION_MS: f32 = 160.0;
+/// Default duration in milliseconds of a symbol collision opacity transition (`300 ms`).
+pub(crate) const DEFAULT_FADE_DURATION_MS: f32 = 300.0;
 
 /// Linear opacity transition evaluated in the SDF vertex shader against `(u_fade_time_ms, u_fade_duration_ms)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -148,6 +148,37 @@ impl PlacementHistory {
         self.fade_duration_ms
     }
 
+    pub(in crate::layers::sdf::collision_system) fn clock_ms(&self) -> f32 {
+        self.clock_ms
+    }
+
+    pub(in crate::layers::sdf::collision_system) fn reanchor_epoch_ramps_to_commit(
+        &mut self,
+        epoch_start_ms: f32,
+    ) -> f32 {
+        let commit_ms = self.clock_ms;
+        let duration_ms = self.fade_duration_ms;
+        if duration_ms <= 0.0 || commit_ms <= epoch_start_ms {
+            return commit_ms;
+        }
+        let frame = self.frame;
+        let mut fade_until = self.fade_until_ms;
+        for layer_states in self.states.values_mut() {
+            for states in layer_states.values_mut() {
+                for state in states.iter_mut() {
+                    fade_until = fade_until.max(state.reanchor_if_started_since(
+                        frame,
+                        epoch_start_ms,
+                        commit_ms,
+                        duration_ms,
+                    ));
+                }
+            }
+        }
+        self.fade_until_ms = fade_until;
+        commit_ms
+    }
+
     /// Advances the relative monotonic fade clock in milliseconds, capping idle gaps when no fade
     /// is active so long browser-tab idle periods never exhaust compact GPU timestamp bits.
     pub(in crate::layers::sdf::collision_system) fn advance_clock(&mut self, now: Duration) -> f32 {
@@ -204,7 +235,7 @@ impl PlacementHistory {
 
     #[cfg(test)]
     pub(in crate::layers::sdf::collision_system) fn begin(&mut self, now: Duration) {
-        self.begin_with_duration(now, Duration::from_millis(160));
+        self.begin_with_duration(now, Duration::from_millis(300));
     }
 
     pub(in crate::layers::sdf::collision_system) fn begin_with_duration(

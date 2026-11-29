@@ -13,13 +13,16 @@ use std::time::Duration;
 /// Cadence during continuous pan, tilt, rotate, or zoom gestures (`~4 Hz`).
 pub(super) const CONTINUOUS_PLACEMENT_PERIOD: Duration = Duration::from_millis(250);
 
+/// Timely cadence during zoom gestures when crossing into a new zoom band with new content.
+pub(super) const ZOOM_BAND_PLACEMENT_PERIOD: Duration = Duration::from_millis(100);
+
 /// Fast debounce when newly uploaded symbol tiles arrive or integer zoom levels cross.
 pub(super) const FAST_PLACEMENT_PERIOD: Duration = Duration::from_millis(30);
 
 /// World resource configuring symbol placement cadence and GPU fade duration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacementConfig {
-    /// Duration of GPU-interpolated symbol collision opacity fades (`160 ms` by default).
+    /// Duration of GPU-interpolated symbol collision opacity fades (`300 ms` by default).
     /// Setting [`Duration::ZERO`] disables throttling and fades for deterministic snapshot tests.
     pub fade_duration: Duration,
 }
@@ -27,7 +30,7 @@ pub struct PlacementConfig {
 impl Default for PlacementConfig {
     fn default() -> Self {
         Self {
-            fade_duration: Duration::from_millis(160),
+            fade_duration: Duration::from_millis(300),
         }
     }
 }
@@ -58,6 +61,8 @@ pub(super) struct PlacementTriggers {
     pub environment_changed: bool,
     /// Host `LabelObstacles` revision changed.
     pub obstructed: bool,
+    /// Visible symbol layer band changed due to crossing a layer `minzoom`/`maxzoom`.
+    pub zoom_band_changed: bool,
 }
 
 /// Decides whether the current frame executes a full CPU symbol collision epoch.
@@ -111,8 +116,10 @@ impl PlacementController {
     /// already in progress so the next debounce check runs once the current epoch commits.
     pub(super) fn note_background_dirty(&mut self, zoom: f64, triggers: PlacementTriggers) {
         let integer_zoom_crossed = (zoom.floor() as i32) != (self.last_commit_zoom.floor() as i32);
-        let fast_change =
-            triggers.new_content || triggers.environment_changed || integer_zoom_crossed;
+        let fast_change = triggers.new_content
+            || triggers.environment_changed
+            || triggers.zoom_band_changed
+            || integer_zoom_crossed;
         if fast_change || triggers.moved || triggers.external_moved {
             self.stale = true;
             self.fast_followup |= fast_change;
@@ -121,11 +128,17 @@ impl PlacementController {
 
     /// Whether a moving frame whose earlier stages already consumed most of a 16.6 ms budget may
     /// defer a non-initial symbol placement pass by one frame without starving placement.
-    /// Single-step headless callers (`dt == 0`) never defer.
-    pub(super) fn defer_for_frame_budget(&mut self, triggers: PlacementTriggers) -> bool {
+    /// Single-step headless callers (`dt == 0`), zoom-band transitions, and rapid zoom-outs never defer.
+    pub(super) fn defer_for_frame_budget(
+        &mut self,
+        zoom: f64,
+        triggers: PlacementTriggers,
+    ) -> bool {
         if !self.initialized
             || !self.last_dt_non_zero
             || triggers.obstructed
+            || triggers.zoom_band_changed
+            || zoom < self.last_commit_zoom - 0.5
             || self.deferred_budget_frames >= 2
         {
             return false;
@@ -160,7 +173,8 @@ impl PlacementController {
         let any_change = triggers.moved
             || triggers.external_moved
             || triggers.new_content
-            || triggers.environment_changed;
+            || triggers.environment_changed
+            || triggers.zoom_band_changed;
         if config.fade_duration.is_zero() && (any_change || self.stale) {
             return true;
         }
@@ -173,22 +187,34 @@ impl PlacementController {
         let integer_zoom_crossed = (zoom.floor() as i32) != (self.last_commit_zoom.floor() as i32);
         let settle_fast = triggers.new_content
             || triggers.environment_changed
+            || triggers.zoom_band_changed
             || integer_zoom_crossed
             || self.fast_followup;
-        // During active continuous camera motion (`moving_this_frame`), streaming tile arrivals,
-        // integer zoom crossings, and repeat-spacing followups must NOT collapse the 250 ms
-        // (`4 Hz`) cadence down to 30 ms (`33 Hz`). Record `fast_followup` so once camera motion
-        // stops, a crisp 30 ms settle pass still fires immediately.
+        // During active continuous camera motion (`moving_this_frame`), streaming tile arrivals and
+        // repeat-spacing followups keep the 250 ms (`4 Hz`) cadence unless crossing a new layer
+        // zoom band / integer zoom with newly uploaded content (`100 ms`) or zooming out, where
+        // `zoom_adjustment` accelerates fade-outs smoothly as in GL JS.
         let fast = !triggers.moving_this_frame && settle_fast;
+        let zoom_band_entry = triggers.moving_this_frame
+            && (triggers.zoom_band_changed || (integer_zoom_crossed && triggers.new_content));
         let dirty = self.stale || settle_fast || fast || triggers.moved || triggers.external_view;
         if !dirty {
             return false;
         }
 
-        let period = if fast {
+        let base_period = if fast {
             FAST_PLACEMENT_PERIOD
+        } else if zoom_band_entry {
+            ZOOM_BAND_PLACEMENT_PERIOD
         } else {
             CONTINUOUS_PLACEMENT_PERIOD
+        };
+        let zoom_adjustment = ((self.last_commit_zoom - zoom) / 1.5).max(0.0);
+        let period = if !fast && zoom_adjustment > 0.0 {
+            let scale = (1.0 - zoom_adjustment).max(0.0);
+            Duration::from_secs_f64(base_period.as_secs_f64() * scale).max(FAST_PLACEMENT_PERIOD)
+        } else {
+            base_period
         };
         if self.clock.saturating_sub(self.last_commit_clock) >= period {
             true

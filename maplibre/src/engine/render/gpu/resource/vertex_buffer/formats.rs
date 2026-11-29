@@ -155,10 +155,22 @@ impl SDFShaderFeatureMetadata {
         ((self.packed[3] >> 8) & 0xff) != 0
     }
 
+    /// Whether this vertex currently animates between distinct start and target opacities.
+    #[inline]
+    pub const fn is_fading_ramp(&self) -> bool {
+        (self.packed[3] & 0xff) != ((self.packed[3] >> 8) & 0xff)
+    }
+
     /// Decodes the quantized fade start timestamp in milliseconds.
     #[inline]
     pub fn start_time_ms(&self) -> f32 {
         packing::decode_fade_start_ms(&self.packed)
+    }
+
+    /// Updates the quantized fade start timestamp in milliseconds without disturbing other bits.
+    #[inline]
+    pub fn set_start_time_ms(&mut self, start_time_ms: f32) {
+        packing::set_fade_start_ms_words(&mut self.packed, start_time_ms);
     }
 
     /// Sets quantized target collision opacity (`0.0..=1.0`), used by unit tests.

@@ -20,6 +20,82 @@ pub(super) type VisibleLayer<'a> = (
     &'a crate::style::layer::SymbolPaint,
 );
 
+pub(super) type EpochLayer<'a> = (
+    u32,
+    &'a crate::sdf::SymbolLayerData,
+    &'a crate::style::layer::SymbolPaint,
+    bool,
+);
+
+pub(super) struct EpochGroup {
+    pub(super) style_layer_id: String,
+    pub(super) layer_id: crate::style::StyleLayerId,
+    pub(super) style_layer_idx: Option<usize>,
+    pub(super) zoom_limits: [f64; 2],
+    pub(super) in_zoom_range: bool,
+    pub(super) is_leader: bool,
+    pub(super) leader_of: Option<String>,
+    pub(super) coords: Vec<WorldTileCoords>,
+}
+
+pub(super) fn build_epoch_groups(
+    style: &crate::style::Style,
+    layers: Vec<EpochLayer<'_>>,
+) -> Vec<EpochGroup> {
+    let mut raw_groups: Vec<(u32, String, bool, Vec<WorldTileCoords>)> = Vec::new();
+    for (index, layer, _, in_zoom_range) in layers {
+        match raw_groups.last_mut() {
+            Some((last, id, last_in_range, coords))
+                if *last == index
+                    && *id == layer.style_layer_id
+                    && *last_in_range == in_zoom_range =>
+            {
+                coords.push(layer.coords);
+            }
+            _ => raw_groups.push((
+                index,
+                layer.style_layer_id.clone(),
+                in_zoom_range,
+                vec![layer.coords],
+            )),
+        }
+    }
+    let leaders = style.cached_symbol_leaders(super::layer_pass::family::leaders);
+    let layer_by_id = style.cached_layer_index_by_id();
+    let present: FxHashSet<String> = raw_groups.iter().map(|(_, id, _, _)| id.clone()).collect();
+    raw_groups
+        .into_iter()
+        .map(|(_, id, in_zoom_range, coords)| {
+            let leader_of = leaders
+                .get(&id)
+                .filter(|leader| **leader != id && present.contains(*leader))
+                .cloned();
+            let is_leader = leaders.get(&id) == Some(&id);
+            let style_layer_idx = layer_by_id.get(&id).copied();
+            let zoom_limits = style_layer_idx
+                .and_then(|idx| style.layers.get(idx))
+                .map(|l| {
+                    [
+                        l.minzoom.filter(|&m| m > 0.0).unwrap_or(f64::NEG_INFINITY),
+                        l.maxzoom.unwrap_or(24.0),
+                    ]
+                })
+                .unwrap_or([f64::NEG_INFINITY, 24.0]);
+            let layer_id = crate::style::StyleLayerId::intern(&id);
+            EpochGroup {
+                style_layer_id: id,
+                layer_id,
+                style_layer_idx,
+                zoom_limits,
+                in_zoom_range,
+                is_leader,
+                leader_of,
+                coords,
+            }
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub(super) struct SignatureCache {
     style_rev: Option<u64>,
@@ -121,17 +197,69 @@ impl SignatureCache {
         style: &crate::style::Style,
         zoom: f64,
         seen: &FxHashSet<WorldTileCoords>,
-    ) -> u64 {
+    ) -> (u64, u64) {
         self.sync_style(style);
         let key = self.content_key(world, style, zoom, seen);
         if self.last_content_key == Some(key) {
-            return self.last_content_sig;
+            return (self.last_content_sig, key.1);
         }
         let sig = content_signature_for_seen(world, style, zoom, seen);
         self.last_content_key = Some(key);
         self.last_content_sig = sig;
-        sig
+        (sig, key.1)
     }
+}
+
+pub(super) fn epoch_layers<'a>(
+    world: &'a crate::tcs::world::World,
+    style: &'a crate::style::Style,
+    zoom: f64,
+    seen: &FxHashSet<WorldTileCoords>,
+    history: &super::temporal::PlacementHistory,
+    uploaded: &rustc_hash::FxHashMap<
+        (WorldTileCoords, crate::style::StyleLayerId),
+        super::upload_diff::CachedBucketMetadata,
+    >,
+    allow_fade_out: bool,
+) -> Vec<EpochLayer<'a>> {
+    if seen.is_empty() {
+        return Vec::new();
+    }
+    let layer_by_id = style.cached_layer_index_by_id();
+    let now_ms = history.clock_ms();
+    let fade_duration_ms = history.fade_duration_ms();
+    let mut layers = Vec::new();
+    for coords in seen {
+        if let Some(component) = world.tiles.query::<&SymbolLayersDataComponent>(*coords) {
+            for layer in &component.layers {
+                let Some(&idx) = layer_by_id.get(layer.style_layer_id.as_str()) else {
+                    continue;
+                };
+                let Some(style_layer) = style.layers.get(idx) else {
+                    continue;
+                };
+                let Some(LayerPaint::Symbol(paint)) = &style_layer.paint else {
+                    continue;
+                };
+                if style_layer.is_hidden() {
+                    continue;
+                }
+                if style_layer.is_visible_at(zoom) {
+                    layers.push((style_layer.index, layer, paint, true));
+                } else if allow_fade_out {
+                    let layer_id = style_layer.layer_id();
+                    let still_active = history.tile_has_active_state(layer_id, *coords)
+                        || uploaded
+                            .get(&(*coords, layer_id))
+                            .is_some_and(|c| c.is_active_at(now_ms, fade_duration_ms));
+                    if still_active {
+                        layers.push((style_layer.index, layer, paint, false));
+                    }
+                }
+            }
+        }
+    }
+    layers
 }
 
 pub(super) fn visible_layers<'a>(
