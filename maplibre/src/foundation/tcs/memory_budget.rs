@@ -27,14 +27,16 @@ pub const TILES_IN_FLIGHT_WHEN_LOW: usize = 4;
 const WASM_BOOT_UPLOADS_PER_FRAME: usize = 4;
 const WASM_BOOT_GEOMETRY_UPLOAD_BYTES: usize = 3 << 20;
 const NATIVE_UPLOADS_PER_FRAME: usize = 8;
-const WASM_MOVING_UPLOADS_PER_FRAME: usize = 1;
+const WASM_MOVING_UPLOADS_PER_FRAME: usize = 2;
 const NATIVE_MOVING_UPLOADS_PER_FRAME: usize = 2;
-const WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = 2;
-const WASM_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 512 << 10;
+const WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = 4;
+const WASM_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 1536 << 10;
 const NATIVE_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 2 << 20;
-const WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = 1 << 20;
+const WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = 2560 << 10;
 const WASM_POST_BOOT_UPLOADS_PER_FRAME: usize = 2;
 const WASM_POST_BOOT_GEOMETRY_UPLOAD_BYTES: usize = 1 << 20;
+const WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (1_500, 1_800, 2_500);
+const WASM_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (600, 750, 1_000);
 
 /// Tiles whose geometry is uploaded in one frame; the rest wait for the next, so a burst of
 /// arrivals does not stage a hundred tiles' geometry at once.
@@ -332,7 +334,7 @@ impl FrameUploads {
             self.moving,
             self.post_boot,
             cfg!(target_arch = "wasm32"),
-            (700, 800, 1_500),
+            WASM_VECTOR_UPLOAD_TIME_BUDGET_US,
         )
     }
 
@@ -341,7 +343,7 @@ impl FrameUploads {
             self.moving,
             self.post_boot,
             cfg!(target_arch = "wasm32"),
-            (350, 450, 800),
+            WASM_SDF_UPLOAD_TIME_BUDGET_US,
         )
     }
 

@@ -36,28 +36,22 @@ use crate::{
 mod ancestors;
 mod bytes_cache;
 mod gpu;
+mod policy;
 mod summary;
 
 pub(crate) use ancestors::finish_tiles_in_use;
 
-/// Out-of-view tiles kept per tile in use.
-const CACHE_TILES_PER_VIEW_TILE: usize = 2;
 /// Smallest cache, so a tiny viewport still keeps some history for panning back.
-#[cfg(target_arch = "wasm32")]
-const MIN_CACHE_TILES: usize = 4;
-#[cfg(not(target_arch = "wasm32"))]
-const MIN_CACHE_TILES: usize = 8;
+#[cfg(all(test, target_arch = "wasm32"))]
+const MIN_CACHE_TILES: usize = policy::WASM_MIN_CACHE_TILES;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+const MIN_CACHE_TILES: usize = policy::NATIVE_MIN_CACHE_TILES;
 /// Hard ceiling on out-of-view cached tiles so wide oblique/globe coverings cannot accumulate
 /// hundreds of multi-megabyte raster/DEM tiles along a corridor.
-#[cfg(target_arch = "wasm32")]
-const MAX_CACHE_TILES: usize = 10;
-#[cfg(not(target_arch = "wasm32"))]
-const MAX_CACHE_TILES: usize = 24;
-/// Tessellated geometry the out-of-view cache may hold.
-#[cfg(target_arch = "wasm32")]
-const CACHE_BYTES: usize = 10 << 20;
-#[cfg(not(target_arch = "wasm32"))]
-const CACHE_BYTES: usize = 12 << 20;
+#[cfg(all(test, target_arch = "wasm32"))]
+const MAX_CACHE_TILES: usize = policy::WASM_MAX_CACHE_TILES;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+const MAX_CACHE_TILES: usize = policy::NATIVE_MAX_CACHE_TILES;
 /// Frames between resident-memory summaries for hosts driving the map from an eye, which
 /// run on devices with a memory limit.
 const SUMMARY_EVERY_FRAMES: u64 = 90;
@@ -359,17 +353,7 @@ fn effective_cache_budget(world: &World, view_tiles: usize) -> CacheBudget {
         .resources
         .get::<MemoryBudget>()
         .map_or(MemoryPressure::Comfortable, MemoryBudget::pressure);
-    match pressure {
-        MemoryPressure::Critical => CacheBudget { tiles: 0, bytes: 0 },
-        MemoryPressure::Low => CacheBudget {
-            tiles: MIN_CACHE_TILES,
-            bytes: CACHE_BYTES / 2,
-        },
-        MemoryPressure::Comfortable => CacheBudget {
-            tiles: (view_tiles * CACHE_TILES_PER_VIEW_TILE).clamp(MIN_CACHE_TILES, MAX_CACHE_TILES),
-            bytes: CACHE_BYTES,
-        },
-    }
+    policy::cache_budget_for_platform(pressure, view_tiles, cfg!(target_arch = "wasm32"))
 }
 
 /// Removes the least recently used settled tiles beyond the cache budget and returns them;
@@ -432,7 +416,9 @@ pub(crate) fn evict_beyond<S: BuildHasher>(
     if kept <= budget.tiles && kept_bytes <= budget.bytes {
         return Vec::new();
     }
-    candidates.sort_by_key(|(used, _, _)| *used);
+    candidates.sort_by_key(|&(used, coords, _)| {
+        (policy::is_adjacent_zoom_relative(coords, in_use), used)
+    });
     let mut evicted = Vec::new();
     for (_, coords, bytes) in candidates {
         if kept <= budget.tiles && kept_bytes <= budget.bytes {
@@ -460,7 +446,14 @@ fn drop_cancelled<S: BuildHasher>(
     in_use: &HashSet<WorldTileCoords, S>,
     queue: Option<&crate::render::upload_queue::UploadQueue>,
 ) -> bool {
-    let cancelled = crate::io::tile_retry::cancel_unwanted(world, in_use);
+    let spared_parents = policy::gentle_handoff_in_flight_parents(world, in_use);
+    let cancelled = if spared_parents.is_empty() {
+        crate::io::tile_retry::cancel_unwanted(world, in_use)
+    } else {
+        let mut protected: FxHashSet<WorldTileCoords> = in_use.iter().copied().collect();
+        protected.extend(spared_parents);
+        crate::io::tile_retry::cancel_unwanted(world, &protected)
+    };
     if cancelled.is_empty() {
         return false;
     }

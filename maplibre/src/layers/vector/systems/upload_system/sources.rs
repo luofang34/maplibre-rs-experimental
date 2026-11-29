@@ -33,7 +33,8 @@ pub(super) struct FrameUploadSources {
 mod cache;
 
 use cache::{
-    build_frame_sources_key, terrain_sources, update_loose_tight_tiles, FrameSourcesCache,
+    build_frame_sources_key, is_near_gpu_stand_in, sort_tiles_center_out, terrain_sources,
+    update_loose_tight_tiles, FrameSourcesCache,
 };
 
 type FreshTightTiles = (ZoomLevel, Arc<[WorldTileCoords]>);
@@ -260,6 +261,9 @@ fn resolve_view_tiles_for_paint(
     if let Some(present) =
         resolve_cached_wrapped_tiles(world, style, view_state, visible_level, multi_active, out)
     {
+        if present {
+            sort_tiles_center_out(out, view_state);
+        }
         return Ok((present, None));
     }
     let region = view_region_for_projection(
@@ -279,6 +283,7 @@ fn resolve_view_tiles_for_paint(
             r.copies()
                 .filter_map(|copy| copy.wrapped().map(|(coords, _)| coords)),
         );
+        sort_tiles_center_out(out, view_state);
         true
     } else {
         false
@@ -369,12 +374,14 @@ fn collect_view_tile_sources(
             }
             continue;
         }
-        let has_gpu_stand_in = gpu_vector.has_tile(coords, world)
-            || loaded_cover(gpu_vector, coords, world).is_some()
+        let has_near_gpu_stand_in = gpu_vector.has_tile(coords, world)
+            || loaded_cover(gpu_vector, coords, world)
+                .as_deref()
+                .is_some_and(|cover| is_near_gpu_stand_in(coords, cover))
             || gpu_vector
                 .get_available_children(coords, world, CHILDREN_SEARCH_DEPTH)
                 .is_some_and(|children| !children.is_empty());
-        if has_gpu_stand_in {
+        if has_near_gpu_stand_in {
             part.covered_targets.push(coords);
         } else {
             part.uncovered_targets.push(coords);
@@ -388,11 +395,11 @@ fn collect_view_tile_sources(
             .into_iter()
             .flatten()
         {
-            if !has_gpu_stand_in {
+            if !has_near_gpu_stand_in {
                 part.uncovered_set.insert(ready);
             }
             if part.seen.insert(ready) {
-                if has_gpu_stand_in {
+                if has_near_gpu_stand_in {
                     part.covered_list.push(ready);
                 } else {
                     part.uncovered_list.push(ready);

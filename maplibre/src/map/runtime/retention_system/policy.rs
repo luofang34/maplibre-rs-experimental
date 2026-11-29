@@ -1,0 +1,143 @@
+//! Platform cache budgets, `z±1` eviction bias, and gentle parent handoff for [`super::retention_system`].
+
+use std::{collections::HashSet, hash::BuildHasher};
+
+use super::CacheBudget;
+use crate::{
+    coords::{WorldTileCoords, MAX_ZOOM},
+    io::{
+        tile_backpressure::{is_settled, tiles_in_flight, MAX_TILES_IN_FLIGHT},
+        tile_retry::{self, RequestKind},
+    },
+    render::{
+        eventually::{Eventually, Eventually::Initialized},
+        memory_budget::{MemoryBudget, MemoryPressure},
+    },
+    tcs::world::World,
+    vector::VectorBufferPool,
+};
+
+pub(super) const CACHE_TILES_PER_VIEW_TILE: usize = 2;
+pub(super) const WASM_MIN_CACHE_TILES: usize = 4;
+pub(super) const NATIVE_MIN_CACHE_TILES: usize = 8;
+pub(super) const WASM_MAX_CACHE_TILES: usize = 24;
+pub(super) const NATIVE_MAX_CACHE_TILES: usize = 24;
+pub(super) const WASM_CACHE_BYTES: usize = 28 << 20;
+pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
+pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
+pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;
+
+pub(super) const fn cache_budget_for_platform(
+    pressure: MemoryPressure,
+    view_tiles: usize,
+    is_wasm: bool,
+) -> CacheBudget {
+    let (min_tiles, max_tiles, comfortable_bytes, low_bytes) = if is_wasm {
+        (
+            WASM_MIN_CACHE_TILES,
+            WASM_MAX_CACHE_TILES,
+            WASM_CACHE_BYTES,
+            WASM_LOW_CACHE_BYTES,
+        )
+    } else {
+        (
+            NATIVE_MIN_CACHE_TILES,
+            NATIVE_MAX_CACHE_TILES,
+            NATIVE_CACHE_BYTES,
+            NATIVE_LOW_CACHE_BYTES,
+        )
+    };
+    match pressure {
+        MemoryPressure::Critical => CacheBudget { tiles: 0, bytes: 0 },
+        MemoryPressure::Low => CacheBudget {
+            tiles: min_tiles,
+            bytes: low_bytes,
+        },
+        MemoryPressure::Comfortable => {
+            let scaled = view_tiles.saturating_mul(CACHE_TILES_PER_VIEW_TILE);
+            let tiles = if scaled < min_tiles {
+                min_tiles
+            } else if scaled > max_tiles {
+                max_tiles
+            } else {
+                scaled
+            };
+            CacheBudget {
+                tiles,
+                bytes: comfortable_bytes,
+            }
+        }
+    }
+}
+
+/// Returns `true` when `coords` is a direct `z - 1` parent or `z + 1` child of any `in_use` tile
+/// so pinch-zoom oscillations retain adjacent zoom history ahead of unrelated tiles.
+pub(super) fn is_adjacent_zoom_relative<S: BuildHasher>(
+    coords: WorldTileCoords,
+    in_use: &HashSet<WorldTileCoords, S>,
+) -> bool {
+    if coords.get_parent().is_some_and(|p| in_use.contains(&p)) {
+        return true;
+    }
+    usize::from(u8::from(coords.z)) + 1 < MAX_ZOOM
+        && coords
+            .get_children()
+            .into_iter()
+            .any(|child| in_use.contains(&child))
+}
+
+fn has_near_gpu_stand_in(pool: Option<&VectorBufferPool>, coords: WorldTileCoords) -> bool {
+    let Some(pool) = pool else {
+        return false;
+    };
+    let idx = pool.as_ref();
+    if idx.get_layers(coords).is_some() {
+        return true;
+    }
+    if coords
+        .get_parent()
+        .is_some_and(|p| idx.get_layers(p).is_some())
+    {
+        return true;
+    }
+    usize::from(u8::from(coords.z)) + 1 < MAX_ZOOM
+        && coords
+            .get_children()
+            .into_iter()
+            .any(|c| idx.get_layers(c).is_some())
+}
+
+/// Spares in-flight `z - 1` parent requests from immediate cancellation when an `in_use` child
+/// still lacks any `Δz <= 1` GPU stand-in, provided memory is comfortable and flight slots allow.
+pub(super) fn gentle_handoff_in_flight_parents<S: BuildHasher>(
+    world: &World,
+    in_use: &HashSet<WorldTileCoords, S>,
+) -> Vec<WorldTileCoords> {
+    let pressure = world
+        .resources
+        .get::<MemoryBudget>()
+        .map_or(MemoryPressure::Comfortable, MemoryBudget::pressure);
+    if pressure != MemoryPressure::Comfortable || tiles_in_flight(world) >= MAX_TILES_IN_FLIGHT {
+        return Vec::new();
+    }
+    let vector_pool = match world.resources.get::<Eventually<VectorBufferPool>>() {
+        Some(Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    let mut protected = Vec::new();
+    for &coords in in_use {
+        let Some(parent) = coords.get_parent() else {
+            continue;
+        };
+        let in_flight_parent = !is_settled(&world.tiles, parent)
+            || tile_retry::is_pending(world, parent, RequestKind::Vector);
+        if !in_use.contains(&parent)
+            && in_flight_parent
+            && !has_near_gpu_stand_in(vector_pool, coords)
+            && !protected.contains(&parent)
+        {
+            protected.push(parent);
+        }
+    }
+    protected
+}

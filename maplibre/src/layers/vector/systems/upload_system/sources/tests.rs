@@ -186,6 +186,113 @@ mod headless {
         assert!(!resolved.active_painted_tiles.contains(&unrelated_z11));
         assert!(!resolved.uncovered.contains(&unrelated_z11));
     }
+
+    #[tokio::test]
+    async fn coarse_ancestor_marks_target_uncovered_while_direct_parent_is_covered_and_retained() {
+        let (_, renderer) = create_headless_renderer(64, 64, None)
+            .await
+            .expect("renderer");
+        let mut world = World::default();
+        world
+            .resources
+            .get_or_init_mut::<ViewTileSources>()
+            .add::<crate::vector::VectorTilesDone>(TileKind::Vector);
+        let mut pool = VectorBufferPool::from_device(&renderer.device);
+        let style = crate::style::Style::default();
+        let view_z14 = ViewState::new(
+            PhysicalSize::new(256, 256).expect("size"),
+            WorldCoords::from_lat_lon(LatLon::new(52.3676, 4.9041), Zoom::new(14.0)),
+            Zoom::new(14.0),
+            cgmath::Deg(0.0),
+            cgmath::Deg(45.0),
+        );
+        let (_, _, initial_uncovered) =
+            frame_sources_and_painted(&world, &style, &view_z14).expect("sources");
+        let target_z14 = *initial_uncovered.iter().next().expect("z14 target");
+        let coarse_z12 = WorldTileCoords {
+            x: target_z14.x >> 2,
+            y: target_z14.y >> 2,
+            z: ZoomLevel::new(12),
+        };
+        let parent_z13 = WorldTileCoords {
+            x: target_z14.x >> 1,
+            y: target_z14.y >> 1,
+            z: ZoomLevel::new(13),
+        };
+
+        // `Δz == 2` coarse ancestor on GPU: keeps target in `uncovered` fast lane while retained.
+        seed_uploaded_tile(&mut world, &mut pool, &renderer.queue, coarse_z12);
+        world.resources.insert(Eventually::Initialized(pool));
+        let res_coarse = frame_upload_sources(&world, &style, &view_z14).expect("sources");
+        assert!(res_coarse.uncovered.contains(&target_z14));
+        assert!(res_coarse.painted_tiles.contains(&coarse_z12));
+
+        // Adding direct `Δz == 1` parent moves target to `covered` and retains `z13` parent.
+        let Some(Eventually::Initialized(mut pool)) =
+            world.resources.remove::<Eventually<VectorBufferPool>>()
+        else {
+            panic!("pool");
+        };
+        seed_uploaded_tile(&mut world, &mut pool, &renderer.queue, parent_z13);
+        world.resources.insert(Eventually::Initialized(pool));
+        let res_near = frame_upload_sources(&world, &style, &view_z14).expect("sources");
+        assert!(!res_near.uncovered.contains(&target_z14));
+        assert!(res_near.painted_tiles.contains(&parent_z13));
+    }
+}
+
+#[test]
+fn center_out_sorting_orders_tiles_closest_to_camera_center_first() {
+    use crate::{
+        coords::{LatLon, WorldCoords, WorldTileCoords, Zoom, ZoomLevel},
+        render::view_state::ViewState,
+        window::PhysicalSize,
+    };
+
+    let center = LatLon::new(52.3676, 4.9041);
+    let zoom = Zoom::new(14.0);
+    let view = ViewState::new(
+        PhysicalSize::new(512, 512).expect("size"),
+        WorldCoords::from_lat_lon(center, zoom),
+        zoom,
+        cgmath::Deg(0.0),
+        cgmath::Deg(0.0),
+    );
+    let center_tile = view.camera().position();
+    let scale_z14 = zoom.scale_to_zoom_level(ZoomLevel::new(14))
+        / crate::render::tile_view_pattern::DEFAULT_TILE_SIZE;
+    let cx = (center_tile.x * scale_z14).floor() as i32;
+    let cy = (center_tile.y * scale_z14).floor() as i32;
+
+    let mut tiles = Vec::new();
+    for x in (cx - 2)..=(cx + 2) {
+        for y in (cy - 2)..=(cy + 2) {
+            tiles.push(WorldTileCoords {
+                x,
+                y,
+                z: ZoomLevel::new(14),
+            });
+        }
+    }
+    super::cache::sort_tiles_center_out(&mut tiles, &view);
+    assert_eq!(
+        tiles[0],
+        WorldTileCoords {
+            x: cx,
+            y: cy,
+            z: ZoomLevel::new(14),
+        }
+    );
+    let center_x_t = center_tile.x * scale_z14;
+    let center_y_t = center_tile.y * scale_z14;
+    let dist_sq = |c: WorldTileCoords| {
+        let dx = (f64::from(c.x) + 0.5) - center_x_t;
+        let dy = (f64::from(c.y) + 0.5) - center_y_t;
+        dx * dx + dy * dy
+    };
+    assert!(tiles
+        .windows(2)
+        .all(|w| dist_sq(w[0]) <= dist_sq(w[1]) + 1e-12));
 }
 
 #[test]

@@ -159,7 +159,10 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
 
     use super::{
         geometry_limits_for_platform, FrameUploads, WASM_BOOT_GEOMETRY_UPLOAD_BYTES,
-        WASM_BOOT_UPLOADS_PER_FRAME,
+        WASM_BOOT_UPLOADS_PER_FRAME, WASM_MOVING_GEOMETRY_UPLOAD_BYTES,
+        WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES, WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME,
+        WASM_MOVING_UPLOADS_PER_FRAME, WASM_SDF_UPLOAD_TIME_BUDGET_US,
+        WASM_VECTOR_UPLOAD_TIME_BUDGET_US,
     };
 
     assert_eq!(
@@ -172,27 +175,85 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
     );
     assert_eq!(
         geometry_limits_for_platform(true, true, false, true),
-        (1, 512 << 10)
+        (
+            WASM_MOVING_UPLOADS_PER_FRAME,
+            WASM_MOVING_GEOMETRY_UPLOAD_BYTES
+        )
+    );
+    assert_eq!(
+        (
+            WASM_MOVING_UPLOADS_PER_FRAME,
+            WASM_MOVING_GEOMETRY_UPLOAD_BYTES
+        ),
+        (2, 1536 << 10)
     );
     assert_eq!(
         geometry_limits_for_platform(true, true, true, true),
-        (2, 1 << 20)
+        (
+            WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME,
+            WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES
+        )
     );
     assert_eq!(
-        FrameUploads::upload_time_budget_for_platform(false, false, true, (700, 800, 1_500)),
+        (
+            WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME,
+            WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES
+        ),
+        (4, 2560 << 10)
+    );
+    assert_eq!(
+        FrameUploads::upload_time_budget_for_platform(
+            false,
+            false,
+            true,
+            WASM_VECTOR_UPLOAD_TIME_BUDGET_US
+        ),
+        Some(Duration::from_micros(2_500))
+    );
+    assert_eq!(
+        FrameUploads::upload_time_budget_for_platform(
+            false,
+            true,
+            true,
+            WASM_VECTOR_UPLOAD_TIME_BUDGET_US
+        ),
+        Some(Duration::from_micros(1_800))
+    );
+    assert_eq!(
+        FrameUploads::upload_time_budget_for_platform(
+            true,
+            true,
+            true,
+            WASM_VECTOR_UPLOAD_TIME_BUDGET_US
+        ),
         Some(Duration::from_micros(1_500))
     );
     assert_eq!(
-        FrameUploads::upload_time_budget_for_platform(false, true, true, (700, 800, 1_500)),
-        Some(Duration::from_micros(800))
+        FrameUploads::upload_time_budget_for_platform(
+            false,
+            false,
+            true,
+            WASM_SDF_UPLOAD_TIME_BUDGET_US
+        ),
+        Some(Duration::from_micros(1_000))
     );
     assert_eq!(
-        FrameUploads::upload_time_budget_for_platform(true, true, true, (700, 800, 1_500)),
-        Some(Duration::from_micros(700))
+        FrameUploads::upload_time_budget_for_platform(
+            false,
+            true,
+            true,
+            WASM_SDF_UPLOAD_TIME_BUDGET_US
+        ),
+        Some(Duration::from_micros(750))
     );
     assert_eq!(
-        FrameUploads::upload_time_budget_for_platform(false, false, true, (350, 450, 800)),
-        Some(Duration::from_micros(800))
+        FrameUploads::upload_time_budget_for_platform(
+            true,
+            true,
+            true,
+            WASM_SDF_UPLOAD_TIME_BUDGET_US
+        ),
+        Some(Duration::from_micros(600))
     );
 
     let mut frame = FrameUploads::default();

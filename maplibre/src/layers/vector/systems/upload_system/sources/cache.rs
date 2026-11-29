@@ -218,3 +218,37 @@ pub(super) fn terrain_sources(
     uncovered_list.extend(covered_list);
     (uncovered_list, uncovered_set)
 }
+
+/// Orders `tiles` closest to the camera orbit center first so central viewport tiles upload
+/// before edge tiles during continuous zoom crossings.
+pub(super) fn sort_tiles_center_out(tiles: &mut [WorldTileCoords], view_state: &ViewState) {
+    if tiles.len() <= 1 {
+        return;
+    }
+    let scale_z0 = view_state.zoom().scale_to_zoom_level(ZoomLevel::new(0)) / DEFAULT_TILE_SIZE;
+    let pos = view_state.camera().position();
+    let cam_x = (pos.x * scale_z0).rem_euclid(1.0);
+    let cam_y = pos.y * scale_z0;
+    tiles.sort_by(|a, b| {
+        let dist = |c: WorldTileCoords| {
+            let inv_n = 1.0_f64 / f64::from(1_u32 << u8::from(c.z).min(24));
+            let tx = (f64::from(c.x) + 0.5) * inv_n;
+            let ty = (f64::from(c.y) + 0.5) * inv_n;
+            let raw_dx = (tx - cam_x).rem_euclid(1.0);
+            let dx = raw_dx.min(1.0 - raw_dx);
+            let dy = ty - cam_y;
+            dx * dx + dy * dy
+        };
+        dist(*a).total_cmp(&dist(*b))
+    });
+}
+
+/// Returns `true` when every stand-in covering `target` is at `z`, a descendant, or a `z - 1`
+/// parent (`Δz <= 1`), leaving `Δz >= 2` coarse ancestors in the uncovered fast lane.
+#[inline]
+pub(super) fn is_near_gpu_stand_in(target: WorldTileCoords, cover: &[WorldTileCoords]) -> bool {
+    !cover.is_empty()
+        && cover
+            .iter()
+            .all(|&s| s.z >= target.z || u8::from(target.z).saturating_sub(u8::from(s.z)) <= 1)
+}
