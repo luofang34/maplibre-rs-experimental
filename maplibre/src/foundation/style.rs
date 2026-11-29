@@ -13,7 +13,7 @@ mod eval;
 mod layer_specs;
 mod layers;
 
-pub use document::{diff, mutation, state, transitions, validation};
+pub use document::{diff, mutation, paint_transitions, state, transitions, validation};
 pub(crate) use eval::arabic_shaping;
 pub use eval::{expression, filter, line_gradient, property, spec, translation};
 pub use layer_specs::{circle, heatmap, hillshade, light, sky, source, symbol, terrain};

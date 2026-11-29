@@ -19,12 +19,34 @@ struct TransitionClock {
 /// and keeps the frame loop animating until every active transition has settled.
 pub(crate) fn style_transition_system(context: &mut MapContext) -> SystemResult {
     let now = context.frame_time();
+    let fade_enabled = !context
+        .world
+        .resources
+        .get::<crate::sdf::PlacementConfig>()
+        .is_some_and(|cfg| cfg.fade_duration.is_zero());
+    let style_zoom = context.view_state.style_zoom().value();
+    let paint_changed = context
+        .world
+        .resources
+        .get_or_init_mut::<crate::style::paint_transitions::PaintTransitionState>()
+        .update(&context.style, style_zoom, now, fade_enabled);
+    let paint_active = context
+        .world
+        .resources
+        .get::<crate::style::paint_transitions::PaintTransitionState>()
+        .is_some_and(crate::style::paint_transitions::PaintTransitionState::is_active);
+
     if !context.style.has_active_transitions() {
         context
             .world
             .resources
             .get_or_init_mut::<TransitionClock>()
             .last_frame_time = Some(now);
+        if paint_active {
+            frame_signals::keep_animating(&mut context.world);
+        } else if paint_changed {
+            frame_signals::mark_dirty(&mut context.world);
+        }
         return Ok(());
     }
 
@@ -46,7 +68,7 @@ pub(crate) fn style_transition_system(context: &mut MapContext) -> SystemResult 
         }
     }
 
-    if context.style.has_active_transitions() {
+    if context.style.has_active_transitions() || paint_active {
         frame_signals::keep_animating(&mut context.world);
     } else {
         frame_signals::mark_dirty(&mut context.world);

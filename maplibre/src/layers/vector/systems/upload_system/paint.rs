@@ -7,7 +7,7 @@ use slots::SlotMetaCache;
 
 use super::{
     metadata::{
-        feature_metadata_into, metadata_for_layer, paint_depends_on_bearing,
+        feature_metadata_into, metadata_for_layer_with_transitions, paint_depends_on_bearing,
         paint_metadata_depends_on_zoom, pattern_runs, same_quantized_rgba,
         uniform_color_depends_on_zoom,
     },
@@ -16,12 +16,15 @@ use super::{
 use crate::{
     coords::WorldTileCoords,
     render::shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
-    style::layer::{LayerPaint, StyleLayer},
+    style::{
+        layer::{LayerPaint, StyleLayer},
+        paint_transitions::PaintTransitionState,
+    },
     tcs::tiles::Tiles,
     vector::{
         feature_paint::{evaluate_bucket_colors, TileFeaturePaintComponent},
         resource::PatternRuns,
-        uniform_paint::{uniform_color, uses_layer_metadata_uniform_color},
+        uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
         VectorBufferPool, VectorLayerBucket, VectorLayerBucketComponent,
     },
 };
@@ -256,6 +259,99 @@ fn layer_paint_flags(layer: &StyleLayer) -> u8 {
         | (u8::from(feature_colors_depend_on_zoom(layer)) << 4)
         | (u8::from(uses_layer_metadata_uniform_color(layer)) << 5)
         | (u8::from(uniform_color_depends_on_zoom(layer)) << 6)
+}
+
+pub(in crate::layers::vector::systems::upload_system) struct PaintChangeFlags {
+    pub(super) zoom_changed: bool,
+    pub(super) bearing_changed: bool,
+    pub(super) light_changed: bool,
+    pub(super) transition_changed: bool,
+    pub(super) settle_pass: bool,
+    pub(super) tiles_changed: bool,
+    pub(super) feature_zoom_threshold: f32,
+}
+
+impl PaintChangeFlags {
+    pub(super) fn from_context(ctx: &PaintRefreshContext<'_>, settle_pending: bool) -> Self {
+        let zoom = ctx.frame.zoom;
+        Self {
+            zoom_changed: ctx.previous.is_none_or(|prev| prev.zoom != zoom),
+            bearing_changed: ctx
+                .previous
+                .is_none_or(|prev| prev.bearing != ctx.frame.bearing),
+            light_changed: ctx
+                .previous
+                .is_none_or(|prev| prev.light != ctx.frame.light),
+            transition_changed: ctx
+                .previous
+                .is_none_or(|prev| prev.paint_transition_rev != ctx.frame.paint_transition_rev),
+            settle_pass: !ctx.moving && settle_pending,
+            tiles_changed: ctx.tiles_changed,
+            feature_zoom_threshold: feature_zoom_threshold(
+                ctx.moving,
+                ctx.previous.map_or(0.0, |prev| (zoom - prev.zoom).abs()),
+            ),
+        }
+    }
+
+    #[inline]
+    pub(super) fn has_any_change(&self) -> bool {
+        self.zoom_changed
+            || self.bearing_changed
+            || self.light_changed
+            || self.transition_changed
+            || self.settle_pass
+            || self.tiles_changed
+    }
+
+    #[inline]
+    pub(super) fn active_flags(&self) -> u8 {
+        (u8::from(self.zoom_changed || self.tiles_changed) * (1 | 8 | 64))
+            | (u8::from(self.bearing_changed || self.tiles_changed) * 2)
+            | (u8::from(self.light_changed || self.tiles_changed) * 4)
+            | (u8::from(self.settle_pass) * 8)
+    }
+
+    #[inline]
+    pub(super) fn effective_frame_changed(&self, union: u8) -> bool {
+        self.transition_changed
+            || (self.zoom_changed && (union & (1 | 8 | 64)) != 0)
+            || (self.bearing_changed && (union & 2) != 0)
+            || (self.light_changed && (union & 4) != 0)
+            || (self.settle_pass && (union & 8) != 0)
+    }
+}
+
+#[inline]
+pub(super) fn normalized_frame(frame: VectorPaintFrame, union: u8) -> VectorPaintFrame {
+    VectorPaintFrame {
+        zoom: if (union & (1 | 8 | 64)) != 0 {
+            frame.zoom
+        } else {
+            0.0
+        },
+        bearing: if (union & 2) != 0 { frame.bearing } else { 0.0 },
+        light: if (union & 4) != 0 {
+            frame.light
+        } else {
+            Default::default()
+        },
+        paint_transition_rev: frame.paint_transition_rev,
+    }
+}
+
+#[inline]
+pub(super) fn tile_entries_stamp(
+    layers: &std::collections::VecDeque<crate::vector::IndexEntry>,
+) -> u64 {
+    let mut acc = layers.len() as u64;
+    for entry in layers {
+        acc = acc.rotate_left(7)
+            ^ (u64::from(entry.style_layer.index) << 32)
+            ^ entry.layer_metadata_buffer_range().start
+            ^ u64::from(entry.evaluated_zoom().map_or(u32::MAX, f32::to_bits));
+    }
+    acc
 }
 
 pub(super) fn feature_zoom_threshold(moving: bool, zoom_delta: f32) -> f32 {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::vector::uniform_paint::uniform_color;
 #[test]
 fn zoom_paint_uses_one_view_zoom_for_all_source_levels() -> Result<(), serde_json::Error> {
     let layer: StyleLayer = serde_json::from_value(serde_json::json!({
@@ -99,6 +100,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
         zoom: 15.0,
         bearing: 0.0,
         light: Default::default(),
+        paint_transition_rev: 0,
     };
     let frame_translucent = VectorPaintFrame {
         zoom: 14.0,
@@ -183,6 +185,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             source_tiles: &[tile_a, tile_b],
             frame: frame_translucent,
             previous: Some(frame_translucent),
+            paint_transitions: None,
             moving: false,
             tiles_changed,
         },
@@ -204,6 +207,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             source_tiles: &[tile_a, tile_b],
             frame: frame_high,
             previous: Some(frame_translucent),
+            paint_transitions: None,
             moving: false,
             tiles_changed,
         },
@@ -274,6 +278,7 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
         zoom: 14.6,
         bearing: 0.0,
         light: Default::default(),
+        paint_transition_rev: 0,
     };
     for coords in [tile_a, tile_b] {
         let bucket = make_bucket(coords);
@@ -318,6 +323,7 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
             source_tiles: &[tile_a, tile_b],
             frame: frame_14_6,
             previous: Some(frame_14_6),
+            paint_transitions: None,
             moving: false,
             tiles_changed,
         },
@@ -346,6 +352,7 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
             source_tiles: &[tile_a, tile_b],
             frame: frame_14_23,
             previous: Some(frame_14_6),
+            paint_transitions: None,
             moving: true,
             tiles_changed,
         },

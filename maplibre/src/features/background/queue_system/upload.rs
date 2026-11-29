@@ -17,7 +17,10 @@ use crate::{
         Renderer,
     },
     schedule::system::SystemError,
-    style::Style,
+    style::{
+        paint_transitions::{PaintTransitionState, TrackedPaintProp},
+        Style,
+    },
     tcs::world::World,
 };
 
@@ -37,12 +40,17 @@ pub(super) fn enqueue_background_layers(
     params: &BackgroundFrameParams,
     has_sky: bool,
 ) -> Result<(bool, bool, Option<TranslucentItem>), SystemError> {
-    let Some((layer_item_phase, gpu_buffers)) = world
-        .resources
-        .query_mut::<(&mut RenderPhase<LayerItem>, &mut BackgroundGpuBuffers)>()
-    else {
+    if !world.resources.exists::<PaintTransitionState>() {
+        world.resources.get_or_init_mut::<PaintTransitionState>();
+    }
+    let Some((layer_item_phase, gpu_buffers, paint_transitions)) = world.resources.query_mut::<(
+        &mut RenderPhase<LayerItem>,
+        &mut BackgroundGpuBuffers,
+        &PaintTransitionState,
+    )>() else {
         return Err(SystemError::Dependencies);
     };
+    let trans_ref = paint_transitions.is_active().then_some(paint_transitions);
     let indices_len = gpu_buffers.begin_background_frame(style);
     let mut background_index = 0;
     let mut has_patterned_bg = false;
@@ -55,6 +63,7 @@ pub(super) fn enqueue_background_layers(
             style,
             view_state,
             params,
+            trans_ref,
             gpu_buffers,
             layer_item_phase,
         ) {
@@ -79,6 +88,7 @@ fn push_background_layer(
     style: &Style,
     view_state: &ViewState,
     params: &BackgroundFrameParams,
+    transitions: Option<&PaintTransitionState>,
     gpu_buffers: &mut BackgroundGpuBuffers,
     layer_item_phase: &mut RenderPhase<LayerItem>,
 ) -> bool {
@@ -96,7 +106,17 @@ fn push_background_layer(
         .paint
         .as_ref()
         .is_some_and(|paint| crate::vector::pattern::pattern_name(paint, style_zoom).is_some());
-    let c = background_color(layer, zoom);
+    let mut c = background_color(layer, zoom);
+    if let Some(opacity) =
+        transitions.and_then(|t| t.get(layer.layer_id(), TrackedPaintProp::BackgroundOpacity))
+    {
+        let base_a = layer
+            .paint
+            .as_ref()
+            .and_then(|paint| paint.color_at(zoom))
+            .map_or(1.0_f32, |col| col.alpha);
+        c[3] = (base_a * opacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    }
     if uses_globe && !is_patterned && c[3] <= 0.0 {
         return false;
     }

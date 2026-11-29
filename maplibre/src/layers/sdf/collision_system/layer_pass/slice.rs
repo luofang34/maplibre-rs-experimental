@@ -129,6 +129,22 @@ impl LayerSliceProgress {
             return true;
         }
         let frame = build_layer_frame(&ctx);
+        let opacity_overrides = ctx
+            .world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .map_or([None, None], |t| {
+                [
+                    t.get(
+                        ctx.style_layer_id,
+                        crate::style::paint_transitions::TrackedPaintProp::TextOpacity,
+                    ),
+                    t.get(
+                        ctx.style_layer_id,
+                        crate::style::paint_transitions::TrackedPaintProp::IconOpacity,
+                    ),
+                ]
+            });
         let mut processed_in_step = 0_usize;
         while self.cursor < self.ordered.len() {
             if processed_in_step > 0
@@ -149,6 +165,7 @@ impl LayerSliceProgress {
             };
             self.place_fallback_chain(
                 &frame,
+                opacity_overrides,
                 position,
                 layer,
                 feature_index,
@@ -162,6 +179,7 @@ impl LayerSliceProgress {
     fn place_fallback_chain(
         &mut self,
         frame: &LayerFrame<'_>,
+        opacity_overrides: [Option<f32>; 2],
         position: usize,
         layer: &crate::sdf::SymbolLayerData,
         feature_index: usize,
@@ -205,6 +223,7 @@ impl LayerSliceProgress {
                     outcome: &outcome,
                     poses,
                     paint: frame.paint,
+                    opacity_overrides,
                 },
                 state.scratch,
             );
@@ -252,6 +271,7 @@ fn record_feature_outcome(
         outcome,
         poses,
         paint,
+        opacity_overrides,
     } = record;
     if let Some(meta) = tile_metadata.get_mut(position) {
         if (!outcome.ramps[0].is_hidden() || !outcome.ramps[1].is_hidden()) && meta.capacity() == 0
@@ -264,7 +284,7 @@ fn record_feature_outcome(
             (outcome.ramps, outcome.text_shift, outcome.anchor),
             outcome.ground,
             poses.as_deref(),
-            (paint, zoom, meta),
+            (paint, zoom, opacity_overrides, meta),
         );
     }
     if !outcome.ramps[0].is_hidden() || !outcome.ramps[1].is_hidden() {
@@ -294,6 +314,7 @@ struct FeatureOutcomeRecord<'a> {
     outcome: &'a super::FeaturePlacement,
     poses: Option<Vec<crate::sdf::line_glyphs::GlyphPose>>,
     paint: &'a crate::style::layer::SymbolPaint,
+    opacity_overrides: [Option<f32>; 2],
 }
 
 fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {

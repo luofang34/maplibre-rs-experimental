@@ -90,13 +90,26 @@ fn sync_symbol_depth_fade(
         signatures::has_symbol_depth_occluders(world, &renderer.render_graph, pitch);
     let (bypass, depth_fading) =
         depth_occlusion.advance(has_occluders, history.clock_ms(), duration_ms);
+    let effective_bypass = if duration_ms <= 0.0 {
+        bypass
+    } else {
+        world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .and_then(
+                crate::style::paint_transitions::PaintTransitionState::extrusion_opacity_progress,
+            )
+            .map_or(bypass, |progress| {
+                bypass.max((1.0 - progress).clamp(0.0, 1.0))
+            })
+    };
     if let Some(Initialized(depth)) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
         depth.write_fade_time(
             &renderer.device,
             &renderer.queue,
             time_ms,
             duration_ms,
-            bypass,
+            effective_bypass,
         );
     }
     depth_fading

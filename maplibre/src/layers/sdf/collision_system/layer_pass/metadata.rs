@@ -11,9 +11,10 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
     (ramps, text_shift, anchor): ([super::super::temporal::FadeRamp; 2], [f32; 2], usize),
     ground: f32,
     poses: Option<&[GlyphPose]>,
-    (paint, zoom, metadata): (
+    (paint, zoom, opacity_overrides, metadata): (
         &crate::style::layer::SymbolPaint,
         f64,
+        [Option<f32>; 2],
         &mut Vec<SDFShaderFeatureMetadata>,
     ),
 ) {
@@ -26,7 +27,13 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
         metadata.resize(quad_count, SDFShaderFeatureMetadata::default());
     }
     let properties = &feature.data.properties;
-    let styles = ["text", "icon"].map(|prefix| feature_style(paint, prefix, properties, zoom));
+    let mut styles = ["text", "icon"].map(|prefix| feature_style(paint, prefix, properties, zoom));
+    if let Some(op) = opacity_overrides[0] {
+        styles[0][2][3] = op.clamp(0.0, 1.0);
+    }
+    if let Some(op) = opacity_overrides[1] {
+        styles[1][2][3] = op.clamp(0.0, 1.0);
+    }
     let fitted = paint
         .text("icon-text-fit", properties, zoom)
         .is_some_and(|fit| fit != "none");
@@ -141,7 +148,7 @@ fn write_glyph_poses_with_anchor(
 pub(in crate::layers::sdf::collision_system) fn mirror(
     (leader, outcomes): (&[&crate::sdf::SymbolLayerData], &super::family::Outcomes),
     members: &[&crate::sdf::SymbolLayerData],
-    (paint, zoom): (&crate::style::layer::SymbolPaint, f64),
+    (paint, zoom, opacity_overrides): (&crate::style::layer::SymbolPaint, f64, [Option<f32>; 2]),
     placed: &mut crate::sdf::query::PlacedSymbols,
 ) -> Vec<Vec<SDFShaderFeatureMetadata>> {
     let leader_id = leader.first().map(|layer| layer.style_layer_id.clone());
@@ -183,7 +190,7 @@ pub(in crate::layers::sdf::collision_system) fn mirror(
                     (outcome.ramps, outcome.text_shift, outcome.anchor),
                     outcome.ground,
                     outcome.poses.as_deref(),
-                    (paint, zoom, &mut metadata),
+                    (paint, zoom, opacity_overrides, &mut metadata),
                 );
             }
             metadata

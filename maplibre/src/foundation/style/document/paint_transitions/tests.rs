@@ -1,0 +1,226 @@
+use std::time::Duration;
+
+use super::{PaintTransitionState, TrackedPaintProp};
+use crate::style::{Style, StyleLayerId};
+
+#[test]
+fn step_zoom_crossing_smoothly_interpolates_extrusion_and_text_opacity_and_settles() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "buildings",
+                    "type": "fill-extrusion",
+                    "paint": { "fill-extrusion-opacity": ["step", ["zoom"], 0.0, 14, 0.8] }
+                },
+                {
+                    "id": "labels",
+                    "type": "symbol",
+                    "paint": { "text-opacity": ["step", ["zoom"], 0.0, 14, 1.0] }
+                }
+            ]
+        }"#,
+    )
+    .expect("style parses");
+    let b_id = StyleLayerId::intern("buildings");
+    let l_id = StyleLayerId::intern("labels");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 13.8, Duration::ZERO, true));
+    assert!(!state.is_active());
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(100), true));
+    assert!(state.is_active());
+    assert_eq!(
+        state.get(b_id, TrackedPaintProp::FillExtrusionOpacity),
+        Some(0.0)
+    );
+    assert_eq!(state.get(l_id, TrackedPaintProp::TextOpacity), Some(0.0));
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(250), true));
+    let b_mid = state
+        .get(b_id, TrackedPaintProp::FillExtrusionOpacity)
+        .expect("mid extrusion");
+    let l_mid = state
+        .get(l_id, TrackedPaintProp::TextOpacity)
+        .expect("mid text");
+    assert!((b_mid - 0.4).abs() < 1e-3, "expected ~0.4, got {b_mid}");
+    assert!((l_mid - 0.5).abs() < 1e-3, "expected ~0.5, got {l_mid}");
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(400), true));
+    assert!(!state.is_active());
+    assert_eq!(
+        state.get(b_id, TrackedPaintProp::FillExtrusionOpacity),
+        None
+    );
+    assert!(state.touches_layer(b_id));
+    assert!(state.touches_layer(l_id));
+
+    assert!(!state.update(&style, 14.1, Duration::from_millis(416), true));
+    assert!(!state.update(&style, 14.1, Duration::from_millis(432), true));
+    assert!(!state.touches_layer(b_id));
+}
+
+#[test]
+fn immediate_mode_snaps_all_transitions_in_zero_ms() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "buildings",
+                    "type": "fill-extrusion",
+                    "minzoom": 14,
+                    "paint": { "fill-extrusion-opacity": 0.8 }
+                },
+                {
+                    "id": "labels",
+                    "type": "symbol",
+                    "paint": { "text-opacity": ["step", ["zoom"], 0.0, 14, 1.0] }
+                }
+            ]
+        }"#,
+    )
+    .expect("style parses");
+    let b_id = StyleLayerId::intern("buildings");
+    let l_id = StyleLayerId::intern("labels");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 13.8, Duration::ZERO, false));
+    assert!(!state.update(&style, 14.2, Duration::from_millis(16), false));
+    assert!(!state.is_active());
+    assert_eq!(
+        state.get(b_id, TrackedPaintProp::FillExtrusionOpacity),
+        None
+    );
+    assert_eq!(state.get(l_id, TrackedPaintProp::TextOpacity), None);
+}
+
+#[test]
+fn continuous_zoom_interpolate_does_not_add_transition_lag() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "water",
+                    "type": "fill",
+                    "paint": { "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.0, 15, 1.0] }
+                }
+            ]
+        }"#,
+    )
+    .expect("style parses");
+    let w_id = StyleLayerId::intern("water");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 13.5, Duration::ZERO, true));
+    assert!(!state.update(&style, 14.5, Duration::from_millis(16), true));
+    assert!(!state.is_active());
+    assert_eq!(state.get(w_id, TrackedPaintProp::FillOpacity), None);
+}
+
+#[test]
+fn fill_extrusion_minzoom_entry_fades_in_smoothly_and_reports_progress() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "buildings",
+                    "type": "fill-extrusion",
+                    "minzoom": 14,
+                    "paint": { "fill-extrusion-opacity": 0.8 }
+                }
+            ]
+        }"#,
+    )
+    .expect("style parses");
+    let b_id = StyleLayerId::intern("buildings");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 13.8, Duration::ZERO, true));
+    assert_eq!(state.extrusion_opacity_progress(), None);
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(100), true));
+    assert_eq!(
+        state.get(b_id, TrackedPaintProp::FillExtrusionOpacity),
+        Some(0.0)
+    );
+    assert_eq!(state.extrusion_opacity_progress(), Some(0.0));
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(250), true));
+    let val = state
+        .get(b_id, TrackedPaintProp::FillExtrusionOpacity)
+        .expect("mid extrusion opacity");
+    let prog = state.extrusion_opacity_progress().expect("mid progress");
+    assert!((val - 0.4).abs() < 1e-3, "expected ~0.4, got {val}");
+    assert!((prog - 0.5).abs() < 1e-3, "expected ~0.5, got {prog}");
+
+    assert!(state.update(&style, 14.1, Duration::from_millis(400), true));
+    assert!(!state.is_active());
+    assert_eq!(state.extrusion_opacity_progress(), None);
+}
+
+#[test]
+fn layer_and_root_transition_spec_precedence_and_delay() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "transition": { "duration": 400, "delay": 0 },
+            "sources": {},
+            "layers": [
+                {
+                    "id": "delayed",
+                    "type": "fill",
+                    "paint": {
+                        "fill-opacity": ["step", ["zoom"], 0.0, 10, 1.0],
+                        "fill-opacity-transition": { "duration": 200, "delay": 100 }
+                    }
+                },
+                {
+                    "id": "snap",
+                    "type": "line",
+                    "paint": {
+                        "line-opacity": ["step", ["zoom"], 0.0, 10, 1.0],
+                        "line-opacity-transition": { "duration": 0, "delay": 0 }
+                    }
+                }
+            ]
+        }"#,
+    )
+    .expect("style parses");
+    let delayed_id = StyleLayerId::intern("delayed");
+    let snap_id = StyleLayerId::intern("snap");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 9.5, Duration::ZERO, true));
+    assert!(state.update(&style, 10.5, Duration::from_millis(100), true));
+    assert_eq!(state.get(snap_id, TrackedPaintProp::LineOpacity), None);
+    assert_eq!(
+        state.get(delayed_id, TrackedPaintProp::FillOpacity),
+        Some(0.0)
+    );
+
+    assert!(state.update(&style, 10.5, Duration::from_millis(180), true));
+    assert_eq!(
+        state.get(delayed_id, TrackedPaintProp::FillOpacity),
+        Some(0.0),
+        "must stay at start during 100ms delay"
+    );
+
+    assert!(state.update(&style, 10.5, Duration::from_millis(300), true));
+    let mid = state
+        .get(delayed_id, TrackedPaintProp::FillOpacity)
+        .expect("midway after delay");
+    assert!((mid - 0.5).abs() < 1e-3, "expected ~0.5, got {mid}");
+
+    assert!(state.update(&style, 10.5, Duration::from_millis(400), true));
+    assert!(!state.is_active());
+    assert_eq!(state.get(delayed_id, TrackedPaintProp::FillOpacity), None);
+}

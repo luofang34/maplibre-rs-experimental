@@ -114,14 +114,29 @@ pub fn upload_system(
         .resources
         .get::<crate::render::RetainLoadedTiles>()
         .is_some();
-    let Some((Initialized(buffer_pool), budget, dyn_points, paint_scratch, shared_layers)) =
-        world.resources.query_mut::<(
-            &mut Eventually<VectorBufferPool>,
-            &mut FrameUploads,
-            &mut DynPoints,
-            &mut paint::PaintRefreshScratch,
-            &mut SharedStyleLayers,
-        )>()
+    if !world
+        .resources
+        .exists::<crate::style::paint_transitions::PaintTransitionState>()
+    {
+        world
+            .resources
+            .get_or_init_mut::<crate::style::paint_transitions::PaintTransitionState>();
+    }
+    let Some((
+        Initialized(buffer_pool),
+        budget,
+        dyn_points,
+        paint_scratch,
+        shared_layers,
+        paint_transitions,
+    )) = world.resources.query_mut::<(
+        &mut Eventually<VectorBufferPool>,
+        &mut FrameUploads,
+        &mut DynPoints,
+        &mut paint::PaintRefreshScratch,
+        &mut SharedStyleLayers,
+        &crate::style::paint_transitions::PaintTransitionState,
+    )>()
     else {
         return Err(SystemError::Dependencies);
     };
@@ -141,6 +156,9 @@ pub fn upload_system(
                 source_tiles: &upload_sources.active_painted_tiles,
                 frame: paint_frame,
                 previous: previous_paint,
+                paint_transitions: paint_transitions
+                    .has_active_or_recent()
+                    .then_some(paint_transitions),
                 moving,
                 tiles_changed,
             },

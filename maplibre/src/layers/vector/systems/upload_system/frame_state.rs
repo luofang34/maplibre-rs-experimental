@@ -2,7 +2,7 @@
 
 use crate::{
     render::view_state::ViewState,
-    style::Style,
+    style::{paint_transitions::PaintTransitionState, Style},
     tcs::{paint_zoom::stabilize_zoom, world::World},
 };
 
@@ -12,6 +12,7 @@ pub(crate) struct VectorPaintFrame {
     pub(crate) bearing: f32,
     /// The root light as extruded polygons are shaded with it.
     pub(crate) light: crate::style::light::ExtrusionLight,
+    pub(crate) paint_transition_rev: u64,
 }
 
 /// Computes the current frame's quantized paint state alongside the previous frame's state.
@@ -38,10 +39,15 @@ pub(in crate::layers::vector::systems::upload_system) fn frame_paint(
             |light| light.extrusion_light(view_state.style_zoom().value(), f64::from(bearing)),
         )
         .unwrap_or_default();
+    let paint_transition_rev = world
+        .resources
+        .get::<PaintTransitionState>()
+        .map_or(0, PaintTransitionState::vector_revision);
     let paint_frame = VectorPaintFrame {
         zoom,
         bearing,
         light,
+        paint_transition_rev,
     };
     let previous_paint = if let Some(slot) = world.resources.get_mut::<VectorPaintFrame>() {
         let prev = *slot;

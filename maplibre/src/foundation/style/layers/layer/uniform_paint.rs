@@ -13,34 +13,61 @@ pub(crate) fn uses_layer_metadata_uniform_color(style_layer: &StyleLayer) -> boo
 }
 
 /// White with the opacity of a fill that repeats an image, unless the opacity varies by feature.
-fn pattern_color(opacity: Option<&StyleProperty<f32>>, zoom: f64) -> Option<[f32; 4]> {
+fn pattern_color(
+    opacity: Option<&StyleProperty<f32>>,
+    zoom: f64,
+    override_opacity: Option<f32>,
+) -> Option<[f32; 4]> {
     if opacity.is_some_and(|opacity| !opacity.is_feature_constant()) {
         return None;
     }
-    let opacity = opacity
-        .and_then(|opacity| opacity.evaluate_at_zoom(zoom))
-        .unwrap_or(1.0)
+    let opacity = override_opacity
+        .unwrap_or_else(|| {
+            opacity
+                .and_then(|opacity| opacity.evaluate_at_zoom(zoom))
+                .unwrap_or(1.0)
+        })
         .clamp(0.0, 1.0);
     Some([1.0, 1.0, 1.0, opacity])
 }
 
 /// Evaluates the uniform RGBA color for `layer` at `zoom` when all features share one color.
 pub(crate) fn uniform_color(layer: &StyleLayer, zoom: f64) -> Option<[f32; 4]> {
+    uniform_color_with_transitions(layer, zoom, None)
+}
+
+/// Evaluates the uniform RGBA color for `layer` at `zoom`, applying active [`PaintTransitionState`]
+/// opacity overrides when present.
+pub(crate) fn uniform_color_with_transitions(
+    layer: &StyleLayer,
+    zoom: f64,
+    transitions: Option<&crate::style::paint_transitions::PaintTransitionState>,
+) -> Option<[f32; 4]> {
     let Some(layer_paint) = layer.paint.as_ref() else {
         return uses_layer_metadata_uniform_color(layer).then_some([0.0, 0.0, 0.0, 1.0]);
     };
-    let (color, opacity) = match layer_paint {
+    let layer_id = layer.layer_id();
+    let op_override = |prop| transitions.and_then(|t| t.get(layer_id, prop));
+    let (color, opacity, override_op) = match layer_paint {
         // A pattern takes only the opacity of the fill.
         LayerPaint::Fill(paint) if paint.fill_pattern.is_some() => {
             // A pattern that varies by feature rides in the feature colours.
             if per_feature_pattern(layer_paint).is_some() {
                 return None;
             }
-            return pattern_color(paint.fill_opacity.as_ref(), zoom);
+            return pattern_color(
+                paint.fill_opacity.as_ref(),
+                zoom,
+                op_override(crate::style::paint_transitions::TrackedPaintProp::FillOpacity),
+            );
         }
         // The outline is a feature of its own, with its own colour.
         LayerPaint::Fill(paint) if paint.fill_outline_color.is_some() => return None,
-        LayerPaint::Fill(paint) => (&paint.fill_color, &paint.fill_opacity),
+        LayerPaint::Fill(paint) => (
+            &paint.fill_color,
+            &paint.fill_opacity,
+            op_override(crate::style::paint_transitions::TrackedPaintProp::FillOpacity),
+        ),
         // A gradient's colour comes from its ramp, so the feature colours carry the length.
         LayerPaint::Line(paint) if paint.line_gradient.is_some() => return None,
         // A pattern that varies by feature rides in the feature colours.
@@ -48,32 +75,55 @@ pub(crate) fn uniform_color(layer: &StyleLayer, zoom: f64) -> Option<[f32; 4]> {
             if per_feature_pattern(layer_paint).is_some() {
                 return None;
             }
-            (&paint.line_color, &paint.line_opacity)
+            (
+                &paint.line_color,
+                &paint.line_opacity,
+                op_override(crate::style::paint_transitions::TrackedPaintProp::LineOpacity),
+            )
         }
-        LayerPaint::Line(paint) => (&paint.line_color, &paint.line_opacity),
+        LayerPaint::Line(paint) => (
+            &paint.line_color,
+            &paint.line_opacity,
+            op_override(crate::style::paint_transitions::TrackedPaintProp::LineOpacity),
+        ),
         LayerPaint::FillExtrusion(paint) if paint.fill_extrusion_pattern.is_some() => {
             if per_feature_pattern(layer_paint).is_some() {
                 return None;
             }
             return if paint.fill_extrusion_translucent == Some(true) {
-                pattern_color(paint.fill_extrusion_opacity.as_ref(), zoom)
+                pattern_color(
+                    paint.fill_extrusion_opacity.as_ref(),
+                    zoom,
+                    op_override(
+                        crate::style::paint_transitions::TrackedPaintProp::FillExtrusionOpacity,
+                    ),
+                )
             } else {
                 Some([1.0, 1.0, 1.0, 1.0])
             };
         }
         LayerPaint::FillExtrusion(paint) => {
-            let opacity = if paint.fill_extrusion_translucent == Some(true) {
-                &paint.fill_extrusion_opacity
+            let (opacity, ov) = if paint.fill_extrusion_translucent == Some(true) {
+                (
+                    &paint.fill_extrusion_opacity,
+                    op_override(
+                        crate::style::paint_transitions::TrackedPaintProp::FillExtrusionOpacity,
+                    ),
+                )
             } else {
-                &None
+                (&None, None)
             };
-            (&paint.fill_extrusion_color, opacity)
+            (&paint.fill_extrusion_color, opacity, ov)
         }
         LayerPaint::Circle(paint) => {
             if paint.stroke_color_per_feature().is_some() {
                 return None;
             }
-            (&paint.circle_color, &paint.circle_opacity)
+            (
+                &paint.circle_color,
+                &paint.circle_opacity,
+                op_override(crate::style::paint_transitions::TrackedPaintProp::CircleOpacity),
+            )
         }
         LayerPaint::Heatmap(_) => return Some([0.0, 0.0, 0.0, 1.0]),
         _ => return None,
@@ -87,10 +137,13 @@ pub(crate) fn uniform_color(layer: &StyleLayer, zoom: f64) -> Option<[f32; 4]> {
         .as_ref()
         .and_then(|v| v.evaluate_at_zoom(zoom))
         .unwrap_or_default();
-    let opacity = opacity
-        .as_ref()
-        .and_then(|v| v.evaluate_at_zoom(zoom))
-        .unwrap_or(1.0)
+    let opacity = override_op
+        .unwrap_or_else(|| {
+            opacity
+                .as_ref()
+                .and_then(|v| v.evaluate_at_zoom(zoom))
+                .unwrap_or(1.0)
+        })
         .clamp(0.0, 1.0);
     Some([color.r, color.g, color.b, color.a * opacity])
 }

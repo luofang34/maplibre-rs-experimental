@@ -5,8 +5,9 @@ use crate::{
     style::{
         circle::{CirclePitchAlignment, CirclePitchScale},
         layer::{LayerPaint, StyleLayer},
+        paint_transitions::{PaintTransitionState, TrackedPaintProp},
     },
-    vector::uniform_paint::{uniform_color, uses_layer_metadata_uniform_color},
+    vector::uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
 };
 
 pub(super) fn metadata_for_layer(
@@ -14,10 +15,20 @@ pub(super) fn metadata_for_layer(
     coords: WorldTileCoords,
     frame: VectorPaintFrame,
 ) -> ShaderLayerMetadata {
+    metadata_for_layer_with_transitions(style_layer, coords, frame, None)
+}
+
+pub(super) fn metadata_for_layer_with_transitions(
+    style_layer: &StyleLayer,
+    coords: WorldTileCoords,
+    frame: VectorPaintFrame,
+    transitions: Option<&PaintTransitionState>,
+) -> ShaderLayerMetadata {
     let VectorPaintFrame {
         zoom,
         bearing,
         light,
+        ..
     } = frame;
     let line_width = match &style_layer.paint {
         Some(LayerPaint::Line(paint)) => paint
@@ -31,11 +42,26 @@ pub(super) fn metadata_for_layer(
     let mut layer_metadata =
         ShaderLayerMetadata::new(style_layer.index as f32, line_width, translate);
     if uses_layer_metadata_uniform_color(style_layer) {
-        if let Some(color) = uniform_color(style_layer, f64::from(zoom)) {
+        if let Some(color) =
+            uniform_color_with_transitions(style_layer, f64::from(zoom), transitions)
+        {
             layer_metadata.uniform_color = color;
         }
     }
-    apply_paint_metadata(style_layer, zoom, translate, light, &mut layer_metadata);
+    let extrusion_opacity = transitions.and_then(|t| {
+        t.get(
+            style_layer.layer_id(),
+            TrackedPaintProp::FillExtrusionOpacity,
+        )
+    });
+    apply_paint_metadata(
+        style_layer,
+        zoom,
+        translate,
+        light,
+        extrusion_opacity,
+        &mut layer_metadata,
+    );
     layer_metadata
 }
 
@@ -44,6 +70,7 @@ fn apply_paint_metadata(
     zoom: f32,
     translate: [f32; 2],
     light: crate::style::light::ExtrusionLight,
+    extrusion_opacity: Option<f32>,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
     let zoom_f64 = f64::from(zoom);
@@ -95,27 +122,45 @@ fn apply_paint_metadata(
             layer_metadata.circle_flags = [1.0, 0.0, translate[0], translate[1]];
         }
         Some(LayerPaint::FillExtrusion(paint)) => {
-            apply_extrusion_metadata(paint, zoom_f64, light, layer_metadata);
+            apply_extrusion_metadata(paint, zoom_f64, light, extrusion_opacity, layer_metadata);
+        }
+        None if style_layer.type_ == "fill-extrusion" => {
+            apply_default_extrusion_metadata(light, extrusion_opacity, layer_metadata);
         }
         _ => {}
     }
+}
+
+fn apply_default_extrusion_metadata(
+    light: crate::style::light::ExtrusionLight,
+    extrusion_opacity: Option<f32>,
+    layer_metadata: &mut ShaderLayerMetadata,
+) {
+    let opacity = extrusion_opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+    layer_metadata.stroke_color = [light.color[0], light.color[1], light.color[2], 1.0];
+    layer_metadata.circle_params = [opacity, 1.0, light.intensity, 0.0];
+    layer_metadata.circle_flags = [light.position[0], light.position[1], light.position[2], 0.0];
 }
 
 fn apply_extrusion_metadata(
     paint: &crate::style::layer::FillExtrusionPaint,
     zoom: f64,
     light: crate::style::light::ExtrusionLight,
+    extrusion_opacity: Option<f32>,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
     // Translucent volumes fold `fill-extrusion-opacity` into each feature's colour alpha.
     let opacity = if paint.fill_extrusion_translucent == Some(true) {
         1.0
     } else {
-        paint
-            .fill_extrusion_opacity
-            .as_ref()
-            .and_then(|opacity| opacity.evaluate_at_zoom(zoom))
-            .unwrap_or(1.0)
+        extrusion_opacity
+            .unwrap_or_else(|| {
+                paint
+                    .fill_extrusion_opacity
+                    .as_ref()
+                    .and_then(|opacity| opacity.evaluate_at_zoom(zoom))
+                    .unwrap_or(1.0)
+            })
             .clamp(0.0, 1.0)
     };
     let gradient = paint.fill_extrusion_vertical_gradient.unwrap_or(true);

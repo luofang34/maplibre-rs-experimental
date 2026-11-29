@@ -9,6 +9,7 @@ use crate::{
     render::render_phase::{LayerItem, RenderPhase, TileMaskItem},
     style::{
         layer::{LayerPaint, PatternName, StyleLayer},
+        paint_transitions::PaintTransitionState,
         property::StyleProperty,
         Style, StyleLayerId,
     },
@@ -20,6 +21,7 @@ pub(super) struct VectorPhaseCacheKey {
     pub(super) buffer_pool_rev: u64,
     pub(super) style_rev: u64,
     pub(super) layer_state_digest: u64,
+    pub(super) paint_transition_rev: u64,
     pub(super) needs_mask_borders: bool,
     pub(super) skip_draped: bool,
 }
@@ -129,11 +131,14 @@ impl CompiledLayerRule {
     }
 
     #[inline]
-    fn is_zero_opacity(&self, zoom: f64) -> bool {
+    fn is_zero_opacity(&self, zoom: f64, transitions: Option<&PaintTransitionState>) -> bool {
         let zero = |prop: Option<&StyleProperty<f32>>| {
             prop.is_some_and(|p| p.evaluate_at_zoom(zoom).is_some_and(|v| v <= 0.0))
         };
-        zero(self.opacity_prop.as_ref()) || zero(self.width_prop.as_ref())
+        let op_zero = transitions
+            .and_then(|t| t.layer_opacity(self.id))
+            .map_or_else(|| zero(self.opacity_prop.as_ref()), |op| op <= 0.0);
+        op_zero || zero(self.width_prop.as_ref())
     }
 
     #[inline]
@@ -201,14 +206,19 @@ impl CompiledStyleRules {
         true
     }
 
-    fn style_state_digest(&self, style: &Style, style_zoom: f64) -> u64 {
+    fn style_state_digest(
+        &self,
+        style: &Style,
+        style_zoom: f64,
+        transitions: Option<&PaintTransitionState>,
+    ) -> u64 {
         let mut hasher = FxHasher::default();
         self.rules.len().hash(&mut hasher);
         for (rule, has_per_feature) in &self.rules {
             let bits = u8::from(rule.is_visible_at(style_zoom))
                 | (u8::from(rule.has_pattern(*has_per_feature, style_zoom)) << 1)
                 | (u8::from(rule.names_missing_image(style, style_zoom)) << 2)
-                | (u8::from(rule.is_zero_opacity(style_zoom)) << 3)
+                | (u8::from(rule.is_zero_opacity(style_zoom, transitions)) << 3)
                 | (u8::from(rule.is_translucent_extrusion) << 4)
                 | (u8::from(rule.is_unclipped_3d) << 5)
                 | (u8::from(rule.is_drapeable) << 6)
@@ -218,7 +228,13 @@ impl CompiledStyleRules {
         hasher.finish()
     }
 
-    fn populate_sets(&self, style: &Style, style_zoom: f64, sets: StyleSetsMut<'_>) {
+    fn populate_sets(
+        &self,
+        style: &Style,
+        style_zoom: f64,
+        transitions: Option<&PaintTransitionState>,
+        sets: StyleSetsMut<'_>,
+    ) {
         sets.pattern_layers.clear();
         sets.missing_image_layers.clear();
         sets.translucent_extrusion_layers.clear();
@@ -239,7 +255,7 @@ impl CompiledStyleRules {
             if rule.is_unclipped_3d {
                 sets.unclipped_3d_layers.insert(rule.id);
             }
-            if rule.is_zero_opacity(style_zoom) {
+            if rule.is_zero_opacity(style_zoom, transitions) {
                 sets.zero_opacity_layers.insert(rule.id);
             }
             if rule.is_drapeable {
@@ -274,6 +290,7 @@ impl CompiledStyleRules {
 pub(super) struct VectorQueueScratch {
     compiled: CompiledStyleRules,
     last_digest: Option<(u64, u64)>,
+    last_transition_rev: u64,
     last_style_zoom_bits: Option<u64>,
     valid_zoom_interval: Option<(f64, f64)>,
     pub(super) layer_state_digest: u64,
@@ -295,16 +312,24 @@ pub(super) struct VectorQueueScratch {
 impl VectorQueueScratch {
     /// Evaluates zoom-dependent layer flags without reallocating or reparsing expressions; returns
     /// cleanly with the exact `layer_state_digest` and only rebuilds hash sets when flags change.
-    pub(super) fn sync_style_sets(&mut self, style: &Style, style_zoom: f64) -> u64 {
+    pub(super) fn sync_style_sets(
+        &mut self,
+        style: &Style,
+        style_zoom: f64,
+        transitions: Option<&PaintTransitionState>,
+    ) -> u64 {
         let style_changed = self.compiled.sync(style);
         let style_rev = style.revision();
         let zoom_bits = style_zoom.to_bits();
+        let trans_rev = transitions.map_or(0, PaintTransitionState::vector_revision);
+        let trans_idle = trans_rev == 0 && self.last_transition_rev == 0;
         if style_changed {
             self.last_style_zoom_bits = None;
             self.valid_zoom_interval = None;
-        } else if self.last_style_zoom_bits == Some(zoom_bits) {
+        } else if trans_idle && self.last_style_zoom_bits == Some(zoom_bits) {
             return self.layer_state_digest;
-        } else if !self.compiled.has_zoom_dependent_props
+        } else if trans_idle
+            && !self.compiled.has_zoom_dependent_props
             && self
                 .valid_zoom_interval
                 .is_some_and(|(lo, hi)| style_zoom >= lo && style_zoom < hi)
@@ -313,9 +338,12 @@ impl VectorQueueScratch {
             return self.layer_state_digest;
         }
         self.last_style_zoom_bits = Some(zoom_bits);
+        self.last_transition_rev = trans_rev;
         self.valid_zoom_interval = self.compiled.zoom_interval_for(style_zoom);
 
-        let digest = self.compiled.style_state_digest(style, style_zoom);
+        let digest = self
+            .compiled
+            .style_state_digest(style, style_zoom, transitions);
         self.layer_state_digest = digest;
 
         if !style_changed && self.last_digest == Some((style_rev, digest)) {
@@ -325,6 +353,7 @@ impl VectorQueueScratch {
         self.compiled.populate_sets(
             style,
             style_zoom,
+            transitions,
             StyleSetsMut {
                 pattern_layers: &mut self.pattern_layers,
                 missing_image_layers: &mut self.missing_image_layers,
@@ -390,17 +419,68 @@ mod tests {
         }))
         .expect("style");
         let mut scratch = VectorQueueScratch::default();
-        let d_below = scratch.sync_style_sets(&style, 4.5);
+        let d_below = scratch.sync_style_sets(&style, 4.5, None);
         assert_eq!(scratch.valid_zoom_interval, Some((f64::NEG_INFINITY, 5.0)));
-        assert_eq!(scratch.sync_style_sets(&style, 4.99), d_below);
+        assert_eq!(scratch.sync_style_sets(&style, 4.99, None), d_below);
 
-        let d_at_min = scratch.sync_style_sets(&style, 5.0);
+        let d_at_min = scratch.sync_style_sets(&style, 5.0, None);
         assert_ne!(d_at_min, d_below);
         assert_eq!(scratch.valid_zoom_interval, Some((5.0, 10.0)));
-        assert_eq!(scratch.sync_style_sets(&style, 7.5), d_at_min);
+        assert_eq!(scratch.sync_style_sets(&style, 7.5, None), d_at_min);
 
-        let d_at_max = scratch.sync_style_sets(&style, 10.0);
+        let d_at_max = scratch.sync_style_sets(&style, 10.0, None);
         assert_eq!(d_at_max, d_below);
         assert_eq!(scratch.valid_zoom_interval, Some((10.0, f64::INFINITY)));
+    }
+
+    #[test]
+    fn scratch_style_sets_reuse_cache_and_refresh_on_revision_or_zoom() {
+        let mut style: Style = serde_json::from_str(
+            r#"{
+                "version": 8,
+                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
+                "layers": [
+                    { "id": "hidden", "type": "fill", "source": "v", "source-layer": "s", "paint": { "fill-opacity": 0.0 } },
+                    { "id": "glass", "type": "fill-extrusion", "source": "v", "source-layer": "s", "paint": { "fill-extrusion-translucent": true } }
+                ]
+            }"#,
+        )
+        .expect("valid style");
+        let mut scratch = VectorQueueScratch::default();
+        scratch.sync_style_sets(&style, 12.0, None);
+        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
+        assert!(scratch
+            .translucent_extrusion_layers
+            .contains(&"glass".into()));
+        assert!(scratch.unclipped_3d_layers.contains(&"glass".into()));
+
+        style.layers[0].paint = Some(crate::style::layer::LayerPaint::Fill(Default::default()));
+        scratch.sync_style_sets(&style, 12.0, None);
+        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
+
+        style.bump_revision();
+        let d_after = scratch.sync_style_sets(&style, 12.0, None);
+        assert!(!scratch.zero_opacity_layers.contains(&"hidden".into()));
+        assert_ne!(d_after, 0);
+    }
+
+    #[test]
+    fn digest_stays_constant_within_zoom_band_and_changes_on_transition() {
+        let style: Style = serde_json::from_str(
+            r#"{
+                "version": 8,
+                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
+                "layers": [
+                    { "id": "roads", "type": "line", "source": "v", "source-layer": "road", "minzoom": 10, "maxzoom": 16 }
+                ]
+            }"#,
+        )
+        .expect("valid style");
+        let mut scratch = VectorQueueScratch::default();
+        let d1 = scratch.sync_style_sets(&style, 12.15, None);
+        let d2 = scratch.sync_style_sets(&style, 13.75, None);
+        let d3 = scratch.sync_style_sets(&style, 9.5, None);
+        assert_eq!(d1, d2);
+        assert_ne!(d1, d3);
     }
 }

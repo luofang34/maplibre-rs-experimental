@@ -353,10 +353,25 @@ impl ActiveEpoch {
                 follower_refs.push(layer);
             }
         }
+        let opacity_overrides = world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .map_or([None, None], |t| {
+                [
+                    t.get(
+                        layer_id,
+                        crate::style::paint_transitions::TrackedPaintProp::TextOpacity,
+                    ),
+                    t.get(
+                        layer_id,
+                        crate::style::paint_transitions::TrackedPaintProp::IconOpacity,
+                    ),
+                ]
+            });
         let metadata = super::layer_pass::mirror(
             (&leader_refs, outcome),
             &follower_refs,
-            (paint, self.zoom),
+            (paint, self.zoom, opacity_overrides),
             &mut self.placed,
         );
         for (c, meta) in live_follower_coords.into_iter().zip(metadata) {

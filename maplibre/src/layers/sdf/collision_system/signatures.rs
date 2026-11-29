@@ -101,7 +101,7 @@ pub(super) struct SignatureCache {
     style_rev: Option<u64>,
     symbol_layer_indices: Vec<usize>,
     vis_band: Option<(u64, f64, f64, u64)>,
-    last_content_key: Option<(u64, u64, u64, u64, u64)>,
+    last_content_key: Option<(u64, u64, u64, u64, u64, u64)>,
     last_content_sig: u64,
 }
 
@@ -171,7 +171,7 @@ impl SignatureCache {
         style: &crate::style::Style,
         zoom: f64,
         seen: &FxHashSet<WorldTileCoords>,
-    ) -> (u64, u64, u64, u64, u64) {
+    ) -> (u64, u64, u64, u64, u64, u64) {
         let vis_hash = self.visible_hash(style, zoom);
         let mut seen_acc = seen.len() as u64;
         let mut content_acc = 0_u64;
@@ -188,7 +188,21 @@ impl SignatureCache {
             Some(Initialized(pool)) => pool.revision(),
             _ => 0,
         };
-        (style.revision(), vis_hash, seen_acc, pool_rev, content_acc)
+        let sym_trans_rev = world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .map_or(
+                0,
+                crate::style::paint_transitions::PaintTransitionState::symbol_revision,
+            );
+        (
+            style.revision(),
+            vis_hash,
+            seen_acc,
+            pool_rev,
+            content_acc,
+            sym_trans_rev,
+        )
     }
 
     pub(super) fn resolve_content_sig(
@@ -203,7 +217,7 @@ impl SignatureCache {
         if self.last_content_key == Some(key) {
             return (self.last_content_sig, key.1);
         }
-        let sig = content_signature_for_seen(world, style, zoom, seen);
+        let sig = content_signature_for_seen(world, style, zoom, seen) ^ key.5.rotate_left(17);
         self.last_content_key = Some(key);
         self.last_content_sig = sig;
         (sig, key.1)

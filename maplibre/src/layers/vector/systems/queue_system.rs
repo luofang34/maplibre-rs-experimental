@@ -41,18 +41,28 @@ pub fn queue_system(
         return Ok(());
     }
     let _scratch = world.resources.get_or_init_mut::<VectorQueueScratch>();
+    if !world
+        .resources
+        .exists::<crate::style::paint_transitions::PaintTransitionState>()
+    {
+        world
+            .resources
+            .get_or_init_mut::<crate::style::paint_transitions::PaintTransitionState>();
+    }
     let Some((
         Initialized(tile_view_pattern),
         Initialized(buffer_pool),
         mask_phase,
         layer_item_phase,
         scratch,
+        paint_transitions,
     )) = world.resources.query_mut::<(
         &mut Eventually<WgpuTileViewPattern>,
         &mut Eventually<VectorBufferPool>,
         &mut RenderPhase<TileMaskItem>,
         &mut RenderPhase<LayerItem>,
         &mut VectorQueueScratch,
+        &crate::style::paint_transitions::PaintTransitionState,
     )>()
     else {
         return Err(SystemError::Dependencies);
@@ -84,12 +94,20 @@ pub fn queue_system(
     let skip_draped =
         style.terrain.is_some() && crate::terrain::source::dem_source(style).is_some();
 
-    let layer_state_digest = scratch.sync_style_sets(style, style_zoom);
+    let trans_ref = paint_transitions
+        .has_active_or_recent()
+        .then_some(paint_transitions);
+    let paint_transition_rev = trans_ref.map_or(
+        0,
+        crate::style::paint_transitions::PaintTransitionState::vector_revision,
+    );
+    let layer_state_digest = scratch.sync_style_sets(style, style_zoom, trans_ref);
     let cache_key = VectorPhaseCacheKey {
         topology_gen: tile_view_pattern.topology_generation(),
         buffer_pool_rev: buffer_pool.revision(),
         style_rev: style.revision(),
         layer_state_digest,
+        paint_transition_rev,
         needs_mask_borders,
         skip_draped,
     };
@@ -435,58 +453,5 @@ mod tests {
         // When parent z8 actively draws the same 3D layer 9, child z10 yields to avoid double alpha.
         active.insert((0, parent_z8, 9));
         assert!(has_active_ancestor(&active, 0, child_z10, 9));
-    }
-
-    #[test]
-    fn scratch_style_sets_reuse_cache_and_refresh_on_revision_or_zoom() {
-        let mut style: crate::style::Style = serde_json::from_str(
-            r#"{
-                "version": 8,
-                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
-                "layers": [
-                    { "id": "hidden", "type": "fill", "source": "v", "source-layer": "s", "paint": { "fill-opacity": 0.0 } },
-                    { "id": "glass", "type": "fill-extrusion", "source": "v", "source-layer": "s", "paint": { "fill-extrusion-translucent": true } }
-                ]
-            }"#,
-        )
-        .expect("valid style");
-        let mut scratch = super::VectorQueueScratch::default();
-        scratch.sync_style_sets(&style, 12.0);
-        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
-        assert!(scratch
-            .translucent_extrusion_layers
-            .contains(&"glass".into()));
-        assert!(scratch.unclipped_3d_layers.contains(&"glass".into()));
-
-        style.layers[0].paint = Some(crate::style::layer::LayerPaint::Fill(Default::default()));
-        // Without bumping revision or changing zoom, cached sets remain untouched.
-        scratch.sync_style_sets(&style, 12.0);
-        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
-
-        // Bumping style revision refreshes the cached sets in a single pass.
-        style.bump_revision();
-        let d_after = scratch.sync_style_sets(&style, 12.0);
-        assert!(!scratch.zero_opacity_layers.contains(&"hidden".into()));
-        assert_ne!(d_after, 0);
-    }
-
-    #[test]
-    fn digest_stays_constant_within_zoom_band_and_changes_on_transition() {
-        let style: crate::style::Style = serde_json::from_str(
-            r#"{
-                "version": 8,
-                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
-                "layers": [
-                    { "id": "roads", "type": "line", "source": "v", "source-layer": "road", "minzoom": 10, "maxzoom": 16 }
-                ]
-            }"#,
-        )
-        .expect("valid style");
-        let mut scratch = super::VectorQueueScratch::default();
-        let d1 = scratch.sync_style_sets(&style, 12.15);
-        let d2 = scratch.sync_style_sets(&style, 13.75);
-        let d3 = scratch.sync_style_sets(&style, 9.5);
-        assert_eq!(d1, d2);
-        assert_ne!(d1, d3);
     }
 }

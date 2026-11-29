@@ -56,6 +56,7 @@ fn upload(
                 zoom: 4.0,
                 bearing: 0.0,
                 light: Default::default(),
+                paint_transition_rev: 0,
             },
         ),
         (

@@ -254,6 +254,22 @@ fn eval_expr_at(
     property.expression.evaluate(context).ok()
 }
 
+pub(crate) fn expr_is_continuous_zoom_interpolate(expr: &Expression) -> bool {
+    match expr {
+        Expression::Interpolate { input, .. } => {
+            matches!(
+                **input,
+                Expression::Global(crate::style::expression::Global::Zoom)
+            )
+        }
+        Expression::Let { body, .. } => expr_is_continuous_zoom_interpolate(body),
+        Expression::Coalesce { operands, .. } => {
+            operands.iter().any(expr_is_continuous_zoom_interpolate)
+        }
+        _ => false,
+    }
+}
+
 impl<T: PropertyValue> StyleProperty<T> {
     /// Parses a property value: a constant, a legacy function object or an expression.
     pub fn parse(json: &serde_json::Value) -> Self {
@@ -292,6 +308,17 @@ impl<T: PropertyValue> StyleProperty<T> {
     /// Whether the value is the same at every zoom.
     pub fn is_zoom_constant(&self) -> bool {
         self.expression().is_none_or(Expression::is_zoom_constant)
+    }
+
+    /// Whether the value is a continuous zoom `interpolate` expression rather than constant or stepped.
+    pub fn is_continuous_zoom_interpolate(&self) -> bool {
+        self.expression()
+            .is_some_and(expr_is_continuous_zoom_interpolate)
+    }
+
+    /// Whether the value varies discretely across zoom levels (such as a `step` expression).
+    pub fn is_discrete_zoom_expression(&self) -> bool {
+        !self.is_zoom_constant() && !self.is_continuous_zoom_interpolate()
     }
 
     /// The parsed expression, when the property is one.

@@ -102,6 +102,7 @@ async fn empty_tiles_do_not_starve_later_geometry_uploads() {
                 zoom: 8.0,
                 bearing: 0.0,
                 light: Default::default(),
+                paint_transition_rev: 0,
             },
         ),
         (
@@ -200,6 +201,7 @@ async fn deferred_uploads_keep_parent_stand_in_and_flag_animation() {
         zoom: 4.0,
         bearing: 0.0,
         light: Default::default(),
+        paint_transition_rev: 0,
     };
     // Upload parent first, as an earlier low-zoom frame did.
     assert!(
@@ -286,6 +288,7 @@ fn a_heatmap_layer_carries_radius_and_intensity_at_the_view_zoom() {
             zoom: 5.0,
             bearing: 0.0,
             light: Default::default(),
+            paint_transition_rev: 0,
         },
     );
     assert_eq!(metadata.line_width, 20.0);
@@ -310,6 +313,7 @@ fn a_line_layer_carries_offset_gap_width_and_blur_at_the_view_zoom() {
             zoom: 5.0,
             bearing: 0.0,
             light: Default::default(),
+            paint_transition_rev: 0,
         },
     );
     // A negative blur is clamped: the edge cannot be sharper than the antialiasing.
@@ -419,6 +423,7 @@ async fn peripheral_tiles_never_evict_focus_tile_or_thrash_saturated_pool() {
         zoom: 10.6,
         bearing: 0.0,
         light: Default::default(),
+        paint_transition_rev: 0,
     };
     for _frame in 0..4 {
         let (deferred, _) = super::upload_tessellated_layer(
