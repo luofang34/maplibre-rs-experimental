@@ -136,12 +136,17 @@ pub fn queue_system(
     active_unclipped_3d_shapes.clear();
     if !unclipped_3d_layers.is_empty() {
         for view_tile in tile_view_pattern.iter() {
+            let target_z = u8::from(view_tile.coords().z);
             view_tile.render_kind(TileKind::Vector, |shape| {
                 if let Some(layer_entries) = buffer_pool_index.get_layers(shape.coords()) {
                     for layer_entry in layer_entries {
                         if unclipped_3d_layers.contains(&layer_entry.style_layer_id)
                             && !zero_opacity_layers.contains(&layer_entry.style_layer_id)
-                            && layer_entry.style_layer.is_visible_at(style_zoom)
+                            && layer_entry.style_layer.is_visible_for_tile(
+                                style_zoom,
+                                u8::from(shape.coords().z),
+                                target_z,
+                            )
                         {
                             active_unclipped_3d_shapes.insert((
                                 shape.wrap,
@@ -198,7 +203,11 @@ pub fn queue_system(
                     if (skip_draped && drapeable_layers.contains(&layer_entry.style_layer_id))
                         || zero_opacity_layers.contains(&layer_entry.style_layer_id)
                         || missing_image_layers.contains(&layer_entry.style_layer_id)
-                        || !layer_entry.style_layer.is_visible_at(style_zoom)
+                        || !layer_entry.style_layer.is_visible_for_tile(
+                            style_zoom,
+                            u8::from(source_shape.coords().z),
+                            u8::from(coords.z),
+                        )
                     {
                         continue;
                     }

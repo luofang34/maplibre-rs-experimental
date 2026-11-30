@@ -284,13 +284,16 @@ impl PaintTransitionState {
                     let target =
                         eval_prop_info(layer, TrackedPaintProp::FillExtrusionOpacity, zoom)
                             .map_or(1.0, |(v, _)| v);
+                    let start = extrusion_minzoom_entry_start(style, layer, target);
                     self.prev_values
                         .insert((id, TrackedPaintProp::FillExtrusionOpacity), target);
-                    self.start_ramp(
-                        (style, layer, TrackedPaintProp::FillExtrusionOpacity),
-                        (0.0, target),
-                        now_ms,
-                    );
+                    if (target - start).abs() > 1e-4 {
+                        self.start_ramp(
+                            (style, layer, TrackedPaintProp::FillExtrusionOpacity),
+                            (start, target),
+                            now_ms,
+                        );
+                    }
                     continue;
                 }
                 if !visible {
@@ -397,6 +400,29 @@ impl PaintTransitionState {
             PaintDomain::Symbol => self.symbol_rev = self.symbol_rev.wrapping_add(1),
             PaintDomain::Background => self.background_rev = self.background_rev.wrapping_add(1),
         }
+    }
+}
+
+fn extrusion_minzoom_entry_start(style: &Style, layer: &StyleLayer, target: f32) -> f32 {
+    if target <= 0.0 {
+        return 0.0;
+    }
+    let Some(minzoom) = layer.minzoom else {
+        return 0.0;
+    };
+    let has_2d_handoff = style.layers.iter().any(|other| {
+        !other.is_hidden()
+            && matches!(other.paint, Some(LayerPaint::Fill(_)))
+            && other.source == layer.source
+            && other.source_layer == layer.source_layer
+            && other
+                .maxzoom
+                .is_some_and(|max| (max - minzoom).abs() < 1e-6)
+    });
+    if has_2d_handoff {
+        target * 0.5
+    } else {
+        0.0
     }
 }
 

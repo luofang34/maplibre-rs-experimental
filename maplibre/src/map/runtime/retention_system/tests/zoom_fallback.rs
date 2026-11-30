@@ -341,7 +341,12 @@ fn wasm_cache_budget_expands_comfortable_while_keeping_low_and_critical_tight() 
 
     let comf =
         super::super::policy::cache_budget_for_platform(MemoryPressure::Comfortable, 12, true);
-    assert_eq!((comf.tiles, comf.bytes), (24, 28 << 20));
+    assert_eq!((comf.tiles, comf.bytes), (36, 48 << 20));
+    let dense_manhattan_z14 = 16 * ((5_usize) << 19); // 16 * 2.5 MiB = 40 MiB
+    assert!(
+        comf.tiles >= 16 && comf.bytes >= dense_manhattan_z14,
+        "16 dense z14 tiles must fit in comfortable WASM cache during z13 excursion"
+    );
     let low = super::super::policy::cache_budget_for_platform(MemoryPressure::Low, 12, true);
     assert_eq!((low.tiles, low.bytes), (4, 5 << 20));
     let crit = super::super::policy::cache_budget_for_platform(MemoryPressure::Critical, 12, true);

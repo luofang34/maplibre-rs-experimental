@@ -121,6 +121,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             is_dynamic_circle: false,
             spatial: &[],
             paint: frame_opaque,
+            paint_transitions: None,
             protected: &empty_set,
         },
         crate::vector::upload_system::bucket::BucketUploadScratch {
@@ -153,6 +154,7 @@ async fn shared_layer_metadata_fill_syncs_opaque_flag_across_cached_tiles_and_re
             is_dynamic_circle: false,
             spatial: &[],
             paint: frame_translucent,
+            paint_transitions: None,
             protected: &empty_set,
         },
         crate::vector::upload_system::bucket::BucketUploadScratch {
@@ -296,6 +298,7 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
                     is_dynamic_circle: false,
                     spatial: &[],
                     paint: frame_14_6,
+                    paint_transitions: None,
                     protected: &empty_set,
                 },
                 crate::vector::upload_system::bucket::BucketUploadScratch {
@@ -375,4 +378,54 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
         !pool.index().get_layers(tile_b).expect("tile B")[0].is_opaque_color(),
         "non-uniform sibling tile must retain its independent opaque_color flag"
     );
+}
+
+#[test]
+fn extrusion_upload_uses_transition_opacity_on_frame_zero() {
+    use std::time::Duration;
+
+    use crate::style::paint_transitions::PaintTransitionState;
+
+    let style: crate::style::Style = serde_json::from_str(
+        r##"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "building",
+                    "type": "fill",
+                    "source": "openmaptiles",
+                    "source-layer": "building",
+                    "minzoom": 13,
+                    "maxzoom": 14,
+                    "paint": { "fill-color": "#d8d4cd" }
+                },
+                {
+                    "id": "building-3d",
+                    "type": "fill-extrusion",
+                    "source": "openmaptiles",
+                    "source-layer": "building",
+                    "minzoom": 14,
+                    "paint": { "fill-extrusion-opacity": 0.8 }
+                }
+            ]
+        }"##,
+    )
+    .expect("style parses");
+    let mut transitions = PaintTransitionState::default();
+    assert!(!transitions.update(&style, 13.91, Duration::ZERO, true));
+    assert!(transitions.update(&style, 14.02, Duration::from_millis(100), true));
+
+    let metadata = super::super::metadata::metadata_for_layer_with_transitions(
+        &style.layers[1],
+        Default::default(),
+        super::super::VectorPaintFrame {
+            zoom: 14.02,
+            bearing: 0.0,
+            light: Default::default(),
+            paint_transition_rev: transitions.vector_revision(),
+        },
+        Some(&transitions),
+    );
+    assert!((metadata.circle_params[0] - 0.4).abs() < 1e-6);
 }

@@ -224,3 +224,62 @@ fn layer_and_root_transition_spec_precedence_and_delay() {
     assert!(!state.is_active());
     assert_eq!(state.get(delayed_id, TrackedPaintProp::FillOpacity), None);
 }
+
+#[test]
+fn building_2d_to_3d_handoff_starts_above_zero_opacity_on_frame_zero() {
+    let style: Style = serde_json::from_str(
+        r##"{
+            "version": 8,
+            "sources": {},
+            "layers": [
+                {
+                    "id": "building",
+                    "type": "fill",
+                    "source": "openmaptiles",
+                    "source-layer": "building",
+                    "minzoom": 13,
+                    "maxzoom": 14,
+                    "paint": { "fill-color": "#d8d4cd" }
+                },
+                {
+                    "id": "building-3d",
+                    "type": "fill-extrusion",
+                    "source": "openmaptiles",
+                    "source-layer": "building",
+                    "minzoom": 14,
+                    "paint": { "fill-extrusion-opacity": 0.8 }
+                }
+            ]
+        }"##,
+    )
+    .expect("style parses");
+    let b3d_id = StyleLayerId::intern("building-3d");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update(&style, 13.91, Duration::ZERO, true));
+    let rev_before = state.vector_revision();
+
+    // Frame 0 at z = 14.02 must stay non-zero so buildings do not blank-flash while 2D fill hides.
+    assert!(state.update(&style, 14.02, Duration::from_millis(100), true));
+    assert_ne!(state.vector_revision(), rev_before);
+    assert_eq!(
+        state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
+        Some(0.4)
+    );
+    assert_eq!(state.extrusion_opacity_progress(), Some(0.0));
+
+    assert!(state.update(&style, 14.02, Duration::from_millis(250), true));
+    let mid = state
+        .get(b3d_id, TrackedPaintProp::FillExtrusionOpacity)
+        .expect("mid handoff opacity");
+    let prog = state.extrusion_opacity_progress().expect("mid progress");
+    assert!((mid - 0.6).abs() < 1e-3, "expected ~0.6, got {mid}");
+    assert!((prog - 0.5).abs() < 1e-3, "expected ~0.5, got {prog}");
+
+    assert!(state.update(&style, 14.02, Duration::from_millis(400), true));
+    assert!(!state.is_active());
+    assert_eq!(
+        state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
+        None
+    );
+}

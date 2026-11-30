@@ -238,6 +238,27 @@ impl StyleLayer {
                 .is_none_or(|maxzoom| f64::from(tile_zoom) < maxzoom.ceil())
     }
 
+    /// Evaluates layer visibility for `source_zoom` covering `target_zoom` at `style_zoom`.
+    /// Stand-in parents keep `maxzoom`-exited layers and stand-in children keep `minzoom`-entered
+    /// layers while target geometry loads so zoom crossings never drop buildings to empty ground.
+    pub fn is_visible_for_tile(&self, style_zoom: f64, source_zoom: u8, target_zoom: u8) -> bool {
+        if self.is_visible_at(style_zoom) {
+            return true;
+        }
+        if self.is_hidden() || source_zoom == target_zoom {
+            return false;
+        }
+        if source_zoom < target_zoom {
+            self.is_visible_at_tile_zoom(source_zoom)
+                && self
+                    .minzoom
+                    .is_none_or(|minzoom| minzoom <= 0.0 || style_zoom >= minzoom)
+        } else {
+            self.is_visible_at_tile_zoom(source_zoom)
+                && self.maxzoom.is_none_or(|maxzoom| style_zoom < maxzoom)
+        }
+    }
+
     /// Whether a vector worker request for `coords` at `overscaled_zoom` needs to build this layer.
     pub(crate) fn needed_for_tile(
         &self,

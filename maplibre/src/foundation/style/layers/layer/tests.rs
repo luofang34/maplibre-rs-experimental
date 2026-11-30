@@ -321,3 +321,56 @@ fn an_antialiased_fill_outlines_in_its_own_colour() {
         serde_json::json!({"fill-color": "red", "fill-outline-color": "blue"})
     ));
 }
+
+#[test]
+fn stand_in_tiles_keep_adjacent_zoom_buildings_until_target_loads() {
+    let building: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "building",
+        "type": "fill",
+        "source": "openmaptiles",
+        "source-layer": "building",
+        "minzoom": 13,
+        "maxzoom": 14
+    }))
+    .expect("building layer parses");
+    let building_3d: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "building-3d",
+        "type": "fill-extrusion",
+        "source": "openmaptiles",
+        "source-layer": "building",
+        "minzoom": 14
+    }))
+    .expect("building-3d layer parses");
+    let low_road: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "low-road",
+        "type": "line",
+        "source": "openmaptiles",
+        "source-layer": "transportation",
+        "minzoom": 8,
+        "maxzoom": 12
+    }))
+    .expect("low road parses");
+    let hidden: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "hidden-building",
+        "type": "fill",
+        "source": "openmaptiles",
+        "source-layer": "building",
+        "minzoom": 13,
+        "maxzoom": 14,
+        "layout": { "visibility": "none" }
+    }))
+    .expect("hidden layer parses");
+
+    // Normal target tile keeps exact style_zoom rules.
+    assert!(!building.is_visible_for_tile(14.02, 14, 14));
+    assert!(building_3d.is_visible_for_tile(14.02, 14, 14));
+
+    // Parent z13 stand-in at z14.02 keeps maxzoom-exited `building`, excludes z<13-ended & hidden.
+    assert!(building.is_visible_for_tile(14.02, 13, 14));
+    assert!(!low_road.is_visible_for_tile(14.02, 13, 14));
+    assert!(!hidden.is_visible_for_tile(14.02, 13, 14));
+
+    // Child z14 stand-in at z13.98 keeps minzoom-entered `building-3d`, excludes hidden.
+    assert!(building_3d.is_visible_for_tile(13.98, 14, 13));
+    assert!(!hidden.is_visible_for_tile(13.98, 14, 13));
+}

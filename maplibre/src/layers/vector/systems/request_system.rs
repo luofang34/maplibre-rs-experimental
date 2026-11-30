@@ -293,7 +293,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                         coords,
                     );
                 if tile_retry::backing_off(world, coords, RequestKind::Vector)
-                    || (!evicted_gpu && is_current(world, coords, laid_out_for))
+                    || (!evicted_gpu && is_current(world, style, coords, laid_out_for))
                 {
                     continue;
                 }
@@ -309,7 +309,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                     drop(tile_retry::take_refresh_sources(world, coords));
                     None
                 } else {
-                    refresh_only(world, coords, laid_out_for)
+                    refresh_only(world, style, coords, laid_out_for)
                 };
                 // One rejected tile must not cost the frame its other tiles.
                 if let Err(error) = request_tile::<E, T>(
@@ -367,13 +367,14 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
 /// if that matters, and its provided images made for `pixel_ratio`, with no retry due.
 fn is_current(
     world: &mut crate::tcs::world::World,
+    style: &crate::style::Style,
     coords: crate::coords::WorldTileCoords,
     (overscaled_zoom, pixel_ratio): (Option<u8>, f32),
 ) -> bool {
     let Some(tile) = world.tiles.query::<&VectorLayerBucketComponent>(coords) else {
         return false;
     };
-    overscaled_zoom.is_none_or(|zoom| tile.overscaled_zoom == zoom)
+    overscaled_zoom.is_none_or(|zoom| overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom))
         && !crate::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
         && !tile_retry::due(world, coords, RequestKind::Vector)
 }
@@ -384,6 +385,7 @@ fn is_current(
 /// reason processes every source.
 fn refresh_only(
     world: &mut crate::tcs::world::World,
+    style: &crate::style::Style,
     coords: crate::coords::WorldTileCoords,
     (overscaled_zoom, pixel_ratio): (Option<u8>, f32),
 ) -> Option<Vec<String>> {
@@ -391,11 +393,41 @@ fn refresh_only(
     let tile = world.tiles.query::<&VectorLayerBucketComponent>(coords)?;
     let complete = tile.done
         && !tile.failed
-        && overscaled_zoom.is_none_or(|zoom| tile.overscaled_zoom == zoom);
+        && overscaled_zoom
+            .is_none_or(|zoom| overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom));
     (complete
         && !crate::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
         && !crate::sdf::provided::uses_images(world, coords))
     .then_some(sources)
+}
+
+fn overscaled_zoom_is_current(
+    style: &crate::style::Style,
+    tile_overscaled_zoom: u8,
+    requested_zoom: u8,
+) -> bool {
+    tile_overscaled_zoom == requested_zoom
+        || (tile_overscaled_zoom > requested_zoom
+            && !style_relayout_needed_on_zoom_down(style, tile_overscaled_zoom, requested_zoom))
+}
+
+fn style_relayout_needed_on_zoom_down(style: &crate::style::Style, from_z: u8, to_z: u8) -> bool {
+    style.layers.iter().any(|layer| {
+        !layer.is_hidden()
+            && crate::style::mutation::from_vector_tiles(layer)
+            && ((layer.is_visible_at_tile_zoom(to_z) && !layer.is_visible_at_tile_zoom(from_z))
+                || layer.filter.as_ref().is_some_and(json_filter_uses_zoom))
+    })
+}
+
+fn json_filter_uses_zoom(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(items) => {
+            items.as_slice() == [serde_json::json!("zoom")]
+                || items.iter().any(json_filter_uses_zoom)
+        }
+        _ => false,
+    }
 }
 
 /// Queues the waiting workers of tiles no longer in view to stop with the frame's cancellations.
@@ -406,3 +438,6 @@ fn release_unwanted_tiles(
     let attempts = crate::sdf::provided::release_unwanted(world, wanted);
     tile_retry::queue_cancelled(world, attempts);
 }
+
+#[cfg(test)]
+mod tests;

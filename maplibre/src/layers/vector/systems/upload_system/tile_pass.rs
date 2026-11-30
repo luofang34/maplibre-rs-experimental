@@ -11,7 +11,7 @@ use crate::{
     render::{
         memory_budget::FrameUploads, shaders::FillShaderFeatureMetadata, upload_queue::UploadQueue,
     },
-    style::{layer::StyleLayer, Style},
+    style::{layer::StyleLayer, paint_transitions::PaintTransitionState, Style},
     tcs::tiles::Tiles,
     vector::{
         content::{commit_pending_vector, ensure as ensure_content, LayerReplacements},
@@ -28,6 +28,7 @@ pub(super) struct TessellatedUploadPlan<'a> {
     pub uncovered_sources: &'a rustc_hash::FxHashSet<WorldTileCoords>,
     pub spatial: &'a [SpatialBuffer],
     pub paint: VectorPaintFrame,
+    pub paint_transitions: Option<&'a PaintTransitionState>,
     pub allow_cpu_release: bool,
 }
 
@@ -87,6 +88,7 @@ pub(crate) fn upload_tessellated_layer(
             uncovered_sources: &empty,
             spatial,
             paint,
+            paint_transitions: None,
             allow_cpu_release,
         },
         TessellatedUploadState {
@@ -419,6 +421,7 @@ fn execute_bucket_upload(
             is_dynamic_circle,
             spatial: plan.spatial,
             paint: plan.paint,
+            paint_transitions: plan.paint_transitions,
             protected: &pass.protected,
         },
         BucketUploadScratch {

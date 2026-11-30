@@ -184,6 +184,9 @@ pub fn upload_system(
                 uncovered_sources: &upload_sources.uncovered,
                 spatial: &spatial,
                 paint: paint_frame,
+                paint_transitions: paint_transitions
+                    .has_active_or_recent()
+                    .then_some(paint_transitions),
                 allow_cpu_release,
             },
             TessellatedUploadState {

@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use super::{
-    metadata::{feature_metadata_into, metadata_for_layer, pattern_runs, sort_runs},
+    metadata::{
+        feature_metadata_into, metadata_for_layer_with_transitions, pattern_runs, sort_runs,
+    },
     DynPoints, VectorPaintFrame,
 };
 use crate::{
@@ -13,11 +15,11 @@ use crate::{
         upload_queue::UploadQueue,
         ShaderVertex,
     },
-    style::{layer::StyleLayer, Style},
+    style::{layer::StyleLayer, paint_transitions::PaintTransitionState, Style},
     vector::{
         feature_paint::BucketFeatureEntry,
         structures::SpatialBuffer,
-        uniform_paint::{uniform_color, uses_layer_metadata_uniform_color},
+        uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
         AllocationError, AvailableVectorLayerBucket, LayerGeometryUpload, UniformLayerUpload,
         VectorBufferPool,
     },
@@ -61,6 +63,7 @@ pub(super) struct BucketUploadInput<'a> {
     pub is_dynamic_circle: bool,
     pub spatial: &'a [SpatialBuffer],
     pub paint: VectorPaintFrame,
+    pub paint_transitions: Option<&'a PaintTransitionState>,
     pub protected: &'a rustc_hash::FxHashSet<WorldTileCoords>,
 }
 
@@ -77,7 +80,13 @@ pub(super) fn upload_bucket(
 ) -> UploadOutcome {
     let zoom = input.paint.zoom;
     let uniform = (!input.is_dynamic_circle)
-        .then(|| uniform_color(input.style_layer, f64::from(zoom)))
+        .then(|| {
+            uniform_color_with_transitions(
+                input.style_layer,
+                f64::from(zoom),
+                input.paint_transitions,
+            )
+        })
         .flatten();
     let (evaluated_colors, dynamic_seq) = prepare_feature_metadata(
         &input,
@@ -93,28 +102,14 @@ pub(super) fn upload_bucket(
         .iter()
         .find(|(tile, id, _)| *tile == input.bucket.coords && *id == input.style_layer.id)
         .map_or(&input.bucket.buffer, |(_, _, spatial)| spatial);
-    let layer_metadata = metadata_for_layer(input.style_layer, input.bucket.coords, input.paint);
-    let runs = input
-        .style_layer
-        .paint
-        .as_ref()
-        .and_then(crate::vector::pattern::per_feature_pattern)
-        .map(|_| {
-            pattern_runs(
-                &input.bucket.feature_indices,
-                active_colors,
-                &buffer.indices,
-            )
-        });
-    let sort_runs = (input.style_layer.type_ == "circle"
-        && !input.bucket.feature_sort_keys.is_empty())
-    .then(|| {
-        sort_runs(
-            &input.bucket.feature_indices,
-            &input.bucket.feature_sort_keys,
-            &buffer.indices,
-        )
-    });
+    let layer_metadata = metadata_for_layer_with_transitions(
+        input.style_layer,
+        input.bucket.coords,
+        input.paint,
+        input.paint_transitions,
+    );
+    let BucketRuns { runs, sort_runs } =
+        compute_bucket_runs(&input, active_colors, &buffer.indices);
 
     tracing::debug!(coords = %input.bucket.coords, "allocating vector geometry");
     if let Err(error) = replace_bucket_in_pool(
@@ -142,6 +137,34 @@ pub(super) fn upload_bucket(
         },
         scratch.dyn_points,
     )
+}
+
+struct BucketRuns {
+    runs: Option<Vec<(u32, std::ops::Range<u32>)>>,
+    sort_runs: Option<Vec<(f32, std::ops::Range<u32>)>>,
+}
+
+fn compute_bucket_runs(
+    input: &BucketUploadInput<'_>,
+    active_colors: &[[f32; 4]],
+    indices: &[u32],
+) -> BucketRuns {
+    let runs = input
+        .style_layer
+        .paint
+        .as_ref()
+        .and_then(crate::vector::pattern::per_feature_pattern)
+        .map(|_| pattern_runs(&input.bucket.feature_indices, active_colors, indices));
+    let sort_runs = (input.style_layer.type_ == "circle"
+        && !input.bucket.feature_sort_keys.is_empty())
+    .then(|| {
+        sort_runs(
+            &input.bucket.feature_indices,
+            &input.bucket.feature_sort_keys,
+            indices,
+        )
+    });
+    BucketRuns { runs, sort_runs }
 }
 
 fn prepare_feature_metadata(
