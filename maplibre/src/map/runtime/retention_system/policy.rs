@@ -20,9 +20,9 @@ use crate::{
 pub(super) const CACHE_TILES_PER_VIEW_TILE: usize = 3;
 pub(super) const WASM_MIN_CACHE_TILES: usize = 4;
 pub(super) const NATIVE_MIN_CACHE_TILES: usize = 8;
-pub(super) const WASM_MAX_CACHE_TILES: usize = 36;
-pub(super) const NATIVE_MAX_CACHE_TILES: usize = 36;
-pub(super) const WASM_CACHE_BYTES: usize = 48 << 20;
+pub(super) const WASM_MAX_CACHE_TILES: usize = 96;
+pub(super) const NATIVE_MAX_CACHE_TILES: usize = 96;
+pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;

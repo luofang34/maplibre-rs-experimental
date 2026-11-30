@@ -19,7 +19,6 @@ pub(super) struct State {
     id: Option<u64>,
     position: [f64; 2],
     is_line: bool,
-    line_bounds: Option<[f64; 4]>,
     zoom: u8,
     ramp: [FadeRamp; 2],
     target: [bool; 2],
@@ -75,10 +74,6 @@ impl State {
             id: feature.data.id,
             position: position(layer.coords, feature),
             is_line: feature.line.is_some(),
-            line_bounds: feature
-                .line
-                .as_ref()
-                .and_then(|line| line_world_bounds(layer.coords, line)),
             zoom: u8::from(layer.coords.z),
             ramp,
             target,
@@ -152,10 +147,6 @@ impl State {
         self.claimed_by = tile;
         self.position = position(tile, feature);
         self.is_line = feature.line.is_some();
-        self.line_bounds = feature
-            .line
-            .as_ref()
-            .and_then(|line| line_world_bounds(tile, line));
         self.zoom = u8::from(tile.z);
     }
 
@@ -176,17 +167,11 @@ impl State {
         if self.id != feature.data.id && self.text.is_empty() {
             return false;
         }
-        let anchor_tol = 0.35 / min_scale;
+        // Match cross-zoom road/line labels only when anchors fall within 1/256 tile (~2-4 px) so
+        // shifted anchors cross-fade cleanly instead of teleporting across tiles.
+        let anchor_tol = 16.0 / (4096.0 * min_scale);
         let dx = wrapped_dx(point[0], self.position[0]);
-        if dx.abs() <= anchor_tol && (point[1] - self.position[1]).abs() <= anchor_tol {
-            return true;
-        }
-        let incoming_bounds = feature
-            .line
-            .as_ref()
-            .and_then(|line| line_world_bounds(tile, line));
-        let margin = 64.0 / (4096.0 * min_scale);
-        line_bounds_overlap(self.line_bounds, incoming_bounds, margin)
+        dx.abs() <= anchor_tol && (point[1] - self.position[1]).abs() <= anchor_tol
     }
 
     #[inline]
@@ -301,39 +286,6 @@ pub(super) fn feature_hash(feature: &Feature) -> u64 {
         feature.data.id.hash(&mut hasher);
     }
     hasher.finish()
-}
-
-fn line_world_bounds(tile: WorldTileCoords, line: &crate::sdf::LineLabel) -> Option<[f64; 4]> {
-    if line.polyline.is_empty() {
-        return None;
-    }
-    let scale = tile_scale(u8::from(tile.z));
-    let tx = f64::from(tile.x);
-    let ty = f64::from(tile.y);
-    let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
-    let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for pt in line.polyline.iter() {
-        let wx = (tx + f64::from(pt[0]) / 4096.0) / scale;
-        let wy = (ty + f64::from(pt[1]) / 4096.0) / scale;
-        min_x = min_x.min(wx);
-        min_y = min_y.min(wy);
-        max_x = max_x.max(wx);
-        max_y = max_y.max(wy);
-    }
-    Some([min_x, min_y, max_x, max_y])
-}
-
-fn line_bounds_overlap(a: Option<[f64; 4]>, b: Option<[f64; 4]>, margin: f64) -> bool {
-    let (Some(a), Some(b)) = (a, b) else {
-        return false;
-    };
-    let cx_a = 0.5 * (a[0] + a[2]);
-    let cx_b = 0.5 * (b[0] + b[2]);
-    let hx = 0.5 * ((a[2] - a[0]) + (b[2] - b[0])) + margin;
-    let cy_a = 0.5 * (a[1] + a[3]);
-    let cy_b = 0.5 * (b[1] + b[3]);
-    let hy = 0.5 * ((a[3] - a[1]) + (b[3] - b[1])) + margin;
-    wrapped_dx(cx_a, cx_b).abs() <= hx && (cy_a - cy_b).abs() <= hy
 }
 
 pub(super) fn position(tile: WorldTileCoords, feature: &Feature) -> [f64; 2] {

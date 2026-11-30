@@ -265,11 +265,35 @@ fn default_fade_duration_is_300ms() {
 }
 
 #[test]
-fn cross_zoom_line_label_matches_when_anchor_shifts_along_road() {
+fn cross_zoom_line_label_with_shifted_anchor_cross_fades_instead_of_teleporting() {
     let mut history = PlacementHistory::default();
-    // Same road segment re-tiled z13 -> z14 with different MVT id and far-shifted anchor along line.
+    // Same road name on z13 -> z14 with anchor shifted far along the polyline must not inherit
+    // `FadeRamp` opacity (which would teleport the label across the highway).
     let (z13, road13) = line_feature(13, 0, 100.0, Some(101), [100.0, 100.0], [3900.0, 100.0]);
     let (z14, road14) = line_feature(14, 1, 3200.0, Some(999), [0.0, 200.0], [4096.0, 200.0]);
+    history.begin(Duration::ZERO);
+    history.opacity(&z13, &road13, [true, false]);
+    history.begin(Duration::from_millis(320));
+    assert_eq!(history.opacity(&z13, &road13, [true, false])[0], 1.0);
+    history.begin(Duration::from_millis(340));
+    // Old z13 anchor fades out while the newly shifted z14 anchor starts at 0.0 and fades in.
+    assert_eq!(history.opacity(&z14, &road14, [true, false])[0], 0.0);
+    assert!(history.opacity(&z13, &road13, [false, false])[0] > 0.9);
+    history.begin(Duration::from_millis(490));
+    let mid_in = history.opacity(&z14, &road14, [true, false])[0];
+    let mid_out = history.opacity(&z13, &road13, [false, false])[0];
+    assert!(
+        (mid_in - 0.5).abs() < 0.05 && (mid_out - 0.5).abs() < 0.05,
+        "expected ~0.5 cross-fade, got in={mid_in}, out={mid_out}"
+    );
+}
+
+#[test]
+fn cross_zoom_line_label_with_matching_anchor_preserves_continuity() {
+    let mut history = PlacementHistory::default();
+    // Same world anchor within 1/256 tile across z13 -> z14 inherits continuous opacity.
+    let (z13, road13) = line_feature(13, 0, 2000.0, Some(101), [0.0, 100.0], [4096.0, 100.0]);
+    let (z14, road14) = line_feature(14, 0, 4000.0, Some(999), [0.0, 200.0], [4096.0, 200.0]);
     history.begin(Duration::ZERO);
     history.opacity(&z13, &road13, [true, false]);
     history.begin(Duration::from_millis(320));

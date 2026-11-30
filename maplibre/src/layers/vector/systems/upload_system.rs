@@ -200,6 +200,15 @@ pub fn upload_system(
     };
     if any_stamp_mutated {
         crate::vector::bump_upload_stamp_epoch(world);
+        if world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .is_some_and(
+                crate::style::paint_transitions::PaintTransitionState::has_pending_extrusion,
+            )
+        {
+            crate::render::frame_signals::keep_animating(world);
+        }
     }
     #[cfg(feature = "geojson")]
     dynamic_points::refresh_dynamic_point_layers(

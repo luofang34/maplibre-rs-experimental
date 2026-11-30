@@ -2,12 +2,23 @@
 
 use std::time::Duration;
 
+use rustc_hash::FxHashSet;
+
 use crate::{
     context::MapContext,
-    io::tile_retry::{self, RequestKind},
-    render::frame_signals,
+    io::{
+        tile_retry::{self, RequestKind},
+        tile_sources::TileKind,
+    },
+    render::{
+        eventually::{Eventually, Eventually::Initialized},
+        frame_signals,
+        tile_view_pattern::WgpuTileViewPattern,
+    },
     schedule::system::SystemResult,
-    vector::upload_system::style_refresh::DirtyVectorStyle,
+    style::{layer::LayerPaint, Style, StyleLayerId},
+    tcs::world::World,
+    vector::{upload_system::style_refresh::DirtyVectorStyle, VectorBufferPool},
 };
 
 #[derive(Default)]
@@ -25,11 +36,14 @@ pub(crate) fn style_transition_system(context: &mut MapContext) -> SystemResult 
         .get::<crate::sdf::PlacementConfig>()
         .is_some_and(|cfg| cfg.fade_duration.is_zero());
     let style_zoom = context.view_state.style_zoom().value();
+    let resident_extrusions = resident_extrusion_layers(&context.world, &context.style);
     let paint_changed = context
         .world
         .resources
         .get_or_init_mut::<crate::style::paint_transitions::PaintTransitionState>()
-        .update(&context.style, style_zoom, now, fade_enabled);
+        .update_with_resident(&context.style, style_zoom, now, fade_enabled, |id| {
+            resident_extrusions.contains(&id)
+        });
     let paint_active = context
         .world
         .resources
@@ -74,4 +88,37 @@ pub(crate) fn style_transition_system(context: &mut MapContext) -> SystemResult 
         frame_signals::mark_dirty(&mut context.world);
     }
     Ok(())
+}
+
+fn resident_extrusion_layers(world: &World, style: &Style) -> FxHashSet<StyleLayerId> {
+    let mut resident = FxHashSet::default();
+    if !style
+        .layers
+        .iter()
+        .any(|l| !l.is_hidden() && matches!(l.paint, Some(LayerPaint::FillExtrusion(_))))
+    {
+        return resident;
+    }
+    let Some(Initialized(tile_view_pattern)) =
+        world.resources.get::<Eventually<WgpuTileViewPattern>>()
+    else {
+        return resident;
+    };
+    let Some(Initialized(buffer_pool)) = world.resources.get::<Eventually<VectorBufferPool>>()
+    else {
+        return resident;
+    };
+    let pool_index = buffer_pool.as_ref();
+    for view_tile in tile_view_pattern.iter() {
+        view_tile.render_kind(TileKind::Vector, |shape| {
+            if let Some(entries) = pool_index.get_layers(shape.coords()) {
+                for entry in entries {
+                    if matches!(entry.style_layer.paint, Some(LayerPaint::FillExtrusion(_))) {
+                        resident.insert(entry.style_layer_id);
+                    }
+                }
+            }
+        });
+    }
+    resident
 }

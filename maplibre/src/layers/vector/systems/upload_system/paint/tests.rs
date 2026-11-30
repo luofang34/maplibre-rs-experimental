@@ -416,7 +416,7 @@ fn extrusion_upload_uses_transition_opacity_on_frame_zero() {
     assert!(!transitions.update(&style, 13.91, Duration::ZERO, true));
     assert!(transitions.update(&style, 14.02, Duration::from_millis(100), true));
 
-    let metadata = super::super::metadata::metadata_for_layer_with_transitions(
+    let metadata_f0 = super::super::metadata::metadata_for_layer_with_transitions(
         &style.layers[1],
         Default::default(),
         super::super::VectorPaintFrame {
@@ -427,5 +427,19 @@ fn extrusion_upload_uses_transition_opacity_on_frame_zero() {
         },
         Some(&transitions),
     );
-    assert!((metadata.circle_params[0] - 0.4).abs() < 1e-6);
+    assert!((metadata_f0.circle_params[0] - 0.0).abs() < 1e-6);
+
+    assert!(transitions.update(&style, 14.02, Duration::from_millis(250), true));
+    let metadata_mid = super::super::metadata::metadata_for_layer_with_transitions(
+        &style.layers[1],
+        Default::default(),
+        super::super::VectorPaintFrame {
+            zoom: 14.02,
+            bearing: 0.0,
+            light: Default::default(),
+            paint_transition_rev: transitions.vector_revision(),
+        },
+        Some(&transitions),
+    );
+    assert!((metadata_mid.circle_params[0] - 0.4).abs() < 1e-3);
 }

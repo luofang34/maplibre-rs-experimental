@@ -42,6 +42,7 @@ struct CompiledLayerRule {
     is_unclipped_3d: bool,
     is_drapeable: bool,
     is_heatmap: bool,
+    is_extrusion_handoff_base: bool,
     pattern_prop: Option<StyleProperty<PatternName>>,
     missing_pattern_prop: Option<StyleProperty<PatternName>>,
     opacity_prop: Option<StyleProperty<f32>>,
@@ -49,7 +50,7 @@ struct CompiledLayerRule {
 }
 
 impl CompiledLayerRule {
-    fn from_layer(layer: &StyleLayer) -> Self {
+    fn from_layer(layer: &StyleLayer, style: &Style) -> Self {
         let is_translucent_extrusion = matches!(
             &layer.paint,
             Some(LayerPaint::FillExtrusion(paint)) if paint.fill_extrusion_translucent == Some(true)
@@ -62,6 +63,7 @@ impl CompiledLayerRule {
         let is_drapeable = crate::terrain::is_drapeable(&layer.type_)
             && crate::vector::structures::kind(layer).is_none();
         let is_heatmap = layer.type_ == "heatmap";
+        let is_extrusion_handoff_base = layer.is_extrusion_handoff_base(style);
         let raw_pattern = match &layer.paint {
             Some(LayerPaint::Fill(fill)) => fill.fill_pattern.as_ref(),
             Some(LayerPaint::Line(line)) => line.line_pattern.as_ref(),
@@ -97,6 +99,7 @@ impl CompiledLayerRule {
             is_unclipped_3d,
             is_drapeable,
             is_heatmap,
+            is_extrusion_handoff_base,
             pattern_prop,
             missing_pattern_prop,
             opacity_prop,
@@ -166,6 +169,7 @@ struct StyleSetsMut<'a> {
     unclipped_3d_layers: &'a mut FxHashSet<StyleLayerId>,
     zero_opacity_layers: &'a mut FxHashSet<StyleLayerId>,
     drapeable_layers: &'a mut FxHashSet<StyleLayerId>,
+    extrusion_handoff_fill_layers: &'a mut FxHashSet<StyleLayerId>,
     has_visible_heatmap: &'a mut bool,
 }
 
@@ -194,7 +198,7 @@ impl CompiledStyleRules {
                 .as_ref()
                 .and_then(crate::vector::pattern::per_feature_pattern)
                 .is_some();
-            let rule = CompiledLayerRule::from_layer(layer);
+            let rule = CompiledLayerRule::from_layer(layer, style);
             if rule.has_zoom_dependent_prop() {
                 self.has_zoom_dependent_props = true;
             }
@@ -213,6 +217,9 @@ impl CompiledStyleRules {
         transitions: Option<&PaintTransitionState>,
     ) -> u64 {
         let mut hasher = FxHasher::default();
+        let handoff_active =
+            transitions.is_some_and(PaintTransitionState::is_extrusion_handoff_active);
+        handoff_active.hash(&mut hasher);
         self.rules.len().hash(&mut hasher);
         for (rule, has_per_feature) in &self.rules {
             let bits = u8::from(rule.is_visible_at(style_zoom))
@@ -223,7 +230,8 @@ impl CompiledStyleRules {
                 | (u8::from(rule.is_unclipped_3d) << 5)
                 | (u8::from(rule.is_drapeable) << 6)
                 | (u8::from(rule.is_heatmap) << 7);
-            (rule.id, rule.index, bits).hash(&mut hasher);
+            let keep_handoff_base = handoff_active && rule.is_extrusion_handoff_base;
+            (rule.id, rule.index, bits, keep_handoff_base).hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -235,12 +243,15 @@ impl CompiledStyleRules {
         transitions: Option<&PaintTransitionState>,
         sets: StyleSetsMut<'_>,
     ) {
+        let handoff_active =
+            transitions.is_some_and(PaintTransitionState::is_extrusion_handoff_active);
         sets.pattern_layers.clear();
         sets.missing_image_layers.clear();
         sets.translucent_extrusion_layers.clear();
         sets.unclipped_3d_layers.clear();
         sets.zero_opacity_layers.clear();
         sets.drapeable_layers.clear();
+        sets.extrusion_handoff_fill_layers.clear();
         *sets.has_visible_heatmap = false;
         for (rule, has_per_feature) in &self.rules {
             if rule.has_pattern(*has_per_feature, style_zoom) {
@@ -260,6 +271,9 @@ impl CompiledStyleRules {
             }
             if rule.is_drapeable {
                 sets.drapeable_layers.insert(rule.id);
+            }
+            if handoff_active && rule.is_extrusion_handoff_base {
+                sets.extrusion_handoff_fill_layers.insert(rule.id);
             }
             if rule.is_heatmap && rule.is_visible_at(style_zoom) {
                 *sets.has_visible_heatmap = true;
@@ -300,6 +314,7 @@ pub(super) struct VectorQueueScratch {
     pub(super) unclipped_3d_layers: FxHashSet<StyleLayerId>,
     pub(super) zero_opacity_layers: FxHashSet<StyleLayerId>,
     pub(super) drapeable_layers: FxHashSet<StyleLayerId>,
+    pub(super) extrusion_handoff_fill_layers: FxHashSet<StyleLayerId>,
     pub(super) has_visible_heatmap: bool,
     pub(super) active_unclipped_3d_shapes: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
@@ -361,6 +376,7 @@ impl VectorQueueScratch {
                 unclipped_3d_layers: &mut self.unclipped_3d_layers,
                 zero_opacity_layers: &mut self.zero_opacity_layers,
                 drapeable_layers: &mut self.drapeable_layers,
+                extrusion_handoff_fill_layers: &mut self.extrusion_handoff_fill_layers,
                 has_visible_heatmap: &mut self.has_visible_heatmap,
             },
         );
@@ -404,83 +420,4 @@ impl VectorQueueScratch {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::VectorQueueScratch;
-    use crate::style::Style;
-
-    #[test]
-    fn zoom_interval_cache_reuses_within_half_open_breakpoints_and_recomputes_at_edges() {
-        let style: Style = serde_json::from_value(serde_json::json!({
-            "version": 8,
-            "sources": {},
-            "layers": [
-                { "id": "mid", "type": "fill", "minzoom": 5, "maxzoom": 10 }
-            ]
-        }))
-        .expect("style");
-        let mut scratch = VectorQueueScratch::default();
-        let d_below = scratch.sync_style_sets(&style, 4.5, None);
-        assert_eq!(scratch.valid_zoom_interval, Some((f64::NEG_INFINITY, 5.0)));
-        assert_eq!(scratch.sync_style_sets(&style, 4.99, None), d_below);
-
-        let d_at_min = scratch.sync_style_sets(&style, 5.0, None);
-        assert_ne!(d_at_min, d_below);
-        assert_eq!(scratch.valid_zoom_interval, Some((5.0, 10.0)));
-        assert_eq!(scratch.sync_style_sets(&style, 7.5, None), d_at_min);
-
-        let d_at_max = scratch.sync_style_sets(&style, 10.0, None);
-        assert_eq!(d_at_max, d_below);
-        assert_eq!(scratch.valid_zoom_interval, Some((10.0, f64::INFINITY)));
-    }
-
-    #[test]
-    fn scratch_style_sets_reuse_cache_and_refresh_on_revision_or_zoom() {
-        let mut style: Style = serde_json::from_str(
-            r#"{
-                "version": 8,
-                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
-                "layers": [
-                    { "id": "hidden", "type": "fill", "source": "v", "source-layer": "s", "paint": { "fill-opacity": 0.0 } },
-                    { "id": "glass", "type": "fill-extrusion", "source": "v", "source-layer": "s", "paint": { "fill-extrusion-translucent": true } }
-                ]
-            }"#,
-        )
-        .expect("valid style");
-        let mut scratch = VectorQueueScratch::default();
-        scratch.sync_style_sets(&style, 12.0, None);
-        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
-        assert!(scratch
-            .translucent_extrusion_layers
-            .contains(&"glass".into()));
-        assert!(scratch.unclipped_3d_layers.contains(&"glass".into()));
-
-        style.layers[0].paint = Some(crate::style::layer::LayerPaint::Fill(Default::default()));
-        scratch.sync_style_sets(&style, 12.0, None);
-        assert!(scratch.zero_opacity_layers.contains(&"hidden".into()));
-
-        style.bump_revision();
-        let d_after = scratch.sync_style_sets(&style, 12.0, None);
-        assert!(!scratch.zero_opacity_layers.contains(&"hidden".into()));
-        assert_ne!(d_after, 0);
-    }
-
-    #[test]
-    fn digest_stays_constant_within_zoom_band_and_changes_on_transition() {
-        let style: Style = serde_json::from_str(
-            r#"{
-                "version": 8,
-                "sources": { "v": { "type": "vector", "tiles": ["https://example.invalid/{z}/{x}/{y}.pbf"] } },
-                "layers": [
-                    { "id": "roads", "type": "line", "source": "v", "source-layer": "road", "minzoom": 10, "maxzoom": 16 }
-                ]
-            }"#,
-        )
-        .expect("valid style");
-        let mut scratch = VectorQueueScratch::default();
-        let d1 = scratch.sync_style_sets(&style, 12.15, None);
-        let d2 = scratch.sync_style_sets(&style, 13.75, None);
-        let d3 = scratch.sync_style_sets(&style, 9.5, None);
-        assert_eq!(d1, d2);
-        assert_ne!(d1, d3);
-    }
-}
+mod tests;

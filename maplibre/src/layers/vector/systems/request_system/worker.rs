@@ -136,9 +136,9 @@ fn collect_worker_groups(
             if !included {
                 return None;
             }
-            group
-                .layers
-                .retain(|layer| layer.needed_for_tile(has_terrain, coords, overscaled_zoom));
+            group.layers.retain(|layer| {
+                layer.needed_for_tile_in_style(style, has_terrain, coords, overscaled_zoom)
+            });
             (!group.layers.is_empty()).then_some(group)
         })
         .collect();

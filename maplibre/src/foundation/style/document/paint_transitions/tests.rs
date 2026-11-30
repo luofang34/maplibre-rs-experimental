@@ -226,7 +226,7 @@ fn layer_and_root_transition_spec_precedence_and_delay() {
 }
 
 #[test]
-fn building_2d_to_3d_handoff_starts_above_zero_opacity_on_frame_zero() {
+fn building_2d_to_3d_handoff_ramps_from_zero_and_defers_until_extrusion_is_resident() {
     let style: Style = serde_json::from_str(
         r##"{
             "version": 8,
@@ -256,28 +256,51 @@ fn building_2d_to_3d_handoff_starts_above_zero_opacity_on_frame_zero() {
     let b3d_id = StyleLayerId::intern("building-3d");
     let mut state = PaintTransitionState::default();
 
-    assert!(!state.update(&style, 13.91, Duration::ZERO, true));
-    let rev_before = state.vector_revision();
+    assert!(!state.update_with_resident(&style, 13.91, Duration::ZERO, true, |_| false));
 
-    // Frame 0 at z = 14.02 must stay non-zero so buildings do not blank-flash while 2D fill hides.
-    assert!(state.update(&style, 14.02, Duration::from_millis(100), true));
-    assert_ne!(state.vector_revision(), rev_before);
+    // Crossing z=14.0 before z14 tiles upload holds pending state without active animation spin,
+    // keeping 2D handoff active and building-3d at 0.0 until a resident z14 tile arrives.
+    assert!(!state.update_with_resident(&style, 14.02, Duration::from_millis(100), true, |_| false));
+    assert!(!state.is_active());
+    assert!(state.has_pending_extrusion());
+    assert!(state.is_extrusion_handoff_active());
     assert_eq!(
         state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
-        Some(0.4)
+        Some(0.0)
+    );
+
+    // 400ms later (longer than a full 300ms fade!) the first z14 tile becomes resident: the
+    // ramp re-anchors at t=500ms instead of having expired during tile loading.
+    assert!(
+        state.update_with_resident(&style, 14.02, Duration::from_millis(500), true, |id| id
+            == b3d_id)
+    );
+    assert!(state.is_active());
+    assert!(!state.has_pending_extrusion());
+    assert!(state.is_extrusion_handoff_active());
+    assert_eq!(
+        state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
+        Some(0.0)
     );
     assert_eq!(state.extrusion_opacity_progress(), Some(0.0));
 
-    assert!(state.update(&style, 14.02, Duration::from_millis(250), true));
+    assert!(
+        state.update_with_resident(&style, 14.02, Duration::from_millis(650), true, |id| id
+            == b3d_id)
+    );
     let mid = state
         .get(b3d_id, TrackedPaintProp::FillExtrusionOpacity)
         .expect("mid handoff opacity");
     let prog = state.extrusion_opacity_progress().expect("mid progress");
-    assert!((mid - 0.6).abs() < 1e-3, "expected ~0.6, got {mid}");
+    assert!((mid - 0.4).abs() < 1e-3, "expected ~0.4, got {mid}");
     assert!((prog - 0.5).abs() < 1e-3, "expected ~0.5, got {prog}");
 
-    assert!(state.update(&style, 14.02, Duration::from_millis(400), true));
+    assert!(
+        state.update_with_resident(&style, 14.02, Duration::from_millis(800), true, |id| id
+            == b3d_id)
+    );
     assert!(!state.is_active());
+    assert!(!state.is_extrusion_handoff_active());
     assert_eq!(
         state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
         None
