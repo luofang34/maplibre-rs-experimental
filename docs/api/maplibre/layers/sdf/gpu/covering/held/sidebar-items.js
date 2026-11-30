@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_HELD_ZOOM_DELTA"],"fn":["select_held_tiles","tile_needs_placement","tiles_overlap"],"struct":["PlacedSymbolTiles"]};

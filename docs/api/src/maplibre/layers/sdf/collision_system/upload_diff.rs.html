@@ -84,7 +84,7 @@
 <a href=#84 id=84 data-nosnippet>84</a>
 <a href=#85 id=85 data-nosnippet>85</a><span class="doccomment">/// Last GPU-resident per-quad `SDFShaderFeatureMetadata` state for one bucket.
 <a href=#86 id=86 data-nosnippet>86</a></span><span class="attr">#[derive(Clone, Debug, Default)]
-<a href=#87 id=87 data-nosnippet>87</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>CachedBucketMetadata {
+<a href=#87 id=87 data-nosnippet>87</a></span><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::layers::sdf) <span class="kw">struct </span>CachedBucketMetadata {
 <a href=#88 id=88 data-nosnippet>88</a>    <span class="doccomment">/// `IndexEntry::allocation_id()` of the backing GPU buffer slice.
 <a href=#89 id=89 data-nosnippet>89</a>    </span><span class="kw">pub </span>allocation_id: u64,
 <a href=#90 id=90 data-nosnippet>90</a>    <span class="doccomment">/// Whether at least one quad in `quads` has target `opacity &gt; 0.0`.

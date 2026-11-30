@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["queue_system"],"struct":["ActiveSymbolLayers"]};
+window.SIDEBAR_ITEMS = {"fn":["queue_system"]};

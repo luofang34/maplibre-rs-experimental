@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["eval"],"struct":["ActivePaintRamp","PaintTransitionState"]};
+window.SIDEBAR_ITEMS = {"mod":["eval","ramp"],"struct":["PaintTransitionState"]};

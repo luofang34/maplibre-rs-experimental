@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["flush_pending_uploads","flush_reanchored_uploads","prune_inactive_symbol_draws","reanchor_pending_uploads","sync_active_symbol_layers"],"struct":["DepthOcclusionState"]};
+window.SIDEBAR_ITEMS = {"fn":["collect_held_draw_policy","flush_pending_uploads","flush_reanchored_uploads","prune_inactive_symbol_draws","reanchor_pending_uploads","resolve_allocation_id","sync_active_symbol_layers","sync_and_prune","sync_symbol_depth_fade"],"struct":["DepthOcclusionState","PendingMetadataUpload"]};

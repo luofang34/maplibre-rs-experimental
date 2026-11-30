@@ -293,7 +293,7 @@
 <a href=#293 id=293 data-nosnippet>293</a>                        coords,
 <a href=#294 id=294 data-nosnippet>294</a>                    );
 <a href=#295 id=295 data-nosnippet>295</a>                <span class="kw">if </span>tile_retry::backing_off(world, coords, RequestKind::Vector)
-<a href=#296 id=296 data-nosnippet>296</a>                    || (!evicted_gpu &amp;&amp; is_current(world, coords, laid_out_for))
+<a href=#296 id=296 data-nosnippet>296</a>                    || (!evicted_gpu &amp;&amp; is_current(world, style, coords, laid_out_for))
 <a href=#297 id=297 data-nosnippet>297</a>                {
 <a href=#298 id=298 data-nosnippet>298</a>                    <span class="kw">continue</span>;
 <a href=#299 id=299 data-nosnippet>299</a>                }
@@ -309,7 +309,7 @@
 <a href=#309 id=309 data-nosnippet>309</a>                    drop(tile_retry::take_refresh_sources(world, coords));
 <a href=#310 id=310 data-nosnippet>310</a>                    <span class="prelude-val">None
 <a href=#311 id=311 data-nosnippet>311</a>                </span>} <span class="kw">else </span>{
-<a href=#312 id=312 data-nosnippet>312</a>                    refresh_only(world, coords, laid_out_for)
+<a href=#312 id=312 data-nosnippet>312</a>                    refresh_only(world, style, coords, laid_out_for)
 <a href=#313 id=313 data-nosnippet>313</a>                };
 <a href=#314 id=314 data-nosnippet>314</a>                <span class="comment">// One rejected tile must not cost the frame its other tiles.
 <a href=#315 id=315 data-nosnippet>315</a>                </span><span class="kw">if let </span><span class="prelude-val">Err</span>(error) = request_tile::&lt;E, T&gt;(
@@ -367,43 +367,78 @@
 <a href=#367 id=367 data-nosnippet>367</a>/// if that matters, and its provided images made for `pixel_ratio`, with no retry due.
 <a href=#368 id=368 data-nosnippet>368</a></span><span class="kw">fn </span>is_current(
 <a href=#369 id=369 data-nosnippet>369</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
-<a href=#370 id=370 data-nosnippet>370</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
-<a href=#371 id=371 data-nosnippet>371</a>    (overscaled_zoom, pixel_ratio): (<span class="prelude-ty">Option</span>&lt;u8&gt;, f32),
-<a href=#372 id=372 data-nosnippet>372</a>) -&gt; bool {
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords) <span class="kw">else </span>{
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#375 id=375 data-nosnippet>375</a>    };
-<a href=#376 id=376 data-nosnippet>376</a>    overscaled_zoom.is_none_or(|zoom| tile.overscaled_zoom == zoom)
-<a href=#377 id=377 data-nosnippet>377</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
-<a href=#378 id=378 data-nosnippet>378</a>        &amp;&amp; !tile_retry::due(world, coords, RequestKind::Vector)
-<a href=#379 id=379 data-nosnippet>379</a>}
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a><span class="doccomment">/// The sources the request for the tile is limited to: the ones a refresh of their data alone
-<a href=#382 id=382 data-nosnippet>382</a>/// is pending for, when the tile otherwise holds what a request would bring and draws no
-<a href=#383 id=383 data-nosnippet>383</a>/// provided images, whose bookkeeping a partial request would lose. A request for any other
-<a href=#384 id=384 data-nosnippet>384</a>/// reason processes every source.
-<a href=#385 id=385 data-nosnippet>385</a></span><span class="kw">fn </span>refresh_only(
-<a href=#386 id=386 data-nosnippet>386</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
-<a href=#387 id=387 data-nosnippet>387</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
-<a href=#388 id=388 data-nosnippet>388</a>    (overscaled_zoom, pixel_ratio): (<span class="prelude-ty">Option</span>&lt;u8&gt;, f32),
-<a href=#389 id=389 data-nosnippet>389</a>) -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;String&gt;&gt; {
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">let </span>sources = tile_retry::take_refresh_sources(world, coords)<span class="question-mark">?</span>;
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>tile = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords)<span class="question-mark">?</span>;
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>complete = tile.done
-<a href=#393 id=393 data-nosnippet>393</a>        &amp;&amp; !tile.failed
-<a href=#394 id=394 data-nosnippet>394</a>        &amp;&amp; overscaled_zoom.is_none_or(|zoom| tile.overscaled_zoom == zoom);
-<a href=#395 id=395 data-nosnippet>395</a>    (complete
-<a href=#396 id=396 data-nosnippet>396</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
-<a href=#397 id=397 data-nosnippet>397</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::uses_images(world, coords))
-<a href=#398 id=398 data-nosnippet>398</a>    .then_some(sources)
-<a href=#399 id=399 data-nosnippet>399</a>}
-<a href=#400 id=400 data-nosnippet>400</a>
-<a href=#401 id=401 data-nosnippet>401</a><span class="doccomment">/// Queues the waiting workers of tiles no longer in view to stop with the frame's cancellations.
-<a href=#402 id=402 data-nosnippet>402</a></span><span class="kw">fn </span>release_unwanted_tiles(
-<a href=#403 id=403 data-nosnippet>403</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
-<a href=#404 id=404 data-nosnippet>404</a>    wanted: <span class="kw-2">&amp;</span>FxHashSet&lt;<span class="kw">crate</span>::coords::WorldTileCoords&gt;,
-<a href=#405 id=405 data-nosnippet>405</a>) {
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">let </span>attempts = <span class="kw">crate</span>::sdf::provided::release_unwanted(world, wanted);
-<a href=#407 id=407 data-nosnippet>407</a>    tile_retry::queue_cancelled(world, attempts);
-<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#370 id=370 data-nosnippet>370</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#371 id=371 data-nosnippet>371</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#372 id=372 data-nosnippet>372</a>    (overscaled_zoom, pixel_ratio): (<span class="prelude-ty">Option</span>&lt;u8&gt;, f32),
+<a href=#373 id=373 data-nosnippet>373</a>) -&gt; bool {
+<a href=#374 id=374 data-nosnippet>374</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords) <span class="kw">else </span>{
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#376 id=376 data-nosnippet>376</a>    };
+<a href=#377 id=377 data-nosnippet>377</a>    overscaled_zoom.is_none_or(|zoom| overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom))
+<a href=#378 id=378 data-nosnippet>378</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
+<a href=#379 id=379 data-nosnippet>379</a>        &amp;&amp; !tile_retry::due(world, coords, RequestKind::Vector)
+<a href=#380 id=380 data-nosnippet>380</a>}
+<a href=#381 id=381 data-nosnippet>381</a>
+<a href=#382 id=382 data-nosnippet>382</a><span class="doccomment">/// The sources the request for the tile is limited to: the ones a refresh of their data alone
+<a href=#383 id=383 data-nosnippet>383</a>/// is pending for, when the tile otherwise holds what a request would bring and draws no
+<a href=#384 id=384 data-nosnippet>384</a>/// provided images, whose bookkeeping a partial request would lose. A request for any other
+<a href=#385 id=385 data-nosnippet>385</a>/// reason processes every source.
+<a href=#386 id=386 data-nosnippet>386</a></span><span class="kw">fn </span>refresh_only(
+<a href=#387 id=387 data-nosnippet>387</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
+<a href=#388 id=388 data-nosnippet>388</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#389 id=389 data-nosnippet>389</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#390 id=390 data-nosnippet>390</a>    (overscaled_zoom, pixel_ratio): (<span class="prelude-ty">Option</span>&lt;u8&gt;, f32),
+<a href=#391 id=391 data-nosnippet>391</a>) -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;String&gt;&gt; {
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>sources = tile_retry::take_refresh_sources(world, coords)<span class="question-mark">?</span>;
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">let </span>tile = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords)<span class="question-mark">?</span>;
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="kw">let </span>complete = tile.done
+<a href=#395 id=395 data-nosnippet>395</a>        &amp;&amp; !tile.failed
+<a href=#396 id=396 data-nosnippet>396</a>        &amp;&amp; overscaled_zoom
+<a href=#397 id=397 data-nosnippet>397</a>            .is_none_or(|zoom| overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom));
+<a href=#398 id=398 data-nosnippet>398</a>    (complete
+<a href=#399 id=399 data-nosnippet>399</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
+<a href=#400 id=400 data-nosnippet>400</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::uses_images(world, coords))
+<a href=#401 id=401 data-nosnippet>401</a>    .then_some(sources)
+<a href=#402 id=402 data-nosnippet>402</a>}
+<a href=#403 id=403 data-nosnippet>403</a>
+<a href=#404 id=404 data-nosnippet>404</a><span class="kw">fn </span>overscaled_zoom_is_current(
+<a href=#405 id=405 data-nosnippet>405</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#406 id=406 data-nosnippet>406</a>    tile_overscaled_zoom: u8,
+<a href=#407 id=407 data-nosnippet>407</a>    requested_zoom: u8,
+<a href=#408 id=408 data-nosnippet>408</a>) -&gt; bool {
+<a href=#409 id=409 data-nosnippet>409</a>    tile_overscaled_zoom == requested_zoom
+<a href=#410 id=410 data-nosnippet>410</a>        || (tile_overscaled_zoom &gt; requested_zoom
+<a href=#411 id=411 data-nosnippet>411</a>            &amp;&amp; !style_relayout_needed_on_zoom_down(style, tile_overscaled_zoom, requested_zoom))
+<a href=#412 id=412 data-nosnippet>412</a>}
+<a href=#413 id=413 data-nosnippet>413</a>
+<a href=#414 id=414 data-nosnippet>414</a><span class="kw">fn </span>style_relayout_needed_on_zoom_down(style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style, from_z: u8, to_z: u8) -&gt; bool {
+<a href=#415 id=415 data-nosnippet>415</a>    style.layers.iter().any(|layer| {
+<a href=#416 id=416 data-nosnippet>416</a>        !layer.is_hidden()
+<a href=#417 id=417 data-nosnippet>417</a>            &amp;&amp; <span class="kw">crate</span>::style::mutation::from_vector_tiles(layer)
+<a href=#418 id=418 data-nosnippet>418</a>            &amp;&amp; ((layer.is_visible_at_tile_zoom(to_z) &amp;&amp; !layer.is_visible_at_tile_zoom(from_z))
+<a href=#419 id=419 data-nosnippet>419</a>                || layer.filter.as_ref().is_some_and(json_filter_uses_zoom))
+<a href=#420 id=420 data-nosnippet>420</a>    })
+<a href=#421 id=421 data-nosnippet>421</a>}
+<a href=#422 id=422 data-nosnippet>422</a>
+<a href=#423 id=423 data-nosnippet>423</a><span class="kw">fn </span>json_filter_uses_zoom(value: <span class="kw-2">&amp;</span>serde_json::Value) -&gt; bool {
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">match </span>value {
+<a href=#425 id=425 data-nosnippet>425</a>        serde_json::Value::Array(items) =&gt; {
+<a href=#426 id=426 data-nosnippet>426</a>            items.as_slice() == [<span class="macro">serde_json::json!</span>(<span class="string">"zoom"</span>)]
+<a href=#427 id=427 data-nosnippet>427</a>                || items.iter().any(json_filter_uses_zoom)
+<a href=#428 id=428 data-nosnippet>428</a>        }
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#430 id=430 data-nosnippet>430</a>    }
+<a href=#431 id=431 data-nosnippet>431</a>}
+<a href=#432 id=432 data-nosnippet>432</a>
+<a href=#433 id=433 data-nosnippet>433</a><span class="doccomment">/// Queues the waiting workers of tiles no longer in view to stop with the frame's cancellations.
+<a href=#434 id=434 data-nosnippet>434</a></span><span class="kw">fn </span>release_unwanted_tiles(
+<a href=#435 id=435 data-nosnippet>435</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
+<a href=#436 id=436 data-nosnippet>436</a>    wanted: <span class="kw-2">&amp;</span>FxHashSet&lt;<span class="kw">crate</span>::coords::WorldTileCoords&gt;,
+<a href=#437 id=437 data-nosnippet>437</a>) {
+<a href=#438 id=438 data-nosnippet>438</a>    <span class="kw">let </span>attempts = <span class="kw">crate</span>::sdf::provided::release_unwanted(world, wanted);
+<a href=#439 id=439 data-nosnippet>439</a>    tile_retry::queue_cancelled(world, attempts);
+<a href=#440 id=440 data-nosnippet>440</a>}
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a><span class="attr">#[cfg(test)]
+<a href=#443 id=443 data-nosnippet>443</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["style_transition_system"],"struct":["TransitionClock"]};
+window.SIDEBAR_ITEMS = {"fn":["resident_extrusion_layers","style_transition_system"],"struct":["TransitionClock"]};

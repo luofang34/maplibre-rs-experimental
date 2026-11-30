@@ -225,35 +225,37 @@
 <a href=#225 id=225 data-nosnippet>225</a>        </span>}
 <a href=#226 id=226 data-nosnippet>226</a>    }
 <a href=#227 id=227 data-nosnippet>227</a>
-<a href=#228 id=228 data-nosnippet>228</a>    <span class="doccomment">/// Records that an in-flight epoch was aborted by rapid camera motion so restarts keep the
-<a href=#229 id=229 data-nosnippet>229</a>    /// `250 ms` motion cadence and settle immediately once motion pauses.
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="doccomment">/// Records that an in-flight epoch was aborted by rapid camera motion so zoom-in/pan restarts
+<a href=#229 id=229 data-nosnippet>229</a>    /// keep the `250 ms` motion cadence while zoom-out never starves fresh placement.
 <a href=#230 id=230 data-nosnippet>230</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>note_aborted_motion(<span class="kw-2">&amp;mut </span><span class="self">self</span>, zoom: f64) {
 <a href=#231 id=231 data-nosnippet>231</a>        <span class="self">self</span>.stale = <span class="bool-val">true</span>;
 <a href=#232 id=232 data-nosnippet>232</a>        <span class="self">self</span>.fast_followup = <span class="bool-val">true</span>;
-<a href=#233 id=233 data-nosnippet>233</a>        <span class="self">self</span>.last_commit_clock = <span class="self">self</span>.clock;
-<a href=#234 id=234 data-nosnippet>234</a>        <span class="self">self</span>.last_commit_zoom = zoom;
-<a href=#235 id=235 data-nosnippet>235</a>    }
-<a href=#236 id=236 data-nosnippet>236</a>
-<a href=#237 id=237 data-nosnippet>237</a>    <span class="doccomment">/// Records the outcome of a placement epoch.
-<a href=#238 id=238 data-nosnippet>238</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>record_commit(<span class="kw-2">&amp;mut </span><span class="self">self</span>, zoom: f64, has_symbols: bool, followup_needed: bool) {
-<a href=#239 id=239 data-nosnippet>239</a>        <span class="self">self</span>.deferred_budget_frames = <span class="number">0</span>;
-<a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">if </span>!has_symbols {
-<a href=#241 id=241 data-nosnippet>241</a>            <span class="comment">// Keep uninitialized across empty warmup frames so the first frame with actual
-<a href=#242 id=242 data-nosnippet>242</a>            // symbol buckets places immediately without waiting for a 250 ms timer.
-<a href=#243 id=243 data-nosnippet>243</a>            </span><span class="self">self</span>.initialized = <span class="bool-val">false</span>;
-<a href=#244 id=244 data-nosnippet>244</a>            <span class="self">self</span>.stale = <span class="bool-val">false</span>;
-<a href=#245 id=245 data-nosnippet>245</a>            <span class="self">self</span>.fast_followup = <span class="bool-val">false</span>;
-<a href=#246 id=246 data-nosnippet>246</a>            <span class="kw">return</span>;
-<a href=#247 id=247 data-nosnippet>247</a>        }
-<a href=#248 id=248 data-nosnippet>248</a>        <span class="self">self</span>.initialized = <span class="bool-val">true</span>;
-<a href=#249 id=249 data-nosnippet>249</a>        <span class="self">self</span>.ever_placed = <span class="bool-val">true</span>;
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="self">self</span>.last_commit_clock = <span class="self">self</span>.clock;
-<a href=#251 id=251 data-nosnippet>251</a>        <span class="self">self</span>.last_commit_zoom = zoom;
-<a href=#252 id=252 data-nosnippet>252</a>        <span class="self">self</span>.stale = followup_needed;
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="self">self</span>.fast_followup = followup_needed;
-<a href=#254 id=254 data-nosnippet>254</a>    }
-<a href=#255 id=255 data-nosnippet>255</a>}
-<a href=#256 id=256 data-nosnippet>256</a>
-<a href=#257 id=257 data-nosnippet>257</a><span class="attr">#[cfg(test)]
-<a href=#258 id=258 data-nosnippet>258</a></span><span class="kw">mod </span>tests;
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw">if </span>zoom &gt;= <span class="self">self</span>.last_commit_zoom {
+<a href=#234 id=234 data-nosnippet>234</a>            <span class="self">self</span>.last_commit_clock = <span class="self">self</span>.clock;
+<a href=#235 id=235 data-nosnippet>235</a>            <span class="self">self</span>.last_commit_zoom = zoom;
+<a href=#236 id=236 data-nosnippet>236</a>        }
+<a href=#237 id=237 data-nosnippet>237</a>    }
+<a href=#238 id=238 data-nosnippet>238</a>
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="doccomment">/// Records the outcome of a placement epoch.
+<a href=#240 id=240 data-nosnippet>240</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>record_commit(<span class="kw-2">&amp;mut </span><span class="self">self</span>, zoom: f64, has_symbols: bool, followup_needed: bool) {
+<a href=#241 id=241 data-nosnippet>241</a>        <span class="self">self</span>.deferred_budget_frames = <span class="number">0</span>;
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">if </span>!has_symbols {
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="comment">// Keep uninitialized across empty warmup frames so the first frame with actual
+<a href=#244 id=244 data-nosnippet>244</a>            // symbol buckets places immediately without waiting for a 250 ms timer.
+<a href=#245 id=245 data-nosnippet>245</a>            </span><span class="self">self</span>.initialized = <span class="bool-val">false</span>;
+<a href=#246 id=246 data-nosnippet>246</a>            <span class="self">self</span>.stale = <span class="bool-val">false</span>;
+<a href=#247 id=247 data-nosnippet>247</a>            <span class="self">self</span>.fast_followup = <span class="bool-val">false</span>;
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="kw">return</span>;
+<a href=#249 id=249 data-nosnippet>249</a>        }
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="self">self</span>.initialized = <span class="bool-val">true</span>;
+<a href=#251 id=251 data-nosnippet>251</a>        <span class="self">self</span>.ever_placed = <span class="bool-val">true</span>;
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="self">self</span>.last_commit_clock = <span class="self">self</span>.clock;
+<a href=#253 id=253 data-nosnippet>253</a>        <span class="self">self</span>.last_commit_zoom = zoom;
+<a href=#254 id=254 data-nosnippet>254</a>        <span class="self">self</span>.stale = followup_needed;
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="self">self</span>.fast_followup = followup_needed;
+<a href=#256 id=256 data-nosnippet>256</a>    }
+<a href=#257 id=257 data-nosnippet>257</a>}
+<a href=#258 id=258 data-nosnippet>258</a>
+<a href=#259 id=259 data-nosnippet>259</a><span class="attr">#[cfg(test)]
+<a href=#260 id=260 data-nosnippet>260</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

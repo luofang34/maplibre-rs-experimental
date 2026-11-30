@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["compute_visible_symbols","sync_visible_symbols","visible_key_matches","visible_symbols_band"]};

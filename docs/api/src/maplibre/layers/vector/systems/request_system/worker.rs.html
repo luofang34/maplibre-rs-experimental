@@ -136,9 +136,9 @@
 <a href=#136 id=136 data-nosnippet>136</a>            <span class="kw">if </span>!included {
 <a href=#137 id=137 data-nosnippet>137</a>                <span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#138 id=138 data-nosnippet>138</a>            }
-<a href=#139 id=139 data-nosnippet>139</a>            group
-<a href=#140 id=140 data-nosnippet>140</a>                .layers
-<a href=#141 id=141 data-nosnippet>141</a>                .retain(|layer| layer.needed_for_tile(has_terrain, coords, overscaled_zoom));
+<a href=#139 id=139 data-nosnippet>139</a>            group.layers.retain(|layer| {
+<a href=#140 id=140 data-nosnippet>140</a>                layer.needed_for_tile_in_style(style, has_terrain, coords, overscaled_zoom)
+<a href=#141 id=141 data-nosnippet>141</a>            });
 <a href=#142 id=142 data-nosnippet>142</a>            (!group.layers.is_empty()).then_some(group)
 <a href=#143 id=143 data-nosnippet>143</a>        })
 <a href=#144 id=144 data-nosnippet>144</a>        .collect();
