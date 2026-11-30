@@ -436,6 +436,7 @@ fn aborted_zoom_out_preserves_zoom_adjustment_acceleration() {
     ctrl.advance_clock(Duration::from_millis(120));
     ctrl.note_aborted_motion(12.6);
 
-    assert!(!ctrl.should_place(Duration::from_millis(136), 12.4, cfg, moving));
-    assert!(ctrl.should_place(Duration::from_millis(155), 12.4, cfg, moving));
+    // Because `last_commit_clock` stays at t=0ms (zoom-out never resets debounce on abort) and
+    // `zoom_adjustment` shrinks the period toward 30ms, placement fires immediately at t=120ms+!
+    assert!(ctrl.should_place(Duration::from_millis(136), 12.4, cfg, moving));
 }

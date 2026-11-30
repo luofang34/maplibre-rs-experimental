@@ -2,9 +2,9 @@
 
 use std::collections::VecDeque;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{temporal, upload_diff};
+use super::{signatures, temporal, upload_diff};
 use crate::{
     coords::WorldTileCoords,
     render::{
@@ -12,43 +12,120 @@ use crate::{
         render_phase::{RenderPhase, TranslucentItem},
         shaders::SDFShaderFeatureMetadata,
         upload_queue::UploadQueue,
+        Renderer,
     },
-    sdf::SymbolBufferPool,
+    sdf::{
+        covering::{held, PlacedSymbolTiles, SymbolCovering},
+        depth::SymbolDepth,
+        SymbolBufferPool,
+    },
     style::StyleLayerId,
     tcs::world::World,
 };
 
-pub(super) fn sync_active_symbol_layers(
+pub(super) fn sync_and_prune(
     world: &mut World,
+    renderer: &Renderer,
     history: &temporal::PlacementHistory,
+    depth_occlusion: &mut DepthOcclusionState,
+    uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
+    pitch: f64,
+) -> bool {
+    let depth_fading = sync_symbol_depth_fade(world, renderer, history, depth_occlusion, pitch);
+    sync_active_symbol_layers(world, uploaded);
+    prune_inactive_symbol_draws(world, history, uploaded);
+    depth_fading
+}
+
+fn sync_symbol_depth_fade(
+    world: &mut World,
+    renderer: &Renderer,
+    history: &temporal::PlacementHistory,
+    depth_occlusion: &mut DepthOcclusionState,
+    pitch: f64,
+) -> bool {
+    let time_ms = history.effective_shader_time_ms();
+    let duration_ms = history.fade_duration_ms();
+    let has_occluders =
+        signatures::has_symbol_depth_occluders(world, &renderer.render_graph, pitch);
+    let (bypass, depth_fading) =
+        depth_occlusion.advance(has_occluders, history.clock_ms(), duration_ms);
+    let effective_bypass = if duration_ms <= 0.0 {
+        bypass
+    } else {
+        world
+            .resources
+            .get::<crate::style::paint_transitions::PaintTransitionState>()
+            .and_then(
+                crate::style::paint_transitions::PaintTransitionState::extrusion_opacity_progress,
+            )
+            .map_or(bypass, |progress| {
+                bypass.max((1.0 - progress).clamp(0.0, 1.0))
+            })
+    };
+    if let Some(Initialized(depth)) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
+        depth.write_fade_time(
+            &renderer.device,
+            &renderer.queue,
+            time_ms,
+            duration_ms,
+            effective_bypass,
+        );
+    }
+    depth_fading
+}
+
+fn sync_active_symbol_layers(
+    world: &mut World,
     uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
 ) {
-    let now_ms = history.effective_shader_time_ms();
-    let fade_duration_ms = history.fade_duration_ms();
-    if fade_duration_ms <= 0.0 {
-        if let Some(active) = world
-            .resources
-            .get_mut::<crate::sdf::queue_system::ActiveSymbolLayers>()
-        {
-            active.clear();
-        }
+    if uploaded.is_empty() && !world.resources.exists::<PlacedSymbolTiles>() {
         return;
     }
-    let active_ids = uploaded.iter().filter_map(|((_, layer_id), cached)| {
-        cached
-            .is_active_at(now_ms, fade_duration_ms)
-            .then_some(*layer_id)
-    });
-    if let Some(existing) = world
-        .resources
-        .get_mut::<crate::sdf::queue_system::ActiveSymbolLayers>()
-    {
-        existing.sync_from_active(active_ids);
-    } else {
-        let mut created = crate::sdf::queue_system::ActiveSymbolLayers::default();
-        created.sync_from_active(active_ids);
-        world.resources.insert(created);
+    if !world.resources.exists::<PlacedSymbolTiles>() {
+        world.resources.insert(PlacedSymbolTiles::default());
     }
+    let Some((synced, Initialized(pool))) = world
+        .resources
+        .query_mut::<(&mut PlacedSymbolTiles, &Eventually<SymbolBufferPool>)>()
+    else {
+        return;
+    };
+    synced.sync_from_uploaded(pool, uploaded);
+}
+
+fn collect_held_draw_policy(
+    world: &World,
+    uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
+) -> (FxHashSet<WorldTileCoords>, Vec<WorldTileCoords>) {
+    let Some(covering) = world.resources.get::<SymbolCovering>() else {
+        return (FxHashSet::default(), Vec::new());
+    };
+    if covering.held_tiles.is_empty() {
+        return (FxHashSet::default(), Vec::new());
+    }
+    let Some(Initialized(pool)) = world.resources.get::<Eventually<SymbolBufferPool>>() else {
+        return (FxHashSet::default(), Vec::new());
+    };
+    let pool_index = pool.as_ref();
+    let visible_layers = covering.visible_layer_ids();
+    let unplaced_primaries: Vec<WorldTileCoords> = covering
+        .tiles
+        .iter()
+        .copied()
+        .filter(|&coords| {
+            pool_index.get_layers(coords).is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    visible_layers.contains(&entry.style_layer_id)
+                        && uploaded
+                            .get(&(coords, entry.style_layer_id))
+                            .is_none_or(|c| c.allocation_id != entry.allocation_id())
+                })
+            })
+        })
+        .collect();
+    let held_set = covering.held_tiles.iter().copied().collect();
+    (held_set, unplaced_primaries)
 }
 
 pub(super) fn prune_inactive_symbol_draws(
@@ -67,6 +144,7 @@ pub(super) fn prune_inactive_symbol_draws(
     if !has_symbol_items {
         return;
     }
+    let (held_set, unplaced_primaries) = collect_held_draw_policy(world, uploaded);
     let now_ms = history.effective_shader_time_ms();
     let fade_duration_ms = history.fade_duration_ms();
     let Some((phase, Initialized(pool))) = world.resources.query_mut::<(
@@ -78,6 +156,13 @@ pub(super) fn prune_inactive_symbol_draws(
     phase.retain(|item| {
         if item.style_layer == StyleLayerId::ATMOSPHERE || item.index == u32::MAX {
             return true;
+        }
+        if held_set.contains(&item.tile.coords)
+            && !unplaced_primaries
+                .iter()
+                .any(|&target| held::tiles_overlap(item.tile.coords, target))
+        {
+            return false;
         }
         let Some(entry) =
             pool.as_ref()
@@ -268,3 +353,6 @@ impl DepthOcclusionState {
         (self.sample(clock_ms), true)
     }
 }
+
+#[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
+mod tests;

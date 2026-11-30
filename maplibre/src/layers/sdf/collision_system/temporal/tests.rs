@@ -359,3 +359,48 @@ fn same_zoom_adjacent_tile_line_labels_do_not_suppress_each_other() {
     assert!(!history.shown_elsewhere(roads_id, east.coords, &road_e));
     assert_eq!(history.opacity(&east, &road_e, [true, false])[0], 1.0);
 }
+
+#[test]
+fn cross_zoom_point_label_keeps_continuity_when_feature_id_differs_or_drifts_within_cell() {
+    let mut history = PlacementHistory::default();
+    let mut z11 = layer(11);
+    z11.coords = WorldTileCoords {
+        x: 1051,
+        y: 673,
+        z: 11.into(),
+    };
+    let mut z12 = layer(12);
+    z12.coords = WorldTileCoords {
+        x: 2102,
+        y: 1346,
+        z: 12.into(),
+    };
+    let mut feat_z11 = feature(100.0);
+    feat_z11.str = "Amsterdam".into();
+    feat_z11.data.id = Some(101);
+
+    // Child tile shifts by 12/4096 at z11 (100 -> 200 + 24 = 224 in z12) and drops feature ID.
+    let mut feat_z12 = feature(224.0);
+    feat_z12.str = "Amsterdam".into();
+    feat_z12.data.id = None;
+
+    history.begin(Duration::ZERO);
+    history.opacity(&z11, &feat_z11, [true, false]);
+    history.begin(Duration::from_millis(320));
+    assert_eq!(history.opacity(&z11, &feat_z11, [true, false])[0], 1.0);
+    history.begin(Duration::from_millis(340));
+    assert_eq!(
+        history.opacity(&z12, &feat_z12, [true, false])[0],
+        1.0,
+        "cross-zoom point label must not blink off to 0.0 when MVT id changes or drifts <= 1/256 tile"
+    );
+
+    // Distinct point labels on the same zoom/tile remain independent by feature ID.
+    let mut other_same_zoom = feature(224.0);
+    other_same_zoom.str = "Amsterdam".into();
+    other_same_zoom.data.id = Some(999);
+    assert_eq!(
+        history.opacity(&z12, &other_same_zoom, [true, false])[0],
+        0.0
+    );
+}

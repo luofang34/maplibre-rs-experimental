@@ -225,13 +225,13 @@ impl PlacementController {
         }
     }
 
-    /// Records that an in-flight epoch was aborted by rapid camera motion so restarts keep the
-    /// `250 ms` motion cadence and settle immediately once motion pauses.
+    /// Records that an in-flight epoch was aborted by rapid camera motion so zoom-in/pan restarts
+    /// keep the `250 ms` motion cadence while zoom-out never starves fresh placement.
     pub(super) fn note_aborted_motion(&mut self, zoom: f64) {
         self.stale = true;
         self.fast_followup = true;
-        self.last_commit_clock = self.clock;
         if zoom >= self.last_commit_zoom {
+            self.last_commit_clock = self.clock;
             self.last_commit_zoom = zoom;
         }
     }

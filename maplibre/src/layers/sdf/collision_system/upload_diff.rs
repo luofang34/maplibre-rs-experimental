@@ -84,7 +84,7 @@ impl MetadataScratchPool {
 
 /// Last GPU-resident per-quad `SDFShaderFeatureMetadata` state for one bucket.
 #[derive(Clone, Debug, Default)]
-pub(super) struct CachedBucketMetadata {
+pub(in crate::layers::sdf) struct CachedBucketMetadata {
     /// `IndexEntry::allocation_id()` of the backing GPU buffer slice.
     pub allocation_id: u64,
     /// Whether at least one quad in `quads` has target `opacity > 0.0`.

@@ -26,7 +26,7 @@ mod policy;
 mod signatures;
 mod sliced;
 mod temporal;
-mod upload_diff;
+pub(in crate::layers::sdf) mod upload_diff;
 mod upload_flush;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -2,23 +2,9 @@
 
 use std::time::Duration;
 
-use rustc_hash::FxHashMap;
-
-use super::{
-    controller::PlacementTriggers, signatures, sliced, temporal, upload_diff, CollisionGrid,
-};
-use crate::{
-    context::MapContext,
-    coords::WorldTileCoords,
-    render::{
-        eventually::{Eventually, Eventually::Initialized},
-        Renderer,
-    },
-    schedule::system::SystemResult,
-    sdf::depth::SymbolDepth,
-    style::{Style, StyleLayerId},
-    tcs::world::World,
-};
+pub(super) use super::upload_flush::sync_and_prune;
+use super::{controller::PlacementTriggers, signatures, sliced, CollisionGrid};
+use crate::{context::MapContext, schedule::system::SystemResult, style::Style, tcs::world::World};
 
 pub(super) struct EpochStartParams<'a> {
     pub(super) view: super::ViewSignature,
@@ -63,70 +49,23 @@ pub(super) fn resolve_fade_duration(style: &Style, config: super::PlacementConfi
     config.fade_duration
 }
 
-pub(super) fn sync_and_prune(
-    world: &mut World,
-    renderer: &Renderer,
-    history: &temporal::PlacementHistory,
-    depth_occlusion: &mut super::upload_flush::DepthOcclusionState,
-    uploaded: &FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
-    pitch: f64,
-) -> bool {
-    let depth_fading = sync_symbol_depth_fade(world, renderer, history, depth_occlusion, pitch);
-    super::upload_flush::sync_active_symbol_layers(world, history, uploaded);
-    super::upload_flush::prune_inactive_symbol_draws(world, history, uploaded);
-    depth_fading
-}
-
-fn sync_symbol_depth_fade(
-    world: &mut World,
-    renderer: &Renderer,
-    history: &temporal::PlacementHistory,
-    depth_occlusion: &mut super::upload_flush::DepthOcclusionState,
-    pitch: f64,
-) -> bool {
-    let time_ms = history.effective_shader_time_ms();
-    let duration_ms = history.fade_duration_ms();
-    let has_occluders =
-        signatures::has_symbol_depth_occluders(world, &renderer.render_graph, pitch);
-    let (bypass, depth_fading) =
-        depth_occlusion.advance(has_occluders, history.clock_ms(), duration_ms);
-    let effective_bypass = if duration_ms <= 0.0 {
-        bypass
-    } else {
-        world
-            .resources
-            .get::<crate::style::paint_transitions::PaintTransitionState>()
-            .and_then(
-                crate::style::paint_transitions::PaintTransitionState::extrusion_opacity_progress,
-            )
-            .map_or(bypass, |progress| {
-                bypass.max((1.0 - progress).clamp(0.0, 1.0))
-            })
-    };
-    if let Some(Initialized(depth)) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
-        depth.write_fade_time(
-            &renderer.device,
-            &renderer.queue,
-            time_ms,
-            duration_ms,
-            effective_bypass,
-        );
-    }
-    depth_fading
-}
-
 impl super::CollisionSystem {
     pub(super) fn handle_aborted_or_deferred_active_epoch(
         &mut self,
         ctx: &mut MapContext,
         env: &ActiveStepEnv<'_>,
     ) -> Option<SystemResult> {
+        let zooming_out = self
+            .active_epoch
+            .as_ref()
+            .is_some_and(|epoch| env.zoom < epoch.zoom);
         let stale_camera = self.active_epoch.as_ref().is_some_and(|epoch| {
             let zoom_delta = (env.zoom - epoch.zoom).abs();
+            let zoom_limit = if zooming_out { 1.25 } else { 0.35 };
             let d = (ctx.view_state.camera().get_bearing().0 - epoch.bearing)
                 .rem_euclid(std::f64::consts::TAU);
             let bearing_deg = d.min(std::f64::consts::TAU - d).to_degrees();
-            zoom_delta > 0.35 || bearing_deg > 15.0
+            zoom_delta > zoom_limit || bearing_deg > 15.0
         });
         let stale_style = self
             .active_epoch
@@ -145,6 +84,8 @@ impl super::CollisionSystem {
             self.placed_view = None;
             self.last_content_signature = None;
             if stale_camera
+                && !zooming_out
+                && !env.triggers.zoom_band_changed
                 && !stale_style
                 && env.moving_this_frame
                 && !env.caller_immediate
@@ -178,8 +119,10 @@ impl super::CollisionSystem {
             .note_background_dirty(env.zoom, *env.triggers);
         let mut epoch = self.active_epoch.take()?;
         epoch.note_triggers(env.triggers);
+        let urgent_zoom_out = env.zoom < epoch.zoom - 0.1 || env.triggers.zoom_band_changed;
         if env.moving_this_frame
             && !env.fade_zero
+            && !urgent_zoom_out
             && env.earlier_stage_spent > Duration::from_micros(2_000)
         {
             self.active_epoch = Some(epoch);
@@ -388,8 +331,14 @@ impl super::CollisionSystem {
             );
             (epoch, has_symbols)
         };
+        let held_tiles = ctx
+            .world
+            .resources
+            .get::<crate::sdf::covering::SymbolCovering>()
+            .map(|c| c.held_tiles.as_slice())
+            .unwrap_or(&[]);
         self.uploaded.retain(|(coords, _), cached| {
-            let keep = self.seen.contains(coords);
+            let keep = self.seen.contains(coords) || held_tiles.contains(coords);
             if !keep {
                 self.scratch.recycle(std::mem::take(&mut cached.quads));
             }

@@ -242,6 +242,7 @@ pub(crate) fn drawn_tiles(world: &World) -> FxHashSet<WorldTileCoords> {
         .get::<crate::sdf::covering::SymbolCovering>()
     {
         drawn.extend(covering.tiles.iter().copied());
+        drawn.extend(covering.held_tiles.iter().copied());
     }
     drawn
 }

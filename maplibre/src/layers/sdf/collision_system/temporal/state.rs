@@ -156,7 +156,7 @@ impl State {
         }
         let point = position(tile, feature);
         let min_scale = tile_scale(self.zoom.min(u8::from(tile.z)));
-        if !self.is_line || tile == self.claimed_by || self.zoom == u8::from(tile.z) {
+        if tile == self.claimed_by || self.zoom == u8::from(tile.z) {
             if self.id != feature.data.id {
                 return false;
             }
@@ -167,8 +167,8 @@ impl State {
         if self.id != feature.data.id && self.text.is_empty() {
             return false;
         }
-        // Match cross-zoom road/line labels only when anchors fall within 1/256 tile (~2-4 px) so
-        // shifted anchors cross-fade cleanly instead of teleporting across tiles.
+        // Match cross-zoom point & road labels when anchors fall within 1/256 tile (~2-4 px),
+        // without requiring MVT `feature.id` equality across zooms (`Amsterdam`, `Haarlem`, etc.).
         let anchor_tol = 16.0 / (4096.0 * min_scale);
         let dx = wrapped_dx(point[0], self.position[0]);
         dx.abs() <= anchor_tol && (point[1] - self.position[1]).abs() <= anchor_tol
@@ -279,10 +279,8 @@ fn update_single_ramp(
 pub(super) fn feature_hash(feature: &Feature) -> u64 {
     let mut hasher = FxHasher::default();
     feature.str.hash(&mut hasher);
-    if feature.line.is_some() {
-        true.hash(&mut hasher);
-    } else {
-        false.hash(&mut hasher);
+    feature.line.is_some().hash(&mut hasher);
+    if feature.str.is_empty() {
         feature.data.id.hash(&mut hasher);
     }
     hasher.finish()

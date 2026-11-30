@@ -40,6 +40,7 @@ impl CoveringViewKey {
 
 pub(crate) struct SymbolCovering {
     pub tiles: Vec<WorldTileCoords>,
+    pub held_tiles: Vec<WorldTileCoords>,
     pub buffer: wgpu::Buffer,
     selection_key: Option<SelectionKey>,
     last_upload_view: Option<CoveringViewKey>,
@@ -51,6 +52,13 @@ pub(crate) struct SymbolCovering {
     visible_key: Option<(u64, f64, f64)>,
     pub(in crate::layers::sdf) visible_hash: u64,
     visible_ids: Vec<crate::style::StyleLayerId>,
+}
+
+impl SymbolCovering {
+    #[inline]
+    pub(in crate::layers::sdf) fn visible_layer_ids(&self) -> &[crate::style::StyleLayerId] {
+        &self.visible_ids
+    }
 }
 
 impl Drop for SymbolCovering {
@@ -78,7 +86,14 @@ pub(in crate::layers::sdf) fn upload_tiles(world: &World) -> Vec<WorldTileCoords
     let mut tiles = world
         .resources
         .get::<SymbolCovering>()
-        .map(|covering| covering.tiles.clone())
+        .map(|covering| {
+            covering
+                .tiles
+                .iter()
+                .chain(covering.held_tiles.iter())
+                .copied()
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     let mut seen: HashSet<_> = tiles.iter().copied().collect();
     for target in targets(world) {
@@ -103,72 +118,14 @@ pub(in crate::layers::sdf) fn upload_tiles(world: &World) -> Vec<WorldTileCoords
     tiles
 }
 
-fn visible_symbols_band(
-    style: &Style,
-    zoom: f64,
-) -> (u64, Vec<crate::style::StyleLayerId>, f64, f64) {
-    use std::hash::{Hash, Hasher};
-    let indices = style.cached_symbol_layer_indices();
-    let mut hasher = rustc_hash::FxHasher::default();
-    let mut ids = Vec::with_capacity(indices.len());
-    let mut band_lo = f64::NEG_INFINITY;
-    let mut band_hi = f64::INFINITY;
-    for &idx in indices.iter() {
-        let Some(layer) = style.layers.get(idx) else {
-            continue;
-        };
-        if layer.is_hidden() {
-            continue;
-        }
-        if let Some(minzoom) = layer.minzoom
-            && minzoom > 0.0
-        {
-            if zoom >= minzoom {
-                band_lo = band_lo.max(minzoom);
-            } else {
-                band_hi = band_hi.min(minzoom);
-            }
-        }
-        if let Some(maxzoom) = layer.maxzoom {
-            if zoom < maxzoom {
-                band_hi = band_hi.min(maxzoom);
-            } else {
-                band_lo = band_lo.max(maxzoom);
-            }
-        }
-        if layer.is_visible_at(zoom) {
-            idx.hash(&mut hasher);
-            ids.push(layer.layer_id());
-        }
-    }
-    (hasher.finish(), ids, band_lo, band_hi)
-}
-
-fn compute_visible_symbols(style: &Style, zoom: f64) -> (u64, Vec<crate::style::StyleLayerId>) {
-    let (hash, ids, _, _) = visible_symbols_band(style, zoom);
-    (hash, ids)
-}
-
-#[inline]
-fn visible_key_matches(key: Option<(u64, f64, f64)>, style_rev: u64, zoom: f64) -> bool {
-    matches!(key, Some((rev, lo, hi)) if rev == style_rev && zoom >= lo && zoom < hi)
-}
-
-fn sync_visible_symbols(world: &mut World, style: &Style, zoom: f64) -> u64 {
-    let style_rev = style.revision();
-    if let Some(covering) = world.resources.get::<SymbolCovering>()
-        && visible_key_matches(covering.visible_key, style_rev, zoom)
-    {
-        return covering.visible_hash;
-    }
-    let (hash, ids, band_lo, band_hi) = visible_symbols_band(style, zoom);
-    if let Some(covering) = world.resources.get_mut::<SymbolCovering>() {
-        covering.visible_key = Some((style_rev, band_lo, band_hi));
-        covering.visible_hash = hash;
-        covering.visible_ids = ids;
-    }
-    hash
-}
+pub(crate) mod held;
+mod select;
+mod visible;
+pub(crate) use held::PlacedSymbolTiles;
+#[cfg(test)]
+pub(in crate::layers::sdf) use select::select;
+use select::select_with_status;
+use visible::{compute_visible_symbols, sync_visible_symbols, visible_key_matches};
 
 fn ready(
     world: &World,
@@ -179,6 +136,25 @@ fn ready(
         return false;
     };
     if symbols.pending_assets {
+        return false;
+    }
+    let keep_symbols = world
+        .tiles
+        .query::<&crate::sdf::SymbolLayerReplacements>(coords)
+        .is_some_and(|rep| rep.keep_symbols);
+    if !keep_symbols
+        && world
+            .tiles
+            .query::<&crate::vector::VectorLayerBucketComponent>(coords)
+            .is_some_and(|vector| !vector.done)
+    {
+        return false;
+    }
+    if world
+        .tiles
+        .query::<&crate::sdf::SymbolLayerReplacements>(coords)
+        .is_some_and(|rep| !rep.keep_symbols && !rep.symbols.is_empty())
+    {
         return false;
     }
     let Some(Initialized(pool)) = world.resources.get::<Eventually<SymbolBufferPool>>() else {
@@ -193,11 +169,6 @@ fn ready(
             || loaded.is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == style_id))
     })
 }
-
-mod select;
-#[cfg(test)]
-pub(in crate::layers::sdf) use select::select;
-use select::select_with_status;
 
 pub(in crate::layers::sdf) fn update(
     world: &mut World,
@@ -218,6 +189,11 @@ pub(in crate::layers::sdf) fn update(
         refresh_reused_covering(world, style, view, queue);
         return;
     }
+    let prev_candidates: Vec<WorldTileCoords> = world
+        .resources
+        .get::<SymbolCovering>()
+        .map(|c| c.tiles.iter().chain(c.held_tiles.iter()).copied().collect())
+        .unwrap_or_default();
     let visible_layers = world
         .resources
         .get_mut::<SymbolCovering>()
@@ -226,16 +202,7 @@ pub(in crate::layers::sdf) fn update(
             || compute_visible_symbols(style, style_zoom).1,
             |c| std::mem::take(&mut c.visible_ids),
         );
-    let (tiles, _) = select_with_status(
-        &targets(world),
-        |coords| ready(world, &visible_layers, coords),
-        |coords, depth| {
-            world
-                .tiles
-                .pyramid_of::<SymbolLayersDataComponent>()
-                .has_descendants(coords, depth)
-        },
-    );
+    let (tiles, held_tiles) = select_tiles_and_held(world, &visible_layers, &prev_candidates);
     if let Some(covering) = world.resources.get_mut::<SymbolCovering>()
         && covering.visible_ids.is_empty()
     {
@@ -243,8 +210,9 @@ pub(in crate::layers::sdf) fn update(
     }
     if tiles.is_empty() {
         if let Some(covering) = world.resources.get_mut::<SymbolCovering>() {
-            if !covering.tiles.is_empty() {
+            if !covering.tiles.is_empty() || !covering.held_tiles.is_empty() {
                 covering.tiles.clear();
+                covering.held_tiles.clear();
                 covering.tiles_version = covering.tiles_version.wrapping_add(1);
                 covering.phase_key = None;
             }
@@ -253,7 +221,39 @@ pub(in crate::layers::sdf) fn update(
         }
         return;
     }
-    upload_covering_tiles(world, style, view, device, queue, tiles, Some(key));
+    upload_covering_tiles(
+        world,
+        style,
+        view,
+        device,
+        queue,
+        (tiles, held_tiles),
+        Some(key),
+    );
+}
+
+fn select_tiles_and_held(
+    world: &World,
+    visible_layers: &[crate::style::StyleLayerId],
+    prev_candidates: &[WorldTileCoords],
+) -> (Vec<WorldTileCoords>, Vec<WorldTileCoords>) {
+    let (tiles, _) = select_with_status(
+        &targets(world),
+        |coords| ready(world, visible_layers, coords),
+        |coords, depth| {
+            world
+                .tiles
+                .pyramid_of::<SymbolLayersDataComponent>()
+                .has_descendants(coords, depth)
+        },
+    );
+    let pool = match world.resources.get::<Eventually<SymbolBufferPool>>() {
+        Some(Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    let placed = world.resources.get::<PlacedSymbolTiles>();
+    let held_tiles = held::select_held_tiles(pool, visible_layers, placed, &tiles, prev_candidates);
+    (tiles, held_tiles)
 }
 
 fn covering_selection_key(world: &World, style: &Style, visible_hash: u64) -> SelectionKey {
@@ -265,10 +265,14 @@ fn covering_selection_key(world: &World, style: &Style, visible_hash: u64) -> Se
         Some(Initialized(pool)) => (pool.revision(), pool.eviction_generation()),
         _ => (0, 0),
     };
+    let placed_ver = world
+        .resources
+        .get::<PlacedSymbolTiles>()
+        .map_or(0, PlacedSymbolTiles::version);
     (
         topology_gen,
         pool_rev,
-        pool_evict,
+        pool_evict ^ placed_ver.rotate_left(19),
         style.revision(),
         visible_hash,
         crate::tcs::tile_epochs::vector_arrival_epoch(world),
@@ -310,6 +314,7 @@ fn refresh_reused_covering(
     }
     let SymbolCovering {
         tiles,
+        held_tiles,
         buffer,
         last_upload_view,
         metadata_scratch,
@@ -317,7 +322,12 @@ fn refresh_reused_covering(
         ..
     } = covering;
     metadata_scratch.clear();
-    metadata_scratch.extend(tiles.iter().map(|coords| metadata(*coords, view, &gpu_vp)));
+    metadata_scratch.extend(
+        tiles
+            .iter()
+            .chain(held_tiles.iter())
+            .map(|coords| metadata(*coords, view, &gpu_vp)),
+    );
     let bytes = bytemuck::cast_slice(metadata_scratch.as_slice());
     if !bytes.is_empty() && last_uploaded_bytes.as_slice() != bytes {
         queue.write_buffer(buffer, 0, bytes);
@@ -333,7 +343,7 @@ fn upload_covering_tiles(
     view: &ViewState,
     device: &wgpu::Device,
     queue: &crate::render::upload_queue::UploadQueue,
-    tiles: Vec<WorldTileCoords>,
+    (tiles, held_tiles): (Vec<WorldTileCoords>, Vec<WorldTileCoords>),
     selection_key: Option<SelectionKey>,
 ) {
     let gpu_vp = frame_gpu_view_projection(world, style, view);
@@ -343,59 +353,25 @@ fn upload_covering_tiles(
         .map(|c| std::mem::take(&mut c.metadata_scratch))
         .unwrap_or_default();
     entries.clear();
-    entries.extend(tiles.iter().map(|coords| metadata(*coords, view, &gpu_vp)));
-    let bytes = bytemuck::cast_slice(&entries);
-    let required = (bytes.len() as u64).max(256);
-    if world
-        .resources
-        .get::<SymbolCovering>()
-        .is_none_or(|covering| covering.buffer.size() < required)
-    {
-        let (prev_vis_key, prev_vis_hash, prev_vis_ids, prev_tiles_ver, prev_queue_scratch) =
-            world.resources.remove::<SymbolCovering>().map_or_else(
-                || (None, 0, Vec::new(), 0, Vec::new()),
-                |mut old| {
-                    queue.cancel_staged_buffer(&old.buffer);
-                    old.buffer.destroy();
-                    (
-                        old.visible_key,
-                        old.visible_hash,
-                        std::mem::take(&mut old.visible_ids),
-                        old.tiles_version,
-                        std::mem::take(&mut old.queue_scratch),
-                    )
-                },
-            );
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("symbol tile transforms"),
-            size: required.next_power_of_two(),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        world.resources.insert(SymbolCovering {
-            tiles: Vec::new(),
-            buffer,
-            selection_key: None,
-            last_upload_view: None,
-            metadata_scratch: Vec::new(),
-            last_uploaded_bytes: Vec::new(),
-            tiles_version: prev_tiles_ver,
-            phase_key: None,
-            queue_scratch: prev_queue_scratch,
-            visible_key: prev_vis_key,
-            visible_hash: prev_vis_hash,
-            visible_ids: prev_vis_ids,
-        });
-    }
+    entries.extend(
+        tiles
+            .iter()
+            .chain(held_tiles.iter())
+            .map(|coords| metadata(*coords, view, &gpu_vp)),
+    );
+    let required = (std::mem::size_of_val(entries.as_slice()) as u64).max(256);
+    ensure_covering_buffer(world, device, queue, required);
     let view_key = CoveringViewKey::of(view, &gpu_vp);
     if let Some(covering) = world.resources.get_mut::<SymbolCovering>() {
+        let bytes = bytemuck::cast_slice(&entries);
         if !bytes.is_empty() && covering.last_uploaded_bytes.as_slice() != bytes {
             queue.write_buffer(&covering.buffer, 0, bytes);
             covering.last_uploaded_bytes.clear();
             covering.last_uploaded_bytes.extend_from_slice(bytes);
         }
-        if covering.tiles != tiles {
+        if covering.tiles != tiles || covering.held_tiles != held_tiles {
             covering.tiles = tiles;
+            covering.held_tiles = held_tiles;
             covering.tiles_version = covering.tiles_version.wrapping_add(1);
             covering.phase_key = None;
         }
@@ -403,6 +379,57 @@ fn upload_covering_tiles(
         covering.last_upload_view = Some(view_key);
         covering.metadata_scratch = entries;
     }
+}
+
+fn ensure_covering_buffer(
+    world: &mut World,
+    device: &wgpu::Device,
+    queue: &crate::render::upload_queue::UploadQueue,
+    required: u64,
+) {
+    if world
+        .resources
+        .get::<SymbolCovering>()
+        .is_some_and(|covering| covering.buffer.size() >= required)
+    {
+        return;
+    }
+    let (prev_vis_key, prev_vis_hash, prev_vis_ids, prev_tiles_ver, prev_queue_scratch) =
+        world.resources.remove::<SymbolCovering>().map_or_else(
+            || (None, 0, Vec::new(), 0, Vec::new()),
+            |mut old| {
+                queue.cancel_staged_buffer(&old.buffer);
+                old.buffer.destroy();
+                (
+                    old.visible_key,
+                    old.visible_hash,
+                    std::mem::take(&mut old.visible_ids),
+                    old.tiles_version,
+                    std::mem::take(&mut old.queue_scratch),
+                )
+            },
+        );
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("symbol tile transforms"),
+        size: required.next_power_of_two(),
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    world.resources.insert(SymbolCovering {
+        tiles: Vec::new(),
+        held_tiles: Vec::new(),
+        buffer,
+        selection_key: None,
+        last_upload_view: None,
+        metadata_scratch: Vec::new(),
+        last_uploaded_bytes: Vec::new(),
+        tiles_version: prev_tiles_ver,
+        phase_key: None,
+        queue_scratch: prev_queue_scratch,
+        visible_key: prev_vis_key,
+        visible_hash: prev_vis_hash,
+        visible_ids: prev_vis_ids,
+    });
 }
 
 fn metadata(

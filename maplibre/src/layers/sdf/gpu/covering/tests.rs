@@ -1,5 +1,36 @@
 use super::*;
 
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
+impl SymbolCovering {
+    pub(in crate::layers::sdf) fn for_test(
+        device: &wgpu::Device,
+        tiles: Vec<WorldTileCoords>,
+        held_tiles: Vec<WorldTileCoords>,
+        visible_ids: Vec<crate::style::StyleLayerId>,
+    ) -> Self {
+        Self {
+            tiles,
+            held_tiles,
+            buffer: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("test covering"),
+                size: 256,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            selection_key: None,
+            last_upload_view: None,
+            metadata_scratch: Vec::new(),
+            last_uploaded_bytes: Vec::new(),
+            tiles_version: 1,
+            phase_key: None,
+            queue_scratch: Vec::new(),
+            visible_key: None,
+            visible_hash: 0,
+            visible_ids,
+        }
+    }
+}
+
 #[test]
 fn parent_labels_remain_until_every_visible_replacement_is_ready() {
     let parent = WorldTileCoords::default();
@@ -67,4 +98,165 @@ fn zoom_out_combines_partial_ready_children_with_ready_ancestor() {
     let mut expected = vec![root, ready_children[0], ready_children[1]];
     expected.sort_by_key(|tile| (tile.z, tile.y, tile.x));
     assert_eq!(result, expected);
+}
+
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
+#[tokio::test]
+async fn ready_rejects_in_flight_vector_tiles_and_staged_replacements() {
+    use crate::{
+        coords::ZoomLevel, sdf::SymbolLayerReplacements, tcs::world::World,
+        vector::VectorLayerBucketComponent,
+    };
+
+    let coords = WorldTileCoords::from((1051, 673, ZoomLevel::new(11)));
+    let mut world = World::default();
+    let (_, renderer) = crate::headless::create_headless_renderer(64, 64, None)
+        .await
+        .expect("renderer");
+    let pool = SymbolBufferPool::from_device_with_sizes(
+        &renderer.device,
+        crate::render::settings::BufferPoolSizes::default_symbols(),
+    );
+    world.resources.insert(Eventually::Initialized(pool));
+
+    world
+        .tiles
+        .spawn_mut(coords)
+        .expect("coords")
+        .insert(SymbolLayersDataComponent {
+            layers: Vec::new(),
+            pending_assets: false,
+            uploaded_stamp: None,
+            atlas_zoom_q32: None,
+        })
+        .insert(VectorLayerBucketComponent {
+            failed: false,
+            done: false,
+            layers: Vec::new(),
+            overscaled_zoom: 0,
+            uploaded_stamp: None,
+        });
+    assert!(
+        !ready(&world, &[], coords),
+        "tile with in-flight vector build must not claim symbol readiness yet"
+    );
+
+    if let Some(v) = world
+        .tiles
+        .query_mut::<&mut VectorLayerBucketComponent>(coords)
+    {
+        v.done = true;
+    }
+    assert!(ready(&world, &[], coords));
+
+    world
+        .tiles
+        .spawn_mut(coords)
+        .expect("coords")
+        .insert(SymbolLayerReplacements {
+            symbols: vec![crate::sdf::SymbolLayerData {
+                atlas: None,
+                coords,
+                source_layer: "place".into(),
+                style_layer_id: "label_city".into(),
+                buffer: crate::render::resource::OverAlignedVertexBuffer::empty(),
+                features: Vec::new(),
+            }],
+            keep_symbols: false,
+            revision: 1,
+        });
+    assert!(
+        !ready(&world, &[], coords),
+        "staged non-keep replacements must defer readiness until uploaded"
+    );
+}
+
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
+#[tokio::test]
+async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits() {
+    use bytemuck::Zeroable;
+    use rustc_hash::FxHashMap;
+
+    use crate::{
+        coords::ZoomLevel,
+        layers::sdf::collision_system::upload_diff::CachedBucketMetadata,
+        render::{
+            resource::OverAlignedVertexBuffer,
+            shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
+        },
+        style::StyleLayerId,
+    };
+
+    let (_, renderer) = crate::headless::create_headless_renderer(64, 64, None)
+        .await
+        .expect("renderer");
+    let mut pool = SymbolBufferPool::from_device_with_sizes(
+        &renderer.device,
+        crate::render::settings::BufferPoolSizes::default_symbols(),
+    );
+    let z12 = WorldTileCoords::from((2103, 1346, ZoomLevel::new(12)));
+    let z11 = WorldTileCoords::from((1051, 673, ZoomLevel::new(11)));
+    let z10 = WorldTileCoords::from((525, 336, ZoomLevel::new(10)));
+    let city: crate::style::layer::StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "label_city",
+        "type": "symbol",
+        "source": "openmaptiles",
+        "source-layer": "place"
+    }))
+    .expect("style layer");
+    let city_id = StyleLayerId::intern("label_city");
+    let geometry = OverAlignedVertexBuffer::from_iters(
+        [ShaderSymbolVertex::zeroed(); 4],
+        [0_u32, 1, 2, 2, 1, 3],
+        6,
+    );
+    let meta = [SDFShaderFeatureMetadata::zeroed(); 4];
+    for tile in [z12, z11, z10] {
+        pool.allocate_layer_geometry(
+            &renderer.queue,
+            tile,
+            city.clone(),
+            &geometry,
+            Zeroable::zeroed(),
+            &meta,
+        )
+        .expect("alloc symbol tile");
+    }
+
+    let z12_alloc = pool.as_ref().get_layers(z12).expect("z12")[0].allocation_id();
+    let mut uploaded: FxHashMap<(WorldTileCoords, StyleLayerId), CachedBucketMetadata> =
+        FxHashMap::default();
+    uploaded.insert(
+        (z12, city_id),
+        CachedBucketMetadata {
+            allocation_id: z12_alloc,
+            has_target_visible: true,
+            latest_fade_start_ms: -1.0,
+            quads: Vec::new(),
+        },
+    );
+    let mut placed = PlacedSymbolTiles::default();
+    placed.sync_from_uploaded(&pool, &uploaded);
+
+    let held_1 = held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z11], &[z12]);
+    assert_eq!(held_1, vec![z12]);
+
+    let held_2 =
+        held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z10], &[z11, z12]);
+    assert_eq!(held_2, vec![z12]);
+
+    let z10_alloc = pool.as_ref().get_layers(z10).expect("z10")[0].allocation_id();
+    uploaded.insert(
+        (z10, city_id),
+        CachedBucketMetadata {
+            allocation_id: z10_alloc,
+            has_target_visible: true,
+            latest_fade_start_ms: -1.0,
+            quads: Vec::new(),
+        },
+    );
+    placed.sync_from_uploaded(&pool, &uploaded);
+    let held_3 =
+        held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z10], &[z10, z12]);
+    assert!(held_3.is_empty());
 }
