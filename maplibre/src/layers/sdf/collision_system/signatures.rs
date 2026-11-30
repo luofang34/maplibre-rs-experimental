@@ -36,6 +36,7 @@ pub(super) struct EpochGroup {
     pub(super) is_leader: bool,
     pub(super) leader_of: Option<String>,
     pub(super) coords: Vec<WorldTileCoords>,
+    pub(super) pinned_allocations: Vec<u64>,
 }
 
 pub(super) fn build_epoch_groups(
@@ -91,6 +92,7 @@ pub(super) fn build_epoch_groups(
                 is_leader,
                 leader_of,
                 coords,
+                pinned_allocations: Vec::new(),
             }
         })
         .collect()

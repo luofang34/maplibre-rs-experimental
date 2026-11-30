@@ -164,12 +164,8 @@ impl LayerSliceProgress {
                 continue;
             };
             self.place_fallback_chain(
-                &frame,
-                opacity_overrides,
-                position,
-                layer,
-                feature_index,
-                was_visible,
+                (&frame, opacity_overrides),
+                (position, layer, feature_index, was_visible),
                 &mut state,
             );
         }
@@ -178,12 +174,13 @@ impl LayerSliceProgress {
 
     fn place_fallback_chain(
         &mut self,
-        frame: &LayerFrame<'_>,
-        opacity_overrides: [Option<f32>; 2],
-        position: usize,
-        layer: &crate::sdf::SymbolLayerData,
-        feature_index: usize,
-        was_visible: bool,
+        (frame, opacity_overrides): (&LayerFrame<'_>, [Option<f32>; 2]),
+        (position, layer, feature_index, was_visible): (
+            usize,
+            &crate::sdf::SymbolLayerData,
+            usize,
+            bool,
+        ),
         state: &mut SlicePlacementState<'_>,
     ) {
         let zoom = frame.view_state.style_zoom().value();

@@ -194,44 +194,10 @@ fn ready(
     })
 }
 
-fn select_with_status(
-    targets: &[WorldTileCoords],
-    ready: impl Fn(WorldTileCoords) -> bool,
-) -> (Vec<WorldTileCoords>, bool) {
-    let mut selected = HashSet::default();
-    let mut all_targets_ready = !targets.is_empty();
-    for &target in targets {
-        let mut current = target;
-        let mut first = true;
-        loop {
-            if ready(current) {
-                selected.insert(current);
-                break;
-            }
-            if first {
-                all_targets_ready = false;
-                first = false;
-            }
-            let Some(parent) = current.get_parent() else {
-                break;
-            };
-            current = parent;
-        }
-    }
-    // Fine labels keep their placement while a neighbour still needs a parent. Collision
-    // priority resolves duplicate anchors across levels without hiding an entire region.
-    let mut result: Vec<_> = selected.into_iter().collect();
-    result.sort_by_key(|tile| (tile.z, tile.y, tile.x));
-    (result, all_targets_ready)
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(in crate::layers::sdf) fn select(
-    targets: &[WorldTileCoords],
-    ready: impl Fn(WorldTileCoords) -> bool,
-) -> Vec<WorldTileCoords> {
-    select_with_status(targets, ready).0
-}
+mod select;
+#[cfg(test)]
+pub(in crate::layers::sdf) use select::select;
+use select::select_with_status;
 
 pub(in crate::layers::sdf) fn update(
     world: &mut World,
@@ -260,9 +226,16 @@ pub(in crate::layers::sdf) fn update(
             || compute_visible_symbols(style, style_zoom).1,
             |c| std::mem::take(&mut c.visible_ids),
         );
-    let (tiles, _) = select_with_status(&targets(world), |coords| {
-        ready(world, &visible_layers, coords)
-    });
+    let (tiles, _) = select_with_status(
+        &targets(world),
+        |coords| ready(world, &visible_layers, coords),
+        |coords, depth| {
+            world
+                .tiles
+                .pyramid_of::<SymbolLayersDataComponent>()
+                .has_descendants(coords, depth)
+        },
+    );
     if let Some(covering) = world.resources.get_mut::<SymbolCovering>()
         && covering.visible_ids.is_empty()
     {

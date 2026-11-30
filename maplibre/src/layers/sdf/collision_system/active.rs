@@ -128,7 +128,16 @@ impl super::CollisionSystem {
             let bearing_deg = d.min(std::f64::consts::TAU - d).to_degrees();
             zoom_delta > 0.35 || bearing_deg > 15.0
         });
-        if env.triggers.obstructed || env.fade_zero || !env.view_valid || stale_camera {
+        let stale_style = self
+            .active_epoch
+            .as_ref()
+            .is_some_and(|epoch| epoch.style_revision != ctx.style.revision());
+        if env.triggers.obstructed
+            || env.fade_zero
+            || !env.view_valid
+            || stale_camera
+            || stale_style
+        {
             if let Some(epoch) = self.active_epoch.take() {
                 self.grid_cache = epoch.abort(&mut self.scratch);
                 self.scratch.shrink_transient();
@@ -136,6 +145,7 @@ impl super::CollisionSystem {
             self.placed_view = None;
             self.last_content_signature = None;
             if stale_camera
+                && !stale_style
                 && env.moving_this_frame
                 && !env.caller_immediate
                 && !env.triggers.obstructed
@@ -419,7 +429,9 @@ impl super::CollisionSystem {
         );
         let mut returned_grid = CollisionGrid::new(0.0, 0.0);
         if committed {
-            let followup_needed = self.history.yielded_to_previous_repeat();
+            let committed = epoch.into_committed();
+            let followup_needed =
+                self.history.yielded_to_previous_repeat() || committed.saw_background_change;
             self.controller
                 .record_commit(zoom, has_symbols, followup_needed);
             if self.initial_boot_loading
@@ -430,7 +442,6 @@ impl super::CollisionSystem {
                 self.initial_boot_finished = true;
                 self.initial_boot_loading = false;
             }
-            let committed = epoch.into_committed();
             ctx.world.resources.insert(committed.placed);
             ctx.world
                 .resources
@@ -457,6 +468,16 @@ impl super::CollisionSystem {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
         }
         returned_grid
+    }
+
+    #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
+    pub(super) fn set_active_epoch_for_test(&mut self, epoch: sliced::ActiveEpoch) {
+        self.active_epoch = Some(epoch);
+    }
+
+    #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
+    pub(super) fn has_active_epoch_for_test(&self) -> bool {
+        self.active_epoch.is_some()
     }
 }
 

@@ -94,15 +94,37 @@ pub(super) fn prune_inactive_symbol_draws(
     });
 }
 
+pub(super) struct PendingMetadataUpload {
+    pub(super) layer_id: StyleLayerId,
+    pub(super) coords: WorldTileCoords,
+    pub(super) allocation_id: u64,
+    pub(super) metadata: Vec<SDFShaderFeatureMetadata>,
+}
+
+pub(super) fn resolve_allocation_id(
+    world: &World,
+    coords: WorldTileCoords,
+    layer_id: StyleLayerId,
+) -> Option<u64> {
+    let Initialized(pool) = world.resources.get::<Eventually<SymbolBufferPool>>()? else {
+        return None;
+    };
+    pool.as_ref()
+        .get_layers(coords)?
+        .iter()
+        .find(|entry| entry.style_layer_id == layer_id)
+        .map(|entry| entry.allocation_id())
+}
+
 pub(super) fn flush_reanchored_uploads(
     pool: &SymbolBufferPool,
-    pending_uploads: &mut VecDeque<(StyleLayerId, WorldTileCoords, Vec<SDFShaderFeatureMetadata>)>,
+    pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     epoch_start_ms: f32,
     history: &mut super::temporal::PlacementHistory,
     queue: &UploadQueue,
     uploaded: &mut FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     scratch: &mut upload_diff::MetadataScratchPool,
-) {
+) -> bool {
     let commit_ms = history.reanchor_epoch_ramps_to_commit(epoch_start_ms);
     reanchor_pending_uploads(
         pending_uploads,
@@ -110,11 +132,11 @@ pub(super) fn flush_reanchored_uploads(
         commit_ms,
         history.fade_duration_ms(),
     );
-    flush_pending_uploads(pool, pending_uploads, queue, uploaded, scratch);
+    flush_pending_uploads(pool, pending_uploads, queue, uploaded, scratch)
 }
 
 pub(super) fn reanchor_pending_uploads(
-    pending_uploads: &mut VecDeque<(StyleLayerId, WorldTileCoords, Vec<SDFShaderFeatureMetadata>)>,
+    pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     epoch_start_ms: f32,
     commit_ms: f32,
     fade_duration_ms: f32,
@@ -123,8 +145,8 @@ pub(super) fn reanchor_pending_uploads(
         return;
     }
     let threshold = (epoch_start_ms * 0.25).floor() * 4.0;
-    for (_, _, metadata) in pending_uploads.iter_mut() {
-        for quad in metadata.iter_mut() {
+    for upload in pending_uploads.iter_mut() {
+        for quad in upload.metadata.iter_mut() {
             if quad.is_fading_ramp() && quad.start_time_ms() >= threshold {
                 quad.set_start_time_ms(commit_ms);
             }
@@ -134,28 +156,34 @@ pub(super) fn reanchor_pending_uploads(
 
 pub(super) fn flush_pending_uploads(
     pool: &SymbolBufferPool,
-    pending_uploads: &mut VecDeque<(StyleLayerId, WorldTileCoords, Vec<SDFShaderFeatureMetadata>)>,
+    pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     queue: &UploadQueue,
     uploaded: &mut FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     scratch: &mut upload_diff::MetadataScratchPool,
-) {
-    while let Some((layer_id, coords, metadata)) = pending_uploads.pop_front() {
-        let Some(entry) = pool.as_ref().get_layers(coords).and_then(|entries| {
+) -> bool {
+    let mut any_stale_skipped = false;
+    while let Some(upload) = pending_uploads.pop_front() {
+        let Some(entry) = pool.as_ref().get_layers(upload.coords).and_then(|entries| {
             entries
                 .iter()
-                .find(|entry| entry.style_layer_id == layer_id)
+                .find(|entry| entry.style_layer_id == upload.layer_id)
         }) else {
-            scratch.recycle(metadata);
+            scratch.recycle(upload.metadata);
             continue;
         };
-        let key = (coords, layer_id);
+        if entry.allocation_id() != upload.allocation_id {
+            scratch.recycle(upload.metadata);
+            any_stale_skipped = true;
+            continue;
+        }
+        let key = (upload.coords, upload.layer_id);
         let prev = uploaded.remove(&key);
         let next_cached = upload_diff::diff_and_upload_bucket_with_scratch(
             pool,
             queue,
             entry,
             prev.as_ref(),
-            metadata,
+            upload.metadata,
             scratch,
         );
         if let Some(prev) = prev {
@@ -163,6 +191,7 @@ pub(super) fn flush_pending_uploads(
         }
         uploaded.insert(key, next_cached);
     }
+    any_stale_skipped
 }
 
 /// Tracks continuous `[0.0, 1.0]` transitions of symbol depth-occlusion bypass when 3D occluders appear or disappear.

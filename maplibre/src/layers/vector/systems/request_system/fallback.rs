@@ -416,4 +416,81 @@ mod tests {
         );
         assert!(!extra.contains(&parent_z10));
     }
+
+    #[test]
+    fn zoom_out_over_uploaded_finer_descendants_skips_coarse_fallback() {
+        let style: Style = serde_json::from_str(
+            r#"{"version":8,"sources":{"v":{"type":"vector","tiles":["https://example.invalid/{z}/{x}/{y}.pbf"],"maxzoom":14}},"layers":[]}"#,
+        )
+        .expect("valid style");
+        let mut world = World::default();
+        let size = PhysicalSize::new(800, 600).expect("valid");
+        let zoom = Zoom::new(10.5);
+        let view_state = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(52.3676, 4.9041), zoom),
+            zoom,
+            cgmath::Deg(0.0),
+            cgmath::Deg(0.0),
+        );
+        let tile_z10 = WorldTileCoords {
+            x: 525,
+            y: 336,
+            z: ZoomLevel::new(10),
+        };
+        let descendant_z12 = WorldTileCoords {
+            x: tile_z10.x << 2,
+            y: tile_z10.y << 2,
+            z: ZoomLevel::new(12),
+        };
+        world
+            .tiles
+            .spawn_mut(descendant_z12)
+            .expect("valid descendant")
+            .insert(VectorLayerBucketComponent {
+                done: true,
+                uploaded_stamp: Some((1, 0)),
+                ..Default::default()
+            });
+        let ahead = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(52.3676, 4.89), zoom),
+            zoom,
+            cgmath::Deg(0.0),
+            cgmath::Deg(0.0),
+        );
+        world.resources.insert(crate::render::xr::PrefetchView {
+            view_state: Some(ahead),
+            placement: None,
+        });
+        let moving = plan_non_terrain_fallbacks_for_platform(
+            &style,
+            &view_state,
+            &mut world,
+            (false, false, true),
+            &[tile_z10],
+            (10, false),
+            true,
+        );
+        assert!(!moving.contains(&WorldTileCoords {
+            x: 65,
+            y: 42,
+            z: ZoomLevel::new(7)
+        }));
+        world.resources.remove::<crate::render::xr::PrefetchView>();
+        let settled = plan_non_terrain_fallbacks_for_platform(
+            &style,
+            &view_state,
+            &mut world,
+            (false, false, true),
+            &[tile_z10],
+            (10, false),
+            true,
+        );
+        assert!(!settled.contains(&WorldTileCoords {
+            x: tile_z10.x >> 4,
+            y: tile_z10.y >> 4,
+            z: ZoomLevel::new(6)
+        }));
+    }
 }

@@ -252,3 +252,55 @@ pub(super) fn is_near_gpu_stand_in(target: WorldTileCoords, cover: &[WorldTileCo
             .iter()
             .all(|&s| s.z >= target.z || u8::from(target.z).saturating_sub(u8::from(s.z)) <= 1)
 }
+
+/// Retains GPU stand-ins matching `cover.rs::source_shapes_bounded`: the tile itself, complete
+/// children, or coarse parent backdrop plus any loaded partial finer children.
+pub(super) fn append_missing_gpu_stand_ins(
+    world: &World,
+    tiles: &[WorldTileCoords],
+    gpu_vector: &impl crate::render::tile_view_pattern::HasTile,
+    painted_tiles: &mut Vec<WorldTileCoords>,
+) {
+    use crate::render::tile_view_pattern::{
+        coverage::COMPLETE_CHILDREN_SEARCH_DEPTH, CHILDREN_SEARCH_DEPTH,
+    };
+    let mut seen_painted: FxHashSet<_> = painted_tiles.iter().copied().collect();
+    for &coords in tiles {
+        if gpu_vector.has_tile(coords, world) {
+            if seen_painted.insert(coords) {
+                painted_tiles.push(coords);
+            }
+            continue;
+        }
+        if let Some(complete) =
+            gpu_vector.get_complete_children(coords, world, COMPLETE_CHILDREN_SEARCH_DEPTH)
+        {
+            for stand_in in complete {
+                if seen_painted.insert(stand_in) {
+                    painted_tiles.push(stand_in);
+                }
+            }
+            continue;
+        }
+        let parent = gpu_vector.get_available_parent(coords, world);
+        if let Some(ancestor) = parent
+            && seen_painted.insert(ancestor)
+        {
+            painted_tiles.push(ancestor);
+        }
+        let depth = if parent.is_some() {
+            COMPLETE_CHILDREN_SEARCH_DEPTH
+        } else {
+            CHILDREN_SEARCH_DEPTH
+        };
+        for stand_in in gpu_vector
+            .get_available_children(coords, world, depth)
+            .into_iter()
+            .flatten()
+        {
+            if seen_painted.insert(stand_in) {
+                painted_tiles.push(stand_in);
+            }
+        }
+    }
+}

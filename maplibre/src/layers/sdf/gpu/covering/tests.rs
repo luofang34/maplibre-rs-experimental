@@ -39,3 +39,32 @@ fn missing_assets_do_not_clear_an_available_ancestor() {
         vec![grandchild]
     );
 }
+
+#[test]
+fn zoom_out_keeps_complete_ready_children_without_falling_back_to_coarse_ancestor() {
+    let root = WorldTileCoords::default();
+    let child_z1 = root.get_children()[0];
+    let target_z2 = child_z1.get_children()[0];
+    let ready_children = target_z2.get_children();
+    let result = select(&[target_z2], |tile| {
+        tile == root || ready_children.contains(&tile)
+    });
+    let mut expected = ready_children.to_vec();
+    expected.sort_by_key(|tile| (tile.z, tile.y, tile.x));
+    assert_eq!(result, expected);
+    assert!(!result.contains(&root));
+}
+
+#[test]
+fn zoom_out_combines_partial_ready_children_with_ready_ancestor() {
+    let root = WorldTileCoords::default();
+    let child_z1 = root.get_children()[0];
+    let target_z2 = child_z1.get_children()[0];
+    let ready_children = target_z2.get_children();
+    let result = select(&[target_z2], |tile| {
+        tile == root || tile == ready_children[0] || tile == ready_children[1]
+    });
+    let mut expected = vec![root, ready_children[0], ready_children[1]];
+    expected.sort_by_key(|tile| (tile.z, tile.y, tile.x));
+    assert_eq!(result, expected);
+}

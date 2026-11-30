@@ -317,3 +317,21 @@ fn reanchor_epoch_ramps_shifts_newly_started_fades_to_commit_clock() {
     );
     assert_eq!(newer_state.ramps()[0].at(150.0, 300.0), 0.0);
 }
+
+#[test]
+fn same_zoom_adjacent_tile_line_labels_do_not_suppress_each_other() {
+    let mut history = PlacementHistory::default();
+    let (west, road_w) = line_feature(14, 8191, 2048.0, None, [0.0, 2048.0], [4096.0, 2048.0]);
+    let (east, road_e) = line_feature(14, 8192, 2048.0, None, [0.0, 2048.0], [4096.0, 2048.0]);
+    let roads_id = StyleLayerId::intern(&west.style_layer_id);
+
+    history.begin(Duration::ZERO);
+    assert_eq!(history.opacity(&west, &road_w, [true, false]), [0.0, 0.0]);
+    assert!(!history.shown_elsewhere(roads_id, east.coords, &road_e));
+    assert_eq!(history.opacity(&east, &road_e, [true, false]), [0.0, 0.0]);
+
+    history.begin(Duration::from_millis(350));
+    assert_eq!(history.opacity(&west, &road_w, [true, false])[0], 1.0);
+    assert!(!history.shown_elsewhere(roads_id, east.coords, &road_e));
+    assert_eq!(history.opacity(&east, &road_e, [true, false])[0], 1.0);
+}

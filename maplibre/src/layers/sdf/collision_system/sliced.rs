@@ -10,19 +10,20 @@ use std::{collections::VecDeque, time::Duration};
 
 use rustc_hash::FxHashMap as HashMap;
 
+mod mirror;
+
+use self::mirror::{process_mirrored_group, MirrorOutputs, PinnedOutcome};
 use super::{
-    layer_pass::{
-        family,
-        slice::{LayerSliceProgress, SlicePlacementState, SliceStepContext},
-    },
+    layer_pass::slice::{LayerSliceProgress, SlicePlacementState, SliceStepContext},
     signatures::{build_epoch_groups, populate_obstructed_grid, EpochGroup, EpochLayer},
     temporal, upload_diff,
+    upload_flush::{resolve_allocation_id, PendingMetadataUpload},
 };
 use crate::{
     coords::WorldTileCoords,
     render::{
-        eventually::Eventually, projection::ShaderProjectionData,
-        shaders::SDFShaderFeatureMetadata, upload_queue::UploadQueue, view_state::ViewState,
+        eventually::Eventually, projection::ShaderProjectionData, upload_queue::UploadQueue,
+        view_state::ViewState,
     },
     sdf::{
         collision_grid::CollisionGrid, query::PlacedSymbols, SymbolBufferPool, SymbolLayerData,
@@ -66,6 +67,7 @@ type MirroredLayerGroup = (
 
 /// Multi-frame incremental symbol collision epoch.
 pub(super) struct ActiveEpoch {
+    pub(super) style_revision: u64,
     view_state: ViewState,
     gpu_vp: crate::render::camera::ViewProjection,
     projection: ShaderProjectionData,
@@ -79,9 +81,9 @@ pub(super) struct ActiveEpoch {
     groups: Vec<EpochGroup>,
     group_idx: usize,
     active_group: Option<LayerSliceProgress>,
-    outcomes: HashMap<String, (Vec<WorldTileCoords>, family::Outcomes)>,
+    outcomes: HashMap<String, PinnedOutcome>,
     mirrored: VecDeque<MirroredLayerGroup>,
-    pending_uploads: VecDeque<(StyleLayerId, WorldTileCoords, Vec<SDFShaderFeatureMetadata>)>,
+    pending_uploads: VecDeque<PendingMetadataUpload>,
 }
 
 /// Shared frame resources and caches used while stepping a sliced collision epoch.
@@ -117,6 +119,7 @@ impl ActiveEpoch {
         let gpu_vp = crate::sdf::covering::frame_gpu_view_projection(world, style, view_state);
 
         Self {
+            style_revision: style.revision(),
             view_state: view_state.clone(),
             gpu_vp,
             projection,
@@ -182,7 +185,7 @@ impl ActiveEpoch {
                 return false;
             };
             if let Some(progress) = progress {
-                self.commit_finished_group(progress);
+                self.commit_finished_group(ctx.world, ctx.scratch, progress);
             }
             self.group_idx += 1;
         }
@@ -203,14 +206,27 @@ impl ActiveEpoch {
             return false;
         };
         let mut live_coords = Vec::with_capacity(group.coords.len());
+        let mut pinned_allocations = Vec::with_capacity(group.coords.len());
         let mut live_refs = Vec::with_capacity(group.coords.len());
         for &coords in &group.coords {
-            if let Some(layer) = resolve_layer(world, coords, &group.style_layer_id) {
-                live_coords.push(coords);
-                live_refs.push(layer);
+            match (
+                resolve_layer(world, coords, &group.style_layer_id),
+                resolve_allocation_id(world, coords, group.layer_id),
+            ) {
+                (Some(layer), Some(alloc_id)) => {
+                    live_coords.push(coords);
+                    pinned_allocations.push(alloc_id);
+                    live_refs.push(layer);
+                }
+                (Some(layer), None) if layer.buffer.indices.is_empty() => {}
+                (None, None) => {}
+                _ => {
+                    self.saw_background_change = true;
+                }
             }
         }
         group.coords = live_coords;
+        group.pinned_allocations = pinned_allocations;
         self.active_group = Some(LayerSliceProgress::start(
             world,
             (&self.view_state, self.gpu_vp, &self.projection),
@@ -231,11 +247,24 @@ impl ActiveEpoch {
         let Some(group) = self.groups.get(self.group_idx) else {
             return Some(None);
         };
+        let mut saw_stale = false;
         let resolved: Vec<Option<&SymbolLayerData>> = group
             .coords
             .iter()
-            .map(|&coords| resolve_layer(ctx.world, coords, &group.style_layer_id))
+            .zip(group.pinned_allocations.iter())
+            .map(|(&coords, &pinned_alloc)| {
+                if resolve_allocation_id(ctx.world, coords, group.layer_id) == Some(pinned_alloc) {
+                    if let Some(layer) = resolve_layer(ctx.world, coords, &group.style_layer_id) {
+                        return Some(layer);
+                    }
+                }
+                saw_stale = true;
+                None
+            })
             .collect();
+        if saw_stale {
+            self.saw_background_change = true;
+        }
         let Some(mut progress) = self.active_group.take() else {
             return Some(None);
         };
@@ -266,20 +295,43 @@ impl ActiveEpoch {
         Some(Some(progress))
     }
 
-    fn commit_finished_group(&mut self, progress: LayerSliceProgress) {
+    fn commit_finished_group(
+        &mut self,
+        world: &World,
+        scratch: &mut upload_diff::MetadataScratchPool,
+        progress: LayerSliceProgress,
+    ) {
         let Some(group) = self.groups.get_mut(self.group_idx) else {
             return;
         };
         let coords = std::mem::take(&mut group.coords);
+        let pinned_allocs = std::mem::take(&mut group.pinned_allocations);
+        let layer_id = group.layer_id;
         if group.is_leader {
+            let pinned = coords
+                .iter()
+                .copied()
+                .zip(pinned_allocs.iter().copied())
+                .collect();
             self.outcomes.insert(
                 group.style_layer_id.clone(),
-                (coords.clone(), progress.outcomes),
+                (layer_id, pinned, progress.outcomes),
             );
         }
-        let layer_id = group.layer_id;
-        for (c, meta) in coords.into_iter().zip(progress.metadata) {
-            self.pending_uploads.push_back((layer_id, c, meta));
+        for ((coords, pinned_alloc), metadata) in
+            coords.into_iter().zip(pinned_allocs).zip(progress.metadata)
+        {
+            if resolve_allocation_id(world, coords, layer_id) == Some(pinned_alloc) {
+                self.pending_uploads.push_back(PendingMetadataUpload {
+                    layer_id,
+                    coords,
+                    allocation_id: pinned_alloc,
+                    metadata,
+                });
+            } else {
+                scratch.recycle(metadata);
+                self.saw_background_change = true;
+            }
         }
     }
 
@@ -297,7 +349,18 @@ impl ActiveEpoch {
             let Some(entry) = self.mirrored.pop_front() else {
                 break;
             };
-            did_work |= self.process_mirrored_group(ctx.world, ctx.style, entry);
+            did_work |= process_mirrored_group(
+                ctx.world,
+                ctx.style,
+                self.zoom,
+                &self.outcomes,
+                entry,
+                MirrorOutputs {
+                    placed: &mut self.placed,
+                    pending_uploads: &mut self.pending_uploads,
+                    saw_background_change: &mut self.saw_background_change,
+                },
+            );
         }
 
         if let Some(Eventually::Initialized(pool)) =
@@ -311,7 +374,7 @@ impl ActiveEpoch {
             {
                 return false;
             }
-            super::upload_flush::flush_reanchored_uploads(
+            if super::upload_flush::flush_reanchored_uploads(
                 pool,
                 &mut self.pending_uploads,
                 self.epoch_start_clock_ms,
@@ -319,63 +382,11 @@ impl ActiveEpoch {
                 ctx.queue,
                 ctx.uploaded,
                 ctx.scratch,
-            );
+            ) {
+                self.saw_background_change = true;
+            }
         } else {
             self.recycle_pending_uploads(ctx.scratch);
-        }
-        true
-    }
-
-    fn process_mirrored_group(
-        &mut self,
-        world: &World,
-        style: &Style,
-        (leader_id, follower_id, layer_id, follower_idx, follower_coords): MirroredLayerGroup,
-    ) -> bool {
-        let (Some((leader_coords, outcome)), Some(paint)) = (
-            self.outcomes.get(&leader_id),
-            resolve_paint_by_idx(style, follower_idx),
-        ) else {
-            return false;
-        };
-        let leader_refs: Vec<&SymbolLayerData> = leader_coords
-            .iter()
-            .filter_map(|&c| resolve_layer(world, c, &leader_id))
-            .collect();
-        if leader_refs.len() != leader_coords.len() {
-            return false;
-        }
-        let mut live_follower_coords = Vec::with_capacity(follower_coords.len());
-        let mut follower_refs = Vec::with_capacity(follower_coords.len());
-        for c in follower_coords {
-            if let Some(layer) = resolve_layer(world, c, &follower_id) {
-                live_follower_coords.push(c);
-                follower_refs.push(layer);
-            }
-        }
-        let opacity_overrides = world
-            .resources
-            .get::<crate::style::paint_transitions::PaintTransitionState>()
-            .map_or([None, None], |t| {
-                [
-                    t.get(
-                        layer_id,
-                        crate::style::paint_transitions::TrackedPaintProp::TextOpacity,
-                    ),
-                    t.get(
-                        layer_id,
-                        crate::style::paint_transitions::TrackedPaintProp::IconOpacity,
-                    ),
-                ]
-            });
-        let metadata = super::layer_pass::mirror(
-            (&leader_refs, outcome),
-            &follower_refs,
-            (paint, self.zoom, opacity_overrides),
-            &mut self.placed,
-        );
-        for (c, meta) in live_follower_coords.into_iter().zip(metadata) {
-            self.pending_uploads.push_back((layer_id, c, meta));
         }
         true
     }
@@ -404,18 +415,20 @@ impl ActiveEpoch {
     }
 
     fn recycle_pending_uploads(&mut self, scratch: &mut upload_diff::MetadataScratchPool) {
-        for (_, _, metadata) in self.pending_uploads.drain(..) {
-            scratch.recycle(metadata);
+        for upload in self.pending_uploads.drain(..) {
+            scratch.recycle(upload.metadata);
         }
     }
 
     #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
     pub(super) fn for_atomic_upload_test(
+        style_revision: u64,
         view_state: ViewState,
-        pending_uploads: Vec<(StyleLayerId, WorldTileCoords, Vec<SDFShaderFeatureMetadata>)>,
+        pending_uploads: Vec<PendingMetadataUpload>,
     ) -> Self {
         let gpu_vp = view_state.gpu_view_projection();
         Self {
+            style_revision,
             view_state,
             gpu_vp,
             projection: bytemuck::Zeroable::zeroed(),
@@ -426,17 +439,21 @@ impl ActiveEpoch {
             saw_background_change: false,
             boxes: CollisionGrid::new(0.0, 0.0),
             placed: PlacedSymbols::default(),
-            groups: Vec::new(),
+            groups: vec![EpochGroup {
+                style_layer_id: "follower".to_owned(),
+                layer_id: StyleLayerId::intern("follower"),
+                style_layer_idx: Some(0),
+                zoom_limits: [f64::NEG_INFINITY, 24.0],
+                in_zoom_range: false,
+                is_leader: false,
+                leader_of: None,
+                coords: Vec::new(),
+                pinned_allocations: Vec::new(),
+            }],
             group_idx: 0,
             active_group: None,
-            outcomes: HashMap::from_iter([("leader".to_owned(), (Vec::new(), Vec::new()))]),
-            mirrored: VecDeque::from([(
-                "leader".to_owned(),
-                "follower".to_owned(),
-                StyleLayerId::intern("follower"),
-                Some(0),
-                Vec::new(),
-            )]),
+            outcomes: HashMap::default(),
+            mirrored: VecDeque::new(),
             pending_uploads: pending_uploads.into_iter().collect(),
         }
     }

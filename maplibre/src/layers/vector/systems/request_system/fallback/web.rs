@@ -146,6 +146,34 @@ fn child_uploaded(coords: WorldTileCoords, world: &World, pool: Option<&VectorBu
     }
 }
 
+fn child_has_uploaded_descendant(
+    coords: WorldTileCoords,
+    world: &World,
+    pool: Option<&VectorBufferPool>,
+) -> bool {
+    use crate::render::{tile_availability::HasTile, tile_view_pattern::CHILDREN_SEARCH_DEPTH};
+    match pool {
+        Some(pool) => pool.has_descendant_candidates(coords, CHILDREN_SEARCH_DEPTH, world),
+        None => world
+            .tiles
+            .pyramid_of::<VectorLayerBucketComponent>()
+            .get_available_children(coords, world, CHILDREN_SEARCH_DEPTH)
+            .is_some_and(|children| {
+                children
+                    .into_iter()
+                    .any(|desc| child_uploaded(desc, world, None))
+            }),
+    }
+}
+
+fn child_covered_on_gpu(
+    coords: WorldTileCoords,
+    world: &World,
+    pool: Option<&VectorBufferPool>,
+) -> bool {
+    child_uploaded(coords, world, pool) || child_has_uploaded_descendant(coords, world, pool)
+}
+
 fn collect_cold_boot_overview(
     world: &World,
     view_tiles: &[WorldTileCoords],
@@ -170,7 +198,7 @@ fn collect_cold_boot_overview(
         };
         let source_child = clamp_to_max_zoom(wrapped, max_zoom);
         let cz = u8::from(source_child.z);
-        if cz <= overview_z || child_uploaded(source_child, world, pool) {
+        if cz <= overview_z || child_covered_on_gpu(source_child, world, pool) {
             continue;
         }
         let shift = u32::from(cz - overview_z);
@@ -236,7 +264,7 @@ fn all_children_uploaded(
         let shift = u32::from(cz - az);
         if source_child.x >> shift == ancestor.x && source_child.y >> shift == ancestor.y {
             any_covered = true;
-            if !child_uploaded(source_child, world, pool) {
+            if !child_covered_on_gpu(source_child, world, pool) {
                 return false;
             }
         }

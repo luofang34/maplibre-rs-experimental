@@ -111,3 +111,64 @@ fn available_deep_children_remain_drawable_without_an_ancestor() {
         vec![deep]
     );
 }
+
+fn vector_shapes(
+    targets: Vec<WorldTileCoords>,
+    loaded: Vec<WorldTileCoords>,
+) -> Vec<WorldTileCoords> {
+    LOADED_VECTOR.with(|tiles| *tiles.borrow_mut() = loaded.into_iter().collect());
+    let mut sources = ViewTileSources::default();
+    sources.add::<LoadedVector>(TileKind::Vector);
+    let pattern: TileViewPattern<TestQueue, TestBuffer> =
+        TileViewPattern::new(BackingBufferDescriptor::new(TestBuffer, 0));
+    let view_z = targets.first().map_or(ZoomLevel::new(0), |t| t.z);
+    pattern
+        .generate_pattern(
+            &ViewRegion::from_tiles(targets, view_z, 32),
+            &sources,
+            &[],
+            Zoom::new(f64::from(u8::from(view_z))),
+            &World::default(),
+        )
+        .iter()
+        .flat_map(|tile| shape_coords(&tile.vector))
+        .collect()
+}
+
+#[test]
+fn vector_partial_children_overlay_coarse_parent_until_complete() {
+    let target = tile(525, 336, 10);
+    let parent = tile(65, 42, 7);
+    let children = target.get_children();
+    for count in 0..=children.len() {
+        let mut loaded = vec![parent];
+        loaded.extend_from_slice(&children[..count]);
+        let selected = vector_shapes(vec![target], loaded);
+        if count < children.len() {
+            let mut expected = vec![parent];
+            expected.extend_from_slice(&children[..count]);
+            assert_eq!(selected, expected, "only {count} children loaded");
+        } else {
+            assert_eq!(
+                selected.into_iter().collect::<HashSet<_>>(),
+                children.into()
+            );
+        }
+    }
+}
+
+#[test]
+fn vector_shared_coarse_parent_is_emitted_once_with_partial_children() {
+    let parent = tile(65, 42, 7);
+    let t0 = tile(524, 336, 10);
+    let t1 = tile(525, 336, 10);
+    let child_a = t0.get_children()[0];
+    let child_b = t1.get_children()[1];
+    let selected = vector_shapes(vec![t0, t1], vec![parent, child_a, child_b]);
+    assert_eq!(
+        selected.iter().filter(|&&c| c == parent).count(),
+        1,
+        "shared coarse ancestor must be emitted once across adjacent view tiles"
+    );
+    assert_eq!(selected, vec![parent, child_a, child_b]);
+}

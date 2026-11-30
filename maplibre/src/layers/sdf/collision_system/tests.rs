@@ -230,6 +230,7 @@ fn crossing_minzoom_fades_symbol_out_over_300ms_instead_of_snapping() {
 fn sliced_epoch_commit_reanchors_pending_upload_timestamps() {
     use std::collections::VecDeque;
 
+    use super::upload_flush::PendingMetadataUpload;
     use crate::render::shaders::{SDFShaderFeatureMetadata, SymbolPlacementMetadata};
 
     let coords = WorldTileCoords::from((0, 0, ZoomLevel::new(14)));
@@ -244,9 +245,14 @@ fn sliced_epoch_commit_reanchors_pending_upload_timestamps() {
         halo: [0.0; 4],
         params: [14.0, 0.0, 0.0, 1.0],
     });
-    let mut pending = VecDeque::from([(layer_id, coords, vec![new_quad])]);
+    let mut pending = VecDeque::from([PendingMetadataUpload {
+        layer_id,
+        coords,
+        allocation_id: 1,
+        metadata: vec![new_quad],
+    }]);
     super::upload_flush::reanchor_pending_uploads(&mut pending, 0.0, 120.0, 300.0);
-    let updated = &pending[0].2[0];
+    let updated = &pending[0].metadata[0];
     assert_eq!(updated.start_time_ms(), 120.0);
 }
 
@@ -310,6 +316,18 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
         )
         .expect("symbol bucket fits");
     }
+    let alloc_a = pool
+        .as_ref()
+        .get_layers(coords_a)
+        .and_then(|layers| layers.iter().find(|e| e.style_layer_id == layer_id))
+        .expect("coords_a entry")
+        .allocation_id();
+    let alloc_b = pool
+        .as_ref()
+        .get_layers(coords_b)
+        .and_then(|layers| layers.iter().find(|e| e.style_layer_id == layer_id))
+        .expect("coords_b entry")
+        .allocation_id();
     let mut world = World::default();
     world.resources.insert(Eventually::Initialized(pool));
     let style: Style = serde_json::from_str(
@@ -350,8 +368,22 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
         },
     )];
     let mut epoch = super::sliced::ActiveEpoch::for_atomic_upload_test(
+        style.revision(),
         view,
-        vec![(layer_id, coords_a, meta_a), (layer_id, coords_b, meta_b)],
+        vec![
+            super::upload_flush::PendingMetadataUpload {
+                layer_id,
+                coords: coords_a,
+                allocation_id: alloc_a,
+                metadata: meta_a,
+            },
+            super::upload_flush::PendingMetadataUpload {
+                layer_id,
+                coords: coords_b,
+                allocation_id: alloc_b,
+                metadata: meta_b,
+            },
+        ],
     );
     let mut history = super::temporal::PlacementHistory::default();
     let mut uploaded = FxHashMap::default();
@@ -426,3 +458,8 @@ fn depth_occlusion_bypass_ramps_smoothly_and_settles_while_immediate_snaps() {
 
     assert_eq!(occlusion.advance(true, 900.0, 0.0), (0.0, false));
 }
+
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
+mod bucket_identity;
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
+mod bucket_identity_epoch;

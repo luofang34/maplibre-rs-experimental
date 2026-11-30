@@ -279,7 +279,7 @@ async fn fixture_map(
     layers: crate::headless::map::ProcessedLayers,
     samples: u32,
 ) -> HeadlessMap {
-    fixture_map_after(style, layers, samples, 16).await
+    fixture_map_after(style, layers, samples, 22).await
 }
 
 /// The fixture after `frames` frames, fewer than a label takes to fade in.

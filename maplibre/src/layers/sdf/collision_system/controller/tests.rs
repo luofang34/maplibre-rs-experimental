@@ -419,3 +419,23 @@ fn zoom_in_crossing_integer_zoom_with_new_content_places_within_100ms() {
         }
     ));
 }
+
+#[test]
+fn aborted_zoom_out_preserves_zoom_adjustment_acceleration() {
+    let mut ctrl = PlacementController::default();
+    let cfg = PlacementConfig::default();
+    let moving = PlacementTriggers {
+        moved: true,
+        moving_this_frame: true,
+        new_content: true,
+        ..Default::default()
+    };
+
+    assert!(ctrl.should_place(Duration::ZERO, 14.0, cfg, moving));
+    ctrl.record_commit(14.0, true, false);
+    ctrl.advance_clock(Duration::from_millis(120));
+    ctrl.note_aborted_motion(12.6);
+
+    assert!(!ctrl.should_place(Duration::from_millis(136), 12.4, cfg, moving));
+    assert!(ctrl.should_place(Duration::from_millis(155), 12.4, cfg, moving));
+}

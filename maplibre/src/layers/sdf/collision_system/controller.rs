@@ -231,7 +231,9 @@ impl PlacementController {
         self.stale = true;
         self.fast_followup = true;
         self.last_commit_clock = self.clock;
-        self.last_commit_zoom = zoom;
+        if zoom >= self.last_commit_zoom {
+            self.last_commit_zoom = zoom;
+        }
     }
 
     /// Records the outcome of a placement epoch.

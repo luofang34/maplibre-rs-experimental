@@ -33,8 +33,8 @@ pub(super) struct FrameUploadSources {
 mod cache;
 
 use cache::{
-    build_frame_sources_key, is_near_gpu_stand_in, sort_tiles_center_out, terrain_sources,
-    update_loose_tight_tiles, FrameSourcesCache,
+    append_missing_gpu_stand_ins, build_frame_sources_key, is_near_gpu_stand_in,
+    sort_tiles_center_out, terrain_sources, update_loose_tight_tiles, FrameSourcesCache,
 };
 
 type FreshTightTiles = (ZoomLevel, Arc<[WorldTileCoords]>);
@@ -303,6 +303,7 @@ struct NonTerrainPartition {
     uncovered_list: Vec<WorldTileCoords>,
     covered_list: Vec<WorldTileCoords>,
     uncovered_set: FxHashSet<WorldTileCoords>,
+    coarse_stand_ins: FxHashSet<WorldTileCoords>,
     seen: FxHashSet<WorldTileCoords>,
     uncovered_targets: Vec<WorldTileCoords>,
     covered_targets: Vec<WorldTileCoords>,
@@ -329,26 +330,43 @@ fn partition_non_terrain_sources(
     let all_view_painted = part.uncovered_targets.is_empty() && part.covered_targets.is_empty();
     for coords in std::mem::take(&mut part.uncovered_targets) {
         part.uncovered_set.insert(coords);
+        part.coarse_stand_ins.remove(&coords);
         if part.seen.insert(coords) {
             part.uncovered_list.push(coords);
         }
         part.uncovered_targets.push(coords);
     }
     for coords in part.covered_targets.drain(..) {
+        part.coarse_stand_ins.remove(&coords);
         if part.seen.insert(coords) {
             part.covered_list.push(coords);
         }
     }
     let (coarse_uncovered, retained_only) =
         collect_fallback_sources(world, cpu_vector, gpu_vector, &mut part);
+    let (ready_uncovered, pending_uncovered): (Vec<_>, Vec<_>) = part
+        .uncovered_list
+        .into_iter()
+        .partition(|&coords| cpu_vector.has_tile(coords, world));
+    let (ready_targets, ready_coarse): (Vec<_>, Vec<_>) = ready_uncovered
+        .into_iter()
+        .partition(|coords| !part.coarse_stand_ins.contains(coords));
     let mut active_painted = Vec::with_capacity(
-        coarse_uncovered.len() + part.uncovered_list.len() + part.covered_list.len(),
+        ready_targets.len()
+            + ready_coarse.len()
+            + coarse_uncovered.len()
+            + pending_uncovered.len()
+            + part.covered_list.len(),
     );
+    active_painted.extend_from_slice(&ready_targets);
+    active_painted.extend_from_slice(&ready_coarse);
     active_painted.extend_from_slice(&coarse_uncovered);
-    active_painted.extend_from_slice(&part.uncovered_list);
+    active_painted.extend_from_slice(&pending_uncovered);
     active_painted.extend_from_slice(&part.covered_list);
-    let mut upload_order = coarse_uncovered;
-    upload_order.extend(part.uncovered_list);
+    let mut upload_order = ready_targets;
+    upload_order.extend(ready_coarse);
+    upload_order.extend(coarse_uncovered);
+    upload_order.extend(pending_uncovered);
     upload_order.extend(part.covered_list);
     upload_order.extend_from_slice(&retained_only);
     (
@@ -398,6 +416,11 @@ fn collect_view_tile_sources(
             if !has_near_gpu_stand_in {
                 part.uncovered_set.insert(ready);
             }
+            if ready.z >= coords.z {
+                part.coarse_stand_ins.remove(&ready);
+            } else if !has_near_gpu_stand_in {
+                part.coarse_stand_ins.insert(ready);
+            }
             if part.seen.insert(ready) {
                 if has_near_gpu_stand_in {
                     part.covered_list.push(ready);
@@ -423,7 +446,7 @@ fn collect_fallback_sources(
     for &coords in &fallbacks.0 {
         let covers_uncovered = !part.uncovered_targets.is_empty()
             && part.uncovered_targets.iter().any(|&target| {
-                coords.z < target.z && {
+                !cpu_vector.has_tile(target, world) && coords.z < target.z && {
                     let shift = u32::from(u8::from(target.z) - u8::from(coords.z));
                     target.x >> shift == coords.x && target.y >> shift == coords.y
                 }
@@ -441,36 +464,6 @@ fn collect_fallback_sources(
         }
     }
     (coarse_uncovered, retained_only)
-}
-
-fn append_missing_gpu_stand_ins(
-    world: &World,
-    tiles: &[WorldTileCoords],
-    gpu_vector: &impl HasTile,
-    painted_tiles: &mut Vec<WorldTileCoords>,
-) {
-    let mut seen_painted: FxHashSet<_> = painted_tiles.iter().copied().collect();
-    for &coords in tiles {
-        if gpu_vector.has_tile(coords, world) {
-            if seen_painted.insert(coords) {
-                painted_tiles.push(coords);
-            }
-            continue;
-        }
-        for stand_in in loaded_cover(gpu_vector, coords, world)
-            .or_else(|| {
-                gpu_vector
-                    .get_available_children(coords, world, CHILDREN_SEARCH_DEPTH)
-                    .filter(|children| !children.is_empty())
-            })
-            .into_iter()
-            .flatten()
-        {
-            if seen_painted.insert(stand_in) {
-                painted_tiles.push(stand_in);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

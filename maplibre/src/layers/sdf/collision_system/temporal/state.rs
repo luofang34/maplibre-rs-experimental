@@ -165,7 +165,7 @@ impl State {
         }
         let point = position(tile, feature);
         let min_scale = tile_scale(self.zoom.min(u8::from(tile.z)));
-        if !self.is_line || tile == self.claimed_by {
+        if !self.is_line || tile == self.claimed_by || self.zoom == u8::from(tile.z) {
             if self.id != feature.data.id {
                 return false;
             }
@@ -173,7 +173,7 @@ impl State {
             let dx = wrapped_dx(point[0], self.position[0]);
             return dx.abs() <= tolerance && (point[1] - self.position[1]).abs() <= tolerance;
         }
-        if self.id != feature.data.id && (self.zoom == u8::from(tile.z) || self.text.is_empty()) {
+        if self.id != feature.data.id && self.text.is_empty() {
             return false;
         }
         let anchor_tol = 0.35 / min_scale;

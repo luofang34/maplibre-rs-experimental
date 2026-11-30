@@ -239,6 +239,105 @@ mod headless {
         assert!(!res_near.uncovered.contains(&target_z14));
         assert!(res_near.painted_tiles.contains(&parent_z13));
     }
+
+    fn seed_cpu_tile(world: &mut World, coords: WorldTileCoords) {
+        let bucket = AvailableVectorLayerBucket {
+            coords,
+            source_layer: "land".into(),
+            style_layer_id: "land".into(),
+            buffer: OverAlignedVertexBuffer::from_iters(
+                [ShaderVertex::default(); 4],
+                [0, 1, 2, 2, 1, 3],
+                6,
+            ),
+            feature_indices: vec![4],
+            feature_colors: Vec::new(),
+            feature_sort_keys: Vec::new(),
+        };
+        world
+            .tiles
+            .spawn_mut(coords)
+            .expect("valid")
+            .insert(VectorLayerBucketComponent {
+                done: true,
+                layers: vec![VectorLayerBucket::AvailableLayer(bucket)],
+                ..Default::default()
+            });
+    }
+
+    #[tokio::test]
+    async fn cpu_ready_target_uploads_ahead_of_coarse_fallback_and_demotes_when_all_ready() {
+        let (_, renderer) = create_headless_renderer(64, 64, None)
+            .await
+            .expect("renderer");
+        let mut world = World::default();
+        world
+            .resources
+            .get_or_init_mut::<ViewTileSources>()
+            .add::<crate::vector::VectorTilesDone>(TileKind::Vector);
+        world
+            .resources
+            .insert(Eventually::Initialized(VectorBufferPool::from_device(
+                &renderer.device,
+            )));
+        world.tiles = Tiles::default();
+
+        let style = crate::style::Style::default();
+        let view_z14 = ViewState::new(
+            PhysicalSize::new(512, 512).expect("size"),
+            WorldCoords::from_lat_lon(LatLon::new(35.6812, 139.7671), Zoom::new(14.0)),
+            Zoom::new(14.0),
+            cgmath::Deg(0.0),
+            cgmath::Deg(45.0),
+        );
+        let (_, _, uncovered_initial) =
+            frame_sources_and_painted(&world, &style, &view_z14).expect("sources");
+        let first_target = *uncovered_initial.iter().next().expect("z14 target");
+        let coarse_z11 = WorldTileCoords {
+            x: first_target.x >> 3,
+            y: first_target.y >> 3,
+            z: ZoomLevel::new(11),
+        };
+        let matching_targets: Vec<_> = uncovered_initial
+            .iter()
+            .copied()
+            .filter(|t| t.x >> 3 == coarse_z11.x && t.y >> 3 == coarse_z11.y)
+            .collect();
+        assert!(
+            matching_targets.len() >= 2,
+            "need at least 2 sibling z14 targets"
+        );
+
+        seed_cpu_tile(&mut world, coarse_z11);
+        seed_cpu_tile(&mut world, matching_targets[0]);
+        world
+            .resources
+            .insert(VectorFallbackTiles(vec![coarse_z11]));
+
+        let partial = frame_upload_sources(&world, &style, &view_z14).expect("partial");
+        let target_pos = partial
+            .source_tiles
+            .iter()
+            .position(|&c| c == matching_targets[0])
+            .expect("ready target scheduled");
+        let coarse_pos = partial
+            .source_tiles
+            .iter()
+            .position(|&c| c == coarse_z11)
+            .expect("coarse fallback scheduled for remaining pending target");
+        assert!(
+            target_pos < coarse_pos,
+            "ready target must upload before coarse fallback"
+        );
+        assert!(partial.uncovered.contains(&coarse_z11));
+
+        for &target in &matching_targets[1..] {
+            seed_cpu_tile(&mut world, target);
+        }
+        let all_ready = frame_upload_sources(&world, &style, &view_z14).expect("all ready");
+        assert!(!all_ready.uncovered.contains(&coarse_z11));
+        assert!(all_ready.painted_tiles.contains(&coarse_z11));
+    }
 }
 
 #[test]

@@ -28,22 +28,6 @@ pub(super) enum CoverTiles {
     Many(Vec<WorldTileCoords>),
 }
 
-impl CoverTiles {
-    fn as_slice(&self) -> &[WorldTileCoords] {
-        match self {
-            Self::Single(tile) => std::slice::from_ref(tile),
-            Self::Many(tiles) => tiles.as_slice(),
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        match self {
-            Self::Single(_) => false,
-            Self::Many(tiles) => tiles.is_empty(),
-        }
-    }
-}
-
 pub(super) fn source_shapes_bounded<T: HasTile>(
     container: &T,
     coords: WorldTileCoords,
@@ -57,28 +41,40 @@ pub(super) fn source_shapes_bounded<T: HasTile>(
     });
     let cover = if container.has_tile(coords, world) {
         Some(CoverTiles::Single(coords))
+    } else if let Some(children) = container.get_complete_children(
+        coords,
+        world,
+        COMPLETE_CHILDREN_SEARCH_DEPTH.min(max_child_depth),
+    ) {
+        (!children.is_empty()).then_some(CoverTiles::Many(children))
     } else {
-        container
-            .get_complete_children(
-                coords,
-                world,
-                COMPLETE_CHILDREN_SEARCH_DEPTH.min(max_child_depth),
-            )
-            .map(CoverTiles::Many)
-            .or_else(|| {
-                container
-                    .get_available_parent(coords, world)
-                    .map(CoverTiles::Single)
-            })
+        let parent = container.get_available_parent(coords, world);
+        let partial_depth = if parent.is_some() {
+            COMPLETE_CHILDREN_SEARCH_DEPTH
+        } else {
+            CHILDREN_SEARCH_DEPTH
+        }
+        .min(max_child_depth);
+        let partial = container
+            .get_available_children(coords, world, partial_depth)
+            .filter(|tiles| !tiles.is_empty());
+        match (parent, partial) {
+            (Some(parent), Some(children)) => {
+                // Coarser backdrop first; TileMaskItem sorts coarse-to-fine so finer child
+                // quadrants overwrite the parent's stencil without double-blending.
+                let mut tiles = Vec::with_capacity(1 + children.len());
+                tiles.push(parent);
+                tiles.extend(children);
+                Some(CoverTiles::Many(tiles))
+            }
+            (Some(parent), None) => Some(CoverTiles::Single(parent)),
+            (None, Some(children)) => Some(CoverTiles::Many(children)),
+            (None, None) => None,
+        }
     };
-    match cover.or_else(|| {
-        container
-            .get_available_children(coords, world, CHILDREN_SEARCH_DEPTH.min(max_child_depth))
-            .filter(|tiles| !tiles.is_empty())
-            .map(CoverTiles::Many)
-    }) {
-        Some(tiles) if !tiles.is_empty() => selected_shapes(coords, tiles, zoom, used_parents),
-        _ => SourceShapes::None,
+    match cover {
+        Some(tiles) => selected_shapes(coords, tiles, zoom, used_parents),
+        None => SourceShapes::None,
     }
 }
 
@@ -88,12 +84,22 @@ pub(super) fn selected_shapes(
     zoom: Zoom,
     used_parents: &mut FxHashSet<WorldTileCoords>,
 ) -> SourceShapes {
-    if let [parent] = tiles.as_slice() {
-        // Adjacent view tiles sharing an ancestor must not blend that ancestor repeatedly.
-        if parent.z < coords.z && !used_parents.insert(*parent) {
-            return SourceShapes::None;
+    // Adjacent view tiles sharing an ancestor must not blend that ancestor repeatedly.
+    let tiles = match tiles {
+        CoverTiles::Single(tile) => {
+            if tile.z < coords.z && !used_parents.insert(tile) {
+                return SourceShapes::None;
+            }
+            CoverTiles::Single(tile)
         }
-    }
+        CoverTiles::Many(mut tiles) => {
+            tiles.retain(|tile| tile.z >= coords.z || used_parents.insert(*tile));
+            if tiles.is_empty() {
+                return SourceShapes::None;
+            }
+            CoverTiles::Many(tiles)
+        }
+    };
     shapes_from_tiles(coords, tiles, zoom)
 }
 
