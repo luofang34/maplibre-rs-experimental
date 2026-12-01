@@ -14,7 +14,7 @@ use maplibre::{
         HeadlessPlugin,
     },
     plugin::Plugin,
-    projection::ProjectionType,
+    projection::{ProjectionSpecification, ProjectionType},
     render::{
         settings::{Msaa, RendererSettings},
         view_state::CameraOptions,
@@ -272,5 +272,119 @@ async fn integer_zoom_crossing_crossfades_cleanly_and_settles() -> Result<(), Bo
         !map.needs_redraw(),
         "settled downward crossfade must stop requesting frames"
     );
+    Ok(())
+}
+
+fn globe_dash_style(
+    lat: f64,
+    initial_zoom: f64,
+) -> Result<(Style, serde_json::Value), Box<dyn Error>> {
+    let geojson = serde_json::json!({
+        "type": "Feature",
+        "properties": {},
+        "geometry": {
+            "type": "LineString",
+            "coordinates": [[-0.5, lat], [0.5, lat]]
+        }
+    });
+    let mut style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "center": [0.0, lat],
+        "zoom": initial_zoom,
+        "sources": { "geojson": { "type": "geojson", "data": geojson } },
+        "layers": [
+            { "id": "background", "type": "background", "paint": { "background-color": "#000000" } },
+            {
+                "id": "ferry",
+                "type": "line",
+                "source": "geojson",
+                "paint": { "line-color": "#ffffff", "line-width": 3.0, "line-dasharray": [2, 2] }
+            }
+        ]
+    }))?;
+    style.projection = Some(ProjectionSpecification {
+        projection_type: ProjectionType::Globe,
+    });
+    Ok((style, geojson))
+}
+
+fn read_brightest_row_red(map: &HeadlessMap) -> Result<Vec<u8>, Box<dyn Error>> {
+    let tex = map
+        .head_texture()
+        .ok_or_else(|| std::io::Error::other("missing head texture"))?;
+    let full = read_blocking(map, tex, wgpu::TextureAspect::All)?;
+    let best_y = (0..HEIGHT as usize)
+        .max_by_key(|&y| {
+            (96..416)
+                .map(|x| usize::from(full[(y * WIDTH as usize + x) * 4]))
+                .sum::<usize>()
+        })
+        .unwrap_or(HEIGHT as usize / 2);
+    Ok((0..WIDTH as usize)
+        .map(|x| full[(best_y * WIDTH as usize + x) * 4])
+        .collect())
+}
+
+#[tokio::test]
+async fn globe_dashed_line_stays_anchored_across_transition_zoom() -> Result<(), Box<dyn Error>> {
+    const MID_LAT: f64 = 40.5;
+    let (style, geojson) = globe_dash_style(MID_LAT, 11.0)?;
+    let settings = RendererSettings {
+        msaa: Msaa { samples: 1 },
+        ..RendererSettings::default()
+    };
+    let (kernel, renderer) =
+        create_headless_renderer_with_settings(WIDTH, HEIGHT, None, settings).await?;
+    let plugins: Vec<Box<dyn Plugin<_>>> = vec![
+        Box::new(RenderPlugin),
+        Box::new(BackgroundPlugin),
+        Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+        Box::new(HeadlessPlugin::new(false).preserve_tile_sources()),
+    ];
+    let mut map = HeadlessMap::new(style.clone(), renderer, kernel, plugins)?;
+    let mut processed = ProcessedLayers::default();
+    for coords in map.required_tile_coords()? {
+        processed.append(&mut map.process_geojson(
+            &geojson,
+            "geojson",
+            style.layers.clone(),
+            coords,
+            ProjectionType::Globe,
+        )?);
+    }
+    map.render_tile(processed)?;
+    step_frame(&mut map, STEP)?;
+    let row_110 = read_brightest_row_red(&map)?;
+    let dashes = run_midpoints(&row_110, 96, 416, |r| r >= 160);
+    let gaps = run_midpoints(&row_110, 96, 416, |r| r <= 80);
+    assert!(dashes.len() >= 4 && gaps.len() >= 4);
+
+    // Ramp across Globe -> Mercator transition (z=11.0..11.75) within the same floor zoom.
+    map.jump_to(CameraOptions {
+        center: Some(LatLon::new(MID_LAT, 0.0)),
+        zoom: Some(11.75),
+        bearing: None,
+        pitch: None,
+        roll: None,
+        elevation: None,
+    })?;
+    step_frame(&mut map, STEP)?;
+    let row_1175 = read_brightest_row_red(&map)?;
+    let cx = f64::from(WIDTH) * 0.5;
+    let scale = 2.0_f64.powf(0.75);
+    for (label, list, bright) in [("dash", dashes, true), ("gap", gaps, false)] {
+        for x_110 in list {
+            let x_1175 = (cx + (x_110 - cx) * scale).round();
+            if x_1175 < 16.0 || x_1175 >= f64::from(WIDTH - 16) {
+                continue;
+            }
+            let r = row_1175.get(x_1175 as usize).copied().unwrap_or(128);
+            if bright {
+                assert!(r >= 160, "globe {label} at x={x_1175} drifted: R={r}");
+            } else {
+                assert!(r <= 80, "globe {label} at x={x_1175} drifted: R={r}");
+            }
+        }
+    }
     Ok(())
 }

@@ -322,8 +322,12 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
             return;
         }
         self.cancelled.borrow_mut().extend(attempts.iter().copied());
-        for (abort, flag) in remove_running_batch(&self.running, &self.in_flight, attempts) {
-            abort_running_call(abort, flag);
+        let batch = remove_running_batch(&self.running, &self.in_flight, attempts);
+        for (_, flag) in &batch {
+            flag.store(true, Ordering::Release);
+        }
+        for (abort, _) in batch {
+            abort.abort();
         }
         self.purge_cancelled_local();
     }

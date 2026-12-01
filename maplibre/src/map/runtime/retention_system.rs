@@ -67,6 +67,7 @@ struct BeforeUploadState {
     host_frame: u64,
     arrival_epoch: u64,
     tiles_len: usize,
+    drawn_set: FxHashSet<WorldTileCoords>,
     in_use: FxHashSet<WorldTileCoords>,
     drawn: usize,
 }
@@ -150,6 +151,7 @@ pub(crate) fn evict_before_upload(
     tight_tile_requests: bool,
     extra_in_use: &[WorldTileCoords],
 ) {
+    let drawn_set = drawn_tiles(world);
     let (in_use, drawn) = run_eviction(
         world,
         style,
@@ -169,6 +171,7 @@ pub(crate) fn evict_before_upload(
             host_frame,
             arrival_epoch,
             tiles_len,
+            drawn_set,
             in_use,
             drawn,
         });
@@ -200,6 +203,7 @@ pub fn retention_system(
                 && prev.host_frame == host_frame
                 && prev.arrival_epoch == arrival_epoch
                 && prev.tiles_len == tiles_len
+                && prev.drawn_set == drawn_tiles(world)
         });
     let (in_use, drawn) = if let Some(prev) = reused {
         let dropped_gpu = drop_cancelled(world, &prev.in_use, Some(&renderer.queue));
