@@ -137,6 +137,7 @@ fn symbols(tiles: &Tiles, coords: WorldTileCoords) -> usize {
         .map(|layer| {
             let geometry = capacity(&layer.buffer.vertices)
                 + capacity(&layer.buffer.indices)
+                + layer.buffer.uploaded_quad_starts_bytes()
                 + layer.buffer.icon_bits_bytes()
                 + capacity(&layer.features)
                 + layer

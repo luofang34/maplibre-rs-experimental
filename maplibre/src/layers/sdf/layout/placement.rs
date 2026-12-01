@@ -297,7 +297,7 @@ impl Placement<'_> {
                 self.projection,
             )?,
         };
-        if clip.w <= 0.0 {
+        if clip.w <= 0.0 || (!metrics.map_aligned && (clip.z < 0.0 || clip.z > clip.w)) {
             return None;
         }
         let ratio = if fixed_symbol_scale(self.view) {

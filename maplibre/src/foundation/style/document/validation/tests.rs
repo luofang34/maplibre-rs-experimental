@@ -272,16 +272,48 @@ fn feature_identity_is_read_where_features_are_evaluated() {
         .validate()
         .expect("paint evaluated per feature reads the id");
     let style = style_with_layer(serde_json::json!({
-        "id": "fills", "type": "fill-extrusion",
-        "paint": {"fill-extrusion-opacity": ["case", ["==", ["id"], 1], 1, 0]}
+        "id": "ext", "type": "fill-extrusion",
+        "paint": {
+            "fill-extrusion-opacity": ["case", ["==", ["id"], 1], 1, 0],
+            "fill-extrusion-color": [
+                "interpolate", ["linear"], ["elevation"],
+                0, "#224466",
+                100, "#ffaa00"
+            ]
+        }
     }));
-    let errors = style
+    style
+        .validate()
+        .expect("fill-extrusion evaluates opacity per feature and color by elevation");
+
+    let combined = style_with_layer(serde_json::json!({
+        "id": "ext-bad", "type": "fill-extrusion",
+        "paint": {
+            "fill-extrusion-color": [
+                "interpolate", ["linear"], ["elevation"],
+                0, ["get", "base_color"],
+                100, "#ffaa00"
+            ]
+        }
+    }));
+    let combined_errors = combined
+        .validate()
+        .expect_err("elevation-based extrusion color cannot read feature properties");
+    assert!(combined_errors
+        .first()
+        .is_some_and(|e| e.to_string().contains("fill-extrusion-color")));
+
+    let bg = style_with_layer(serde_json::json!({
+        "id": "bg", "type": "background",
+        "paint": {"background-opacity": ["case", ["==", ["id"], 1], 1, 0]}
+    }));
+    let errors = bg
         .validate()
         .expect_err("a layer-wide value has no feature");
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors
         .first()
-        .is_some_and(|e| e.to_string().contains("fill-extrusion-opacity")));
+        .is_some_and(|e| e.to_string().contains("background-opacity")));
 }
 
 #[test]

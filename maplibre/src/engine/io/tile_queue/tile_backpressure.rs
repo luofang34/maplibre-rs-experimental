@@ -128,9 +128,9 @@ fn reserve_budget(available: usize, enabled: bool, divisor: usize, cap: usize) -
     available - reserved
 }
 
-/// Shares available requests with the DEM pass without starving vector tiles under pressure.
-pub(crate) fn vector_request_budget(world: &World, has_terrain: bool) -> usize {
-    reserve_budget(request_budget(world), has_terrain, 2, 4)
+/// Shares available requests with the raster and DEM passes without starving vector tiles under pressure.
+pub(crate) fn vector_request_budget(world: &World, has_dem_or_raster: bool) -> usize {
+    reserve_budget(request_budget(world), has_dem_or_raster, 2, 4)
 }
 
 /// Shares available requests with the raster pass so slow remote DEM fetches never starve

@@ -29,6 +29,8 @@ pub(crate) struct PlacedSymbol {
     /// One box per glyph of a text that follows a line; empty for other labels, whose text
     /// is the first rectangle.
     pub(crate) glyph_boxes: Vec<[f64; 4]>,
+    /// Ground elevation in metres at the symbol's anchor.
+    pub(crate) ground: f32,
 }
 
 impl PlacedSymbol {
@@ -153,6 +155,18 @@ pub fn query_rendered_symbols_in(
     geometry: QueryGeometry,
     options: &QueryOptions,
 ) -> Result<Vec<RenderedSymbol>, QueryError> {
+    query_rendered_symbols_with_elevation(world, style, geometry, options)
+        .map(|items| items.into_iter().map(|(symbol, _, _)| symbol).collect())
+}
+
+/// Returns placed symbols overlapping `geometry` paired with their normalized Mercator position
+/// and ground elevation in metres.
+pub(crate) fn query_rendered_symbols_with_elevation(
+    world: &World,
+    style: &Style,
+    geometry: QueryGeometry,
+    options: &QueryOptions,
+) -> Result<Vec<(RenderedSymbol, [f64; 2], f64)>, QueryError> {
     let bounds = geometry.bounds().ok_or(QueryError::InvalidGeometry)?;
     for layer in options.layers.iter().flatten() {
         if !style.layers.iter().any(|candidate| &candidate.id == layer) {
@@ -185,13 +199,15 @@ pub fn query_rendered_symbols_in(
     // and then top to bottom, and in each tile the labels drawn last first. A tile's labels are
     // drawn by symbol-sort-key, or by height on the rotated screen where they may overlap.
     matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)));
-    Ok(matches
-        .into_iter()
-        .map(|(_, _, _, feature)| feature)
-        .collect())
+    Ok(matches.into_iter().map(|(_, _, _, item)| item).collect())
 }
 
-type SymbolHitMatch = (u32, (u8, i32, i32), (i64, i64), RenderedSymbol);
+type SymbolHitMatch = (
+    u32,
+    (u8, i32, i32),
+    (i64, i64),
+    (RenderedSymbol, [f64; 2], f64),
+);
 
 fn evaluate_symbol_hit(
     world: &World,
@@ -249,13 +265,24 @@ fn evaluate_symbol_hit(
         style_layer.index,
         (u8::from(hit.coords.z), hit.coords.y, hit.coords.x),
         symbol_draw_order(style_layer, feature, hit, bearing),
-        build_rendered_symbol(
-            hit,
-            style_layer,
-            &layer.source_layer,
-            feature,
-            resolved_properties.as_ref(),
-        ),
+        {
+            let scale = 2_f64.powi(i32::from(u8::from(hit.coords.z)));
+            let mercator = [
+                (f64::from(hit.coords.x) + f64::from(feature.text_anchor.x) / 4096.0) / scale,
+                (f64::from(hit.coords.y) + f64::from(feature.text_anchor.y) / 4096.0) / scale,
+            ];
+            (
+                build_rendered_symbol(
+                    hit,
+                    style_layer,
+                    &layer.source_layer,
+                    feature,
+                    resolved_properties.as_ref(),
+                ),
+                mercator,
+                f64::from(hit.ground),
+            )
+        },
     ))
 }
 

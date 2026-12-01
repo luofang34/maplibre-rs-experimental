@@ -23,7 +23,7 @@ pub(crate) struct AtlasBuilder {
 impl AtlasBuilder {
     pub(crate) fn new() -> Self {
         Self {
-            atlas: SymbolAtlas::new_empty(INITIAL_ATLAS_WIDTH),
+            atlas: SymbolAtlas::new_alpha_empty(INITIAL_ATLAS_WIDTH),
             cursor: [1, 1],
             row_height: 0,
         }

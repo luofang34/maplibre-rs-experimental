@@ -97,6 +97,19 @@ pub(super) fn apply_glyph_pose_words(packed: &mut [u32; 4], angle: f32, rise: f3
 }
 
 #[inline]
+pub(super) fn set_icon_alignment_override_words(
+    packed: &mut [u32; 4],
+    map_pitch: bool,
+    map_rotation: bool,
+) {
+    if ((packed[0] >> 28) & 1) != 0 {
+        return;
+    }
+    let flags = 1_u32 | (u32::from(map_pitch) << 1) | (u32::from(map_rotation) << 2);
+    packed[2] = (packed[2] & 0xffff_0000) | flags;
+}
+
+#[inline]
 pub(super) fn rebase_fade_words_to_zero(packed: &mut [u32; 4]) {
     let target_u8 = packed[3] & 0xff;
     packed[3] = (packed[3] & !0xff00) | (target_u8 << 8);
@@ -197,4 +210,40 @@ pub(super) fn f16_bits_to_f32(bits: u16) -> f32 {
         sign | ((exp + 127 - 15) << 23) | (mant << 13)
     };
     f32::from_bits(f32_bits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{SDFShaderFeatureMetadata, SymbolPlacementMetadata};
+
+    #[test]
+    fn icon_alignment_override_round_trips_and_survives_fade_updates() {
+        let mut meta = SDFShaderFeatureMetadata::from_placement(SymbolPlacementMetadata {
+            target_opacity: 1.0,
+            elevation: 12.0,
+            start_opacity: 0.0,
+            start_time_ms: 400.0,
+            shift: [0.0, 0.0],
+            color: [1.0; 4],
+            halo: [0.0; 4],
+            params: [16.0, 0.0, 0.0, 1.0],
+        });
+        assert_eq!(meta.icon_alignment_override(), None);
+
+        meta.set_icon_alignment_override(true, true);
+        assert_eq!(meta.icon_alignment_override(), Some((true, true)));
+
+        meta.set_start_time_ms(1200.0);
+        assert_eq!(meta.icon_alignment_override(), Some((true, true)));
+        assert!((meta.start_time_ms() - 1200.0).abs() <= 4.0);
+
+        meta.rebase_settled_fade_to_zero();
+        assert_eq!(meta.icon_alignment_override(), Some((true, true)));
+
+        meta.set_icon_alignment_override(false, false);
+        assert_eq!(meta.icon_alignment_override(), Some((false, false)));
+
+        meta.set_glyph_pose(1.0, 2.0, 0.5, 3.0);
+        assert_eq!(meta.icon_alignment_override(), None);
+    }
 }

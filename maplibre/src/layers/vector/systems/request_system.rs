@@ -27,7 +27,7 @@ mod memo;
 mod velocity;
 mod worker;
 pub use dispatch::depends_on_overscaling;
-use dispatch::request_tile;
+use dispatch::{request_tile, should_defer_overscaled_relayout};
 pub(crate) use fallback::VectorFallbackTiles;
 pub(crate) use limiter::{clear_upload_permits, reconcile_upload_permits, snapshot_permit_sources};
 use memo::{
@@ -82,6 +82,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
         if vectors_disabled && symbols_disabled {
             return Ok(());
         }
+        let rapid_zoom = velocity::record_zoom_step(world, view_state);
         let pixel_ratio = display_pixel_ratio(world, renderer, view_state);
         let multi = world
             .resources
@@ -207,7 +208,8 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             let max_zoom = source_max_zoom(style, TileKind::Vector);
             let min_zoom = source_min_zoom(style, TileKind::Vector);
             self.requested.clear();
-            let mut budget = vector_request_budget(world, draped);
+            let mut budget =
+                vector_request_budget(world, draped || style.cached_has_raster_layer());
 
             let overview = draped.then_some(crate::coords::WorldTileCoords {
                 x: 0,
@@ -248,7 +250,9 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 Vec::new()
             };
             let mut deferred = false;
+            let mut deferred_overscaled = false;
             let mut issued_any = false;
+            let defer_overscaled_motion = rapid_zoom && multi.is_none();
             let mut frame_style = FrameStyle::new(style);
             for coords in overview
                 .into_iter()
@@ -297,6 +301,23 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 {
                     continue;
                 }
+                if !evicted_gpu
+                    && should_defer_overscaled_relayout(
+                        world,
+                        style,
+                        coords,
+                        (
+                            defer_overscaled_motion,
+                            max_zoom,
+                            magnifies,
+                            overscaled_zoom,
+                            pixel_ratio,
+                        ),
+                    )
+                {
+                    deferred_overscaled = true;
+                    continue;
+                }
                 // The rest wait for a later frame, once tiles in flight have landed.
                 if budget == 0 {
                     deferred = true;
@@ -331,6 +352,9 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 }
             }
             crate::io::tile_backpressure::set_vector_deferred(world, deferred);
+            if deferred_overscaled {
+                crate::render::frame_signals::keep_animating(world);
+            }
             if let Some(multi) = &multi {
                 self.requested
                     .extend(multi.skipped_wanted_vector.iter().copied());
@@ -339,6 +363,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             release_unwanted_tiles(world, &self.requested);
             if let Some(key) = key.filter(|_| multi.is_none()) {
                 let settled = !deferred
+                    && !deferred_overscaled
                     && !issued_any
                     && !crate::sdf::provided::awaiting(world)
                     && crate::io::tile_backpressure::tiles_in_flight(world) == 0

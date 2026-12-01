@@ -239,9 +239,15 @@ impl TileAtlas {
     fn new(gpu: &TextureContext<'_>, atlas: &Arc<SymbolAtlas>) -> Self {
         let pixel_bytes = atlas.take_pixels_for_gpu();
         let (atlas_w, atlas_h) = atlas.dimensions();
+        let bpp = atlas.bytes_per_pixel();
+        let format = if atlas.alpha_only {
+            wgpu::TextureFormat::R8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
         let expected_len = (atlas_w as usize)
             .saturating_mul(atlas_h as usize)
-            .saturating_mul(4);
+            .saturating_mul(bpp);
         let fallback_zeroes;
         let upload_slice: &[u8] = if pixel_bytes.len() == expected_len {
             &pixel_bytes
@@ -261,7 +267,7 @@ impl TileAtlas {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
+                format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             },

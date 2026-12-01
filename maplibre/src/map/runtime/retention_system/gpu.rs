@@ -60,12 +60,21 @@ pub(super) fn drop_gpu_data_with_queue(
     }
 }
 
+pub(super) fn retain_symbol_textures(world: &mut World, style: &crate::style::Style) {
+    let World { resources, tiles } = world;
+    if let Some(Initialized(textures)) =
+        resources.get_mut::<Eventually<crate::sdf::textures::SymbolTextures>>()
+    {
+        textures.retain(tiles, style);
+    }
+}
+
 pub(super) fn reclaim_pool_pages(world: &mut World, queue: Option<&UploadQueue>) {
     let is_tight = world
         .resources
         .get::<crate::render::memory_budget::MemoryBudget>()
         .is_some_and(crate::render::memory_budget::MemoryBudget::is_tight);
-    let keep_spare = usize::from(!is_tight);
+    let keep_spare = usize::from(!is_tight && !cfg!(target_arch = "wasm32"));
     if let Some(Initialized(pool)) = world.resources.get_mut::<Eventually<VectorBufferPool>>() {
         pool.reclaim_empty_pages_with_queue(keep_spare, queue);
     }

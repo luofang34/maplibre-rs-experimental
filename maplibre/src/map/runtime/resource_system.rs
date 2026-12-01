@@ -57,6 +57,23 @@ impl System for ResourceSystem {
             render_graph,
             device,
         )?;
+        let composite_msaa = if state.surface.is_multisampling_supported(settings.msaa) {
+            settings.msaa
+        } else {
+            Msaa { samples: 1 }
+        };
+        crate::render::layer_composite::sync_layer_composite(
+            world,
+            style,
+            device,
+            queue,
+            crate::render::layer_composite::CompositeSurfaceSpec {
+                format: state.surface.surface_format(),
+                depth_format: settings.depth_texture_format,
+                size,
+                msaa: composite_msaa,
+            },
+        );
         let cache_hit = world
             .resources
             .get::<CachedRenderPrepKey>()

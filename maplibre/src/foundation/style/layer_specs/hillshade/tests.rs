@@ -169,3 +169,64 @@ fn hillshade_empty_arrays_fall_back_to_defaults_without_panicking() {
     assert_eq!(illum.shadows, vec![[0.0, 0.0, 0.0, 1.0]]);
     assert_eq!(illum.highlights, vec![[1.0, 1.0, 1.0, 1.0]]);
 }
+
+#[test]
+fn interpolated_number_and_color_arrays_drive_hillshade_illumination() {
+    let hs = hillshade(serde_json::json!({
+        "id": "h",
+        "type": "hillshade",
+        "source": "dem",
+        "paint": {
+            "hillshade-illumination-direction": [
+                "interpolate", ["linear"], ["zoom"],
+                10, ["literal", [0, 180]],
+                14, ["literal", [180, 360]]
+            ],
+            "hillshade-shadow-color": [
+                "interpolate-lab", ["linear"], ["zoom"],
+                10, ["literal", ["#000000", "#ffffff"]],
+                14, ["literal", ["#ffffff", "#000000"]]
+            ],
+            "hillshade-highlight-color": [
+                "interpolate-hcl", ["linear"], ["zoom"],
+                10, "#000000",
+                14, "#ffffff"
+            ]
+        }
+    }));
+    let illum = hs.illumination(12.0, 0.0);
+    assert_eq!(illum.azimuths.len(), 2);
+    assert!(illum
+        .azimuths
+        .first()
+        .is_some_and(|v| (*v - 90.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .azimuths
+        .get(1)
+        .is_some_and(|v| (*v - 270.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .shadows
+        .first()
+        .is_some_and(|c| c[0] > 0.1 && c[0] < 0.9));
+    assert!(illum
+        .highlights
+        .first()
+        .is_some_and(|c| c[0] > 0.1 && c[0] < 0.9));
+    assert_eq!(illum.highlights.len(), 2);
+
+    // Mismatched array lengths in interpolate fail cleanly without panicking and fall back to default.
+    let mismatched = hillshade(serde_json::json!({
+        "id": "h",
+        "type": "hillshade",
+        "source": "dem",
+        "paint": {
+            "hillshade-shadow-color": [
+                "interpolate", ["linear"], ["zoom"],
+                10, "#000000",
+                14, ["literal", ["#ff0000", "#0000ff"]]
+            ]
+        }
+    }));
+    let fallback = mismatched.illumination(12.0, 0.0);
+    assert_eq!(fallback.shadows, vec![[0.0, 0.0, 0.0, 1.0]]);
+}

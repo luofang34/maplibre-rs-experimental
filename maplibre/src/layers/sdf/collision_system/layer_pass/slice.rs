@@ -80,6 +80,8 @@ impl LayerSliceProgress {
             .iter()
             .map(|layer| TileProjector::new(layer.coords, gpu_vp, view_zoom, projection))
             .collect();
+        let has_data_driven_icon_alignment =
+            crate::sdf::paint::has_data_driven_icon_alignment(paint);
         let culled: Vec<bool> = layers
             .iter()
             .zip(projectors.iter())
@@ -89,7 +91,7 @@ impl LayerSliceProgress {
                     layer_id,
                     (view_state, projection, projector.as_ref()),
                     &uniforms,
-                    has_terrain_or_height,
+                    (has_terrain_or_height, has_data_driven_icon_alignment),
                     history,
                 )
             })
@@ -220,6 +222,7 @@ impl LayerSliceProgress {
                     outcome: &outcome,
                     poses,
                     paint: frame.paint,
+                    constant: frame.constant_styles,
                     opacity_overrides,
                 },
                 state.scratch,
@@ -268,6 +271,7 @@ fn record_feature_outcome(
         outcome,
         poses,
         paint,
+        constant,
         opacity_overrides,
     } = record;
     if let Some(meta) = tile_metadata.get_mut(position) {
@@ -281,7 +285,7 @@ fn record_feature_outcome(
             (outcome.ramps, outcome.text_shift, outcome.anchor),
             outcome.ground,
             poses.as_deref(),
-            (paint, zoom, opacity_overrides, meta),
+            (paint, zoom, constant, opacity_overrides, meta),
         );
     }
     if !outcome.ramps[0].is_hidden() || !outcome.ramps[1].is_hidden() {
@@ -311,11 +315,14 @@ struct FeatureOutcomeRecord<'a> {
     outcome: &'a super::FeaturePlacement,
     poses: Option<Vec<crate::sdf::line_glyphs::GlyphPose>>,
     paint: &'a crate::style::layer::SymbolPaint,
+    constant: super::metadata::ConstantFeatureStyles,
     opacity_overrides: [Option<f32>; 2],
 }
 
 fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {
     let zoom = ctx.view_state.style_zoom().value();
+    let has_data_driven_icon_alignment =
+        crate::sdf::paint::has_data_driven_icon_alignment(ctx.paint);
     let has_data_driven_sizes = ctx
         .paint
         .text_size
@@ -324,7 +331,8 @@ fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {
         || ctx
             .paint
             .compiled_property::<f32>("icon-size")
-            .is_some_and(|s| !s.is_feature_constant());
+            .is_some_and(|s| !s.is_feature_constant())
+        || has_data_driven_icon_alignment;
     let has_terrain_or_height = ctx
         .world
         .resources
@@ -349,10 +357,12 @@ fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {
         style_layer_id: ctx.style_layer_id,
         paint: ctx.paint,
         uniforms: SymbolUniforms::new(ctx.paint, zoom, [1, 1]),
+        constant_styles: super::metadata::ConstantFeatureStyles::for_layer(ctx.paint, zoom),
         zoom_limits: ctx.zoom_limits,
         in_zoom_range: ctx.in_zoom_range,
         glyphs_stay_upright: crate::sdf::paint::glyphs_stay_upright(ctx.paint, zoom),
         has_data_driven_sizes,
+        has_data_driven_icon_alignment,
         has_terrain_or_height,
         has_icon_text_fit: ctx.paint.properties.contains_key("icon-text-fit"),
         constant_rules: rules::PlacementRules::constant_for_layer(ctx.paint, zoom),

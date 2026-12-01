@@ -140,3 +140,79 @@ fn the_default_sprite_has_no_prefix_and_others_take_their_id() {
         ]
     );
 }
+
+#[test]
+fn glyph_only_atlas_stays_alpha_only_and_upgrades_cleanly_on_sprite_pack() {
+    let mut builder = AtlasBuilder::new();
+    let glyphs = crate::sdf::glyphs::Glyphs::decode(
+        include_bytes!("../../../../../data/0-255.pbf").as_slice(),
+    )
+    .expect("font");
+    builder.glyph_subset("test", &glyphs, Some(&[65].into_iter().collect()));
+    let alpha_atlas = builder.finish();
+    assert!(alpha_atlas.alpha_only);
+    assert_eq!(alpha_atlas.bytes_per_pixel(), 1);
+    let glyph_rect = alpha_atlas
+        .glyphs
+        .get("test")
+        .and_then(|g| g.get(&65))
+        .expect("A")
+        .rect;
+    let glyph_w = glyph_rect[2] as usize;
+    let glyph_h = glyph_rect[3] as usize;
+    assert!(glyph_w > 0 && glyph_h > 0);
+    assert_eq!(
+        alpha_atlas.pixels.len(),
+        (alpha_atlas.size[0] * alpha_atlas.size[1]) as usize
+    );
+    let sample_alpha = alpha_atlas.pixels[(glyph_rect[1] + glyph_h as u32 / 2) as usize
+        * alpha_atlas.size[0] as usize
+        + (glyph_rect[0] + glyph_w as u32 / 2) as usize];
+
+    let mut mixed_builder = AtlasBuilder::new();
+    mixed_builder.glyph_subset("test", &glyphs, Some(&[65].into_iter().collect()));
+    let sprite_rect = mixed_builder
+        .pack(4, 4, &[10, 20, 30, 255].repeat(16))
+        .expect("sprite fits");
+    let mut mixed_atlas = std::sync::Arc::try_unwrap(mixed_builder.finish()).expect("unique atlas");
+    assert!(!mixed_atlas.alpha_only);
+    assert_eq!(mixed_atlas.bytes_per_pixel(), 4);
+    assert_eq!(
+        mixed_atlas.pixels.len(),
+        (mixed_atlas.size[0] * mixed_atlas.size[1]) as usize * 4
+    );
+    let upgraded_px = ((glyph_rect[1] + glyph_h as u32 / 2) as usize
+        * mixed_atlas.size[0] as usize
+        + (glyph_rect[0] + glyph_w as u32 / 2) as usize)
+        * 4;
+    let expected_glyph = if sample_alpha == 0 {
+        [0, 0, 0, 0]
+    } else {
+        [sample_alpha, sample_alpha, sample_alpha, 255]
+    };
+    assert_eq!(
+        &mixed_atlas.pixels[upgraded_px..upgraded_px + 4],
+        &expected_glyph
+    );
+    assert_eq!(&mixed_atlas.pixels[0..4], &[0, 0, 0, 0]);
+    let sprite_px =
+        (sprite_rect[1] as usize * mixed_atlas.size[0] as usize + sprite_rect[0] as usize) * 4;
+    assert_eq!(
+        &mixed_atlas.pixels[sprite_px..sprite_px + 4],
+        &[10, 20, 30, 255]
+    );
+
+    mixed_atlas.insert_icon(
+        "marker".to_owned(),
+        AtlasEntry {
+            rect: sprite_rect,
+            metrics: [0.0, 0.0, 0.0, 1.0],
+            kind: 1,
+            ..Default::default()
+        },
+    );
+    mixed_atlas.release_tessellation_tables();
+    assert!(mixed_atlas.glyphs.is_empty());
+    assert!(mixed_atlas.shaped_runs.is_empty());
+    assert!(mixed_atlas.icon("marker").is_some());
+}

@@ -104,13 +104,13 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         v_bytes + other_bytes
     }
 
-    /// Binds a layer's indices (`u16` or `u32`), vertices, and feature metadata (at `feature_slot`)
-    /// from their decoupled slabs and returns `(first_index, base_vertex)`.
+    /// Binds a layer's indices (`u16` or `u32`), vertices, and optional feature metadata (at
+    /// `feature_slot`) from their decoupled slabs and returns `(first_index, base_vertex)`.
     pub fn bind_layer<P: BufferBindPass>(
         &self,
         pass: &mut P,
         entry: &IndexEntry,
-        (feature_slot, whole): (u32, bool),
+        (feature_slot, whole): (Option<u32>, bool),
     ) -> (u32, i32) {
         let mut cache = SlabBindCache::default();
         self.bind_layer_cached(pass, entry, (feature_slot, whole), &mut cache)
@@ -134,24 +134,23 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         }
     }
 
-    /// Binds a layer's indices, vertices and feature metadata using `cache` to elide duplicate
-    /// whole-slab `slice(..)` calls across consecutive tiles in the same layer group.
+    /// Binds a layer's indices, vertices and optional feature metadata using `cache` to elide
+    /// duplicate whole-slab `slice(..)` calls across consecutive tiles in the same layer group.
     pub fn bind_layer_cached<P: BufferBindPass>(
         &self,
         pass: &mut P,
         entry: &IndexEntry,
-        (feature_slot, whole): (u32, bool),
+        (feature_slot, whole): (Option<u32>, bool),
         cache: &mut SlabBindCache,
     ) -> (u32, i32) {
         let v_slab = self.vertex_slab_of(entry.vertex_page);
         if entry.is_uniform_feature_metadata() {
-            let fm_range = entry.feature_metadata_buffer_range();
-            if !fm_range.is_empty() {
-                cache.whole_fm = None;
-                pass.set_vertex_buffer(
-                    feature_slot,
-                    self.feature_metadata_for(entry).slice(fm_range),
-                );
+            if let Some(slot) = feature_slot {
+                let fm_range = entry.feature_metadata_buffer_range();
+                if !fm_range.is_empty() {
+                    cache.whole_fm = None;
+                    pass.set_vertex_buffer(slot, self.feature_metadata_for(entry).slice(fm_range));
+                }
             }
             if whole {
                 self.bind_cached_whole_idx(pass, entry, cache);
@@ -167,16 +166,18 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
                 cache.whole_vtx = Some(entry.vertex_page);
                 pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
             }
-            let (fm_buf, fm_key) = match &v_slab.paired_fm {
-                Some(fm) => (&fm.inner, (entry.vertex_page, true)),
-                None => (
-                    &self.feature_slab_of(entry.feature_page).buffer.inner,
-                    (entry.feature_page, false),
-                ),
-            };
-            if cache.whole_fm != Some(fm_key) {
-                cache.whole_fm = Some(fm_key);
-                pass.set_vertex_buffer(feature_slot, fm_buf.slice(..));
+            if let Some(slot) = feature_slot {
+                let (fm_buf, fm_key) = match &v_slab.paired_fm {
+                    Some(fm) => (&fm.inner, (entry.vertex_page, true)),
+                    None => (
+                        &self.feature_slab_of(entry.feature_page).buffer.inner,
+                        (entry.feature_page, false),
+                    ),
+                };
+                if cache.whole_fm != Some(fm_key) {
+                    cache.whole_fm = Some(fm_key);
+                    pass.set_vertex_buffer(slot, fm_buf.slice(..));
+                }
             }
             return (entry.whole_buffer_indices().start, entry.base_vertex());
         }
@@ -202,9 +203,9 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
             0,
             v_slab.vertices.inner.slice(entry.vertices_buffer_range()),
         );
-        if !entry.is_uniform_feature_metadata() {
+        if let Some(slot) = feature_slot.filter(|_| !entry.is_uniform_feature_metadata()) {
             pass.set_vertex_buffer(
-                feature_slot,
+                slot,
                 self.feature_metadata_for(entry)
                     .slice(entry.buffer_feature_metadata.start..),
             );

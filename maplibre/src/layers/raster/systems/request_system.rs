@@ -124,6 +124,14 @@ fn resolve_regions(
         ViewStatePadding::Loose
     };
     let computed = raster_source_regions(style, view_state, world, request_padding)?;
+    let sorted: Vec<_> = computed
+        .iter()
+        .map(|(source, tiles)| {
+            let mut ordered = tiles.clone();
+            crate::render::eye_covering::sort_tiles_center_out(&mut ordered, view_state);
+            (source.clone(), ordered)
+        })
+        .collect();
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
     let terrain_key = crate::render::eye_covering::terrain_index_key(world);
     let cache = world
@@ -132,8 +140,8 @@ fn resolve_regions(
     if cache.host_frame != host_frame {
         *cache = crate::render::eye_covering::FrameLooseCovering::for_host_frame(host_frame);
     }
-    cache.raster_regions = Some((computed.clone(), request_padding, terrain_key));
-    Ok((computed, request_padding, terrain_key))
+    cache.raster_regions = Some((computed, request_padding, terrain_key));
+    Ok((sorted, request_padding, terrain_key))
 }
 
 impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
@@ -246,7 +254,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
     }
 }
 
-fn source_ready_at(
+pub(super) fn source_ready_at(
     world: &crate::tcs::world::World,
     source: &RasterSourceId,
     coords: WorldTileCoords,
@@ -293,18 +301,6 @@ fn record_wanted_source(
     if !list.contains(source) {
         list.push(source.clone());
     }
-}
-
-fn coarse_raster_ancestor(coords: WorldTileCoords, minzoom: u8) -> Option<WorldTileCoords> {
-    let target = u8::from(coords.z).saturating_sub(3).max(minzoom);
-    if target >= u8::from(coords.z) {
-        return None;
-    }
-    let mut current = coords;
-    while u8::from(current.z) > target {
-        current = current.get_parent()?;
-    }
-    Some(current)
 }
 
 /// The terrain tiles an eye's drapes are drawn into, nearest first; none for the map's own
@@ -414,15 +410,15 @@ fn collect_source_wanted_tiles(
         if bounds.is_some_and(|bounds| !crate::io::tile_sources::tile_in_bounds(coords, bounds)) {
             continue;
         }
-        if is_terrain {
-            if let Some(ancestor) = coarse_raster_ancestor(coords, minzoom) {
-                if acc.seen_coarse.insert(ancestor) {
-                    acc.coarse_ancestors.push(ancestor);
-                }
-                if !source_ready_at(world, source, coords) {
-                    acc.needed_coarse.insert(ancestor);
-                    record_wanted_source(&mut acc.sources_by_coord, ancestor, source);
-                }
+        if let Some(ancestor) = memo::coarse_raster_ancestor(coords, minzoom) {
+            if acc.seen_coarse.insert(ancestor) {
+                acc.coarse_ancestors.push(ancestor);
+            }
+            let needs_coarse = !source_ready_at(world, source, coords)
+                && (is_terrain || !memo::has_ready_raster_ancestor(world, source, coords, minzoom));
+            if needs_coarse {
+                acc.needed_coarse.insert(ancestor);
+                record_wanted_source(&mut acc.sources_by_coord, ancestor, source);
             }
         }
         record_wanted_source(&mut acc.sources_by_coord, coords, source);

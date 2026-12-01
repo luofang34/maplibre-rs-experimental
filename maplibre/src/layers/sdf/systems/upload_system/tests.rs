@@ -59,3 +59,37 @@ fn atlas_zoom_target_quantizes_to_eighth_steps_when_moving() {
     assert_eq!(super::atlas_zoom_target(14.10, true), (451, 452, 14.125));
     assert_eq!(super::atlas_zoom_target(14.10, false), (451, 451, 14.10));
 }
+
+#[test]
+fn symbol_style_index_tracks_zoom_dependent_uniforms() {
+    let constant_style: crate::style::Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {},
+        "layers": [{
+            "id": "countries",
+            "type": "symbol",
+            "source": "openmaptiles",
+            "source-layer": "place",
+            "layout": { "text-size": 14 },
+            "paint": { "text-color": "rgb(17, 34, 51)", "text-opacity": 1.0 }
+        }]
+    }))
+    .expect("constant style");
+    let zoomed_style: crate::style::Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {},
+        "layers": [{
+            "id": "countries",
+            "type": "symbol",
+            "source": "openmaptiles",
+            "source-layer": "place",
+            "layout": { "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 8, 16] }
+        }]
+    }))
+    .expect("zoomed style");
+    let mut index = super::SymbolStyleIndex::default();
+    index.sync(&constant_style);
+    assert!(!index.has_zoom_dependent_uniforms);
+    index.sync(&zoomed_style);
+    assert!(index.has_zoom_dependent_uniforms);
+}

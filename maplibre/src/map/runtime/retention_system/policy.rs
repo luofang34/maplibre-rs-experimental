@@ -22,28 +22,71 @@ pub(super) const WASM_MIN_CACHE_TILES: usize = 4;
 pub(super) const NATIVE_MIN_CACHE_TILES: usize = 8;
 pub(super) const WASM_MAX_CACHE_TILES: usize = 96;
 pub(super) const NATIVE_MAX_CACHE_TILES: usize = 96;
+pub(super) const WASM_MIN_CACHE_BYTES: usize = 16 << 20;
+pub(super) const WASM_CACHE_BYTES_PER_VIEW_TILE: usize = 2_816 << 10;
 pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
+pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;
+
+pub(super) fn effective_bytes_budget(
+    budget_bytes: usize,
+    kept_bytes: usize,
+    vector_pool: Option<&VectorBufferPool>,
+    symbol_pool: Option<&crate::sdf::SymbolBufferPool>,
+) -> usize {
+    let total_gpu = vector_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize);
+    tighten_bytes_for_gpu_cap(
+        budget_bytes,
+        kept_bytes,
+        total_gpu,
+        cfg!(target_arch = "wasm32"),
+    )
+}
+
+pub(super) fn tighten_bytes_for_gpu_cap(
+    budget_bytes: usize,
+    kept_bytes: usize,
+    total_gpu_device_bytes: usize,
+    is_wasm: bool,
+) -> usize {
+    if !is_wasm
+        || budget_bytes == usize::MAX
+        || total_gpu_device_bytes <= WASM_TOTAL_GPU_BUFFER_SOFT_CAP
+    {
+        return budget_bytes;
+    }
+    let excess = total_gpu_device_bytes - WASM_TOTAL_GPU_BUFFER_SOFT_CAP;
+    budget_bytes.min(kept_bytes.saturating_sub(excess))
+}
+
+pub(super) const fn clamp_usize(value: usize, min: usize, max: usize) -> usize {
+    if value < min {
+        min
+    } else if value > max {
+        max
+    } else {
+        value
+    }
+}
 
 pub(super) const fn cache_budget_for_platform(
     pressure: MemoryPressure,
     view_tiles: usize,
     is_wasm: bool,
 ) -> CacheBudget {
-    let (min_tiles, max_tiles, comfortable_bytes, low_bytes) = if is_wasm {
+    let (min_tiles, max_tiles, low_bytes) = if is_wasm {
         (
             WASM_MIN_CACHE_TILES,
             WASM_MAX_CACHE_TILES,
-            WASM_CACHE_BYTES,
             WASM_LOW_CACHE_BYTES,
         )
     } else {
         (
             NATIVE_MIN_CACHE_TILES,
             NATIVE_MAX_CACHE_TILES,
-            NATIVE_CACHE_BYTES,
             NATIVE_LOW_CACHE_BYTES,
         )
     };
@@ -55,17 +98,14 @@ pub(super) const fn cache_budget_for_platform(
         },
         MemoryPressure::Comfortable => {
             let scaled = view_tiles.saturating_mul(CACHE_TILES_PER_VIEW_TILE);
-            let tiles = if scaled < min_tiles {
-                min_tiles
-            } else if scaled > max_tiles {
-                max_tiles
+            let tiles = clamp_usize(scaled, min_tiles, max_tiles);
+            let bytes = if is_wasm {
+                let scaled_bytes = view_tiles.saturating_mul(WASM_CACHE_BYTES_PER_VIEW_TILE);
+                clamp_usize(scaled_bytes, WASM_MIN_CACHE_BYTES, WASM_CACHE_BYTES)
             } else {
-                scaled
+                NATIVE_CACHE_BYTES
             };
-            CacheBudget {
-                tiles,
-                bytes: comfortable_bytes,
-            }
+            CacheBudget { tiles, bytes }
         }
     }
 }
@@ -107,8 +147,8 @@ fn has_near_gpu_stand_in(pool: Option<&VectorBufferPool>, coords: WorldTileCoord
             .any(|c| idx.get_layers(c).is_some())
 }
 
-/// Spares in-flight `z - 1` parent requests from immediate cancellation when an `in_use` child
-/// still lacks any `Δz <= 1` GPU stand-in, provided memory is comfortable and flight slots allow.
+/// Spares nearest in-flight `z - 1..z - 4` ancestor requests from immediate cancellation when an
+/// `in_use` child still lacks any `Δz <= 1` GPU stand-in and memory/flight slots allow.
 pub(super) fn gentle_handoff_in_flight_parents<S: BuildHasher>(
     world: &World,
     in_use: &HashSet<WorldTileCoords, S>,
@@ -126,18 +166,64 @@ pub(super) fn gentle_handoff_in_flight_parents<S: BuildHasher>(
     };
     let mut protected = Vec::new();
     for &coords in in_use {
-        let Some(parent) = coords.get_parent() else {
+        if has_near_gpu_stand_in(vector_pool, coords) {
             continue;
-        };
-        let in_flight_parent = !is_settled(&world.tiles, parent)
-            || tile_retry::is_pending(world, parent, RequestKind::Vector);
-        if !in_use.contains(&parent)
-            && in_flight_parent
-            && !has_near_gpu_stand_in(vector_pool, coords)
-            && !protected.contains(&parent)
-        {
-            protected.push(parent);
+        }
+        let mut ancestor = coords.get_parent();
+        for _ in 0..4 {
+            let Some(anc) = ancestor else {
+                break;
+            };
+            let in_flight_ancestor = !is_settled(&world.tiles, anc)
+                || tile_retry::is_pending(world, anc, RequestKind::Vector);
+            if in_flight_ancestor {
+                if !in_use.contains(&anc) && !protected.contains(&anc) {
+                    protected.push(anc);
+                    if protected.len() >= 4 {
+                        return protected;
+                    }
+                }
+                break;
+            }
+            ancestor = anc.get_parent();
         }
     }
     protected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gentle_handoff_in_flight_parents;
+    use crate::{
+        coords::{WorldTileCoords, ZoomLevel},
+        io::tile_retry::{self, RequestKind},
+        tcs::world::World,
+        vector::VectorLayerBucketComponent,
+    };
+
+    #[test]
+    fn gentle_handoff_spares_in_flight_coarse_ancestor_until_child_settles() {
+        let mut world = World::default();
+        let target_z14 = WorldTileCoords {
+            x: 8192,
+            y: 5400,
+            z: ZoomLevel::new(14),
+        };
+        let coarse_z11 = target_z14
+            .get_parent()
+            .and_then(|p| p.get_parent())
+            .and_then(|p| p.get_parent())
+            .expect("z11 coarse ancestor");
+        world
+            .tiles
+            .spawn_mut(coarse_z11)
+            .expect("spawn")
+            .insert(VectorLayerBucketComponent::default());
+        let attempt = tile_retry::next_attempt(&mut world);
+        tile_retry::started(&mut world, coarse_z11, RequestKind::Vector, attempt, None);
+        let in_use = std::collections::HashSet::from([target_z14]);
+
+        let spared = gentle_handoff_in_flight_parents(&world, &in_use);
+        assert_eq!(spared, vec![coarse_z11]);
+    }
 }

@@ -13,9 +13,41 @@ impl SymbolShader {
         let mut vertex = self.describe_vertex();
         if !globe {
             vertex.entry_point = "flat_main";
+            if let Some(tile_slot) = vertex.buffers.get_mut(1) {
+                *tile_slot = symbol_tile_layout(false);
+            }
         }
         vertex
     }
+}
+
+fn symbol_tile_layout(globe: bool) -> VertexBufferLayout {
+    let mut tile_attrs = ShaderTileMetadata::transform_attributes().to_vec();
+    tile_attrs.extend([
+        attribute(
+            std::mem::offset_of!(ShaderTileMetadata, zoom_factor) as u64,
+            wgpu::VertexFormat::Float32,
+            9,
+        ),
+        attribute(
+            std::mem::offset_of!(ShaderTileMetadata, viewport_width) as u64,
+            wgpu::VertexFormat::Float32,
+            8,
+        ),
+        attribute(
+            std::mem::offset_of!(ShaderTileMetadata, viewport_height) as u64,
+            wgpu::VertexFormat::Float32,
+            11,
+        ),
+    ]);
+    if globe {
+        tile_attrs.push(attribute(
+            std::mem::offset_of!(ShaderTileMetadata, tile_mercator_coords) as u64,
+            wgpu::VertexFormat::Float32x4,
+            3,
+        ));
+    }
+    ShaderTileMetadata::instance_layout(tile_attrs)
 }
 
 impl Shader for SymbolShader {
@@ -44,32 +76,7 @@ impl Shader for SymbolShader {
                         wgpu::vertex_attr_array![0 => Sint16x4, 1 => Uint16x4, 2 => Sint32x2]
                             .to_vec(),
                 },
-                {
-                    let mut tile_attrs = ShaderTileMetadata::transform_attributes().to_vec();
-                    tile_attrs.extend([
-                        attribute(
-                            std::mem::offset_of!(ShaderTileMetadata, zoom_factor) as u64,
-                            wgpu::VertexFormat::Float32,
-                            9,
-                        ),
-                        attribute(
-                            std::mem::offset_of!(ShaderTileMetadata, viewport_width) as u64,
-                            wgpu::VertexFormat::Float32,
-                            8,
-                        ),
-                        attribute(
-                            std::mem::offset_of!(ShaderTileMetadata, viewport_height) as u64,
-                            wgpu::VertexFormat::Float32,
-                            11,
-                        ),
-                        attribute(
-                            std::mem::offset_of!(ShaderTileMetadata, tile_mercator_coords) as u64,
-                            wgpu::VertexFormat::Float32x4,
-                            3,
-                        ),
-                    ]);
-                    ShaderTileMetadata::instance_layout(tile_attrs)
-                },
+                symbol_tile_layout(true),
                 VertexBufferLayout {
                     array_stride: std::mem::size_of::<SDFShaderFeatureMetadata>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,

@@ -207,3 +207,82 @@ fn runtime_set_paint_property_accepts_transition_specs() -> Result<(), &'static 
     assert_eq!(background_rgb8(&style)?, [0, 0, 255, 255]);
     Ok(())
 }
+
+#[test]
+fn hillshade_transitions_normalize_scalar_defaults_and_arrays() -> Result<(), &'static str> {
+    let mut style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "transition": { "duration": 200, "delay": 0 },
+        "sources": {
+            "dem": { "type": "raster-dem", "tiles": ["https://example.test/{z}/{x}/{y}.png"] }
+        },
+        "layers": [{
+            "id": "hs",
+            "type": "hillshade",
+            "source": "dem"
+        }]
+    }))
+    .expect("style parses");
+
+    style
+        .set_paint_property(
+            "hs",
+            "hillshade-illumination-direction",
+            json!([135.0, 235.0]),
+        )
+        .expect("start direction transition");
+    style
+        .set_paint_property("hs", "hillshade-illumination-altitude", json!([25.0, 65.0]))
+        .expect("start altitude transition");
+    style
+        .set_paint_property(
+            "hs",
+            "hillshade-shadow-color",
+            json!(["#ff0000", "#0000ff"]),
+        )
+        .expect("start shadow color array transition");
+
+    style.settle_transitions_at(100.0);
+    let Some(LayerPaint::Hillshade(hs)) = style.layers.first().and_then(|l| l.paint.as_ref())
+    else {
+        return Err("expected hillshade layer");
+    };
+    let illum = hs.illumination(10.0, 0.0);
+    // Unset defaults (335 deg direction, 45 deg altitude, black shadow) broadcast to length 2:
+    // dir: [235, 285] deg; alt: [35, 55] deg; shadow: 50% mix from black to red / blue.
+    assert_eq!(illum.azimuths.len(), 2);
+    assert!(illum
+        .azimuths
+        .first()
+        .is_some_and(|v| (*v - 235.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .azimuths
+        .get(1)
+        .is_some_and(|v| (*v - 285.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .altitudes
+        .first()
+        .is_some_and(|v| (*v - 35.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .altitudes
+        .get(1)
+        .is_some_and(|v| (*v - 55.0_f32.to_radians()).abs() < 1e-4));
+    assert!(illum
+        .shadows
+        .first()
+        .is_some_and(|c| (c[0] - 0.5).abs() < 0.02));
+    assert!(illum
+        .shadows
+        .get(1)
+        .is_some_and(|c| (c[2] - 0.5).abs() < 0.02));
+
+    // Array -> scalar transition also interpolates cleanly.
+    let mid = interpolate_paint_value(
+        &json!(["#ff0000", "rgb(0, 0, 255)"]),
+        &json!("rgb(0, 255, 0)"),
+        0.5,
+    )
+    .expect("array to rgb scalar color transition");
+    assert_eq!(mid.as_array().map(Vec::len), Some(2));
+    Ok(())
+}

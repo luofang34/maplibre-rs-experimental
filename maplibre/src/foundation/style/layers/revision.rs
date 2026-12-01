@@ -300,6 +300,12 @@ impl Style {
         has
     }
 
+    /// Cached check for whether the style declares any `"raster"` layer.
+    #[cfg(not(feature = "raster"))]
+    pub(crate) fn cached_has_raster_layer(&self) -> bool {
+        false
+    }
+
     /// Cached check for whether the style declares any layer whose type is in `types`.
     pub(crate) fn cached_has_any_raster_type(&self, types: &[&str]) -> bool {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);

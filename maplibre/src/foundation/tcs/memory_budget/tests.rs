@@ -230,7 +230,7 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
             true,
             WASM_VECTOR_UPLOAD_TIME_BUDGET_US
         ),
-        Some(Duration::from_micros(1_500))
+        Some(Duration::from_micros(1_000))
     );
     assert_eq!(
         FrameUploads::upload_time_budget_for_platform(
@@ -257,7 +257,7 @@ fn wasm_boot_and_post_boot_pacing_cap_burst_uploads_while_preserving_progress() 
             true,
             WASM_SDF_UPLOAD_TIME_BUDGET_US
         ),
-        Some(Duration::from_micros(600))
+        Some(Duration::from_micros(400))
     );
 
     let mut frame = FrameUploads::default();

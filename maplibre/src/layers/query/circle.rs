@@ -6,21 +6,20 @@
 use geo_types::Point;
 
 use super::{
+    occlusion::{is_standing_point_occluded, OcclusionContext},
     order::{heatmap_radius, size_pixels, Candidate},
     surface::{sample_ground_elevation, ScreenQuery},
     tiles::QueryTile,
 };
-use crate::{
-    render::resolved_view::ResolvedFrameView,
-    style::{
-        circle::{CirclePaint, CirclePitchAlignment, CirclePitchScale},
-        expression::FeatureProperties,
-    },
-    tcs::world::World,
-    terrain::coverage::TerrainCoverageIndex,
+use crate::style::{
+    circle::{CirclePaint, CirclePitchAlignment, CirclePitchScale},
+    expression::FeatureProperties,
 };
 #[cfg(test)]
-use crate::{render::view_state::ViewState, style::Style};
+use crate::{
+    render::{resolved_view::ResolvedFrameView, view_state::ViewState},
+    style::Style,
+};
 
 #[cfg(test)]
 fn project(view_state: &ViewState, [x, y]: [f64; 2]) -> Option<([f64; 2], f64)> {
@@ -34,26 +33,28 @@ pub(super) fn circle_hit(
     point: Point<f64>,
     (tile, candidate): (&QueryTile, &Candidate),
     (paint, properties): (&CirclePaint, &FeatureProperties),
-    (screen, world, resolved, terrain_index, whole_visible_hemisphere): (
-        ScreenQuery,
-        &World,
-        &ResolvedFrameView,
-        Option<&TerrainCoverageIndex>,
-        bool,
-    ),
+    (screen, occlusion, whole_visible_hemisphere): (ScreenQuery, OcclusionContext<'_>, bool),
 ) -> bool {
-    let size = size_pixels(paint, properties, resolved.zoom_value());
+    let size = size_pixels(paint, properties, occlusion.resolved.zoom_value());
     // The layer draws the circle moved by its translation, so it is met where it is drawn.
     let world_pt = [
         tile.origin[0] + point.x() * tile.world_per_unit + candidate.translate[0],
         tile.origin[1] + point.y() * tile.world_per_unit + candidate.translate[1],
     ];
-    let ground = sample_ground_elevation(world, resolved, terrain_index, world_pt);
-    let Some(projected) = resolved.project_world_point(world_pt, ground) else {
+    let ground = sample_ground_elevation(
+        occlusion.world,
+        occlusion.resolved,
+        occlusion.terrain_index,
+        world_pt,
+    );
+    let Some(projected) = occlusion.resolved.project_world_point(world_pt, ground) else {
         return false;
     };
+    if is_standing_point_occluded(occlusion, &projected) {
+        return false;
+    }
     let (centre, w) = (projected.window, projected.clip_w);
-    let camera = resolved.center_clip_w();
+    let camera = occlusion.resolved.center_clip_w();
     match paint.circle_pitch_alignment {
         CirclePitchAlignment::Viewport => {
             let scale = match paint.circle_pitch_scale {
@@ -67,13 +68,18 @@ pub(super) fn circle_hit(
                 CirclePitchScale::Map => 1.0,
                 CirclePitchScale::Viewport => w / camera,
             };
-            if whole_visible_hemisphere || resolved.globe_transition() > 0.0 {
+            if whole_visible_hemisphere || occlusion.resolved.globe_transition() > 0.0 {
                 return super::globe::circle_map_screen_hit(
                     world_pt,
                     ground,
                     size * scale,
                     centre,
-                    (screen, world, resolved, terrain_index),
+                    (
+                        screen,
+                        occlusion.world,
+                        occlusion.resolved,
+                        occlusion.terrain_index,
+                    ),
                 );
             }
             let Some(footprint) = &tile.footprint else {
@@ -94,13 +100,7 @@ pub(super) fn geometry_hit(
     geometry: &crate::io::geometry_index::ExactGeometry<f64>,
     (tile, candidate): (&QueryTile, &Candidate),
     (paint, properties): (&CirclePaint, &FeatureProperties),
-    (screen, world, resolved, terrain_index, whole_visible_hemisphere): (
-        ScreenQuery,
-        &World,
-        &ResolvedFrameView,
-        Option<&TerrainCoverageIndex>,
-        bool,
-    ),
+    (screen, occlusion, whole_visible_hemisphere): (ScreenQuery, OcclusionContext<'_>, bool),
 ) -> bool {
     use crate::io::geometry_index::ExactGeometry;
     let hit = |point: Point<f64>| {
@@ -108,13 +108,7 @@ pub(super) fn geometry_hit(
             point,
             (tile, candidate),
             (paint, properties),
-            (
-                screen,
-                world,
-                resolved,
-                terrain_index,
-                whole_visible_hemisphere,
-            ),
+            (screen, occlusion, whole_visible_hemisphere),
         )
     };
     match geometry {

@@ -135,6 +135,9 @@ pub fn resource_system(
             dashes_layout: dashes_layout.as_ref(),
         },
     )?;
+    if flags.needs_extrusion_elevation {
+        sync_extrusion_elevation_resources(world, device, queue, style, style_zoom);
+    }
     if flags.update_patterns {
         if let Some(patterns) = world
             .resources
@@ -144,6 +147,35 @@ pub fn resource_system(
         }
     }
     Ok(())
+}
+
+fn sync_extrusion_elevation_resources(
+    world: &mut crate::tcs::world::World,
+    device: &wgpu::Device,
+    queue: &crate::render::upload_queue::UploadQueue,
+    style: &crate::style::Style,
+    style_zoom: f64,
+) {
+    if world
+        .resources
+        .get::<crate::vector::extrusion_elevation::ExtrusionElevationResources>()
+        .is_none()
+    {
+        let layout = crate::render::resource::create_bind_group_layout_cached(
+            device,
+            Some("fill_extrusion_elevation_layout"),
+            &crate::vector::extrusion_elevation::layout_entries(),
+        );
+        world
+            .resources
+            .insert(crate::vector::extrusion_elevation::ExtrusionElevationResources::new(layout));
+    }
+    if let Some(elevation_res) = world
+        .resources
+        .get_mut::<crate::vector::extrusion_elevation::ExtrusionElevationResources>(
+    ) {
+        elevation_res.update(device, queue, style, style_zoom);
+    }
 }
 
 struct PipelineSetupContext<'a> {
@@ -205,6 +237,11 @@ fn apply_pipeline_setup(
             ctx.device,
             Some("pattern layout"),
             &crate::vector::pattern::layout_entries(),
+        ),
+        extrusion_elevation: crate::render::resource::create_bind_group_layout_cached(
+            ctx.device,
+            Some("fill_extrusion_elevation_layout"),
+            &crate::vector::extrusion_elevation::layout_entries(),
         ),
     };
     if ctx.need_base || ctx.checks.need_circle_pipeline {
@@ -357,7 +394,10 @@ fn inspect_extrusion_bucket(
     if let Some(pre) = bucket.buffer.prepacked_slices() {
         if pre.compact_extrusion {
             *needs_compact = true;
-            if terrain_needed || !bucket.feature_colors.is_empty() {
+            if terrain_needed
+                || prepared.needs_extrusion_elevation
+                || !bucket.feature_colors.is_empty()
+            {
                 *needs_standard = true;
             }
         } else {
@@ -366,6 +406,7 @@ fn inspect_extrusion_bucket(
     } else if !bucket.buffer.vertices.is_empty() {
         if !terrain_needed
             && !prepared.needs_extrusion_pattern
+            && !prepared.needs_extrusion_elevation
             && bucket.feature_colors.is_empty()
             && crate::render::shaders::can_encode_compact_extrusion(&bucket.buffer.vertices)
         {

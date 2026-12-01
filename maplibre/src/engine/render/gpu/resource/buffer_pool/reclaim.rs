@@ -30,7 +30,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         {
             slab.clear();
         }
-        self.reclaim_empty_pages(1);
+        self.reclaim_empty_pages(usize::from(!cfg!(target_arch = "wasm32")));
         self.revision = self.revision.wrapping_add(1);
         self.eviction_generation = self.eviction_generation.wrapping_add(1);
     }

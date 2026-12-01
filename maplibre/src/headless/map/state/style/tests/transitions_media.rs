@@ -168,3 +168,168 @@ fn paint_transitions_and_set_style_diffing_work_in_headless_frames() {
         assert_eq!(center_rgba(&map), [0, 255, 0, 255]);
     })
 }
+
+async fn build_held_clock_fade_map() -> HeadlessMap {
+    use image::{Rgba, RgbaImage};
+
+    use crate::{
+        coords::{WorldTileCoords, ZoomLevel},
+        raster::AvailableRasterLayerData,
+    };
+
+    let style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "center": [0.0, 0.0],
+        "zoom": 1.0,
+        "sources": {
+            "ras": { "type": "raster", "tiles": ["offline://ras/{z}/{x}/{y}.png"], "tileSize": 512 }
+        },
+        "layers": [
+            {
+                "id": "bg",
+                "type": "background",
+                "paint": {
+                    "background-color": "#000000",
+                    "background-color-transition": {"duration": 200}
+                }
+            },
+            {
+                "id": "ras-layer",
+                "type": "raster",
+                "source": "ras",
+                "paint": {
+                    "raster-fade-duration": 200
+                }
+            }
+        ]
+    }))
+    .expect("valid fade style");
+    let (kernel, renderer) = create_headless_renderer(64, 64, None)
+        .await
+        .expect("renderer");
+    let mut map = HeadlessMap::new(
+        style,
+        renderer,
+        kernel,
+        vec![
+            Box::new(RenderPlugin),
+            Box::new(BackgroundPlugin),
+            Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
+            Box::new(
+                HeadlessPlugin::new(false)
+                    .preserve_tile_sources()
+                    .retain_supplied_tiles(),
+            ),
+        ],
+    )
+    .expect("headless map");
+
+    let mut raster = Vec::new();
+    for &(x, y, z) in &[(0, 0, 1_u8), (1, 0, 1), (0, 1, 1), (1, 1, 1)] {
+        raster.push(AvailableRasterLayerData {
+            coords: WorldTileCoords::from((x, y, ZoomLevel::from(z))),
+            source: "ras".into(),
+            image: RgbaImage::from_pixel(16, 16, Rgba([200, 40, 40, 255])),
+        });
+    }
+    raster.push(AvailableRasterLayerData {
+        coords: WorldTileCoords::from((0, 0, ZoomLevel::from(0_u8))),
+        source: "ras".into(),
+        image: RgbaImage::from_pixel(16, 16, Rgba([40, 40, 200, 255])),
+    });
+    map.render_frames_with_terrain(Default::default(), raster, Vec::new(), 3)
+        .expect("initial z1 frames");
+    map
+}
+
+#[test]
+fn held_clock_drives_paint_and_raster_fades_deterministically() {
+    crate::headless::map::test_async::run_async(async {
+        use std::time::Duration;
+
+        let mut map = build_held_clock_fade_map().await;
+        map.mutate_style(|s| s.set_paint_property("bg", "background-color", json!("#ffffff")))
+            .expect("start bg transition");
+        map.jump_to(crate::render::view_state::CameraOptions {
+            zoom: Some(0.0),
+            ..Default::default()
+        })
+        .expect("zoom out to z0");
+
+        // Frame 1 triggers the live raster fade at the current held timestamp.
+        map.run_frame().expect("fade start frame");
+        let start_bg = map
+            .context()
+            .style
+            .layers
+            .first()
+            .and_then(|l| l.paint.as_ref()?.color_at(0.0))
+            .expect("bg color");
+        assert!(
+            start_bg.color.r < 0.05,
+            "expected held bg at 0%, got {start_bg:?}"
+        );
+        let start_opacity = map
+            .context()
+            .world
+            .resources
+            .get::<crate::raster::cross_fade::RasterCrossFade>()
+            .and_then(|f| f.departing(Some("ras")).map(|d| d.opacity))
+            .expect("active raster fade");
+        assert!((start_opacity - 1.0).abs() < 1e-4, "got {start_opacity}");
+
+        // Multiple frames without advancing FrameInput must NOT leak wall-clock time.
+        for _ in 0..3 {
+            map.run_frame().expect("held frame");
+            let frozen_opacity = map
+                .context()
+                .world
+                .resources
+                .get::<crate::raster::cross_fade::RasterCrossFade>()
+                .and_then(|f| f.departing(Some("ras")).map(|d| d.opacity))
+                .expect("still frozen");
+            assert!(
+                (frozen_opacity - 1.0).abs() < 1e-4,
+                "fade leaked wall-clock: {frozen_opacity}"
+            );
+        }
+
+        // Advance held clock to exact midpoint (100 ms of 200 ms).
+        map.frame_input_mut().advance(Duration::from_millis(100));
+        map.run_frame().expect("midpoint frame");
+        let mid_opacity = map
+            .context()
+            .world
+            .resources
+            .get::<crate::raster::cross_fade::RasterCrossFade>()
+            .and_then(|f| f.departing(Some("ras")).map(|d| d.opacity))
+            .expect("midpoint fade");
+        assert!(
+            (0.45..=0.55).contains(&mid_opacity),
+            "expected ~0.5 opacity at 100/200ms, got {mid_opacity}"
+        );
+        let mid_bg = map
+            .context()
+            .style
+            .layers
+            .first()
+            .and_then(|l| l.paint.as_ref()?.color_at(0.0))
+            .expect("mid bg color");
+        assert!(
+            (0.3..=0.7).contains(&mid_bg.color.r),
+            "expected mid bg transition at 100/200ms, got {mid_bg:?}"
+        );
+
+        // Advance past completion (200 ms total).
+        map.frame_input_mut().advance(Duration::from_millis(100));
+        map.run_frame().expect("end frame");
+        let fade = map
+            .context()
+            .world
+            .resources
+            .get::<crate::raster::cross_fade::RasterCrossFade>()
+            .expect("RasterCrossFade");
+        assert!(!fade.has_active_timed_fade());
+        assert!(fade.departing(Some("ras")).is_none());
+    })
+}

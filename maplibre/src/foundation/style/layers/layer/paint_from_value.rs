@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::paint::{BackgroundPaint, RasterPaint, RasterResampling};
 use super::{
     paint::{FillExtrusionPaint, FillPaint, LinePaint, SymbolPaint, TranslateAnchor},
-    LayerPaint, LayerVisibility, PropertyValue, StyleProperty,
+    LayerBlend, LayerPaint, LayerVisibility, PropertyValue, StyleProperty,
 };
 #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
 use crate::style::hillshade::{
@@ -68,6 +68,14 @@ fn parse_translate_anchor(
     }
 }
 
+fn parse_layer_blend(map: &Map<String, Value>, key: &str) -> Result<LayerBlend, serde_json::Error> {
+    match crate::util::json::extract::json_opt_str(map, key)? {
+        None => Ok(LayerBlend::Normal),
+        Some(value) => LayerBlend::parse_str(value)
+            .ok_or_else(|| field_err(key, "expected a W3C layer blend mode")),
+    }
+}
+
 pub(super) fn parse_visibility(value: &Value) -> Result<LayerVisibility, serde_json::Error> {
     match value.as_str() {
         Some("visible") => Ok(LayerVisibility::Visible),
@@ -121,6 +129,7 @@ fn parse_fill(
         fill_antialias: map.get("fill-antialias").filter(|v| !v.is_null()).cloned(),
         fill_translate: parse_opt_translation(map, "fill-translate"),
         fill_translate_anchor: parse_translate_anchor(map, "fill-translate-anchor")?,
+        fill_layer_blend: parse_layer_blend(map, "fill-layer-blend")?,
     }))
 }
 
@@ -144,6 +153,7 @@ fn parse_line(
         line_dasharray: map.get("line-dasharray").filter(|v| !v.is_null()).cloned(),
         line_elevation: parse_opt_f32(map, "line-elevation"),
         line_elevation_datum: parse_opt_string_prop(map, "line-elevation-datum"),
+        line_layer_blend: parse_layer_blend(map, "line-layer-blend")?,
     }))
 }
 
@@ -277,6 +287,7 @@ fn parse_raster(
         raster_opacity: parse_opt_f32(map, "raster-opacity"),
         raster_resampling,
         raster_saturation: parse_opt_f32(map, "raster-saturation"),
+        raster_layer_blend: parse_layer_blend(map, "raster-layer-blend")?,
     }))
 }
 

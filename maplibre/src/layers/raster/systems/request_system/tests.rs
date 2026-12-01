@@ -91,3 +91,47 @@ fn a_stand_in_stays_within_the_levels_its_source_serves() {
     );
     assert_eq!(stand_in_tile(target, 15, 18), None);
 }
+
+#[test]
+fn non_terrain_raster_requests_coarse_overview_until_ancestor_or_target_loads() {
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": { "ne2": { "type": "raster", "tiles": ["offline://ne2"], "minzoom": 0, "maxzoom": 6 } },
+        "layers": [{ "id": "natural_earth", "type": "raster", "source": "ne2" }]
+    }))
+    .expect("style");
+    let mut world = World::default();
+    let child_a = WorldTileCoords::from((11, 5, 4_u8.into()));
+    let child_b = WorldTileCoords::from((12, 6, 4_u8.into()));
+    let expected_coarse = WorldTileCoords::from((1, 0, 1_u8.into()));
+    assert_eq!(
+        wanted_tiles(
+            vec![("ne2".into(), vec![child_a, child_b])],
+            Vec::new(),
+            &style,
+            &world,
+        ),
+        vec![expected_coarse, child_a, child_b],
+    );
+
+    let mut data = RasterLayersDataComponent::default();
+    data.record(RasterLayerData::Available(AvailableRasterLayerData {
+        coords: expected_coarse,
+        source: "ne2".into(),
+        image: image::RgbaImage::new(1, 1),
+    }));
+    world
+        .tiles
+        .spawn_mut(expected_coarse)
+        .expect("coarse")
+        .insert(data);
+    assert_eq!(
+        wanted_tiles(
+            vec![("ne2".into(), vec![child_a, child_b])],
+            Vec::new(),
+            &style,
+            &world,
+        ),
+        vec![child_a, child_b],
+    );
+}

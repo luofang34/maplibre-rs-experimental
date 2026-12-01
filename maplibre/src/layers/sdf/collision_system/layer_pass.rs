@@ -24,6 +24,7 @@ pub(in crate::layers::sdf::collision_system) mod family;
 mod metadata;
 pub(super) mod slice;
 use anchors::{beyond_perspective_cutoff_with_clip, label_boxes, local_zoom_visible_from_clip};
+use metadata::ConstantFeatureStyles;
 pub(super) use metadata::{mirror, write_feature_metadata};
 
 /// What one frame's placement of a layer shares between its features.
@@ -35,10 +36,12 @@ struct LayerFrame<'a> {
     style_layer_id: StyleLayerId,
     paint: &'a crate::style::layer::SymbolPaint,
     uniforms: SymbolUniforms,
+    constant_styles: ConstantFeatureStyles,
     zoom_limits: [f64; 2],
     in_zoom_range: bool,
     glyphs_stay_upright: bool,
     has_data_driven_sizes: bool,
+    has_data_driven_icon_alignment: bool,
     has_terrain_or_height: bool,
     has_icon_text_fit: bool,
     constant_rules: Option<rules::PlacementRules>,
@@ -184,8 +187,9 @@ impl LayerFrame<'_> {
             && relevance > 0.0
             && (feature.line.is_some()
                 || self.uniforms.is_any_map_aligned()
+                || self.has_data_driven_icon_alignment
                 || anchor_clip.is_some_and(|clip| {
-                    if clip.w <= 0.0 {
+                    if clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w {
                         return false;
                     }
                     let sx = (clip.x / clip.w + 1.0) * 0.5 * self.view_state.width();
@@ -416,6 +420,7 @@ impl LayerFrame<'_> {
                     visible[1].then_some(rectangles[1]).flatten(),
                 ],
                 glyph_boxes: if visible[0] { glyph_boxes } else { Vec::new() },
+                ground,
             });
         }
         let mut ramps = ramps.map(|ramp| ramp.scale(relevance));

@@ -7,13 +7,15 @@ use crate::{
     },
     tcs::world::World,
     vector::{
-        line_dash::LineDashResources, pattern::PatternResources, CirclePipeline, ExtrusionPipeline,
-        LinePipeline, VectorBufferPool, VectorPipeline,
+        extrusion_elevation::ExtrusionElevationResources, line_dash::LineDashResources,
+        pattern::PatternResources, CirclePipeline, ExtrusionPipeline, LinePipeline,
+        VectorBufferPool, VectorPipeline,
     },
 };
 
 mod extrusion;
 mod group;
+mod group_state;
 mod line;
 mod pattern;
 pub use extrusion::*;
@@ -72,6 +74,15 @@ pub(crate) fn resolve_pattern_resources<'w>(
     PassFrameRefs::resolve_slot(refs, DomainPassSlot::PatternResources, || {
         world.resources.get::<PatternResources>()
     })
+}
+
+#[inline]
+pub(super) fn resolve_extrusion_elevation<'w>(
+    refs: Option<&PassFrameRefs<'w>>,
+    world: &'w World,
+) -> Option<&'w ExtrusionElevationResources> {
+    let _ = refs;
+    world.resources.get::<ExtrusionElevationResources>()
 }
 
 #[inline]
@@ -241,7 +252,7 @@ fn bind_vector_tile_buffers<'w>(
 ) -> Option<(u32, i32, std::ops::Range<u32>)> {
     let source_shape = &item.source_shape;
     pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
-    let (first, base_vertex) = buffer_pool.bind_layer(pass, entry, (3, whole));
+    let (first, base_vertex) = buffer_pool.bind_layer(pass, entry, (Some(3), whole));
     let tile_view_pattern_buffer = source_shape.buffer_range()?;
     pass.set_vertex_buffer(
         1,
@@ -388,43 +399,14 @@ pub mod extrusion_pass {
     pub const DEPTH: u8 = 0;
     /// Colour once per pixel.
     pub const COLOR: u8 = 1;
+    /// Elevation-ramped colour evaluated in the fragment stage.
+    pub const ELEVATION: u8 = 2;
     /// Colour from an image, once per pixel.
     pub const PATTERN: u8 = 3;
     /// Back-facing shell of a translucent 3D volume.
     pub const TRANSLUCENT_BACK: u8 = 4;
     /// Front-facing shell of a translucent 3D volume.
     pub const TRANSLUCENT_FRONT: u8 = 5;
-}
-
-pub(super) fn select_extrusion_pipeline<'a>(
-    mode: &'a crate::vector::ExtrusionModePipelines,
-    pass_kind: u8,
-    entry: &crate::vector::resource::IndexEntry,
-) -> Option<&'a wgpu::RenderPipeline> {
-    let compact = pass_kind != extrusion_pass::PATTERN && entry.is_compact_extrusion();
-    let uniform = entry.is_uniform_feature_metadata();
-    if compact {
-        match pass_kind {
-            extrusion_pass::DEPTH => mode.compact_depth.as_ref(),
-            extrusion_pass::COLOR => mode.compact_color.as_ref(),
-            extrusion_pass::TRANSLUCENT_BACK => mode.compact_translucent_back.as_ref(),
-            extrusion_pass::TRANSLUCENT_FRONT => mode.compact_translucent_front.as_ref(),
-            _ => None,
-        }
-    } else {
-        match pass_kind {
-            extrusion_pass::DEPTH => mode.depth.as_ref(),
-            extrusion_pass::COLOR => mode.color.as_ref().map(|p| p.select(uniform)),
-            extrusion_pass::PATTERN => mode.pattern.as_ref().map(|p| p.select(uniform)),
-            extrusion_pass::TRANSLUCENT_BACK => {
-                mode.translucent_back.as_ref().map(|p| p.select(uniform))
-            }
-            extrusion_pass::TRANSLUCENT_FRONT => {
-                mode.translucent_front.as_ref().map(|p| p.select(uniform))
-            }
-            _ => None,
-        }
-    }
 }
 
 /// Where one tile contains the other.

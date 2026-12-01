@@ -275,7 +275,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             self.free_entry_ranges(entry);
         }
         if !removed.is_empty() {
-            self.reclaim_empty_pages_with_queue(1, Some(queue));
+            let keep_spare = usize::from(!cfg!(target_arch = "wasm32"));
+            self.reclaim_empty_pages_with_queue(keep_spare, Some(queue));
         }
         Ok(())
     }

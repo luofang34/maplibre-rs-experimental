@@ -44,6 +44,7 @@ impl KnownPaintKeys for FillPaint {
         "fill-antialias",
         "fill-translate",
         "fill-translate-anchor",
+        "fill-layer-blend",
     ];
 }
 
@@ -80,6 +81,7 @@ impl KnownPaintKeys for LinePaint {
         "line-dasharray",
         "line-elevation",
         "line-elevation-datum",
+        "line-layer-blend",
     ];
 }
 
@@ -93,6 +95,7 @@ impl KnownPaintKeys for RasterPaint {
         "raster-opacity",
         "raster-resampling",
         "raster-saturation",
+        "raster-layer-blend",
     ];
 }
 

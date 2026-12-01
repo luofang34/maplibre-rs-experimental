@@ -51,9 +51,12 @@ pub fn process_raster_tile<T: RasterTransferables, C: Context>(
     context: &mut ProcessRasterContext<T, C>,
 ) -> Result<(), ProcessRasterError> {
     let coords = &tile_request.coords;
-    let img =
-        image::load_from_memory(data).map_err(|source| ProcessRasterError::Decoding { source })?;
-    let rgba = img.to_rgba8();
+    let rgba = match crate::io::raw_rgba::decode(data) {
+        Some(image) => image,
+        None => image::load_from_memory(data)
+            .map_err(|source| ProcessRasterError::Decoding { source })?
+            .to_rgba8(),
+    };
 
     context.layer_raster_finished(coords, tile_request.source, rgba)?;
 

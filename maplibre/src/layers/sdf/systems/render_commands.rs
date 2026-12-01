@@ -8,7 +8,7 @@ use crate::{
             ProjectionBinding, RenderCommand, RenderCommandResult, TranslucentItem,
             UNSET_ENTRY_SLOT,
         },
-        resource::IndexEntry,
+        resource::{IndexEntry, SlabBindCache},
         tracked_pass::TrackedRenderPass,
     },
     sdf::{textures::SymbolTextures, SymbolBufferPool, SymbolModePipelines, SymbolPipeline},
@@ -83,6 +83,22 @@ fn resolve_symbol_instances<'w>(
     }
 }
 
+fn resolve_grouped_symbol_instances<'w>(
+    pass: &mut TrackedRenderPass<'w>,
+    covering: &'w crate::sdf::covering::SymbolCovering,
+    item: &TranslucentItem,
+    whole: bool,
+) -> Option<std::ops::Range<u32>> {
+    if whole {
+        let tile_instance = item.source_shape.instance_index()?;
+        Some(tile_instance..tile_instance + 1)
+    } else {
+        let range = item.source_shape.buffer_range()?;
+        pass.set_vertex_buffer(1, covering.buffer.slice(range));
+        Some(0..1)
+    }
+}
+
 struct DeferredSymbolFill<'a, 'w> {
     item: &'a TranslucentItem,
     entry: &'w IndexEntry,
@@ -94,8 +110,10 @@ fn draw_symbol_halo_pass<'a, 'w>(
     items: &'a [TranslucentItem],
     pass: &mut TrackedRenderPass<'w>,
     whole: bool,
+    slabs: &mut SlabBindCache,
     deferred: &mut SmallVec<[DeferredSymbolFill<'a, 'w>; 16]>,
 ) {
+    let mut last_pipeline: Option<*const wgpu::RenderPipeline> = None;
     for item in items {
         let Some(entry) =
             res.pool
@@ -128,7 +146,8 @@ fn draw_symbol_halo_pass<'a, 'w>(
             };
             combined
         };
-        let Some(instances) = resolve_symbol_instances(pass, res.covering, item, whole) else {
+        let Some(instances) = resolve_grouped_symbol_instances(pass, res.covering, item, whole)
+        else {
             continue;
         };
         if binding.separate_halo {
@@ -138,9 +157,14 @@ fn draw_symbol_halo_pass<'a, 'w>(
                 bind_group: &binding.group,
             });
         }
-        pass.set_pipeline(pipeline);
+        if !last_pipeline.is_some_and(|prev| std::ptr::eq(prev, pipeline)) {
+            pass.set_pipeline(pipeline);
+            last_pipeline = Some(pipeline);
+        }
         pass.set_bind_group(1, &binding.group, &[]);
-        let (first_idx, base_vertex) = res.pool.bind_layer(pass, entry, (2, whole));
+        let (first_idx, base_vertex) =
+            res.pool
+                .bind_layer_cached(pass, entry, (Some(2), whole), slabs);
         pass.draw_indexed(
             first_idx..first_idx + entry.indices_range().len() as u32,
             base_vertex,
@@ -154,18 +178,22 @@ fn draw_symbol_fill_pass<'w>(
     deferred: &[DeferredSymbolFill<'_, 'w>],
     pass: &mut TrackedRenderPass<'w>,
     whole: bool,
+    slabs: &mut SlabBindCache,
 ) {
     let Some(fill) = res.mode.fill.as_ref() else {
         return;
     };
     pass.set_pipeline(fill);
     for entry_fill in deferred {
-        let Some(instances) = resolve_symbol_instances(pass, res.covering, entry_fill.item, whole)
+        let Some(instances) =
+            resolve_grouped_symbol_instances(pass, res.covering, entry_fill.item, whole)
         else {
             continue;
         };
         pass.set_bind_group(1, entry_fill.bind_group, &[]);
-        let (first_idx, base_vertex) = res.pool.bind_layer(pass, entry_fill.entry, (2, whole));
+        let (first_idx, base_vertex) =
+            res.pool
+                .bind_layer_cached(pass, entry_fill.entry, (Some(2), whole), slabs);
         pass.draw_indexed(
             first_idx..first_idx + entry_fill.entry.indices_range().len() as u32,
             base_vertex,
@@ -196,10 +224,14 @@ pub(crate) fn try_draw_symbol_group<'w>(
         &[],
     );
     res.depth.bind(pass, 2);
+    if whole {
+        pass.set_vertex_buffer(1, res.covering.buffer.slice(..));
+    }
+    let mut slabs = SlabBindCache::default();
     let mut deferred = SmallVec::new();
-    draw_symbol_halo_pass(&res, items, pass, whole, &mut deferred);
+    draw_symbol_halo_pass(&res, items, pass, whole, &mut slabs, &mut deferred);
     if !deferred.is_empty() {
-        draw_symbol_fill_pass(&res, &deferred, pass, whole);
+        draw_symbol_fill_pass(&res, &deferred, pass, whole, &mut slabs);
     }
     true
 }
@@ -270,7 +302,7 @@ impl RenderCommand<TranslucentItem> for DrawSymbols {
         );
         pass.set_bind_group(1, &binding.group, &[]);
         res.depth.bind(pass, 2);
-        let (first, base_vertex) = res.pool.bind_layer(pass, entry, (2, whole));
+        let (first, base_vertex) = res.pool.bind_layer(pass, entry, (Some(2), whole));
         draw_indices(
             pass,
             res.mode,

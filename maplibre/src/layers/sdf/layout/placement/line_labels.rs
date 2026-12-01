@@ -367,16 +367,18 @@ fn viewport_poses(
         (view, projection, projector),
         uniforms,
     );
+    let viewport_aligned = !uniforms.part_metrics(true).map_aligned;
     let on_screen = |point: [f64; 2]| {
         let height = height_at(ground, uniforms, point);
         project_with(projector, layer.coords, point, height, view, projection).map(|clip| {
+            let depth_ok = !viewport_aligned || (clip.z >= 0.0 && clip.z <= clip.w);
             OnScreen {
                 screen: if clip.w > 0.0 {
                     placement.screen(clip)
                 } else {
                     [0.0; 2]
                 },
-                w: clip.w,
+                w: if depth_ok { clip.w } else { -1.0 },
             }
         })
     };

@@ -31,6 +31,71 @@ pub(crate) struct SymbolStyleIndex {
     style_rev: Option<u64>,
     by_id: rustc_hash::FxHashMap<String, usize>,
     symbol_indices: Vec<usize>,
+    pub(super) has_zoom_dependent_uniforms: bool,
+}
+
+fn paint_has_zoom_dependent_uniforms(paint: &crate::style::layer::SymbolPaint) -> bool {
+    const COLOR_PROPS: [&str; 4] = [
+        "text-color",
+        "text-halo-color",
+        "icon-color",
+        "icon-halo-color",
+    ];
+    const NUMBER_PROPS: [&str; 10] = [
+        "text-halo-width",
+        "text-halo-blur",
+        "text-opacity",
+        "icon-halo-width",
+        "icon-halo-blur",
+        "icon-opacity",
+        "icon-size",
+        "text-padding",
+        "icon-padding",
+        "text-letter-spacing",
+    ];
+    const ENUM_OR_BOOL_PROPS: [&str; 9] = [
+        "symbol-placement",
+        "text-rotation-alignment",
+        "icon-rotation-alignment",
+        "text-pitch-alignment",
+        "icon-pitch-alignment",
+        "text-keep-upright",
+        "icon-keep-upright",
+        "text-translate-anchor",
+        "icon-translate-anchor",
+    ];
+    if paint
+        .text_size
+        .as_ref()
+        .is_some_and(|prop| !prop.is_zoom_constant())
+    {
+        return true;
+    }
+    if COLOR_PROPS.iter().any(|name| {
+        paint
+            .compiled_property::<csscolorparser::Color>(name)
+            .is_some_and(|prop| !prop.is_zoom_constant())
+    }) || NUMBER_PROPS.iter().any(|name| {
+        paint
+            .compiled_property::<f32>(name)
+            .is_some_and(|prop| !prop.is_zoom_constant())
+    }) {
+        return true;
+    }
+    if ["text-translate", "icon-translate"].iter().any(|name| {
+        paint.properties.get(*name).is_some_and(|value| {
+            !crate::style::property::StyleProperty::<crate::style::translation::Pair>::parse(value)
+                .is_zoom_constant()
+        })
+    }) {
+        return true;
+    }
+    ENUM_OR_BOOL_PROPS.iter().any(|name| {
+        paint
+            .properties
+            .get(*name)
+            .is_some_and(serde_json::Value::is_array)
+    })
 }
 
 impl SymbolStyleIndex {
@@ -42,10 +107,14 @@ impl SymbolStyleIndex {
         self.style_rev = Some(rev);
         self.by_id.clear();
         self.symbol_indices.clear();
+        self.has_zoom_dependent_uniforms = false;
         for (idx, layer) in style.layers.iter().enumerate() {
             if !layer.is_hidden() && layer.type_ == "symbol" {
                 self.by_id.insert(layer.id.clone(), idx);
                 self.symbol_indices.push(idx);
+                if let Some(LayerPaint::Symbol(paint)) = &layer.paint {
+                    self.has_zoom_dependent_uniforms |= paint_has_zoom_dependent_uniforms(paint);
+                }
             }
         }
     }
@@ -80,12 +149,22 @@ struct SdfUploadCache {
 }
 
 impl SdfUploadCache {
-    fn build_key(world: &crate::tcs::world::World, style: &Style, zoom: f32) -> SdfUploadKey {
-        let moving = world
+    fn build_key(
+        world: &crate::tcs::world::World,
+        style: &Style,
+        zoom: f32,
+        zoom_dependent_uniforms: bool,
+    ) -> SdfUploadKey {
+        let raw_moving = world
             .resources
             .get::<FrameUploads>()
             .is_some_and(FrameUploads::is_moving);
-        let (_, target_zoom_q32, _) = atlas_zoom_target(zoom, moving);
+        let moving = zoom_dependent_uniforms && raw_moving;
+        let target_zoom_q32 = if zoom_dependent_uniforms {
+            atlas_zoom_target(zoom, moving).1
+        } else {
+            0
+        };
         let topology_gen = match world
             .resources
             .get::<Eventually<crate::render::tile_view_pattern::WgpuTileViewPattern>>()
@@ -162,7 +241,12 @@ pub fn upload_system(
         }
     }
     let zoom = view_state.style_zoom().level();
-    let pre_key = SdfUploadCache::build_key(world, style, zoom);
+    let zoom_dependent_uniforms = {
+        let index = world.resources.get_or_init_mut::<SymbolStyleIndex>();
+        index.sync(style);
+        index.has_zoom_dependent_uniforms
+    };
+    let pre_key = SdfUploadCache::build_key(world, style, zoom, zoom_dependent_uniforms);
     if world.resources.get::<SdfUploadCache>().is_some_and(|c| {
         !c.last_deferred
             && !c.last_needs_atlas_settle
@@ -174,10 +258,6 @@ pub fn upload_system(
     let visible = covering::upload_tiles(world);
     let arrival_epoch = crate::tcs::tile_epochs::vector_arrival_epoch(world);
     world.resources.get_or_init_mut::<FrameUploads>();
-    world
-        .resources
-        .get_or_init_mut::<SymbolStyleIndex>()
-        .sync(style);
     let Some((
         Initialized(symbol_buffer_pool),
         textures,

@@ -112,6 +112,8 @@ pub enum SpecExpressionParameter {
     MeasureLight,
     /// Terrain / DEM elevation (`elevation`).
     Elevation,
+    /// Dynamic document-level global state (`global-state`).
+    GlobalState,
 }
 
 impl SpecExpressionParameter {
@@ -126,6 +128,7 @@ impl SpecExpressionParameter {
             Self::SkyRadialProgress => "sky-radial-progress",
             Self::MeasureLight => "measure-light",
             Self::Elevation => "elevation",
+            Self::GlobalState => "global-state",
         }
     }
 }
@@ -149,6 +152,7 @@ impl FromStr for SpecExpressionParameter {
             "sky-radial-progress" => Ok(Self::SkyRadialProgress),
             "measure-light" => Ok(Self::MeasureLight),
             "elevation" => Ok(Self::Elevation),
+            "global-state" => Ok(Self::GlobalState),
             _ => Err(UnknownSpecIdentifier(s.to_owned())),
         }
     }

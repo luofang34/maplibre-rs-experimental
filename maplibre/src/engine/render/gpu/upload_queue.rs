@@ -29,10 +29,10 @@ const MAX_STAGED_WRITE_BYTES: usize = 256 * 1024;
 /// Steady-state post-burst staging buffer ceiling (`64 KiB`).
 const SHRINK_STAGING_BUFFER_CAPACITY: u64 = 64 * 1024;
 
-/// Hard upper bound on the persistent coalescing staging buffer (`1 MiB` on native, `2 MiB` on
-/// wasm32) so initial tile upload bursts never pin tens of megabytes of transient staging memory.
+/// Hard upper bound on the persistent coalescing staging buffer (`1 MiB`) so initial tile
+/// upload bursts never pin tens of megabytes of transient staging memory.
 #[cfg(target_arch = "wasm32")]
-const MAX_STAGING_BUFFER_CAPACITY: u64 = 2 * 1024 * 1024;
+const MAX_STAGING_BUFFER_CAPACITY: u64 = 1024 * 1024;
 /// Hard upper bound on the persistent coalescing staging buffer (`1 MiB` on native).
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_STAGING_BUFFER_CAPACITY: u64 = 1024 * 1024;

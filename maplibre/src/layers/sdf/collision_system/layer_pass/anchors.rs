@@ -118,9 +118,70 @@ impl LayerFrame<'_> {
 
 pub(super) type OrderedFeature<'a> = (usize, usize, &'a crate::sdf::Feature, bool);
 
-/// Whether an entire flat-Mercator symbol tile lies behind the camera, beyond GL JS's
-/// `perspectiveRatioCutoff` (`0.6`), or strictly outside the screen guard band while holding no
-/// active/fading state in `history`.
+/// Whether an entire symbol tile lies behind the globe horizon clipping plane.
+pub(super) fn tile_culled_on_globe(
+    coords: crate::coords::WorldTileCoords,
+    projection: &crate::render::projection::ShaderProjectionData,
+) -> bool {
+    use cgmath::InnerSpace;
+
+    if u8::from(coords.z) < 2 {
+        return false;
+    }
+    let Some(tile) = crate::sdf::placement::canonical_tile(coords) else {
+        return true;
+    };
+    let z = u8::from(tile.z);
+    let center = crate::projection::globe::project_tile_coordinates_to_unit_sphere(
+        tile.x, tile.y, z, 2048.0, 2048.0,
+    );
+    const SAMPLES: [[f64; 2]; 8] = [
+        [-512.0, -512.0],
+        [2048.0, -512.0],
+        [4608.0, -512.0],
+        [4608.0, 2048.0],
+        [4608.0, 4608.0],
+        [2048.0, 4608.0],
+        [-512.0, 4608.0],
+        [-512.0, 2048.0],
+    ];
+    let min_cos = SAMPLES
+        .iter()
+        .map(|&[x, y]| {
+            crate::projection::globe::project_tile_coordinates_to_unit_sphere(
+                tile.x, tile.y, z, x, y,
+            )
+            .dot(center)
+        })
+        .fold(1.0_f64, f64::min)
+        .clamp(-1.0, 1.0);
+    let Some(plane) = cgmath::Vector4::<f32>::from(projection.clipping_plane).cast::<f64>() else {
+        return false;
+    };
+    let n = plane.truncate();
+    let n_mag = n.magnitude();
+    if n_mag <= f64::EPSILON {
+        return false;
+    }
+    let cos_phi = (n.dot(center) / n_mag).clamp(-1.0, 1.0);
+    // Exact upper bound of `n.dot(p)` for any `p` inside the spherical cap `p.dot(center) >= min_cos`,
+    // slightly widened (`sin_theta` by 1.02) to cover spherical-rectangle sagitta.
+    let max_dot_unit = if cos_phi >= min_cos {
+        1.0
+    } else {
+        let sin_phi = (1.0 - cos_phi * cos_phi).max(0.0).sqrt();
+        let sin_theta = ((1.0 - min_cos * min_cos).max(0.0).sqrt() * 1.02).min(1.0);
+        (cos_phi * min_cos + sin_phi * sin_theta).min(1.0)
+    };
+    let upper = n_mag * max_dot_unit + plane.w;
+    let clipping_transition = ((f64::from(projection.transition) - 0.2) / 0.8).clamp(0.0, 1.0);
+    let distance = 1.0 * (1.0 - clipping_transition) + upper * clipping_transition;
+    distance < 0.0
+}
+
+/// Whether an entire flat-Mercator or pure-globe symbol tile lies behind the camera/horizon,
+/// beyond GL JS's `perspectiveRatioCutoff` (`0.6`), or strictly outside the screen guard band
+/// while holding no active/fading state in `history`.
 pub(super) fn tile_culled_on_flat_mercator(
     layer: &crate::sdf::SymbolLayerData,
     layer_id: StyleLayerId,
@@ -130,14 +191,19 @@ pub(super) fn tile_culled_on_flat_mercator(
         Option<&TileProjector>,
     ),
     uniforms: &crate::sdf::paint::SymbolUniforms,
-    has_terrain_or_height: bool,
+    (has_terrain_or_height, has_data_driven_icon_alignment): (bool, bool),
     history: &super::super::temporal::PlacementHistory,
 ) -> bool {
     if layer.features.is_empty() {
         return true;
     }
-    if has_terrain_or_height || projection.transition > 0.0 {
+    if has_terrain_or_height {
         return false;
+    }
+    if projection.transition > 0.0 {
+        return projection.transition >= 0.98
+            && tile_culled_on_globe(layer.coords, projection)
+            && !history.tile_has_active_state(layer_id, layer.coords);
     }
     let Some(mvp) = projector.and_then(|p| p.flat_mvp) else {
         return !history.tile_has_active_state(layer_id, layer.coords);
@@ -158,7 +224,7 @@ pub(super) fn tile_culled_on_flat_mercator(
     let beyond_horizon = !crate::render::projection::fixed_symbol_scale(view_state)
         && min_w > 0.0
         && min_w > 5.001 * f64::from(projection.center_clip_w);
-    let map_aligned = uniforms.is_any_map_aligned();
+    let map_aligned = uniforms.is_any_map_aligned() || has_data_driven_icon_alignment;
     let offscreen = if !behind_camera && !beyond_horizon && !map_aligned && min_w > 0.0 {
         let w = view_state.width();
         let h = view_state.height();
@@ -315,4 +381,41 @@ pub(super) fn beyond_perspective_cutoff_with_clip(
         (view, projection, projector),
         uniforms,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_culled_on_globe;
+    use crate::{
+        coords::{LatLon, WorldCoords, WorldTileCoords, Zoom, ZoomLevel},
+        projection::ProjectionType,
+        render::{projection::projection_data_for_view, view_state::ViewState},
+        style::{expression::projection::ProjectionSpecification, Style, StyleDocument},
+        window::PhysicalSize,
+    };
+
+    #[test]
+    fn globe_tile_culling_culls_backside_and_keeps_visible_and_coarse_tiles() {
+        let style = Style::from_document(StyleDocument {
+            projection: Some(ProjectionSpecification {
+                projection_type: ProjectionType::Globe,
+            }),
+            ..Default::default()
+        });
+        let view = ViewState::new(
+            PhysicalSize::new(800, 600).expect("viewport"),
+            WorldCoords::from_lat_lon(LatLon::new(0.0, 0.0), Zoom::new(2.0)),
+            Zoom::new(2.0),
+            cgmath::Deg(0.0),
+            cgmath::Rad(0.6435011087932844),
+        );
+        let projection = projection_data_for_view(&style, &view).expect("projection");
+        let front_z2 = WorldTileCoords::from((2, 2, ZoomLevel::new(2)));
+        let back_z3 = WorldTileCoords::from((0, 4, ZoomLevel::new(3)));
+        let root_z0 = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
+
+        assert!(!tile_culled_on_globe(front_z2, &projection));
+        assert!(tile_culled_on_globe(back_z3, &projection));
+        assert!(!tile_culled_on_globe(root_z0, &projection));
+    }
 }
