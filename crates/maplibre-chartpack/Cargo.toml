@@ -17,7 +17,17 @@ workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ruzstd = { version = "0.8", default-features = false }
+
+[features]
+default = ["encode"]
+# Encoding and pack writing (native only): the C zstd encoder, the pyramid builder and the writer.
+encode = []
 
 [dev-dependencies]
 proptest.workspace = true
