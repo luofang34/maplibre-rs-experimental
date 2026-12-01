@@ -8,7 +8,7 @@
 //! a polygon from the override table instead.
 
 use anyhow::{bail, Result};
-use maplibre_chartpack::projection::ChartProjection;
+use maplibre_chartpack::{math::Portable, projection::ChartProjection};
 use serde::Deserialize;
 
 use crate::geotiff::SourceChart;
@@ -184,7 +184,7 @@ impl Probe<'_> {
                 let (lon, lat) = line(0.05 + 0.9 * t);
                 let (px, py) = pixel_of(self.chart, lon, lat);
                 let (qx, qy) = pixel_of(self.chart, lon + inward.0, lat + inward.1);
-                let len = (qx - px).hypot(qy - py).max(1e-9);
+                let len = (qx - px).phypot(qy - py).max(1e-9);
                 let (ux, uy) = ((qx - px) / len, (qy - py) / len);
                 for d in PROBE_OFFSETS_PX {
                     let (Some(a), Some(b)) = (

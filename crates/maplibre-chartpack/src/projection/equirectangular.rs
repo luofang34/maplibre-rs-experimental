@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Ellipsoid;
+use crate::math::Portable;
 
 /// Equirectangular parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,7 +29,7 @@ impl Equirectangular {
         let a = self.ellipsoid.semi_major_m;
         let dlon = super::normalise_lon(lon_deg - self.lon0_deg).to_radians();
         (
-            self.false_easting_m + a * dlon * self.lat_ts_deg.to_radians().cos(),
+            self.false_easting_m + a * dlon * self.lat_ts_deg.to_radians().pcos(),
             self.false_northing_m + a * (lat_deg - self.lat0_deg).to_radians(),
         )
     }
@@ -36,7 +37,7 @@ impl Equirectangular {
     /// Easting/northing in metres back to longitude/latitude in degrees.
     pub fn inverse(&self, x_m: f64, y_m: f64) -> (f64, f64) {
         let a = self.ellipsoid.semi_major_m;
-        let scale = a * self.lat_ts_deg.to_radians().cos();
+        let scale = a * self.lat_ts_deg.to_radians().pcos();
         (
             self.lon0_deg + ((x_m - self.false_easting_m) / scale).to_degrees(),
             self.lat0_deg + ((y_m - self.false_northing_m) / a).to_degrees(),

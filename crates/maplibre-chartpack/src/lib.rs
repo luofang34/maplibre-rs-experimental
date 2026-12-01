@@ -10,6 +10,8 @@
 
 pub mod codec;
 pub mod format;
+pub mod math;
+pub mod order;
 pub mod projection;
 #[cfg(all(feature = "encode", not(target_arch = "wasm32")))]
 pub mod pyramid;

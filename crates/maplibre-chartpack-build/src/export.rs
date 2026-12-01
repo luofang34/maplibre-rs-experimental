@@ -14,6 +14,7 @@ use std::{fs::File, io::BufReader, path::PathBuf};
 use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
     format::PackMetadata,
+    math::Portable,
     reader::PackReader,
     resample::{plan, render, DecodedTiles, OutputTile},
 };
@@ -107,7 +108,7 @@ fn tile_range(bbox: [f64; 4], z: u8) -> [u32; 4] {
     let x = |lon: f64| (((lon + 180.0) / 360.0 * n).floor().max(0.0) as u32).min(max);
     let y = |lat: f64| {
         let lat = lat.clamp(-MERCATOR_LIMIT, MERCATOR_LIMIT).to_radians();
-        (((1.0 - lat.tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+        (((1.0 - lat.ptan().pasinh() / std::f64::consts::PI) / 2.0 * n)
             .floor()
             .max(0.0) as u32)
             .min(max)

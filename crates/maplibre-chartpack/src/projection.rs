@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::math::Portable;
+
 mod equirectangular;
 mod lambert;
 mod stereographic;
@@ -62,22 +64,22 @@ impl Ellipsoid {
 
 /// Isometric-latitude helper `t` (Snyder 15-9 / 21-34).
 fn conformal_t(e: f64, phi: f64) -> f64 {
-    let s = e * phi.sin();
-    (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan() / ((1.0 - s) / (1.0 + s)).powf(e / 2.0)
+    let s = e * phi.psin();
+    (std::f64::consts::FRAC_PI_4 - phi / 2.0).ptan() / ((1.0 - s) / (1.0 + s)).ppowf(e / 2.0)
 }
 
 /// `m = cos φ / sqrt(1 − e² sin² φ)` (Snyder 14-15).
 fn conformal_m(e: f64, phi: f64) -> f64 {
-    phi.cos() / (1.0 - (e * phi.sin()).powi(2)).sqrt()
+    phi.pcos() / (1.0 - (e * phi.psin()).powi(2)).sqrt()
 }
 
 /// Latitude whose `t` is `t` (Snyder 7-9), iterated to double precision.
 fn latitude_from_t(e: f64, t: f64) -> f64 {
     let half_pi = std::f64::consts::FRAC_PI_2;
-    let mut phi = half_pi - 2.0 * t.atan();
+    let mut phi = half_pi - 2.0 * t.patan();
     for _ in 0..20 {
-        let s = e * phi.sin();
-        let next = half_pi - 2.0 * (t * ((1.0 - s) / (1.0 + s)).powf(e / 2.0)).atan();
+        let s = e * phi.psin();
+        let next = half_pi - 2.0 * (t * ((1.0 - s) / (1.0 + s)).ppowf(e / 2.0)).patan();
         let done = (next - phi).abs() < 1e-14;
         phi = next;
         if done {

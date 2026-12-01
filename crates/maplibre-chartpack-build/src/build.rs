@@ -9,6 +9,7 @@ use std::{
 use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
     format::{ChartMeta, PackMetadata, Samples, TileKey},
+    math::Portable,
     pyramid::{cut_tiles, write_chart, Padding},
     reader::PackReader,
     writer::PackWriter,
@@ -90,9 +91,9 @@ fn choose_transparent(chart: &mut SourceChart) -> u8 {
 
 fn native_zoom(chart: &SourceChart, bounds: [f64; 4]) -> u8 {
     let lat = ((bounds[1] + bounds[3]) / 2.0).to_radians();
-    let metres_per_px_z0 = 2.0 * std::f64::consts::PI * 6_378_137.0 / 256.0 * lat.cos();
+    let metres_per_px_z0 = 2.0 * std::f64::consts::PI * 6_378_137.0 / 256.0 * lat.pcos();
     let zoom = (metres_per_px_z0 / chart.pixel_size_m[0].abs())
-        .log2()
+        .plog2()
         .ceil();
     zoom.clamp(0.0, 22.0) as u8
 }

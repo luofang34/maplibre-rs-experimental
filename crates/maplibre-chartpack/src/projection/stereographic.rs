@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{conformal_m, conformal_t, latitude_from_t, Ellipsoid};
+use crate::math::Portable;
 
 /// Polar stereographic parameters. Variant B (EPSG:9829, as EPSG:3413 and EPSG:3031) names a
 /// latitude of true scale with `scale_factor` 1; variant A (EPSG:9810, as the IAU polar CRSs)
@@ -42,7 +43,7 @@ impl PolarStereographic {
         let phi_c = (self.hemisphere() * self.lat_ts_deg).to_radians();
         let a = self.ellipsoid.semi_major_m;
         if (phi_c - std::f64::consts::FRAC_PI_2).abs() < 1e-12 {
-            2.0 * a / ((1.0 + e).powf(1.0 + e) * (1.0 - e).powf(1.0 - e)).sqrt()
+            2.0 * a / ((1.0 + e).ppowf(1.0 + e) * (1.0 - e).ppowf(1.0 - e)).sqrt()
         } else {
             a * conformal_m(e, phi_c) / conformal_t(e, phi_c)
         }
@@ -55,8 +56,8 @@ impl PolarStereographic {
         let rho = self.scale(e) * conformal_t(e, (h * lat_deg).to_radians());
         let dlon = (h * (lon_deg - self.lon0_deg)).to_radians();
         (
-            self.false_easting_m + h * rho * dlon.sin(),
-            self.false_northing_m - h * rho * dlon.cos(),
+            self.false_easting_m + h * rho * dlon.psin(),
+            self.false_northing_m - h * rho * dlon.pcos(),
         )
     }
 
@@ -68,7 +69,7 @@ impl PolarStereographic {
         let y = h * (y_m - self.false_northing_m);
         let rho = (x * x + y * y).sqrt();
         let lat = latitude_from_t(e, rho / self.scale(e));
-        let dlon = if rho == 0.0 { 0.0 } else { x.atan2(-y) };
+        let dlon = if rho == 0.0 { 0.0 } else { x.patan2(-y) };
         (self.lon0_deg + h * dlon.to_degrees(), h * lat.to_degrees())
     }
 }

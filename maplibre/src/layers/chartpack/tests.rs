@@ -92,6 +92,17 @@ struct View<'a> {
     size: u32,
 }
 
+/// The iPad app's camera: free-globe navigation moved by `jump_to`, as `render_orbit` does.
+#[derive(Clone, Copy)]
+struct Orbit {
+    pitch: f64,
+    bearing: f64,
+}
+
+thread_local! {
+    static ORBIT: std::cell::Cell<Option<Orbit>> = const { std::cell::Cell::new(None) };
+}
+
 /// Renders `pack` alone over black on Earth and returns RGBA8 pixels.
 fn render(pack: &std::path::Path, view: &View<'_>) -> Vec<u8> {
     render_on(pack, view, crate::projection::body::Body::EARTH)
@@ -131,7 +142,20 @@ fn render_on(
     )
     .unwrap();
     map.set_body(body);
-    let layer = ChartpackLayer::open("chart", pack).unwrap();
+    if let Some(orbit) = ORBIT.with(std::cell::Cell::get) {
+        map.clear_external_view();
+        map.set_navigation_mode(crate::render::view_state::NavigationMode::FreeGlobe)
+            .unwrap();
+        map.jump_to(crate::render::view_state::CameraOptions {
+            center: Some(crate::coords::LatLon::new(view.centre[1], view.centre[0])),
+            zoom: Some(view.zoom),
+            pitch: Some(cgmath::Deg(orbit.pitch)),
+            bearing: Some(cgmath::Deg(orbit.bearing)),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let layer = ChartpackLayer::open("chart", &[pack]).unwrap();
     let wait = layer.idle_waiter();
     map.register_custom_layer(layer);
     for _ in 0..24 {
@@ -165,93 +189,6 @@ fn centre_pixel(projection: &str, name: &str) -> [u8; 4] {
     std::fs::remove_file(&path).ok();
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     [rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]]
-}
-
-/// With `CHARTPACK_REVIEW_PACK=<pack>` and `CHARTPACK_REVIEW_DIR=<dir>`, renders review images of
-/// a real pack; without them it does nothing.
-#[test]
-fn review_images_of_a_real_pack_when_requested() {
-    let (Some(pack), Some(dir)) = (
-        std::env::var_os("CHARTPACK_REVIEW_PACK"),
-        std::env::var_os("CHARTPACK_REVIEW_DIR"),
-    ) else {
-        return;
-    };
-    let views = [
-        (
-            "ny-globe-z10",
-            View {
-                projection: "vertical-perspective",
-                centre: [-73.9, 40.75],
-                zoom: 10.0,
-                pitch: 0.0,
-                size: 1024,
-            },
-        ),
-        (
-            "ny-globe-z12-pitch",
-            View {
-                projection: "vertical-perspective",
-                centre: [-73.9, 40.75],
-                zoom: 12.0,
-                pitch: 55.0,
-                size: 1024,
-            },
-        ),
-        (
-            "conus-globe-z4",
-            View {
-                projection: "vertical-perspective",
-                centre: [-98.0, 39.0],
-                zoom: 3.6,
-                pitch: 0.0,
-                size: 1024,
-            },
-        ),
-        (
-            "alaska-globe-z5",
-            View {
-                projection: "vertical-perspective",
-                centre: [-152.0, 66.0],
-                zoom: 4.6,
-                pitch: 0.0,
-                size: 1024,
-            },
-        ),
-        (
-            "aleutians-antimeridian",
-            View {
-                projection: "vertical-perspective",
-                centre: [179.5, 52.0],
-                zoom: 6.0,
-                pitch: 0.0,
-                size: 1024,
-            },
-        ),
-        (
-            "ny-flat-z9",
-            View {
-                projection: "mercator",
-                centre: [-73.9, 40.75],
-                zoom: 9.0,
-                pitch: 0.0,
-                size: 1024,
-            },
-        ),
-    ];
-    for (name, view) in views {
-        let rgba = render(std::path::Path::new(&pack), &view);
-        let file =
-            std::fs::File::create(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
-        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), view.size, view.size);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&rgba)
-            .unwrap();
-    }
 }
 
 /// A polar stereographic chart 2400 km square centred on the North Pole, one colour throughout.
@@ -495,3 +432,5 @@ fn abutting_grey_sheets_meet_without_a_seam_on_the_globe() {
         );
     }
 }
+
+mod review;
