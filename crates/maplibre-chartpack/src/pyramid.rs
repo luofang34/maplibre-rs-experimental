@@ -149,6 +149,57 @@ pub enum PyramidError {
     /// The pack writer failed.
     #[error(transparent)]
     Write(#[from] WriteError),
+    /// A tile did not decode back to its input.
+    #[error("tile failed its lossless round-trip check")]
+    RoundTrip,
+    /// An encoding thread panicked.
+    #[error("tile encoding thread failed")]
+    WorkerFailed,
+}
+
+/// Encodes tiles on `threads` threads, checking that each decodes back to its input.
+pub fn encode_tiles(
+    tiles: &[Vec<u8>],
+    transparent: u8,
+    threads: usize,
+) -> Result<Vec<EncodedTile>, PyramidError> {
+    let chunk = tiles.len().div_ceil(threads.max(1)).max(1);
+    let results: Vec<Result<Vec<EncodedTile>, PyramidError>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = tiles
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || encode_and_verify(part, transparent)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(Err(PyramidError::WorkerFailed)))
+            .collect()
+    });
+    let mut out = Vec::with_capacity(tiles.len());
+    for part in results {
+        out.extend(part?);
+    }
+    Ok(out)
+}
+
+fn encode_and_verify(tiles: &[Vec<u8>], transparent: u8) -> Result<Vec<EncodedTile>, PyramidError> {
+    let mut check = Vec::new();
+    tiles
+        .iter()
+        .map(|tile| {
+            let encoded = encode_tile(tile, transparent)?;
+            let entry = crate::format::IndexEntry {
+                codec: encoded.codec,
+                fill: encoded.fill,
+                ..crate::format::IndexEntry::ABSENT
+            };
+            check.resize(tile.len(), 0);
+            crate::codec::decode_tile(&entry, &encoded.payload, transparent, &mut check)?;
+            if check != *tile {
+                return Err(PyramidError::RoundTrip);
+            }
+            Ok(encoded)
+        })
+        .collect()
 }
 
 /// Encodes `plane` and its reductions down to a single tile, returning the levels.
@@ -160,13 +211,15 @@ pub fn write_chart<W: Write + Seek>(
     palette: &[[u8; 4]],
     transparent: u8,
 ) -> Result<Vec<LevelMeta>, PyramidError> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let mut levels = Vec::new();
     let mut current = plane;
     loop {
-        let tiles = cut_tiles(&current, tile_size, transparent)
-            .iter()
-            .map(|tile| encode_tile(tile, transparent))
-            .collect::<Result<Vec<EncodedTile>, _>>()?;
+        let tiles = encode_tiles(
+            &cut_tiles(&current, tile_size, transparent),
+            transparent,
+            threads,
+        )?;
         let level = writer.add_level(
             chart,
             levels.len(),

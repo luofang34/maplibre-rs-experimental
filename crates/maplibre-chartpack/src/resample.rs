@@ -130,6 +130,28 @@ fn choose_level(chart: &ChartMeta, grid: &[[f64; 2]], tile_size: u32) -> u8 {
     u8::try_from(level.min(max_level)).unwrap_or(0)
 }
 
+/// Output edge length that carries all the detail the charts under `tile` hold: the finest
+/// source density over its footprint, rounded up to a power of two in `[min, tile.size]`.
+/// Rendering more pixels than the source has only repeats the GPU's own magnification.
+pub fn useful_size(meta: &PackMetadata, tile: &OutputTile, min: u32) -> u32 {
+    let mut finest = 0f64;
+    for (index, chart) in meta.charts.iter().enumerate() {
+        if !overlaps(chart.bounds_deg, tile.bounds()) || u32::try_from(index).is_err() {
+            continue;
+        }
+        let grid = project_grid(chart, tile);
+        let centre = GRID / 2 * (GRID + 1) + GRID / 2;
+        if let (Some(a), Some(b)) = (grid.get(centre), grid.get(centre + 1)) {
+            let step = f64::from(tile.size) / GRID as f64;
+            finest = finest.max((b[0] - a[0]).hypot(b[1] - a[1]) / step);
+        }
+    }
+    let needed = (finest * f64::from(tile.size)).ceil().max(1.0) as u32;
+    needed
+        .next_power_of_two()
+        .clamp(min.min(tile.size), tile.size)
+}
+
 /// Lists, per overlapping chart, the level and stored tiles needed to render `tile`.
 pub fn plan(meta: &PackMetadata, tile: &OutputTile) -> Vec<ChartPlan> {
     let bounds = tile.bounds();
@@ -192,20 +214,20 @@ pub fn render(
     tiles: &DecodedTiles,
 ) -> Option<Vec<u8>> {
     let size = tile.size as usize;
-    let mut accum = vec![[0f32; 4]; size * size];
+    let mut out = vec![0u8; size * size * 4];
     let mut any = false;
     for plan in plans {
         let Some(chart) = meta.charts.get(plan.chart as usize) else {
             continue;
         };
-        let Some(level) = chart.levels.get(usize::from(plan.level)) else {
-            continue;
-        };
-        let window = sample::Window::assemble(chart, level, plan, tiles);
-        let lut = lookup_table(&chart.palette, chart.transparent_index);
-        any |= sample::composite(&window, &lut, &plan.grid, size, GRID, &mut accum);
+        let window = sample::Window::assemble(chart, plan, tiles);
+        let pm = sample::premultiplied(&lookup_table(&chart.palette, chart.transparent_index));
+        any |= sample::composite(&window, &pm, &plan.grid, size, GRID, &mut out);
     }
-    any.then(|| sample::to_rgba8(&accum))
+    any.then(|| {
+        sample::unpremultiply(&mut out);
+        out
+    })
 }
 
 #[cfg(test)]

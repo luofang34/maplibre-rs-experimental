@@ -24,6 +24,9 @@ pub(crate) use web::image_decode::decode_rgba_bytes;
 
 /// Decodes PNG/JPEG/WebP bytes into RGBA8 pixels off the threads that drive fetches.
 pub(crate) async fn decode_rgba(data: Vec<u8>) -> Result<image::RgbaImage, String> {
+    if let Some(image) = crate::io::raw_rgba::decode(&data) {
+        return Ok(image);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         crate::io::cpu_work::run_cpu_bound(move || {

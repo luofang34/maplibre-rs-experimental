@@ -1,27 +1,26 @@
 //! Per-pixel sampling for [`super::render`].
+//!
+//! Source coordinates are linear across each grid cell, so they are stepped by a constant per
+//! pixel instead of re-interpolated. Bilinear weights are 8-bit fixed point over a premultiplied
+//! palette, and a pixel whose four neighbours share one index is copied straight from the palette,
+//! which covers most of a chart.
 
 use super::{ChartPlan, DecodedTiles};
-use crate::format::{ChartMeta, LevelMeta};
+use crate::format::ChartMeta;
 
-/// The plan's tiles copied into one contiguous index plane.
+/// The plan's tiles copied into one contiguous index plane. Pixels past the level's extent are
+/// tile padding and already hold the transparent index.
 pub(super) struct Window {
     indices: Vec<u8>,
     width: usize,
     height: usize,
     /// Level pixel coordinates of the window's top-left pixel.
     origin: [f64; 2],
-    /// Pixels of the level that exist; samples beyond them are transparent.
-    level_extent: [f64; 2],
     transparent: u8,
 }
 
 impl Window {
-    pub(super) fn assemble(
-        chart: &ChartMeta,
-        level: &LevelMeta,
-        plan: &ChartPlan,
-        tiles: &DecodedTiles,
-    ) -> Self {
+    pub(super) fn assemble(chart: &ChartMeta, plan: &ChartPlan, tiles: &DecodedTiles) -> Self {
         let t = chart.tile_size as usize;
         let width = plan.span[0] as usize * t;
         let height = plan.span[1] as usize * t;
@@ -45,61 +44,141 @@ impl Window {
                 f64::from(plan.origin[0]) * t as f64,
                 f64::from(plan.origin[1]) * t as f64,
             ],
-            level_extent: [f64::from(level.width), f64::from(level.height)],
             transparent: chart.transparent_index,
         }
     }
 
-    fn index_at(&self, x: i64, y: i64) -> u8 {
-        let lx = x as f64 + self.origin[0];
-        let ly = y as f64 + self.origin[1];
-        if x < 0 || y < 0 || lx >= self.level_extent[0] || ly >= self.level_extent[1] {
-            return self.transparent;
-        }
-        let (x, y) = (x as usize, y as usize);
-        if x >= self.width || y >= self.height {
+    fn index(&self, x: i64, y: i64) -> u8 {
+        if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
             return self.transparent;
         }
         self.indices
-            .get(y * self.width + x)
+            .get(y as usize * self.width + x as usize)
             .copied()
             .unwrap_or(self.transparent)
     }
+}
+
+/// Premultiplied RGBA8 per palette index.
+pub(super) fn premultiplied(lut: &[[u8; 4]; 256]) -> [[u32; 4]; 256] {
+    let mut out = [[0u32; 4]; 256];
+    for (o, c) in out.iter_mut().zip(lut) {
+        let a = u32::from(c[3]);
+        *o = [
+            (u32::from(c[0]) * a + 127) / 255,
+            (u32::from(c[1]) * a + 127) / 255,
+            (u32::from(c[2]) * a + 127) / 255,
+            a,
+        ];
+    }
+    out
+}
+
+fn colour(pm: &[[u32; 4]; 256], index: u8) -> [u32; 4] {
+    pm.get(usize::from(index)).copied().unwrap_or([0; 4])
+}
+
+/// The four indices around window position (`xi`, `yi`).
+fn quad(window: &Window, xi: i64, yi: i64) -> [u8; 4] {
+    let inside =
+        xi >= 0 && yi >= 0 && (xi as usize) + 1 < window.width && (yi as usize) + 1 < window.height;
+    if inside {
+        let at = yi as usize * window.width + xi as usize;
+        let row = window.indices.get(at..at + 2);
+        let next = window.indices.get(at + window.width..at + window.width + 2);
+        if let (Some(&[a, b]), Some(&[c, d])) = (row, next) {
+            return [a, b, c, d];
+        }
+    }
+    [
+        window.index(xi, yi),
+        window.index(xi + 1, yi),
+        window.index(xi, yi + 1),
+        window.index(xi + 1, yi + 1),
+    ]
+}
+
+/// Premultiplied colour at fixed-point window coordinates (16.16, pixel centres at integers).
+fn sample(window: &Window, pm: &[[u32; 4]; 256], sx: i32, sy: i32) -> [u32; 4] {
+    let (xi, yi) = (sx >> 16, sy >> 16);
+    let [a, b, c, d] = quad(window, i64::from(xi), i64::from(yi));
+    if a == b && a == c && a == d {
+        return colour(pm, a);
+    }
+    let tx = ((sx >> 8) & 0xff) as u32;
+    let ty = ((sy >> 8) & 0xff) as u32;
+    let weights = [
+        (256 - tx) * (256 - ty),
+        tx * (256 - ty),
+        (256 - tx) * ty,
+        tx * ty,
+    ];
+    let colours = [colour(pm, a), colour(pm, b), colour(pm, c), colour(pm, d)];
+    let mut out = [0u32; 4];
+    for (colour, weight) in colours.iter().zip(weights) {
+        for (o, v) in out.iter_mut().zip(colour) {
+            *o += v * weight;
+        }
+    }
+    out.map(|v| (v + 32_768) >> 16)
+}
+
+/// 16.16 fixed point.
+fn fixed(v: f64) -> i32 {
+    (v * 65_536.0)
+        .round()
+        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 fn lerp(a: [f64; 2], b: [f64; 2], t: f64) -> [f64; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-/// Draws one chart over `accum` (premultiplied RGBA in `[0, 1]`); `true` if any pixel was covered.
+/// Draws one chart over `out` (premultiplied RGBA8); `true` if any pixel was covered.
 pub(super) fn composite(
     window: &Window,
-    lut: &[[u8; 4]; 256],
+    pm: &[[u32; 4]; 256],
     grid: &[[f64; 2]],
     size: usize,
     cells: usize,
-    accum: &mut [[f32; 4]],
+    out: &mut [u8],
 ) -> bool {
     let step = size as f64 / cells as f64;
     let at = |gx: usize, gy: usize| grid.get(gy * (cells + 1) + gx).copied().unwrap_or([0.0; 2]);
+    let shift = [window.origin[0] + 0.5, window.origin[1] + 0.5];
     let mut covered = false;
-    for (py, row) in accum.chunks_exact_mut(size).enumerate() {
+    for (py, row) in out.chunks_exact_mut(size * 4).enumerate() {
         let fy = (py as f64 + 0.5) / step;
         let gy = (fy.floor() as usize).min(cells - 1);
         let ty = fy - gy as f64;
-        for (px, out) in row.iter_mut().enumerate() {
-            let fx = (px as f64 + 0.5) / step;
-            let gx = (fx.floor() as usize).min(cells - 1);
-            let tx = fx - gx as f64;
-            let top = lerp(at(gx, gy), at(gx + 1, gy), tx);
-            let bottom = lerp(at(gx, gy + 1), at(gx + 1, gy + 1), tx);
-            let [sx, sy] = lerp(top, bottom, ty);
-            let src = bilinear(window, lut, sx - window.origin[0], sy - window.origin[1]);
-            if src[3] > 0.0 {
+        for gx in 0..cells {
+            let left = lerp(at(gx, gy), at(gx, gy + 1), ty);
+            let right = lerp(at(gx + 1, gy), at(gx + 1, gy + 1), ty);
+            let first = gx * size / cells;
+            let last = (gx + 1) * size / cells;
+            let du = [(right[0] - left[0]) / step, (right[1] - left[1]) / step];
+            let t0 = (first as f64 + 0.5) - gx as f64 * step;
+            let mut sx = fixed(left[0] + du[0] * t0 - shift[0]);
+            let mut sy = fixed(left[1] + du[1] * t0 - shift[1]);
+            let (dx, dy) = (fixed(du[0]), fixed(du[1]));
+            let Some(pixels) = row.get_mut(first * 4..last * 4) else {
+                continue;
+            };
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                let src = sample(window, pm, sx, sy);
+                sx = sx.wrapping_add(dx);
+                sy = sy.wrapping_add(dy);
+                if src[3] == 0 {
+                    continue;
+                }
                 covered = true;
-                let keep = 1.0 - src[3];
-                for (o, s) in out.iter_mut().zip(src) {
-                    *o = s + *o * keep;
+                if src[3] >= 255 {
+                    *pixel = src.map(|v| v.min(255) as u8);
+                    continue;
+                }
+                let keep = 255 - src[3];
+                for (p, s) in pixel.iter_mut().zip(src) {
+                    *p = (s + (u32::from(*p) * keep + 127) / 255).min(255) as u8;
                 }
             }
         }
@@ -107,45 +186,15 @@ pub(super) fn composite(
     covered
 }
 
-/// Premultiplied RGBA in `[0, 1]` at window coordinates (`x`, `y`), pixel centres at `.5`.
-fn bilinear(window: &Window, lut: &[[u8; 4]; 256], x: f64, y: f64) -> [f32; 4] {
-    let (fx, fy) = (x - 0.5, y - 0.5);
-    let (x0, y0) = (fx.floor(), fy.floor());
-    let (tx, ty) = ((fx - x0) as f32, (fy - y0) as f32);
-    let (x0, y0) = (x0 as i64, y0 as i64);
-    let mut out = [0f32; 4];
-    for (dx, dy, w) in [
-        (0, 0, (1.0 - tx) * (1.0 - ty)),
-        (1, 0, tx * (1.0 - ty)),
-        (0, 1, (1.0 - tx) * ty),
-        (1, 1, tx * ty),
-    ] {
-        if w <= 0.0 {
+/// Premultiplied RGBA8 to straight alpha, in place.
+pub(super) fn unpremultiply(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = u32::from(p[3]);
+        if a == 0 || a == 255 {
             continue;
         }
-        let colour = lut
-            .get(usize::from(window.index_at(x0 + dx, y0 + dy)))
-            .copied()
-            .unwrap_or([0; 4]);
-        let alpha = f32::from(colour[3]) / 255.0 * w;
-        for (o, c) in out.iter_mut().zip(colour).take(3) {
-            *o += f32::from(c) / 255.0 * alpha;
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
         }
-        out[3] += alpha;
     }
-    out
-}
-
-/// Premultiplied float accumulation to straight-alpha RGBA8.
-pub(super) fn to_rgba8(accum: &[[f32; 4]]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(accum.len() * 4);
-    for p in accum {
-        let a = p[3].clamp(0.0, 1.0);
-        let unpremultiply = if a > 0.0 { 1.0 / a } else { 0.0 };
-        for c in &p[..3] {
-            out.push(((c * unpremultiply).clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
-        }
-        out.push((a * 255.0 + 0.5) as u8);
-    }
-    out
 }
