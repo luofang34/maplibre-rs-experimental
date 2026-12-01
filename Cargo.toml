@@ -5,6 +5,8 @@ resolver = "2"
 members = [
     "crates/maplibre-coords",
     "crates/maplibre-tcs",
+    "crates/maplibre-chartpack",
+    "crates/maplibre-chartpack-build",
     "crates/web-tile-worker",
     "maplibre",
     "maplibre-winit",

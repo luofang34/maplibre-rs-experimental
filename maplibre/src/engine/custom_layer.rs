@@ -8,6 +8,7 @@ use crate::{
     coords::LatLon,
     render::{
         render_phase::{Draw, LayerItem},
+        resolved_view::ShaderProjectionData,
         tracked_pass::TrackedRenderPass,
         upload_queue::UploadQueue,
     },
@@ -44,6 +45,10 @@ pub struct CustomLayerContext<'a> {
     pub bearing_deg: f64,
     /// Globe transition blend factor in `0.0..=1.0` (`0.0` = flat Mercator, `1.0` = full globe).
     pub globe_transition: f32,
+    /// The view-wide projection uniform the map's own layers use: the unit-globe matrix, the
+    /// horizon plane and the transition, so a layer can place geometry on the globe exactly as
+    /// tiles are placed.
+    pub projection: ShaderProjectionData,
 }
 
 impl CustomLayerContext<'_> {
@@ -193,6 +198,7 @@ pub(crate) struct CustomLayerFrameState {
     pub(crate) pitch_deg: f64,
     pub(crate) bearing_deg: f64,
     pub(crate) globe_transition: f32,
+    pub(crate) projection: ShaderProjectionData,
 }
 
 impl CustomLayerFrameState {
@@ -211,6 +217,7 @@ impl CustomLayerFrameState {
             pitch_deg: self.pitch_deg,
             bearing_deg: self.bearing_deg,
             globe_transition: self.globe_transition,
+            projection: self.projection,
         }
     }
 }
