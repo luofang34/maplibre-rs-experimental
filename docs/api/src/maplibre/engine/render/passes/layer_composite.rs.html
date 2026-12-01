@@ -1,0 +1,134 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `maplibre/src/engine/render/passes/layer_composite.rs`."><title>layer_composite.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../" data-static-root-path="../../../../../static.files/" data-current-crate="maplibre" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../src-files.js"></script><script defer src="../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">maplibre/engine/render/passes/</div>layer_composite.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Offscreen layer targets, backdrop copies, and GPU pipelines for W3C `*-layer-blend`.
+<a href=#2 id=2 data-nosnippet>2</a>
+<a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>rustc_hash::FxHashMap;
+<a href=#4 id=4 data-nosnippet>4</a>
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span><span class="self">self</span>::gpu::{LayerCompositePipelines, LayerCompositeTargets, PipelineKey};
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use crate</span>::{
+<a href=#7 id=7 data-nosnippet>7</a>    render::{settings::Msaa, upload_queue::UploadQueue},
+<a href=#8 id=8 data-nosnippet>8</a>    style::{layer::LayerBlend, Style, StyleLayerId},
+<a href=#9 id=9 data-nosnippet>9</a>    window::PhysicalSize,
+<a href=#10 id=10 data-nosnippet>10</a>};
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>draw;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">mod </span>gpu;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">mod </span>pass_ops;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>translucent;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>pass_ops::{frame_needs_backdrop_copy, has_active_blends};
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a><span class="doccomment">/// Surface format and MSAA dimensions used to size layer-composite GPU resources.
+<a href=#19 id=19 data-nosnippet>19</a></span><span class="attr">#[derive(Clone, Copy)]
+<a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>CompositeSurfaceSpec {
+<a href=#21 id=21 data-nosnippet>21</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) format: wgpu::TextureFormat,
+<a href=#22 id=22 data-nosnippet>22</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) depth_format: wgpu::TextureFormat,
+<a href=#23 id=23 data-nosnippet>23</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) size: PhysicalSize,
+<a href=#24 id=24 data-nosnippet>24</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) msaa: Msaa,
+<a href=#25 id=25 data-nosnippet>25</a>}
+<a href=#26 id=26 data-nosnippet>26</a>
+<a href=#27 id=27 data-nosnippet>27</a><span class="doccomment">/// Lazily allocated offscreen targets and blend pipelines for non-normal `*-layer-blend` layers.
+<a href=#28 id=28 data-nosnippet>28</a></span><span class="attr">#[derive(Default)]
+<a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>LayerCompositeResources {
+<a href=#30 id=30 data-nosnippet>30</a>    style_rev: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+<a href=#31 id=31 data-nosnippet>31</a>    blends: FxHashMap&lt;StyleLayerId, LayerBlend&gt;,
+<a href=#32 id=32 data-nosnippet>32</a>    any_reads_backdrop: bool,
+<a href=#33 id=33 data-nosnippet>33</a>    <span class="kw">pub</span>(<span class="kw">super</span>) pipelines: <span class="prelude-ty">Option</span>&lt;LayerCompositePipelines&gt;,
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="kw">pub</span>(<span class="kw">super</span>) targets: <span class="prelude-ty">Option</span>&lt;LayerCompositeTargets&gt;,
+<a href=#35 id=35 data-nosnippet>35</a>}
+<a href=#36 id=36 data-nosnippet>36</a>
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">impl </span>LayerCompositeResources {
+<a href=#38 id=38 data-nosnippet>38</a>    <span class="doccomment">/// Blend mode configured for `layer_id`, defaulting to `LayerBlend::Normal`.
+<a href=#39 id=39 data-nosnippet>39</a>    </span><span class="attr">#[inline]
+<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>blend_of(<span class="kw-2">&amp;</span><span class="self">self</span>, layer_id: StyleLayerId) -&gt; LayerBlend {
+<a href=#41 id=41 data-nosnippet>41</a>        <span class="self">self</span>.blends
+<a href=#42 id=42 data-nosnippet>42</a>            .get(<span class="kw-2">&amp;</span>layer_id)
+<a href=#43 id=43 data-nosnippet>43</a>            .copied()
+<a href=#44 id=44 data-nosnippet>44</a>            .unwrap_or(LayerBlend::Normal)
+<a href=#45 id=45 data-nosnippet>45</a>    }
+<a href=#46 id=46 data-nosnippet>46</a>
+<a href=#47 id=47 data-nosnippet>47</a>    <span class="doccomment">/// Whether the style contains no layers requiring blend isolation.
+<a href=#48 id=48 data-nosnippet>48</a>    </span><span class="attr">#[inline]
+<a href=#49 id=49 data-nosnippet>49</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#50 id=50 data-nosnippet>50</a>        <span class="self">self</span>.blends.is_empty()
+<a href=#51 id=51 data-nosnippet>51</a>    }
+<a href=#52 id=52 data-nosnippet>52</a>
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// Whether offscreen targets match `needs_frame_copy` and pipelines are initialized.
+<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_ready(<span class="kw-2">&amp;</span><span class="self">self</span>, needs_frame_copy: bool) -&gt; bool {
+<a href=#55 id=55 data-nosnippet>55</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(targets) = <span class="kw-2">&amp;</span><span class="self">self</span>.targets <span class="kw">else </span>{
+<a href=#56 id=56 data-nosnippet>56</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#57 id=57 data-nosnippet>57</a>        };
+<a href=#58 id=58 data-nosnippet>58</a>        <span class="self">self</span>.pipelines.is_some() &amp;&amp; (!needs_frame_copy || targets.frame_copy.is_some())
+<a href=#59 id=59 data-nosnippet>59</a>    }
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="attr">#[cfg(all(test, feature = <span class="string">"headless"</span>))]
+<a href=#62 id=62 data-nosnippet>62</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>has_allocated_targets(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#63 id=63 data-nosnippet>63</a>        <span class="self">self</span>.targets.is_some() || <span class="self">self</span>.pipelines.is_some()
+<a href=#64 id=64 data-nosnippet>64</a>    }
+<a href=#65 id=65 data-nosnippet>65</a>}
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a><span class="doccomment">/// Updates `LayerCompositeResources` for the active style and target surface dimensions.
+<a href=#68 id=68 data-nosnippet>68</a>///
+<a href=#69 id=69 data-nosnippet>69</a>/// Styles with only `normal` blend modes release any prior offscreen targets immediately and take
+<a href=#70 id=70 data-nosnippet>70</a>/// a single cached branch with zero allocations.
+<a href=#71 id=71 data-nosnippet>71</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>sync_layer_composite(
+<a href=#72 id=72 data-nosnippet>72</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
+<a href=#73 id=73 data-nosnippet>73</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#74 id=74 data-nosnippet>74</a>    device: <span class="kw-2">&amp;</span>wgpu::Device,
+<a href=#75 id=75 data-nosnippet>75</a>    queue: <span class="kw-2">&amp;</span>UploadQueue,
+<a href=#76 id=76 data-nosnippet>76</a>    surface: CompositeSurfaceSpec,
+<a href=#77 id=77 data-nosnippet>77</a>) {
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(res) = world.resources.get_mut::&lt;LayerCompositeResources&gt;() <span class="kw">else </span>{
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">return</span>;
+<a href=#80 id=80 data-nosnippet>80</a>    };
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">let </span>style_rev = style.revision();
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">if </span>res.style_rev == <span class="prelude-val">Some</span>(style_rev) &amp;&amp; res.blends.is_empty() {
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="kw">return</span>;
+<a href=#84 id=84 data-nosnippet>84</a>    }
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="kw">if </span>res.style_rev != <span class="prelude-val">Some</span>(style_rev) {
+<a href=#86 id=86 data-nosnippet>86</a>        res.style_rev = <span class="prelude-val">Some</span>(style_rev);
+<a href=#87 id=87 data-nosnippet>87</a>        res.blends.clear();
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>style.layers {
+<a href=#89 id=89 data-nosnippet>89</a>            <span class="kw">let </span>blend = layer.layer_blend();
+<a href=#90 id=90 data-nosnippet>90</a>            <span class="kw">if </span>!blend.is_normal() {
+<a href=#91 id=91 data-nosnippet>91</a>                res.blends.insert(layer.layer_id(), blend);
+<a href=#92 id=92 data-nosnippet>92</a>            }
+<a href=#93 id=93 data-nosnippet>93</a>        }
+<a href=#94 id=94 data-nosnippet>94</a>        res.any_reads_backdrop = res.blends.values().any(|blend| blend.reads_backdrop());
+<a href=#95 id=95 data-nosnippet>95</a>    }
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">if </span>res.blends.is_empty() {
+<a href=#97 id=97 data-nosnippet>97</a>        res.targets = <span class="prelude-val">None</span>;
+<a href=#98 id=98 data-nosnippet>98</a>        <span class="kw">return</span>;
+<a href=#99 id=99 data-nosnippet>99</a>    }
+<a href=#100 id=100 data-nosnippet>100</a>    <span class="kw">let </span>key = PipelineKey {
+<a href=#101 id=101 data-nosnippet>101</a>        format: surface.format,
+<a href=#102 id=102 data-nosnippet>102</a>        depth_format: surface.depth_format,
+<a href=#103 id=103 data-nosnippet>103</a>        samples: surface.msaa.samples.max(<span class="number">1</span>),
+<a href=#104 id=104 data-nosnippet>104</a>    };
+<a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">let </span>recreate_pipelines = res.pipelines.as_ref().is_none_or(|p| p.key != key);
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">if </span>recreate_pipelines {
+<a href=#107 id=107 data-nosnippet>107</a>        res.pipelines = <span class="prelude-val">Some</span>(LayerCompositePipelines::new(device, queue, key));
+<a href=#108 id=108 data-nosnippet>108</a>        res.targets = <span class="prelude-val">None</span>;
+<a href=#109 id=109 data-nosnippet>109</a>    }
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">let </span>(width, height) = (surface.size.width(), surface.size.height());
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="kw">if </span>width == <span class="number">0 </span>|| height == <span class="number">0 </span>{
+<a href=#112 id=112 data-nosnippet>112</a>        res.targets = <span class="prelude-val">None</span>;
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">return</span>;
+<a href=#114 id=114 data-nosnippet>114</a>    }
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">let </span>needs_frame_copy = res.any_reads_backdrop;
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="kw">let </span>recreate_targets = res.targets.as_ref().is_none_or(|t| {
+<a href=#117 id=117 data-nosnippet>117</a>        t.width != width
+<a href=#118 id=118 data-nosnippet>118</a>            || t.height != height
+<a href=#119 id=119 data-nosnippet>119</a>            || t.format != surface.format
+<a href=#120 id=120 data-nosnippet>120</a>            || t.samples != key.samples
+<a href=#121 id=121 data-nosnippet>121</a>            || (t.frame_copy.is_some() != needs_frame_copy)
+<a href=#122 id=122 data-nosnippet>122</a>    });
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">if </span>recreate_targets &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(pipelines) = <span class="kw-2">&amp;</span>res.pipelines {
+<a href=#124 id=124 data-nosnippet>124</a>        res.targets = <span class="prelude-val">Some</span>(LayerCompositeTargets::new(
+<a href=#125 id=125 data-nosnippet>125</a>            device,
+<a href=#126 id=126 data-nosnippet>126</a>            pipelines,
+<a href=#127 id=127 data-nosnippet>127</a>            width,
+<a href=#128 id=128 data-nosnippet>128</a>            height,
+<a href=#129 id=129 data-nosnippet>129</a>            key,
+<a href=#130 id=130 data-nosnippet>130</a>            needs_frame_copy,
+<a href=#131 id=131 data-nosnippet>131</a>        ));
+<a href=#132 id=132 data-nosnippet>132</a>    }
+<a href=#133 id=133 data-nosnippet>133</a>}
+</code></pre></div></section></main></body></html>

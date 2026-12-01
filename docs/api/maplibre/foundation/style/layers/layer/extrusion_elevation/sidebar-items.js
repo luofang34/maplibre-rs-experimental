@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_breakpoints","collect_linear_stops","collect_step_stops","constant_number","eval_at","premul_color","sample_general_elevation_ramp"]};

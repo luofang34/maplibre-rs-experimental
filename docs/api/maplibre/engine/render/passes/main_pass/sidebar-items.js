@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["color_attachment","draw_layers","main_pass_ref_domains"],"struct":["MainPassNode"]};
+window.SIDEBAR_ITEMS = {"fn":["color_attachment","draw_layers","main_pass_ref_domains","try_run_blended_main_pass"],"struct":["MainPassNode"]};

@@ -239,84 +239,90 @@
 <a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">fn </span>new(gpu: <span class="kw-2">&amp;</span>TextureContext&lt;<span class="lifetime">'_</span>&gt;, atlas: <span class="kw-2">&amp;</span>Arc&lt;SymbolAtlas&gt;) -&gt; <span class="self">Self </span>{
 <a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">let </span>pixel_bytes = atlas.take_pixels_for_gpu();
 <a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">let </span>(atlas_w, atlas_h) = atlas.dimensions();
-<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">let </span>expected_len = (atlas_w <span class="kw">as </span>usize)
-<a href=#243 id=243 data-nosnippet>243</a>            .saturating_mul(atlas_h <span class="kw">as </span>usize)
-<a href=#244 id=244 data-nosnippet>244</a>            .saturating_mul(<span class="number">4</span>);
-<a href=#245 id=245 data-nosnippet>245</a>        <span class="kw">let </span>fallback_zeroes;
-<a href=#246 id=246 data-nosnippet>246</a>        <span class="kw">let </span>upload_slice: <span class="kw-2">&amp;</span>[u8] = <span class="kw">if </span>pixel_bytes.len() == expected_len {
-<a href=#247 id=247 data-nosnippet>247</a>            <span class="kw-2">&amp;</span>pixel_bytes
-<a href=#248 id=248 data-nosnippet>248</a>        } <span class="kw">else </span>{
-<a href=#249 id=249 data-nosnippet>249</a>            fallback_zeroes = <span class="macro">vec!</span>[<span class="number">0_u8</span>; expected_len];
-<a href=#250 id=250 data-nosnippet>250</a>            <span class="kw-2">&amp;</span>fallback_zeroes
-<a href=#251 id=251 data-nosnippet>251</a>        };
-<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">let </span>texture = gpu.queue.create_texture_with_data(
-<a href=#253 id=253 data-nosnippet>253</a>            gpu.device,
-<a href=#254 id=254 data-nosnippet>254</a>            <span class="kw-2">&amp;</span>wgpu::TextureDescriptor {
-<a href=#255 id=255 data-nosnippet>255</a>                label: <span class="prelude-val">Some</span>(<span class="string">"symbol atlas"</span>),
-<a href=#256 id=256 data-nosnippet>256</a>                size: wgpu::Extent3d {
-<a href=#257 id=257 data-nosnippet>257</a>                    width: atlas_w,
-<a href=#258 id=258 data-nosnippet>258</a>                    height: atlas_h,
-<a href=#259 id=259 data-nosnippet>259</a>                    depth_or_array_layers: <span class="number">1</span>,
-<a href=#260 id=260 data-nosnippet>260</a>                },
-<a href=#261 id=261 data-nosnippet>261</a>                mip_level_count: <span class="number">1</span>,
-<a href=#262 id=262 data-nosnippet>262</a>                sample_count: <span class="number">1</span>,
-<a href=#263 id=263 data-nosnippet>263</a>                dimension: wgpu::TextureDimension::D2,
-<a href=#264 id=264 data-nosnippet>264</a>                format: wgpu::TextureFormat::Rgba8Unorm,
-<a href=#265 id=265 data-nosnippet>265</a>                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-<a href=#266 id=266 data-nosnippet>266</a>                view_formats: <span class="kw-2">&amp;</span>[],
-<a href=#267 id=267 data-nosnippet>267</a>            },
-<a href=#268 id=268 data-nosnippet>268</a>            TextureDataOrder::LayerMajor,
-<a href=#269 id=269 data-nosnippet>269</a>            upload_slice,
-<a href=#270 id=270 data-nosnippet>270</a>        );
-<a href=#271 id=271 data-nosnippet>271</a>        <span class="self">Self </span>{
-<a href=#272 id=272 data-nosnippet>272</a>            source: atlas.clone(),
-<a href=#273 id=273 data-nosnippet>273</a>            texture,
-<a href=#274 id=274 data-nosnippet>274</a>        }
-<a href=#275 id=275 data-nosnippet>275</a>    }
-<a href=#276 id=276 data-nosnippet>276</a>}
-<a href=#277 id=277 data-nosnippet>277</a>
-<a href=#278 id=278 data-nosnippet>278</a><span class="kw">impl </span>DrawBinding {
-<a href=#279 id=279 data-nosnippet>279</a>    <span class="kw">fn </span>new(
-<a href=#280 id=280 data-nosnippet>280</a>        gpu: <span class="kw-2">&amp;</span>TextureContext&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#281 id=281 data-nosnippet>281</a>        sampler: <span class="kw-2">&amp;</span>wgpu::Sampler,
-<a href=#282 id=282 data-nosnippet>282</a>        atlas: Arc&lt;TileAtlas&gt;,
-<a href=#283 id=283 data-nosnippet>283</a>        uniforms: SymbolUniforms,
-<a href=#284 id=284 data-nosnippet>284</a>        separate_halo: bool,
-<a href=#285 id=285 data-nosnippet>285</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">let </span>buffer = gpu.queue.create_buffer_init(
-<a href=#287 id=287 data-nosnippet>287</a>            gpu.device,
-<a href=#288 id=288 data-nosnippet>288</a>            <span class="kw-2">&amp;</span>wgpu::util::BufferInitDescriptor {
-<a href=#289 id=289 data-nosnippet>289</a>                label: <span class="prelude-val">Some</span>(<span class="string">"symbol paint"</span>),
-<a href=#290 id=290 data-nosnippet>290</a>                contents: bytemuck::bytes_of(<span class="kw-2">&amp;</span>uniforms),
-<a href=#291 id=291 data-nosnippet>291</a>                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-<a href=#292 id=292 data-nosnippet>292</a>            },
-<a href=#293 id=293 data-nosnippet>293</a>        );
-<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let </span>view = atlas.texture.create_view(<span class="kw-2">&amp;</span>Default::default());
-<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">let </span>group = gpu.device.create_bind_group(<span class="kw-2">&amp;</span>wgpu::BindGroupDescriptor {
-<a href=#296 id=296 data-nosnippet>296</a>            label: <span class="prelude-val">Some</span>(<span class="string">"symbol atlas and paint"</span>),
-<a href=#297 id=297 data-nosnippet>297</a>            layout: gpu.atlas_layout,
-<a href=#298 id=298 data-nosnippet>298</a>            entries: <span class="kw-2">&amp;</span>[
-<a href=#299 id=299 data-nosnippet>299</a>                wgpu::BindGroupEntry {
-<a href=#300 id=300 data-nosnippet>300</a>                    binding: <span class="number">0</span>,
-<a href=#301 id=301 data-nosnippet>301</a>                    resource: wgpu::BindingResource::TextureView(<span class="kw-2">&amp;</span>view),
-<a href=#302 id=302 data-nosnippet>302</a>                },
-<a href=#303 id=303 data-nosnippet>303</a>                wgpu::BindGroupEntry {
-<a href=#304 id=304 data-nosnippet>304</a>                    binding: <span class="number">1</span>,
-<a href=#305 id=305 data-nosnippet>305</a>                    resource: wgpu::BindingResource::Sampler(sampler),
-<a href=#306 id=306 data-nosnippet>306</a>                },
-<a href=#307 id=307 data-nosnippet>307</a>                wgpu::BindGroupEntry {
-<a href=#308 id=308 data-nosnippet>308</a>                    binding: <span class="number">2</span>,
-<a href=#309 id=309 data-nosnippet>309</a>                    resource: buffer.as_entire_binding(),
-<a href=#310 id=310 data-nosnippet>310</a>                },
-<a href=#311 id=311 data-nosnippet>311</a>            ],
-<a href=#312 id=312 data-nosnippet>312</a>        });
-<a href=#313 id=313 data-nosnippet>313</a>        <span class="self">Self </span>{
-<a href=#314 id=314 data-nosnippet>314</a>            atlas,
-<a href=#315 id=315 data-nosnippet>315</a>            group,
-<a href=#316 id=316 data-nosnippet>316</a>            separate_halo,
-<a href=#317 id=317 data-nosnippet>317</a>            buffer,
-<a href=#318 id=318 data-nosnippet>318</a>            uniforms,
-<a href=#319 id=319 data-nosnippet>319</a>        }
-<a href=#320 id=320 data-nosnippet>320</a>    }
-<a href=#321 id=321 data-nosnippet>321</a>}
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">let </span>bpp = atlas.bytes_per_pixel();
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw">let </span>format = <span class="kw">if </span>atlas.alpha_only {
+<a href=#244 id=244 data-nosnippet>244</a>            wgpu::TextureFormat::R8Unorm
+<a href=#245 id=245 data-nosnippet>245</a>        } <span class="kw">else </span>{
+<a href=#246 id=246 data-nosnippet>246</a>            wgpu::TextureFormat::Rgba8Unorm
+<a href=#247 id=247 data-nosnippet>247</a>        };
+<a href=#248 id=248 data-nosnippet>248</a>        <span class="kw">let </span>expected_len = (atlas_w <span class="kw">as </span>usize)
+<a href=#249 id=249 data-nosnippet>249</a>            .saturating_mul(atlas_h <span class="kw">as </span>usize)
+<a href=#250 id=250 data-nosnippet>250</a>            .saturating_mul(bpp);
+<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">let </span>fallback_zeroes;
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">let </span>upload_slice: <span class="kw-2">&amp;</span>[u8] = <span class="kw">if </span>pixel_bytes.len() == expected_len {
+<a href=#253 id=253 data-nosnippet>253</a>            <span class="kw-2">&amp;</span>pixel_bytes
+<a href=#254 id=254 data-nosnippet>254</a>        } <span class="kw">else </span>{
+<a href=#255 id=255 data-nosnippet>255</a>            fallback_zeroes = <span class="macro">vec!</span>[<span class="number">0_u8</span>; expected_len];
+<a href=#256 id=256 data-nosnippet>256</a>            <span class="kw-2">&amp;</span>fallback_zeroes
+<a href=#257 id=257 data-nosnippet>257</a>        };
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">let </span>texture = gpu.queue.create_texture_with_data(
+<a href=#259 id=259 data-nosnippet>259</a>            gpu.device,
+<a href=#260 id=260 data-nosnippet>260</a>            <span class="kw-2">&amp;</span>wgpu::TextureDescriptor {
+<a href=#261 id=261 data-nosnippet>261</a>                label: <span class="prelude-val">Some</span>(<span class="string">"symbol atlas"</span>),
+<a href=#262 id=262 data-nosnippet>262</a>                size: wgpu::Extent3d {
+<a href=#263 id=263 data-nosnippet>263</a>                    width: atlas_w,
+<a href=#264 id=264 data-nosnippet>264</a>                    height: atlas_h,
+<a href=#265 id=265 data-nosnippet>265</a>                    depth_or_array_layers: <span class="number">1</span>,
+<a href=#266 id=266 data-nosnippet>266</a>                },
+<a href=#267 id=267 data-nosnippet>267</a>                mip_level_count: <span class="number">1</span>,
+<a href=#268 id=268 data-nosnippet>268</a>                sample_count: <span class="number">1</span>,
+<a href=#269 id=269 data-nosnippet>269</a>                dimension: wgpu::TextureDimension::D2,
+<a href=#270 id=270 data-nosnippet>270</a>                format,
+<a href=#271 id=271 data-nosnippet>271</a>                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+<a href=#272 id=272 data-nosnippet>272</a>                view_formats: <span class="kw-2">&amp;</span>[],
+<a href=#273 id=273 data-nosnippet>273</a>            },
+<a href=#274 id=274 data-nosnippet>274</a>            TextureDataOrder::LayerMajor,
+<a href=#275 id=275 data-nosnippet>275</a>            upload_slice,
+<a href=#276 id=276 data-nosnippet>276</a>        );
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="self">Self </span>{
+<a href=#278 id=278 data-nosnippet>278</a>            source: atlas.clone(),
+<a href=#279 id=279 data-nosnippet>279</a>            texture,
+<a href=#280 id=280 data-nosnippet>280</a>        }
+<a href=#281 id=281 data-nosnippet>281</a>    }
+<a href=#282 id=282 data-nosnippet>282</a>}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a><span class="kw">impl </span>DrawBinding {
+<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">fn </span>new(
+<a href=#286 id=286 data-nosnippet>286</a>        gpu: <span class="kw-2">&amp;</span>TextureContext&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#287 id=287 data-nosnippet>287</a>        sampler: <span class="kw-2">&amp;</span>wgpu::Sampler,
+<a href=#288 id=288 data-nosnippet>288</a>        atlas: Arc&lt;TileAtlas&gt;,
+<a href=#289 id=289 data-nosnippet>289</a>        uniforms: SymbolUniforms,
+<a href=#290 id=290 data-nosnippet>290</a>        separate_halo: bool,
+<a href=#291 id=291 data-nosnippet>291</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span>buffer = gpu.queue.create_buffer_init(
+<a href=#293 id=293 data-nosnippet>293</a>            gpu.device,
+<a href=#294 id=294 data-nosnippet>294</a>            <span class="kw-2">&amp;</span>wgpu::util::BufferInitDescriptor {
+<a href=#295 id=295 data-nosnippet>295</a>                label: <span class="prelude-val">Some</span>(<span class="string">"symbol paint"</span>),
+<a href=#296 id=296 data-nosnippet>296</a>                contents: bytemuck::bytes_of(<span class="kw-2">&amp;</span>uniforms),
+<a href=#297 id=297 data-nosnippet>297</a>                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+<a href=#298 id=298 data-nosnippet>298</a>            },
+<a href=#299 id=299 data-nosnippet>299</a>        );
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">let </span>view = atlas.texture.create_view(<span class="kw-2">&amp;</span>Default::default());
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">let </span>group = gpu.device.create_bind_group(<span class="kw-2">&amp;</span>wgpu::BindGroupDescriptor {
+<a href=#302 id=302 data-nosnippet>302</a>            label: <span class="prelude-val">Some</span>(<span class="string">"symbol atlas and paint"</span>),
+<a href=#303 id=303 data-nosnippet>303</a>            layout: gpu.atlas_layout,
+<a href=#304 id=304 data-nosnippet>304</a>            entries: <span class="kw-2">&amp;</span>[
+<a href=#305 id=305 data-nosnippet>305</a>                wgpu::BindGroupEntry {
+<a href=#306 id=306 data-nosnippet>306</a>                    binding: <span class="number">0</span>,
+<a href=#307 id=307 data-nosnippet>307</a>                    resource: wgpu::BindingResource::TextureView(<span class="kw-2">&amp;</span>view),
+<a href=#308 id=308 data-nosnippet>308</a>                },
+<a href=#309 id=309 data-nosnippet>309</a>                wgpu::BindGroupEntry {
+<a href=#310 id=310 data-nosnippet>310</a>                    binding: <span class="number">1</span>,
+<a href=#311 id=311 data-nosnippet>311</a>                    resource: wgpu::BindingResource::Sampler(sampler),
+<a href=#312 id=312 data-nosnippet>312</a>                },
+<a href=#313 id=313 data-nosnippet>313</a>                wgpu::BindGroupEntry {
+<a href=#314 id=314 data-nosnippet>314</a>                    binding: <span class="number">2</span>,
+<a href=#315 id=315 data-nosnippet>315</a>                    resource: buffer.as_entire_binding(),
+<a href=#316 id=316 data-nosnippet>316</a>                },
+<a href=#317 id=317 data-nosnippet>317</a>            ],
+<a href=#318 id=318 data-nosnippet>318</a>        });
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="self">Self </span>{
+<a href=#320 id=320 data-nosnippet>320</a>            atlas,
+<a href=#321 id=321 data-nosnippet>321</a>            group,
+<a href=#322 id=322 data-nosnippet>322</a>            separate_halo,
+<a href=#323 id=323 data-nosnippet>323</a>            buffer,
+<a href=#324 id=324 data-nosnippet>324</a>            uniforms,
+<a href=#325 id=325 data-nosnippet>325</a>        }
+<a href=#326 id=326 data-nosnippet>326</a>    }
+<a href=#327 id=327 data-nosnippet>327</a>}
 </code></pre></div></section></main></body></html>

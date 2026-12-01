@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["blit_frame_to_target","draw_composite_quad","frame_needs_backdrop_copy","has_active_blends","open_frame_pass","record_isolated_group","run_hooks"],"struct":["CompositePassCtx","MaskAndHooks"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["is_part_feature_constant","mirror","write_feature_metadata","write_glyph_poses_with_anchor"],"struct":["ConstantFeatureStyles"]};
+window.SIDEBAR_ITEMS = {"fn":["feature_icon_alignment_override","is_part_feature_constant","mirror","write_feature_metadata","write_glyph_poses_with_anchor"],"struct":["ConstantFeatureStyles"]};

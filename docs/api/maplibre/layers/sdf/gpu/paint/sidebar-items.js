@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["color","feature_style","glyphs_stay_upright","keep_upright","layout","line_placed","text_follows_line"],"struct":["SymbolPartMetrics","SymbolUniforms"]};
+window.SIDEBAR_ITEMS = {"fn":["color","feature_style","glyphs_stay_upright","has_data_driven_icon_alignment","icon_alignment_for_feature","keep_upright","layout","line_placed","text_follows_line"],"struct":["SymbolPartMetrics","SymbolUniforms"]};

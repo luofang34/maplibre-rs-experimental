@@ -191,7 +191,7 @@
 <a href=#191 id=191 data-nosnippet>191</a>        <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>TileProjector&gt;,
 <a href=#192 id=192 data-nosnippet>192</a>    ),
 <a href=#193 id=193 data-nosnippet>193</a>    uniforms: <span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::paint::SymbolUniforms,
-<a href=#194 id=194 data-nosnippet>194</a>    has_terrain_or_height: bool,
+<a href=#194 id=194 data-nosnippet>194</a>    (has_terrain_or_height, has_data_driven_icon_alignment): (bool, bool),
 <a href=#195 id=195 data-nosnippet>195</a>    history: <span class="kw-2">&amp;</span><span class="kw">super</span>::<span class="kw">super</span>::temporal::PlacementHistory,
 <a href=#196 id=196 data-nosnippet>196</a>) -&gt; bool {
 <a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">if </span>layer.features.is_empty() {
@@ -224,7 +224,7 @@
 <a href=#224 id=224 data-nosnippet>224</a>    <span class="kw">let </span>beyond_horizon = !<span class="kw">crate</span>::render::projection::fixed_symbol_scale(view_state)
 <a href=#225 id=225 data-nosnippet>225</a>        &amp;&amp; min_w &gt; <span class="number">0.0
 <a href=#226 id=226 data-nosnippet>226</a>        </span>&amp;&amp; min_w &gt; <span class="number">5.001 </span>* f64::from(projection.center_clip_w);
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">let </span>map_aligned = uniforms.is_any_map_aligned();
+<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">let </span>map_aligned = uniforms.is_any_map_aligned() || has_data_driven_icon_alignment;
 <a href=#228 id=228 data-nosnippet>228</a>    <span class="kw">let </span>offscreen = <span class="kw">if </span>!behind_camera &amp;&amp; !beyond_horizon &amp;&amp; !map_aligned &amp;&amp; min_w &gt; <span class="number">0.0 </span>{
 <a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span>w = view_state.width();
 <a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">let </span>h = view_state.height();

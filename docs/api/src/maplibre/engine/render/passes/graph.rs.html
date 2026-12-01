@@ -344,56 +344,57 @@
 <a href=#344 id=344 data-nosnippet>344</a>            | LayerDrawKind::VectorPattern
 <a href=#345 id=345 data-nosnippet>345</a>            | LayerDrawKind::ExtrusionDepth
 <a href=#346 id=346 data-nosnippet>346</a>            | LayerDrawKind::ExtrusionColor
-<a href=#347 id=347 data-nosnippet>347</a>            | LayerDrawKind::ExtrusionPatternColor
-<a href=#348 id=348 data-nosnippet>348</a>            | LayerDrawKind::ExtrusionTranslucentBack
-<a href=#349 id=349 data-nosnippet>349</a>            | LayerDrawKind::ExtrusionTranslucentFront =&gt; <span class="self">self
-<a href=#350 id=350 data-nosnippet>350</a>                </span>.try_draw_vector_group
-<a href=#351 id=351 data-nosnippet>351</a>                .is_some_and(|draw_group| draw_group(world, group, pass)),
-<a href=#352 id=352 data-nosnippet>352</a>            LayerDrawKind::Raster =&gt; <span class="self">self
-<a href=#353 id=353 data-nosnippet>353</a>                </span>.try_draw_raster_group
-<a href=#354 id=354 data-nosnippet>354</a>                .is_some_and(|draw_group| draw_group(world, group, pass)),
-<a href=#355 id=355 data-nosnippet>355</a>            LayerDrawKind::Other <span class="kw">if </span>group.iter().any(|i| i.draw_kind == LayerDrawKind::Raster) =&gt; {
-<a href=#356 id=356 data-nosnippet>356</a>                <span class="self">self</span>.try_draw_raster_group
-<a href=#357 id=357 data-nosnippet>357</a>                    .is_some_and(|draw_group| draw_group(world, group, pass))
-<a href=#358 id=358 data-nosnippet>358</a>            }
-<a href=#359 id=359 data-nosnippet>359</a>            LayerDrawKind::Other
-<a href=#360 id=360 data-nosnippet>360</a>                <span class="kw">if </span>group.len() &gt; <span class="number">1
-<a href=#361 id=361 data-nosnippet>361</a>                    </span>&amp;&amp; group.iter().any(|i| {
-<a href=#362 id=362 data-nosnippet>362</a>                        !<span class="macro">matches!</span>(i.draw_kind, LayerDrawKind::Other | LayerDrawKind::Raster)
-<a href=#363 id=363 data-nosnippet>363</a>                    }) =&gt;
-<a href=#364 id=364 data-nosnippet>364</a>            {
-<a href=#365 id=365 data-nosnippet>365</a>                <span class="self">self</span>.try_draw_vector_group
-<a href=#366 id=366 data-nosnippet>366</a>                    .is_some_and(|draw_group| draw_group(world, group, pass))
-<a href=#367 id=367 data-nosnippet>367</a>            }
-<a href=#368 id=368 data-nosnippet>368</a>            LayerDrawKind::Other =&gt; <span class="bool-val">false</span>,
-<a href=#369 id=369 data-nosnippet>369</a>        }
-<a href=#370 id=370 data-nosnippet>370</a>    }
-<a href=#371 id=371 data-nosnippet>371</a>}
-<a href=#372 id=372 data-nosnippet>372</a>
-<a href=#373 id=373 data-nosnippet>373</a><span class="doccomment">/// Symbol pass callbacks registered by `SdfPlugin` so `render` stays decoupled from `sdf`.
-<a href=#374 id=374 data-nosnippet>374</a></span><span class="attr">#[derive(Clone, Copy)]
-<a href=#375 id=375 data-nosnippet>375</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>SymbolPassHooks {
-<a href=#376 id=376 data-nosnippet>376</a>    <span class="kw">pub </span>try_draw_group: <span class="kw">for</span>&lt;<span class="lifetime">'w</span>&gt; <span class="kw">fn</span>(
-<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span>World,
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span>[<span class="kw">crate</span>::render::render_phase::TranslucentItem],
-<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::render::tracked_pass::TrackedRenderPass&lt;<span class="lifetime">'w</span>&gt;,
-<a href=#380 id=380 data-nosnippet>380</a>    ) -&gt; bool,
-<a href=#381 id=381 data-nosnippet>381</a>    <span class="kw">pub </span>needs_depth_copy: <span class="kw">fn</span>(<span class="kw-2">&amp;</span>World) -&gt; bool,
-<a href=#382 id=382 data-nosnippet>382</a>    <span class="kw">pub </span>copy_depth: <span class="kw">fn</span>(<span class="kw-2">&amp;mut </span>RenderContext, <span class="kw-2">&amp;</span>wgpu::Texture, <span class="kw-2">&amp;</span>World),
-<a href=#383 id=383 data-nosnippet>383</a>}
-<a href=#384 id=384 data-nosnippet>384</a>
-<a href=#385 id=385 data-nosnippet>385</a><span class="doccomment">/// Whether the translucent pass must snapshot depth before drawing symbol layers.
-<a href=#386 id=386 data-nosnippet>386</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>needs_symbol_depth_copy(world: <span class="kw-2">&amp;</span>World) -&gt; bool {
-<a href=#387 id=387 data-nosnippet>387</a>    world
-<a href=#388 id=388 data-nosnippet>388</a>        .resources
-<a href=#389 id=389 data-nosnippet>389</a>        .get::&lt;<span class="kw">crate</span>::render::render_phase::RenderPhase&lt;<span class="kw">crate</span>::render::render_phase::TranslucentItem&gt;&gt;()
-<a href=#390 id=390 data-nosnippet>390</a>        .is_some_and(|items| items.into_iter().any(|item| item.index != u32::MAX))
-<a href=#391 id=391 data-nosnippet>391</a>        &amp;&amp; world
-<a href=#392 id=392 data-nosnippet>392</a>            .resources
-<a href=#393 id=393 data-nosnippet>393</a>            .get::&lt;SymbolPassHooks&gt;()
-<a href=#394 id=394 data-nosnippet>394</a>            .is_some_and(|hooks| (hooks.needs_depth_copy)(world))
-<a href=#395 id=395 data-nosnippet>395</a>}
-<a href=#396 id=396 data-nosnippet>396</a>
-<a href=#397 id=397 data-nosnippet>397</a><span class="attr">#[cfg(test)]
-<a href=#398 id=398 data-nosnippet>398</a></span><span class="kw">mod </span>tests;
+<a href=#347 id=347 data-nosnippet>347</a>            | LayerDrawKind::ExtrusionElevationColor
+<a href=#348 id=348 data-nosnippet>348</a>            | LayerDrawKind::ExtrusionPatternColor
+<a href=#349 id=349 data-nosnippet>349</a>            | LayerDrawKind::ExtrusionTranslucentBack
+<a href=#350 id=350 data-nosnippet>350</a>            | LayerDrawKind::ExtrusionTranslucentFront =&gt; <span class="self">self
+<a href=#351 id=351 data-nosnippet>351</a>                </span>.try_draw_vector_group
+<a href=#352 id=352 data-nosnippet>352</a>                .is_some_and(|draw_group| draw_group(world, group, pass)),
+<a href=#353 id=353 data-nosnippet>353</a>            LayerDrawKind::Raster =&gt; <span class="self">self
+<a href=#354 id=354 data-nosnippet>354</a>                </span>.try_draw_raster_group
+<a href=#355 id=355 data-nosnippet>355</a>                .is_some_and(|draw_group| draw_group(world, group, pass)),
+<a href=#356 id=356 data-nosnippet>356</a>            LayerDrawKind::Other <span class="kw">if </span>group.iter().any(|i| i.draw_kind == LayerDrawKind::Raster) =&gt; {
+<a href=#357 id=357 data-nosnippet>357</a>                <span class="self">self</span>.try_draw_raster_group
+<a href=#358 id=358 data-nosnippet>358</a>                    .is_some_and(|draw_group| draw_group(world, group, pass))
+<a href=#359 id=359 data-nosnippet>359</a>            }
+<a href=#360 id=360 data-nosnippet>360</a>            LayerDrawKind::Other
+<a href=#361 id=361 data-nosnippet>361</a>                <span class="kw">if </span>group.len() &gt; <span class="number">1
+<a href=#362 id=362 data-nosnippet>362</a>                    </span>&amp;&amp; group.iter().any(|i| {
+<a href=#363 id=363 data-nosnippet>363</a>                        !<span class="macro">matches!</span>(i.draw_kind, LayerDrawKind::Other | LayerDrawKind::Raster)
+<a href=#364 id=364 data-nosnippet>364</a>                    }) =&gt;
+<a href=#365 id=365 data-nosnippet>365</a>            {
+<a href=#366 id=366 data-nosnippet>366</a>                <span class="self">self</span>.try_draw_vector_group
+<a href=#367 id=367 data-nosnippet>367</a>                    .is_some_and(|draw_group| draw_group(world, group, pass))
+<a href=#368 id=368 data-nosnippet>368</a>            }
+<a href=#369 id=369 data-nosnippet>369</a>            LayerDrawKind::Other =&gt; <span class="bool-val">false</span>,
+<a href=#370 id=370 data-nosnippet>370</a>        }
+<a href=#371 id=371 data-nosnippet>371</a>    }
+<a href=#372 id=372 data-nosnippet>372</a>}
+<a href=#373 id=373 data-nosnippet>373</a>
+<a href=#374 id=374 data-nosnippet>374</a><span class="doccomment">/// Symbol pass callbacks registered by `SdfPlugin` so `render` stays decoupled from `sdf`.
+<a href=#375 id=375 data-nosnippet>375</a></span><span class="attr">#[derive(Clone, Copy)]
+<a href=#376 id=376 data-nosnippet>376</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>SymbolPassHooks {
+<a href=#377 id=377 data-nosnippet>377</a>    <span class="kw">pub </span>try_draw_group: <span class="kw">for</span>&lt;<span class="lifetime">'w</span>&gt; <span class="kw">fn</span>(
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span>World,
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span>[<span class="kw">crate</span>::render::render_phase::TranslucentItem],
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::render::tracked_pass::TrackedRenderPass&lt;<span class="lifetime">'w</span>&gt;,
+<a href=#381 id=381 data-nosnippet>381</a>    ) -&gt; bool,
+<a href=#382 id=382 data-nosnippet>382</a>    <span class="kw">pub </span>needs_depth_copy: <span class="kw">fn</span>(<span class="kw-2">&amp;</span>World) -&gt; bool,
+<a href=#383 id=383 data-nosnippet>383</a>    <span class="kw">pub </span>copy_depth: <span class="kw">fn</span>(<span class="kw-2">&amp;mut </span>RenderContext, <span class="kw-2">&amp;</span>wgpu::Texture, <span class="kw-2">&amp;</span>World),
+<a href=#384 id=384 data-nosnippet>384</a>}
+<a href=#385 id=385 data-nosnippet>385</a>
+<a href=#386 id=386 data-nosnippet>386</a><span class="doccomment">/// Whether the translucent pass must snapshot depth before drawing symbol layers.
+<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>needs_symbol_depth_copy(world: <span class="kw-2">&amp;</span>World) -&gt; bool {
+<a href=#388 id=388 data-nosnippet>388</a>    world
+<a href=#389 id=389 data-nosnippet>389</a>        .resources
+<a href=#390 id=390 data-nosnippet>390</a>        .get::&lt;<span class="kw">crate</span>::render::render_phase::RenderPhase&lt;<span class="kw">crate</span>::render::render_phase::TranslucentItem&gt;&gt;()
+<a href=#391 id=391 data-nosnippet>391</a>        .is_some_and(|items| items.into_iter().any(|item| item.index != u32::MAX))
+<a href=#392 id=392 data-nosnippet>392</a>        &amp;&amp; world
+<a href=#393 id=393 data-nosnippet>393</a>            .resources
+<a href=#394 id=394 data-nosnippet>394</a>            .get::&lt;SymbolPassHooks&gt;()
+<a href=#395 id=395 data-nosnippet>395</a>            .is_some_and(|hooks| (hooks.needs_depth_copy)(world))
+<a href=#396 id=396 data-nosnippet>396</a>}
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a><span class="attr">#[cfg(test)]
+<a href=#399 id=399 data-nosnippet>399</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

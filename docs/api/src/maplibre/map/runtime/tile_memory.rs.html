@@ -137,62 +137,63 @@
 <a href=#137 id=137 data-nosnippet>137</a>        .map(|layer| {
 <a href=#138 id=138 data-nosnippet>138</a>            <span class="kw">let </span>geometry = capacity(<span class="kw-2">&amp;</span>layer.buffer.vertices)
 <a href=#139 id=139 data-nosnippet>139</a>                + capacity(<span class="kw-2">&amp;</span>layer.buffer.indices)
-<a href=#140 id=140 data-nosnippet>140</a>                + layer.buffer.icon_bits_bytes()
-<a href=#141 id=141 data-nosnippet>141</a>                + capacity(<span class="kw-2">&amp;</span>layer.features)
-<a href=#142 id=142 data-nosnippet>142</a>                + layer
-<a href=#143 id=143 data-nosnippet>143</a>                    .features
-<a href=#144 id=144 data-nosnippet>144</a>                    .iter()
-<a href=#145 id=145 data-nosnippet>145</a>                    .map(|feature| {
-<a href=#146 id=146 data-nosnippet>146</a>                        <span class="kw">let </span>props = <span class="kw">if </span>!feature.data.properties.is_empty()
-<a href=#147 id=147 data-nosnippet>147</a>                            &amp;&amp; seen_props.insert(Arc::as_ptr(<span class="kw-2">&amp;</span>feature.data.properties))
-<a href=#148 id=148 data-nosnippet>148</a>                        {
-<a href=#149 id=149 data-nosnippet>149</a>                            size_of::&lt;FeatureProperties&gt;()
-<a href=#150 id=150 data-nosnippet>150</a>                                + feature
-<a href=#151 id=151 data-nosnippet>151</a>                                    .data
-<a href=#152 id=152 data-nosnippet>152</a>                                    .properties
-<a href=#153 id=153 data-nosnippet>153</a>                                    .iter()
-<a href=#154 id=154 data-nosnippet>154</a>                                    .map(|(key, value)| {
-<a href=#155 id=155 data-nosnippet>155</a>                                        key.capacity() + value_bytes(value) + ENTRY_OVERHEAD
-<a href=#156 id=156 data-nosnippet>156</a>                                    })
-<a href=#157 id=157 data-nosnippet>157</a>                                    .sum::&lt;usize&gt;()
-<a href=#158 id=158 data-nosnippet>158</a>                        } <span class="kw">else </span>{
-<a href=#159 id=159 data-nosnippet>159</a>                            <span class="number">0
-<a href=#160 id=160 data-nosnippet>160</a>                        </span>};
-<a href=#161 id=161 data-nosnippet>161</a>                        feature.str.capacity() + props
-<a href=#162 id=162 data-nosnippet>162</a>                    })
-<a href=#163 id=163 data-nosnippet>163</a>                    .sum::&lt;usize&gt;();
-<a href=#164 id=164 data-nosnippet>164</a>            <span class="kw">let </span>atlas = layer
-<a href=#165 id=165 data-nosnippet>165</a>                .atlas
-<a href=#166 id=166 data-nosnippet>166</a>                .as_ref()
-<a href=#167 id=167 data-nosnippet>167</a>                .filter(|atlas| atlases.insert(Arc::as_ptr(atlas)))
-<a href=#168 id=168 data-nosnippet>168</a>                .map_or(<span class="number">0</span>, |atlas| atlas.approximate_bytes());
-<a href=#169 id=169 data-nosnippet>169</a>            geometry + atlas
-<a href=#170 id=170 data-nosnippet>170</a>        })
-<a href=#171 id=171 data-nosnippet>171</a>        .sum()
-<a href=#172 id=172 data-nosnippet>172</a>}
-<a href=#173 id=173 data-nosnippet>173</a>
-<a href=#174 id=174 data-nosnippet>174</a><span class="attr">#[cfg(test)]
-<a href=#175 id=175 data-nosnippet>175</a></span><span class="kw">mod </span>tests;
-<a href=#176 id=176 data-nosnippet>176</a>
-<a href=#177 id=177 data-nosnippet>177</a><span class="kw">fn </span>value_bytes(value: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::expression::Value) -&gt; usize {
-<a href=#178 id=178 data-nosnippet>178</a>    <span class="kw">use </span><span class="kw">crate</span>::style::expression::Value;
-<a href=#179 id=179 data-nosnippet>179</a>    <span class="kw">match </span>value {
-<a href=#180 id=180 data-nosnippet>180</a>        Value::String(value) =&gt; value.capacity(),
-<a href=#181 id=181 data-nosnippet>181</a>        Value::Array(values) =&gt; capacity(values) + values.iter().map(value_bytes).sum::&lt;usize&gt;(),
-<a href=#182 id=182 data-nosnippet>182</a>        Value::Object(values) =&gt; values
-<a href=#183 id=183 data-nosnippet>183</a>            .iter()
-<a href=#184 id=184 data-nosnippet>184</a>            .map(|(key, value)| size_of::&lt;(String, Value)&gt;() + key.capacity() + value_bytes(value))
-<a href=#185 id=185 data-nosnippet>185</a>            .sum(),
-<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
-<a href=#187 id=187 data-nosnippet>187</a>    }
-<a href=#188 id=188 data-nosnippet>188</a>}
-<a href=#189 id=189 data-nosnippet>189</a>
-<a href=#190 id=190 data-nosnippet>190</a><span class="kw">fn </span>vector_bytes(layer: <span class="kw-2">&amp;</span>AvailableVectorLayerBucket) -&gt; usize {
-<a href=#191 id=191 data-nosnippet>191</a>    capacity(<span class="kw-2">&amp;</span>layer.buffer.vertices)
-<a href=#192 id=192 data-nosnippet>192</a>        + capacity(<span class="kw-2">&amp;</span>layer.buffer.indices)
-<a href=#193 id=193 data-nosnippet>193</a>        + layer.buffer.prepacked_bytes()
-<a href=#194 id=194 data-nosnippet>194</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_indices)
-<a href=#195 id=195 data-nosnippet>195</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_colors)
-<a href=#196 id=196 data-nosnippet>196</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_sort_keys)
-<a href=#197 id=197 data-nosnippet>197</a>}
+<a href=#140 id=140 data-nosnippet>140</a>                + layer.buffer.uploaded_quad_starts_bytes()
+<a href=#141 id=141 data-nosnippet>141</a>                + layer.buffer.icon_bits_bytes()
+<a href=#142 id=142 data-nosnippet>142</a>                + capacity(<span class="kw-2">&amp;</span>layer.features)
+<a href=#143 id=143 data-nosnippet>143</a>                + layer
+<a href=#144 id=144 data-nosnippet>144</a>                    .features
+<a href=#145 id=145 data-nosnippet>145</a>                    .iter()
+<a href=#146 id=146 data-nosnippet>146</a>                    .map(|feature| {
+<a href=#147 id=147 data-nosnippet>147</a>                        <span class="kw">let </span>props = <span class="kw">if </span>!feature.data.properties.is_empty()
+<a href=#148 id=148 data-nosnippet>148</a>                            &amp;&amp; seen_props.insert(Arc::as_ptr(<span class="kw-2">&amp;</span>feature.data.properties))
+<a href=#149 id=149 data-nosnippet>149</a>                        {
+<a href=#150 id=150 data-nosnippet>150</a>                            size_of::&lt;FeatureProperties&gt;()
+<a href=#151 id=151 data-nosnippet>151</a>                                + feature
+<a href=#152 id=152 data-nosnippet>152</a>                                    .data
+<a href=#153 id=153 data-nosnippet>153</a>                                    .properties
+<a href=#154 id=154 data-nosnippet>154</a>                                    .iter()
+<a href=#155 id=155 data-nosnippet>155</a>                                    .map(|(key, value)| {
+<a href=#156 id=156 data-nosnippet>156</a>                                        key.capacity() + value_bytes(value) + ENTRY_OVERHEAD
+<a href=#157 id=157 data-nosnippet>157</a>                                    })
+<a href=#158 id=158 data-nosnippet>158</a>                                    .sum::&lt;usize&gt;()
+<a href=#159 id=159 data-nosnippet>159</a>                        } <span class="kw">else </span>{
+<a href=#160 id=160 data-nosnippet>160</a>                            <span class="number">0
+<a href=#161 id=161 data-nosnippet>161</a>                        </span>};
+<a href=#162 id=162 data-nosnippet>162</a>                        feature.str.capacity() + props
+<a href=#163 id=163 data-nosnippet>163</a>                    })
+<a href=#164 id=164 data-nosnippet>164</a>                    .sum::&lt;usize&gt;();
+<a href=#165 id=165 data-nosnippet>165</a>            <span class="kw">let </span>atlas = layer
+<a href=#166 id=166 data-nosnippet>166</a>                .atlas
+<a href=#167 id=167 data-nosnippet>167</a>                .as_ref()
+<a href=#168 id=168 data-nosnippet>168</a>                .filter(|atlas| atlases.insert(Arc::as_ptr(atlas)))
+<a href=#169 id=169 data-nosnippet>169</a>                .map_or(<span class="number">0</span>, |atlas| atlas.approximate_bytes());
+<a href=#170 id=170 data-nosnippet>170</a>            geometry + atlas
+<a href=#171 id=171 data-nosnippet>171</a>        })
+<a href=#172 id=172 data-nosnippet>172</a>        .sum()
+<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a><span class="attr">#[cfg(test)]
+<a href=#176 id=176 data-nosnippet>176</a></span><span class="kw">mod </span>tests;
+<a href=#177 id=177 data-nosnippet>177</a>
+<a href=#178 id=178 data-nosnippet>178</a><span class="kw">fn </span>value_bytes(value: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::expression::Value) -&gt; usize {
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="kw">use </span><span class="kw">crate</span>::style::expression::Value;
+<a href=#180 id=180 data-nosnippet>180</a>    <span class="kw">match </span>value {
+<a href=#181 id=181 data-nosnippet>181</a>        Value::String(value) =&gt; value.capacity(),
+<a href=#182 id=182 data-nosnippet>182</a>        Value::Array(values) =&gt; capacity(values) + values.iter().map(value_bytes).sum::&lt;usize&gt;(),
+<a href=#183 id=183 data-nosnippet>183</a>        Value::Object(values) =&gt; values
+<a href=#184 id=184 data-nosnippet>184</a>            .iter()
+<a href=#185 id=185 data-nosnippet>185</a>            .map(|(key, value)| size_of::&lt;(String, Value)&gt;() + key.capacity() + value_bytes(value))
+<a href=#186 id=186 data-nosnippet>186</a>            .sum(),
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
+<a href=#188 id=188 data-nosnippet>188</a>    }
+<a href=#189 id=189 data-nosnippet>189</a>}
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a><span class="kw">fn </span>vector_bytes(layer: <span class="kw-2">&amp;</span>AvailableVectorLayerBucket) -&gt; usize {
+<a href=#192 id=192 data-nosnippet>192</a>    capacity(<span class="kw-2">&amp;</span>layer.buffer.vertices)
+<a href=#193 id=193 data-nosnippet>193</a>        + capacity(<span class="kw-2">&amp;</span>layer.buffer.indices)
+<a href=#194 id=194 data-nosnippet>194</a>        + layer.buffer.prepacked_bytes()
+<a href=#195 id=195 data-nosnippet>195</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_indices)
+<a href=#196 id=196 data-nosnippet>196</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_colors)
+<a href=#197 id=197 data-nosnippet>197</a>        + capacity(<span class="kw-2">&amp;</span>layer.feature_sort_keys)
+<a href=#198 id=198 data-nosnippet>198</a>}
 </code></pre></div></section></main></body></html>

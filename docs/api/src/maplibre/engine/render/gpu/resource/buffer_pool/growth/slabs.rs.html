@@ -75,8 +75,8 @@
 <a href=#75 id=75 data-nosnippet>75</a>            req_elems,
 <a href=#76 id=76 data-nosnippet>76</a>            rem_elems,
 <a href=#77 id=77 data-nosnippet>77</a>            max_v_page,
-<a href=#78 id=78 data-nosnippet>78</a>            DEFAULT_PAGE_VERTICES,
-<a href=#79 id=79 data-nosnippet>79</a>            [<span class="number">2 </span>* <span class="number">1024</span>, <span class="number">4 </span>* <span class="number">1024</span>, <span class="number">16 </span>* <span class="number">1024</span>],
+<a href=#78 id=78 data-nosnippet>78</a>            <span class="self">self</span>.page_vertices,
+<a href=#79 id=79 data-nosnippet>79</a>            step_ladder(<span class="self">self</span>.page_vertices, <span class="number">1024</span>),
 <a href=#80 id=80 data-nosnippet>80</a>            family_pages,
 <a href=#81 id=81 data-nosnippet>81</a>        );
 <a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">let </span>v_bytes = fitting_buffer_size(strides.vertex <span class="kw">as </span>usize, slab_elems, <span class="self">self</span>.max_page_bytes);
@@ -179,8 +179,8 @@
 <a href=#179 id=179 data-nosnippet>179</a>            req_elems,
 <a href=#180 id=180 data-nosnippet>180</a>            rem_i,
 <a href=#181 id=181 data-nosnippet>181</a>            max_i_page,
-<a href=#182 id=182 data-nosnippet>182</a>            DEFAULT_PAGE_INDICES,
-<a href=#183 id=183 data-nosnippet>183</a>            [<span class="number">4 </span>* <span class="number">1024</span>, <span class="number">16 </span>* <span class="number">1024</span>, <span class="number">32 </span>* <span class="number">1024</span>],
+<a href=#182 id=182 data-nosnippet>182</a>            <span class="self">self</span>.page_indices,
+<a href=#183 id=183 data-nosnippet>183</a>            step_ladder(<span class="self">self</span>.page_indices, <span class="number">3072</span>),
 <a href=#184 id=184 data-nosnippet>184</a>            existing_count,
 <a href=#185 id=185 data-nosnippet>185</a>        );
 <a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>i_bytes = fitting_buffer_size(elem_stride <span class="kw">as </span>usize, slab_elems, <span class="self">self</span>.max_page_bytes);
@@ -425,7 +425,15 @@
 <a href=#425 id=425 data-nosnippet>425</a>    }
 <a href=#426 id=426 data-nosnippet>426</a>}
 <a href=#427 id=427 data-nosnippet>427</a>
-<a href=#428 id=428 data-nosnippet>428</a><span class="kw">fn </span>elem_div(bytes: u64, stride: u64) -&gt; u64 {
-<a href=#429 id=429 data-nosnippet>429</a>    bytes.checked_div(stride).unwrap_or(<span class="number">0</span>)
-<a href=#430 id=430 data-nosnippet>430</a>}
+<a href=#428 id=428 data-nosnippet>428</a><span class="kw">fn </span>step_ladder(page_limit: u64, floor: u64) -&gt; [u64; <span class="number">3</span>] {
+<a href=#429 id=429 data-nosnippet>429</a>    [
+<a href=#430 id=430 data-nosnippet>430</a>        (page_limit / <span class="number">4</span>).clamp(floor, page_limit),
+<a href=#431 id=431 data-nosnippet>431</a>        (page_limit / <span class="number">2</span>).clamp(floor, page_limit),
+<a href=#432 id=432 data-nosnippet>432</a>        page_limit,
+<a href=#433 id=433 data-nosnippet>433</a>    ]
+<a href=#434 id=434 data-nosnippet>434</a>}
+<a href=#435 id=435 data-nosnippet>435</a>
+<a href=#436 id=436 data-nosnippet>436</a><span class="kw">fn </span>elem_div(bytes: u64, stride: u64) -&gt; u64 {
+<a href=#437 id=437 data-nosnippet>437</a>    bytes.checked_div(stride).unwrap_or(<span class="number">0</span>)
+<a href=#438 id=438 data-nosnippet>438</a>}
 </code></pre></div></section></main></body></html>

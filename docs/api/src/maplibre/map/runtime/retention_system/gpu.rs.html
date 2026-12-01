@@ -60,20 +60,29 @@
 <a href=#60 id=60 data-nosnippet>60</a>    }
 <a href=#61 id=61 data-nosnippet>61</a>}
 <a href=#62 id=62 data-nosnippet>62</a>
-<a href=#63 id=63 data-nosnippet>63</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>reclaim_pool_pages(world: <span class="kw-2">&amp;mut </span>World, queue: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>UploadQueue&gt;) {
-<a href=#64 id=64 data-nosnippet>64</a>    <span class="kw">let </span>is_tight = world
-<a href=#65 id=65 data-nosnippet>65</a>        .resources
-<a href=#66 id=66 data-nosnippet>66</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::MemoryBudget&gt;()
-<a href=#67 id=67 data-nosnippet>67</a>        .is_some_and(<span class="kw">crate</span>::render::memory_budget::MemoryBudget::is_tight);
-<a href=#68 id=68 data-nosnippet>68</a>    <span class="kw">let </span>keep_spare = usize::from(!is_tight &amp;&amp; !<span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>));
-<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
-<a href=#70 id=70 data-nosnippet>70</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
-<a href=#71 id=71 data-nosnippet>71</a>    }
-<a href=#72 id=72 data-nosnippet>72</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
-<a href=#73 id=73 data-nosnippet>73</a>        .resources
-<a href=#74 id=74 data-nosnippet>74</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
-<a href=#75 id=75 data-nosnippet>75</a>    {
-<a href=#76 id=76 data-nosnippet>76</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
-<a href=#77 id=77 data-nosnippet>77</a>    }
-<a href=#78 id=78 data-nosnippet>78</a>}
+<a href=#63 id=63 data-nosnippet>63</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>retain_symbol_textures(world: <span class="kw-2">&amp;mut </span>World, style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style) {
+<a href=#64 id=64 data-nosnippet>64</a>    <span class="kw">let </span>World { resources, tiles } = world;
+<a href=#65 id=65 data-nosnippet>65</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(textures)) =
+<a href=#66 id=66 data-nosnippet>66</a>        resources.get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::textures::SymbolTextures&gt;&gt;()
+<a href=#67 id=67 data-nosnippet>67</a>    {
+<a href=#68 id=68 data-nosnippet>68</a>        textures.retain(tiles, style);
+<a href=#69 id=69 data-nosnippet>69</a>    }
+<a href=#70 id=70 data-nosnippet>70</a>}
+<a href=#71 id=71 data-nosnippet>71</a>
+<a href=#72 id=72 data-nosnippet>72</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>reclaim_pool_pages(world: <span class="kw-2">&amp;mut </span>World, queue: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>UploadQueue&gt;) {
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">let </span>is_tight = world
+<a href=#74 id=74 data-nosnippet>74</a>        .resources
+<a href=#75 id=75 data-nosnippet>75</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::MemoryBudget&gt;()
+<a href=#76 id=76 data-nosnippet>76</a>        .is_some_and(<span class="kw">crate</span>::render::memory_budget::MemoryBudget::is_tight);
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">let </span>keep_spare = usize::from(!is_tight &amp;&amp; !<span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>));
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
+<a href=#79 id=79 data-nosnippet>79</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+<a href=#80 id=80 data-nosnippet>80</a>    }
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
+<a href=#82 id=82 data-nosnippet>82</a>        .resources
+<a href=#83 id=83 data-nosnippet>83</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
+<a href=#84 id=84 data-nosnippet>84</a>    {
+<a href=#85 id=85 data-nosnippet>85</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+<a href=#86 id=86 data-nosnippet>86</a>    }
+<a href=#87 id=87 data-nosnippet>87</a>}
 </code></pre></div></section></main></body></html>

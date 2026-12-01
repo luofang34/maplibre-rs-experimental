@@ -98,27 +98,33 @@
 <a href=#98 id=98 data-nosnippet>98</a>            );
 <a href=#99 id=99 data-nosnippet>99</a>        }
 <a href=#100 id=100 data-nosnippet>100</a>        LayerPaint::FillExtrusion(paint) =&gt; {
-<a href=#101 id=101 data-nosnippet>101</a>            cfg.style_property = paint.fill_extrusion_color.clone();
-<a href=#102 id=102 data-nosnippet>102</a>        }
-<a href=#103 id=103 data-nosnippet>103</a>        LayerPaint::Circle(paint) =&gt; cfg.style_property = paint.circle_color.clone(),
-<a href=#104 id=104 data-nosnippet>104</a>        LayerPaint::Line(paint) =&gt; {
-<a href=#105 id=105 data-nosnippet>105</a>            cfg.pattern_property =
-<a href=#106 id=106 data-nosnippet>106</a>                <span class="kw">crate</span>::vector::pattern::per_feature_pattern(<span class="kw-2">&amp;</span>LayerPaint::Line(paint.clone()));
-<a href=#107 id=107 data-nosnippet>107</a>            cfg.style_property = paint.line_color.clone();
-<a href=#108 id=108 data-nosnippet>108</a>            cfg.is_line_layer = <span class="bool-val">true</span>;
-<a href=#109 id=109 data-nosnippet>109</a>            cfg.line_gradient = paint.line_gradient.is_some();
-<a href=#110 id=110 data-nosnippet>110</a>            cfg.sharp_corner_offset =
-<a href=#111 id=111 data-nosnippet>111</a>                <span class="kw">crate</span>::vector::tessellation::sharp_corner_offset(request.overscaling());
-<a href=#112 id=112 data-nosnippet>112</a>            cfg.split_corners = paint.line_gradient.is_some()
-<a href=#113 id=113 data-nosnippet>113</a>                || paint.line_pattern.is_some()
-<a href=#114 id=114 data-nosnippet>114</a>                || paint.line_dasharray.is_some();
-<a href=#115 id=115 data-nosnippet>115</a>            cfg.line_feature_style =
-<a href=#116 id=116 data-nosnippet>116</a>                <span class="kw">crate</span>::vector::tessellation::LineFeatureStyle::for_paint(paint, style_zoom);
-<a href=#117 id=117 data-nosnippet>117</a>            cfg.line_elevation =
-<a href=#118 id=118 data-nosnippet>118</a>                <span class="kw">crate</span>::vector::tessellation::LineElevationOptions::for_paint(paint, style_zoom);
-<a href=#119 id=119 data-nosnippet>119</a>        }
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">_ </span>=&gt; {}
-<a href=#121 id=121 data-nosnippet>121</a>    }
-<a href=#122 id=122 data-nosnippet>122</a>    tessellator.apply_paint_config(cfg);
-<a href=#123 id=123 data-nosnippet>123</a>}
+<a href=#101 id=101 data-nosnippet>101</a>            <span class="kw">if </span>paint.uses_elevation_color() {
+<a href=#102 id=102 data-nosnippet>102</a>                cfg.fallback_color = [<span class="number">1.0</span>; <span class="number">4</span>];
+<a href=#103 id=103 data-nosnippet>103</a>            } <span class="kw">else </span>{
+<a href=#104 id=104 data-nosnippet>104</a>                cfg.style_property = paint.fill_extrusion_color.clone();
+<a href=#105 id=105 data-nosnippet>105</a>                cfg.premultiply_extrusion_rgb = paint.fill_extrusion_translucent != <span class="prelude-val">Some</span>(<span class="bool-val">true</span>)
+<a href=#106 id=106 data-nosnippet>106</a>                    &amp;&amp; paint.has_per_feature_opacity();
+<a href=#107 id=107 data-nosnippet>107</a>            }
+<a href=#108 id=108 data-nosnippet>108</a>        }
+<a href=#109 id=109 data-nosnippet>109</a>        LayerPaint::Circle(paint) =&gt; cfg.style_property = paint.circle_color.clone(),
+<a href=#110 id=110 data-nosnippet>110</a>        LayerPaint::Line(paint) =&gt; {
+<a href=#111 id=111 data-nosnippet>111</a>            cfg.pattern_property =
+<a href=#112 id=112 data-nosnippet>112</a>                <span class="kw">crate</span>::vector::pattern::per_feature_pattern(<span class="kw-2">&amp;</span>LayerPaint::Line(paint.clone()));
+<a href=#113 id=113 data-nosnippet>113</a>            cfg.style_property = paint.line_color.clone();
+<a href=#114 id=114 data-nosnippet>114</a>            cfg.is_line_layer = <span class="bool-val">true</span>;
+<a href=#115 id=115 data-nosnippet>115</a>            cfg.line_gradient = paint.line_gradient.is_some();
+<a href=#116 id=116 data-nosnippet>116</a>            cfg.sharp_corner_offset =
+<a href=#117 id=117 data-nosnippet>117</a>                <span class="kw">crate</span>::vector::tessellation::sharp_corner_offset(request.overscaling());
+<a href=#118 id=118 data-nosnippet>118</a>            cfg.split_corners = paint.line_gradient.is_some()
+<a href=#119 id=119 data-nosnippet>119</a>                || paint.line_pattern.is_some()
+<a href=#120 id=120 data-nosnippet>120</a>                || paint.line_dasharray.is_some();
+<a href=#121 id=121 data-nosnippet>121</a>            cfg.line_feature_style =
+<a href=#122 id=122 data-nosnippet>122</a>                <span class="kw">crate</span>::vector::tessellation::LineFeatureStyle::for_paint(paint, style_zoom);
+<a href=#123 id=123 data-nosnippet>123</a>            cfg.line_elevation =
+<a href=#124 id=124 data-nosnippet>124</a>                <span class="kw">crate</span>::vector::tessellation::LineElevationOptions::for_paint(paint, style_zoom);
+<a href=#125 id=125 data-nosnippet>125</a>        }
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">_ </span>=&gt; {}
+<a href=#127 id=127 data-nosnippet>127</a>    }
+<a href=#128 id=128 data-nosnippet>128</a>    tessellator.apply_paint_config(cfg);
+<a href=#129 id=129 data-nosnippet>129</a>}
 </code></pre></div></section></main></body></html>

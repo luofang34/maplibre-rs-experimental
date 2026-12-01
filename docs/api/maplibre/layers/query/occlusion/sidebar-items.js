@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_depth_occluded_by_terrain","is_standing_point_occluded","terrain_depth_at_pixel"],"struct":["OcclusionContext"]};

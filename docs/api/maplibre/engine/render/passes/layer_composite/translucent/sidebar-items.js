@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["TranslucentOp"],"fn":["collect_translucent_ops","flush_translucent_segment","run_translucent_pass_with_blends","run_translucent_segments"],"struct":["TranslucentFlush"]};

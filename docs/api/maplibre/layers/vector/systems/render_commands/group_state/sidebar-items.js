@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["valid_entry"],"struct":["VectorGroupResources","VectorGroupState"]};

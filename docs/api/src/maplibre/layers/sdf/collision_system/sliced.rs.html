@@ -218,7 +218,7 @@
 <a href=#218 id=218 data-nosnippet>218</a>                    pinned_allocations.push(alloc_id);
 <a href=#219 id=219 data-nosnippet>219</a>                    live_refs.push(layer);
 <a href=#220 id=220 data-nosnippet>220</a>                }
-<a href=#221 id=221 data-nosnippet>221</a>                (<span class="prelude-val">Some</span>(layer), <span class="prelude-val">None</span>) <span class="kw">if </span>layer.buffer.indices.is_empty() =&gt; {}
+<a href=#221 id=221 data-nosnippet>221</a>                (<span class="prelude-val">Some</span>(layer), <span class="prelude-val">None</span>) <span class="kw">if </span>!layer.buffer.has_symbol_indices() =&gt; {}
 <a href=#222 id=222 data-nosnippet>222</a>                (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; {}
 <a href=#223 id=223 data-nosnippet>223</a>                <span class="kw">_ </span>=&gt; {
 <a href=#224 id=224 data-nosnippet>224</a>                    <span class="self">self</span>.saw_background_change = <span class="bool-val">true</span>;

@@ -29,10 +29,10 @@
 <a href=#29 id=29 data-nosnippet>29</a><span class="doccomment">/// Steady-state post-burst staging buffer ceiling (`64 KiB`).
 <a href=#30 id=30 data-nosnippet>30</a></span><span class="kw">const </span>SHRINK_STAGING_BUFFER_CAPACITY: u64 = <span class="number">64 </span>* <span class="number">1024</span>;
 <a href=#31 id=31 data-nosnippet>31</a>
-<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Hard upper bound on the persistent coalescing staging buffer (`1 MiB` on native, `2 MiB` on
-<a href=#33 id=33 data-nosnippet>33</a>/// wasm32) so initial tile upload bursts never pin tens of megabytes of transient staging memory.
+<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Hard upper bound on the persistent coalescing staging buffer (`1 MiB`) so initial tile
+<a href=#33 id=33 data-nosnippet>33</a>/// upload bursts never pin tens of megabytes of transient staging memory.
 <a href=#34 id=34 data-nosnippet>34</a></span><span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
-<a href=#35 id=35 data-nosnippet>35</a></span><span class="kw">const </span>MAX_STAGING_BUFFER_CAPACITY: u64 = <span class="number">2 </span>* <span class="number">1024 </span>* <span class="number">1024</span>;
+<a href=#35 id=35 data-nosnippet>35</a></span><span class="kw">const </span>MAX_STAGING_BUFFER_CAPACITY: u64 = <span class="number">1024 </span>* <span class="number">1024</span>;
 <a href=#36 id=36 data-nosnippet>36</a><span class="doccomment">/// Hard upper bound on the persistent coalescing staging buffer (`1 MiB` on native).
 <a href=#37 id=37 data-nosnippet>37</a></span><span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
 <a href=#38 id=38 data-nosnippet>38</a></span><span class="kw">const </span>MAX_STAGING_BUFFER_CAPACITY: u64 = <span class="number">1024 </span>* <span class="number">1024</span>;

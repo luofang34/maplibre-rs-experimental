@@ -71,104 +71,105 @@
 <a href=#71 id=71 data-nosnippet>71</a>        <span class="comment">// masks
 <a href=#72 id=72 data-nosnippet>72</a>        </span>resources.insert(Eventually::&lt;MaskPipeline&gt;::Uninitialized);
 <a href=#73 id=73 data-nosnippet>73</a>        resources.insert(Eventually::&lt;DepthCopyPipeline&gt;::Uninitialized);
-<a href=#74 id=74 data-nosnippet>74</a>        resources.init::&lt;FrameGround&gt;();
-<a href=#75 id=75 data-nosnippet>75</a>        resources
-<a href=#76 id=76 data-nosnippet>76</a>            .get_or_init_mut::&lt;BeforeSubmitHooks&gt;()
-<a href=#77 id=77 data-nosnippet>77</a>            .register(gpu_timer::resolve_before_submit);
-<a href=#78 id=78 data-nosnippet>78</a>        resources
-<a href=#79 id=79 data-nosnippet>79</a>            .get_or_init_mut::&lt;AfterSubmitCallbacks&gt;()
-<a href=#80 id=80 data-nosnippet>80</a>            .register(gpu_timer::map_after_submit);
-<a href=#81 id=81 data-nosnippet>81</a>
-<a href=#82 id=82 data-nosnippet>82</a>        <span class="comment">// The frame input comes first: the request systems the plugins add to Request must
-<a href=#83 id=83 data-nosnippet>83</a>        // already see the frame's view. `frame_input_system` is registered as early so hosts may
-<a href=#84 id=84 data-nosnippet>84</a>        // prepend `camera_flight_system` immediately after it and before `center_target_system`.
-<a href=#85 id=85 data-nosnippet>85</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>input_stage = SystemStage::default();
-<a href=#86 id=86 data-nosnippet>86</a>        input_stage
-<a href=#87 id=87 data-nosnippet>87</a>            .add_early_system(frame_input_system)
-<a href=#88 id=88 data-nosnippet>88</a>            .add_system(<span class="kw">crate</span>::terrain::elevation::center_target_system)
-<a href=#89 id=89 data-nosnippet>89</a>            .add_system(resolve_frame_view_system);
-<a href=#90 id=90 data-nosnippet>90</a>        schedule.add_stage(RenderStageLabel::Input, input_stage)<span class="question-mark">?</span>;
-<a href=#91 id=91 data-nosnippet>91</a>        schedule.add_stage(RenderStageLabel::Request, SystemStage::default())<span class="question-mark">?</span>;
-<a href=#92 id=92 data-nosnippet>92</a>        schedule.add_stage(
-<a href=#93 id=93 data-nosnippet>93</a>            RenderStageLabel::Prepare,
-<a href=#94 id=94 data-nosnippet>94</a>            SystemStage::default().with_system(SystemContainer::new(ResourceSystem)),
-<a href=#95 id=95 data-nosnippet>95</a>        )<span class="question-mark">?</span>;
-<a href=#96 id=96 data-nosnippet>96</a>        <span class="kw">let </span>queue_stage =
-<a href=#97 id=97 data-nosnippet>97</a>            SystemStage::default().with_system(<span class="kw">crate</span>::vector::upload_system::upload_system);
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="attr">#[cfg(feature = <span class="string">"raster"</span>)]
-<a href=#99 id=99 data-nosnippet>99</a>        </span><span class="kw">let </span>queue_stage = queue_stage.with_system(<span class="kw">crate</span>::raster::upload_system::upload_system);
-<a href=#100 id=100 data-nosnippet>100</a>        schedule.add_stage(
-<a href=#101 id=101 data-nosnippet>101</a>            RenderStageLabel::Queue,
-<a href=#102 id=102 data-nosnippet>102</a>            queue_stage
-<a href=#103 id=103 data-nosnippet>103</a>                .with_system(tile_view_pattern_system)
-<a href=#104 id=104 data-nosnippet>104</a>                .with_system(upload_system),
-<a href=#105 id=105 data-nosnippet>105</a>        )<span class="question-mark">?</span>;
-<a href=#106 id=106 data-nosnippet>106</a>        schedule.add_stage(
-<a href=#107 id=107 data-nosnippet>107</a>            RenderStageLabel::PhaseSort,
-<a href=#108 id=108 data-nosnippet>108</a>            SystemStage::default().with_system(sort_phase_system),
-<a href=#109 id=109 data-nosnippet>109</a>        )<span class="question-mark">?</span>;
-<a href=#110 id=110 data-nosnippet>110</a>        schedule.add_stage(
-<a href=#111 id=111 data-nosnippet>111</a>            RenderStageLabel::Render,
-<a href=#112 id=112 data-nosnippet>112</a>            SystemStage::default().with_system(SystemContainer::new(GraphRunnerSystem)),
-<a href=#113 id=113 data-nosnippet>113</a>        )<span class="question-mark">?</span>;
-<a href=#114 id=114 data-nosnippet>114</a>        schedule.add_stage(
-<a href=#115 id=115 data-nosnippet>115</a>            RenderStageLabel::Cleanup,
-<a href=#116 id=116 data-nosnippet>116</a>            SystemStage::default()
-<a href=#117 id=117 data-nosnippet>117</a>                .with_system(cleanup_system)
-<a href=#118 id=118 data-nosnippet>118</a>                .with_system(retention_system)
-<a href=#119 id=119 data-nosnippet>119</a>                .with_system(SystemContainer::new(StopCancelledSystem::new(<span class="kw-2">&amp;</span>kernel))),
-<a href=#120 id=120 data-nosnippet>120</a>        )<span class="question-mark">?</span>;
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="comment">// A frame that fails part-way still clears its render phases, or the next frame
-<a href=#122 id=122 data-nosnippet>122</a>        // draws its items twice.
-<a href=#123 id=123 data-nosnippet>123</a>        </span>schedule.run_after_failure(RenderStageLabel::Cleanup)<span class="question-mark">?</span>;
-<a href=#124 id=124 data-nosnippet>124</a>        <span class="prelude-val">Ok</span>(())
-<a href=#125 id=125 data-nosnippet>125</a>    }
-<a href=#126 id=126 data-nosnippet>126</a>}
-<a href=#127 id=127 data-nosnippet>127</a>
-<a href=#128 id=128 data-nosnippet>128</a><span class="kw">struct </span>StopCancelledSystem&lt;E: Environment&gt; {
-<a href=#129 id=129 data-nosnippet>129</a>    kernel: Rc&lt;Kernel&lt;E&gt;&gt;,
-<a href=#130 id=130 data-nosnippet>130</a>}
-<a href=#131 id=131 data-nosnippet>131</a>
-<a href=#132 id=132 data-nosnippet>132</a><span class="kw">impl</span>&lt;E: Environment&gt; StopCancelledSystem&lt;E&gt; {
-<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">fn </span>new(kernel: <span class="kw-2">&amp;</span>Rc&lt;Kernel&lt;E&gt;&gt;) -&gt; <span class="self">Self </span>{
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="self">Self </span>{
-<a href=#135 id=135 data-nosnippet>135</a>            kernel: kernel.clone(),
-<a href=#136 id=136 data-nosnippet>136</a>        }
-<a href=#137 id=137 data-nosnippet>137</a>    }
-<a href=#138 id=138 data-nosnippet>138</a>}
-<a href=#139 id=139 data-nosnippet>139</a>
-<a href=#140 id=140 data-nosnippet>140</a><span class="kw">impl</span>&lt;E: Environment&gt; <span class="kw">crate</span>::schedule::system::System <span class="kw">for </span>StopCancelledSystem&lt;E&gt; {
-<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::borrow::Cow&lt;<span class="lifetime">'static</span>, str&gt; {
-<a href=#142 id=142 data-nosnippet>142</a>        <span class="string">"stop_cancelled"</span>.into()
-<a href=#143 id=143 data-nosnippet>143</a>    }
-<a href=#144 id=144 data-nosnippet>144</a>
-<a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">fn </span>run(
-<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">crate</span>::context::MapContext { world, .. }: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::context::MapContext,
-<a href=#148 id=148 data-nosnippet>148</a>    ) -&gt; <span class="kw">crate</span>::schedule::system::SystemResult {
-<a href=#149 id=149 data-nosnippet>149</a>        <span class="kw">crate</span>::io::tile_retry::stop_cancelled(world, <span class="self">self</span>.kernel.apc());
-<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">crate</span>::io::apc::AsyncProcedureCall::flush_calls(<span class="self">self</span>.kernel.apc());
-<a href=#151 id=151 data-nosnippet>151</a>        <span class="prelude-val">Ok</span>(())
-<a href=#152 id=152 data-nosnippet>152</a>    }
-<a href=#153 id=153 data-nosnippet>153</a>}
-<a href=#154 id=154 data-nosnippet>154</a>
-<a href=#155 id=155 data-nosnippet>155</a><span class="doccomment">/// Adds the main, scene, translucent and depth-copy passes in that order.
-<a href=#156 id=156 data-nosnippet>156</a></span><span class="kw">fn </span>add_draw_passes(graph: <span class="kw-2">&amp;mut </span>RenderGraph) -&gt; <span class="prelude-ty">Result</span>&lt;(), RenderGraphError&gt; {
-<a href=#157 id=157 data-nosnippet>157</a>    graph.add_node(draw_graph::node::MAIN_PASS, MainPassNode::new())<span class="question-mark">?</span>;
-<a href=#158 id=158 data-nosnippet>158</a>    graph.add_node(draw_graph::node::SCENE_3D_PASS, EmptyNode)<span class="question-mark">?</span>;
-<a href=#159 id=159 data-nosnippet>159</a>    graph.add_node(
-<a href=#160 id=160 data-nosnippet>160</a>        draw_graph::node::TRANSLUCENT_PASS,
-<a href=#161 id=161 data-nosnippet>161</a>        TranslucentPassNode::new(),
-<a href=#162 id=162 data-nosnippet>162</a>    )<span class="question-mark">?</span>;
-<a href=#163 id=163 data-nosnippet>163</a>    graph.add_node(draw_graph::node::DEPTH_COPY, DepthCopyNode)<span class="question-mark">?</span>;
-<a href=#164 id=164 data-nosnippet>164</a>    graph.add_node_edge(draw_graph::node::MAIN_PASS, draw_graph::node::SCENE_3D_PASS)<span class="question-mark">?</span>;
-<a href=#165 id=165 data-nosnippet>165</a>    graph.add_node_edge(
-<a href=#166 id=166 data-nosnippet>166</a>        draw_graph::node::SCENE_3D_PASS,
-<a href=#167 id=167 data-nosnippet>167</a>        draw_graph::node::TRANSLUCENT_PASS,
-<a href=#168 id=168 data-nosnippet>168</a>    )<span class="question-mark">?</span>;
-<a href=#169 id=169 data-nosnippet>169</a>    graph.add_node_edge(
-<a href=#170 id=170 data-nosnippet>170</a>        draw_graph::node::TRANSLUCENT_PASS,
-<a href=#171 id=171 data-nosnippet>171</a>        draw_graph::node::DEPTH_COPY,
-<a href=#172 id=172 data-nosnippet>172</a>    )
-<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#74 id=74 data-nosnippet>74</a>        resources.init::&lt;<span class="kw">crate</span>::render::layer_composite::LayerCompositeResources&gt;();
+<a href=#75 id=75 data-nosnippet>75</a>        resources.init::&lt;FrameGround&gt;();
+<a href=#76 id=76 data-nosnippet>76</a>        resources
+<a href=#77 id=77 data-nosnippet>77</a>            .get_or_init_mut::&lt;BeforeSubmitHooks&gt;()
+<a href=#78 id=78 data-nosnippet>78</a>            .register(gpu_timer::resolve_before_submit);
+<a href=#79 id=79 data-nosnippet>79</a>        resources
+<a href=#80 id=80 data-nosnippet>80</a>            .get_or_init_mut::&lt;AfterSubmitCallbacks&gt;()
+<a href=#81 id=81 data-nosnippet>81</a>            .register(gpu_timer::map_after_submit);
+<a href=#82 id=82 data-nosnippet>82</a>
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="comment">// The frame input comes first: the request systems the plugins add to Request must
+<a href=#84 id=84 data-nosnippet>84</a>        // already see the frame's view. `frame_input_system` is registered as early so hosts may
+<a href=#85 id=85 data-nosnippet>85</a>        // prepend `camera_flight_system` immediately after it and before `center_target_system`.
+<a href=#86 id=86 data-nosnippet>86</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>input_stage = SystemStage::default();
+<a href=#87 id=87 data-nosnippet>87</a>        input_stage
+<a href=#88 id=88 data-nosnippet>88</a>            .add_early_system(frame_input_system)
+<a href=#89 id=89 data-nosnippet>89</a>            .add_system(<span class="kw">crate</span>::terrain::elevation::center_target_system)
+<a href=#90 id=90 data-nosnippet>90</a>            .add_system(resolve_frame_view_system);
+<a href=#91 id=91 data-nosnippet>91</a>        schedule.add_stage(RenderStageLabel::Input, input_stage)<span class="question-mark">?</span>;
+<a href=#92 id=92 data-nosnippet>92</a>        schedule.add_stage(RenderStageLabel::Request, SystemStage::default())<span class="question-mark">?</span>;
+<a href=#93 id=93 data-nosnippet>93</a>        schedule.add_stage(
+<a href=#94 id=94 data-nosnippet>94</a>            RenderStageLabel::Prepare,
+<a href=#95 id=95 data-nosnippet>95</a>            SystemStage::default().with_system(SystemContainer::new(ResourceSystem)),
+<a href=#96 id=96 data-nosnippet>96</a>        )<span class="question-mark">?</span>;
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="kw">let </span>queue_stage =
+<a href=#98 id=98 data-nosnippet>98</a>            SystemStage::default().with_system(<span class="kw">crate</span>::vector::upload_system::upload_system);
+<a href=#99 id=99 data-nosnippet>99</a>        <span class="attr">#[cfg(feature = <span class="string">"raster"</span>)]
+<a href=#100 id=100 data-nosnippet>100</a>        </span><span class="kw">let </span>queue_stage = queue_stage.with_system(<span class="kw">crate</span>::raster::upload_system::upload_system);
+<a href=#101 id=101 data-nosnippet>101</a>        schedule.add_stage(
+<a href=#102 id=102 data-nosnippet>102</a>            RenderStageLabel::Queue,
+<a href=#103 id=103 data-nosnippet>103</a>            queue_stage
+<a href=#104 id=104 data-nosnippet>104</a>                .with_system(tile_view_pattern_system)
+<a href=#105 id=105 data-nosnippet>105</a>                .with_system(upload_system),
+<a href=#106 id=106 data-nosnippet>106</a>        )<span class="question-mark">?</span>;
+<a href=#107 id=107 data-nosnippet>107</a>        schedule.add_stage(
+<a href=#108 id=108 data-nosnippet>108</a>            RenderStageLabel::PhaseSort,
+<a href=#109 id=109 data-nosnippet>109</a>            SystemStage::default().with_system(sort_phase_system),
+<a href=#110 id=110 data-nosnippet>110</a>        )<span class="question-mark">?</span>;
+<a href=#111 id=111 data-nosnippet>111</a>        schedule.add_stage(
+<a href=#112 id=112 data-nosnippet>112</a>            RenderStageLabel::Render,
+<a href=#113 id=113 data-nosnippet>113</a>            SystemStage::default().with_system(SystemContainer::new(GraphRunnerSystem)),
+<a href=#114 id=114 data-nosnippet>114</a>        )<span class="question-mark">?</span>;
+<a href=#115 id=115 data-nosnippet>115</a>        schedule.add_stage(
+<a href=#116 id=116 data-nosnippet>116</a>            RenderStageLabel::Cleanup,
+<a href=#117 id=117 data-nosnippet>117</a>            SystemStage::default()
+<a href=#118 id=118 data-nosnippet>118</a>                .with_system(cleanup_system)
+<a href=#119 id=119 data-nosnippet>119</a>                .with_system(retention_system)
+<a href=#120 id=120 data-nosnippet>120</a>                .with_system(SystemContainer::new(StopCancelledSystem::new(<span class="kw-2">&amp;</span>kernel))),
+<a href=#121 id=121 data-nosnippet>121</a>        )<span class="question-mark">?</span>;
+<a href=#122 id=122 data-nosnippet>122</a>        <span class="comment">// A frame that fails part-way still clears its render phases, or the next frame
+<a href=#123 id=123 data-nosnippet>123</a>        // draws its items twice.
+<a href=#124 id=124 data-nosnippet>124</a>        </span>schedule.run_after_failure(RenderStageLabel::Cleanup)<span class="question-mark">?</span>;
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="prelude-val">Ok</span>(())
+<a href=#126 id=126 data-nosnippet>126</a>    }
+<a href=#127 id=127 data-nosnippet>127</a>}
+<a href=#128 id=128 data-nosnippet>128</a>
+<a href=#129 id=129 data-nosnippet>129</a><span class="kw">struct </span>StopCancelledSystem&lt;E: Environment&gt; {
+<a href=#130 id=130 data-nosnippet>130</a>    kernel: Rc&lt;Kernel&lt;E&gt;&gt;,
+<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#132 id=132 data-nosnippet>132</a>
+<a href=#133 id=133 data-nosnippet>133</a><span class="kw">impl</span>&lt;E: Environment&gt; StopCancelledSystem&lt;E&gt; {
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">fn </span>new(kernel: <span class="kw-2">&amp;</span>Rc&lt;Kernel&lt;E&gt;&gt;) -&gt; <span class="self">Self </span>{
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="self">Self </span>{
+<a href=#136 id=136 data-nosnippet>136</a>            kernel: kernel.clone(),
+<a href=#137 id=137 data-nosnippet>137</a>        }
+<a href=#138 id=138 data-nosnippet>138</a>    }
+<a href=#139 id=139 data-nosnippet>139</a>}
+<a href=#140 id=140 data-nosnippet>140</a>
+<a href=#141 id=141 data-nosnippet>141</a><span class="kw">impl</span>&lt;E: Environment&gt; <span class="kw">crate</span>::schedule::system::System <span class="kw">for </span>StopCancelledSystem&lt;E&gt; {
+<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; std::borrow::Cow&lt;<span class="lifetime">'static</span>, str&gt; {
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="string">"stop_cancelled"</span>.into()
+<a href=#144 id=144 data-nosnippet>144</a>    }
+<a href=#145 id=145 data-nosnippet>145</a>
+<a href=#146 id=146 data-nosnippet>146</a>    <span class="kw">fn </span>run(
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#148 id=148 data-nosnippet>148</a>        <span class="kw">crate</span>::context::MapContext { world, .. }: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::context::MapContext,
+<a href=#149 id=149 data-nosnippet>149</a>    ) -&gt; <span class="kw">crate</span>::schedule::system::SystemResult {
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">crate</span>::io::tile_retry::stop_cancelled(world, <span class="self">self</span>.kernel.apc());
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="kw">crate</span>::io::apc::AsyncProcedureCall::flush_calls(<span class="self">self</span>.kernel.apc());
+<a href=#152 id=152 data-nosnippet>152</a>        <span class="prelude-val">Ok</span>(())
+<a href=#153 id=153 data-nosnippet>153</a>    }
+<a href=#154 id=154 data-nosnippet>154</a>}
+<a href=#155 id=155 data-nosnippet>155</a>
+<a href=#156 id=156 data-nosnippet>156</a><span class="doccomment">/// Adds the main, scene, translucent and depth-copy passes in that order.
+<a href=#157 id=157 data-nosnippet>157</a></span><span class="kw">fn </span>add_draw_passes(graph: <span class="kw-2">&amp;mut </span>RenderGraph) -&gt; <span class="prelude-ty">Result</span>&lt;(), RenderGraphError&gt; {
+<a href=#158 id=158 data-nosnippet>158</a>    graph.add_node(draw_graph::node::MAIN_PASS, MainPassNode::new())<span class="question-mark">?</span>;
+<a href=#159 id=159 data-nosnippet>159</a>    graph.add_node(draw_graph::node::SCENE_3D_PASS, EmptyNode)<span class="question-mark">?</span>;
+<a href=#160 id=160 data-nosnippet>160</a>    graph.add_node(
+<a href=#161 id=161 data-nosnippet>161</a>        draw_graph::node::TRANSLUCENT_PASS,
+<a href=#162 id=162 data-nosnippet>162</a>        TranslucentPassNode::new(),
+<a href=#163 id=163 data-nosnippet>163</a>    )<span class="question-mark">?</span>;
+<a href=#164 id=164 data-nosnippet>164</a>    graph.add_node(draw_graph::node::DEPTH_COPY, DepthCopyNode)<span class="question-mark">?</span>;
+<a href=#165 id=165 data-nosnippet>165</a>    graph.add_node_edge(draw_graph::node::MAIN_PASS, draw_graph::node::SCENE_3D_PASS)<span class="question-mark">?</span>;
+<a href=#166 id=166 data-nosnippet>166</a>    graph.add_node_edge(
+<a href=#167 id=167 data-nosnippet>167</a>        draw_graph::node::SCENE_3D_PASS,
+<a href=#168 id=168 data-nosnippet>168</a>        draw_graph::node::TRANSLUCENT_PASS,
+<a href=#169 id=169 data-nosnippet>169</a>    )<span class="question-mark">?</span>;
+<a href=#170 id=170 data-nosnippet>170</a>    graph.add_node_edge(
+<a href=#171 id=171 data-nosnippet>171</a>        draw_graph::node::TRANSLUCENT_PASS,
+<a href=#172 id=172 data-nosnippet>172</a>        draw_graph::node::DEPTH_COPY,
+<a href=#173 id=173 data-nosnippet>173</a>    )
+<a href=#174 id=174 data-nosnippet>174</a>}
 </code></pre></div></section></main></body></html>

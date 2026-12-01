@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["drop_gpu_data_with_queue","reclaim_pool_pages"]};
+window.SIDEBAR_ITEMS = {"fn":["drop_gpu_data_with_queue","reclaim_pool_pages","retain_symbol_textures"]};

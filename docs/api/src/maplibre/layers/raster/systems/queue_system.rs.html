@@ -34,7 +34,7 @@
 <a href=#34 id=34 data-nosnippet>34</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
 <a href=#35 id=35 data-nosnippet>35</a>    }
 <a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
-<a href=#37 id=37 data-nosnippet>37</a>    <span class="kw">let </span>now = instant::Instant::now();
+<a href=#37 id=37 data-nosnippet>37</a>    <span class="kw">let </span>now = <span class="kw">crate</span>::render::frame_input::frame_time(world);
 <a href=#38 id=38 data-nosnippet>38</a>    <span class="kw">let </span><span class="kw-2">mut </span>animating_fade = <span class="bool-val">false</span>;
 <a href=#39 id=39 data-nosnippet>39</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(fade) = world.resources.get_mut::&lt;RasterCrossFade&gt;() {
 <a href=#40 id=40 data-nosnippet>40</a>        animating_fade = fade.advance(now);

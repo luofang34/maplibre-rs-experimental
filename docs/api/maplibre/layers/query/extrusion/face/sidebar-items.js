@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ClipEdge"],"fn":["clip_face_to_box","face_depth","visible_face_depth"],"struct":["Projected"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["sync_layer_composite"],"mod":["draw","gpu","pass_ops","translucent"],"struct":["CompositeSurfaceSpec","LayerCompositeResources"]};

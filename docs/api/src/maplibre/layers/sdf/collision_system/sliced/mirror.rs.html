@@ -139,7 +139,7 @@
 <a href=#139 id=139 data-nosnippet>139</a>                live_followers.push((coords, alloc_id));
 <a href=#140 id=140 data-nosnippet>140</a>                follower_refs.push(layer);
 <a href=#141 id=141 data-nosnippet>141</a>            }
-<a href=#142 id=142 data-nosnippet>142</a>            (<span class="prelude-val">Some</span>(layer), <span class="prelude-val">None</span>) <span class="kw">if </span>layer.buffer.indices.is_empty() =&gt; {}
+<a href=#142 id=142 data-nosnippet>142</a>            (<span class="prelude-val">Some</span>(layer), <span class="prelude-val">None</span>) <span class="kw">if </span>!layer.buffer.has_symbol_indices() =&gt; {}
 <a href=#143 id=143 data-nosnippet>143</a>            (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="prelude-val">None</span>) | (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; <span class="kw-2">*</span>saw_background_change = <span class="bool-val">true</span>,
 <a href=#144 id=144 data-nosnippet>144</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; {}
 <a href=#145 id=145 data-nosnippet>145</a>        }

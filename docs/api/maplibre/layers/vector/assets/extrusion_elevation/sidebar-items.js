@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["layout_entries"],"struct":["ElevationEntry","ExtrusionElevationResources","ExtrusionElevationUniforms"]};

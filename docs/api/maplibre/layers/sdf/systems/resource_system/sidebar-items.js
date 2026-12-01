@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["create_symbol_descriptor","resolve_halo_requirements","resource_system","tiles_have_symbols"],"struct":["SdfHaloStyleCache"]};
+window.SIDEBAR_ITEMS = {"fn":["create_symbol_buffer_pool","create_symbol_descriptor","resolve_halo_requirements","resource_system","tiles_have_symbols"],"struct":["SdfHaloStyleCache"]};
