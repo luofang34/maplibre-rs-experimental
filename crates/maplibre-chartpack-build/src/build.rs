@@ -19,10 +19,10 @@ use tracing::{info, warn};
 use crate::{
     collar::{clear_collar, detect_box, footprint, opaque_bounds, Override},
     geotiff::{self, SourceChart},
-    Options, Profile,
+    options::{Options, Profile},
 };
 
-fn slug(name: &str) -> String {
+pub fn slug(name: &str) -> String {
     name.to_lowercase()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -224,62 +224,88 @@ pub fn run(options: &Options) -> Result<()> {
     if let Some(dir) = &options.review {
         std::fs::create_dir_all(dir)?;
     }
-    let mut writer = match (&options.out, options.detect_only) {
-        (Some(out), false) => Some(PackWriter::new(BufWriter::new(File::create(out)?))?),
+    if let Some(dir) = &options.split_dir {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut single = match (&options.out, options.detect_only, &options.split_dir) {
+        (Some(out), false, None) => Some(PackWriter::new(BufWriter::new(File::create(out)?))?),
         _ => None,
     };
-    let (mut charts, mut digests) = (Vec::new(), Vec::new());
+    let (mut charts, mut digests, mut catalogue) = (Vec::new(), Vec::new(), Vec::new());
     for (name, entry) in &entries {
         let mut bytes = Vec::new();
         zip.by_name(entry)?.read_to_end(&mut bytes)?;
         let mut chart = geotiff::read(bytes).with_context(|| format!("reading {entry}"))?;
         inspect(options, name, &chart)?;
         check_sheet(options, name, &chart)?;
-        let (transparent, bounds) = prepare(options, &overrides, name, &mut chart)?;
-        let Some(writer) = writer.as_mut() else {
-            continue;
-        };
-        let tile_digests: Vec<u64> = cut_tiles(
-            &chart.plane,
-            options.tile_size,
-            Padding::for_sheet(transparent),
-        )
-        .iter()
-        .map(|t| digest(t))
-        .collect();
-        let zoom = native_zoom(&chart, bounds);
-        let levels = write_chart(
-            writer,
-            charts.len(),
-            chart.plane,
-            options.tile_size,
-            &chart.samples,
-            transparent,
-        )?;
-        info!(%name, levels = levels.len(), stored_mb = writer.stored_bytes() / 1_000_000, "written");
-        digests.push(tile_digests);
-        charts.push((
-            zoom,
-            ChartMeta {
-                id: slug(name),
-                name: name.clone(),
-                projection: chart.projection,
-                origin_m: chart.origin_m,
-                pixel_size_m: chart.pixel_size_m,
-                tile_size: options.tile_size,
-                samples: chart.samples,
-                transparent_index: transparent,
-                bounds_deg: bounds,
-                levels,
-            },
-        ));
+        let prepared = prepare(options, &overrides, name, &mut chart)?;
+        if let Some(dir) = &options.split_dir {
+            let path = dir.join(format!("{}.chartpack", slug(name)));
+            let mut writer = PackWriter::new(BufWriter::new(File::create(&path)?))?;
+            let (zoom, meta, tile_digests) =
+                encode_sheet(&mut writer, 0, options, name, chart, prepared)?;
+            let sheet_meta = metadata(options, vec![(zoom, meta)])?;
+            writer.finish(&sheet_meta)?;
+            verify(&path, &[tile_digests])?;
+            catalogue.push(crate::catalogue::entry(&path, &sheet_meta)?);
+        } else if let Some(writer) = single.as_mut() {
+            let (zoom, meta, tile_digests) =
+                encode_sheet(writer, charts.len(), options, name, chart, prepared)?;
+            digests.push(tile_digests);
+            charts.push((zoom, meta));
+        }
     }
-    let (Some(writer), Some(out)) = (writer, &options.out) else {
+    if let Some(dir) = &options.split_dir {
+        return crate::catalogue::write(&dir.join("catalogue.json"), options, catalogue);
+    }
+    let (Some(writer), Some(out)) = (single, &options.out) else {
         return Ok(());
     };
     let metadata = metadata(options, charts)?;
     writer.finish(&metadata)?;
     verify(out, &digests)
+}
+
+/// Writes one prepared sheet's pyramid; returns its native zoom, metadata and tile digests.
+fn encode_sheet<W: std::io::Write + std::io::Seek>(
+    writer: &mut PackWriter<W>,
+    chart_index: usize,
+    options: &Options,
+    name: &str,
+    chart: SourceChart,
+    (transparent, bounds): (Option<u8>, [f64; 4]),
+) -> Result<(u8, ChartMeta, Vec<u64>)> {
+    let tile_digests: Vec<u64> = cut_tiles(
+        &chart.plane,
+        options.tile_size,
+        Padding::for_sheet(transparent),
+    )
+    .iter()
+    .map(|t| digest(t))
+    .collect();
+    let zoom = native_zoom(&chart, bounds);
+    let levels = write_chart(
+        writer,
+        chart_index,
+        chart.plane,
+        options.tile_size,
+        &chart.samples,
+        transparent,
+    )?;
+    info!(%name, levels = levels.len(), stored_mb = writer.stored_bytes() / 1_000_000, "written");
+    let meta = ChartMeta {
+        id: slug(name),
+        name: name.to_owned(),
+        projection: chart.projection,
+        origin_m: chart.origin_m,
+        pixel_size_m: chart.pixel_size_m,
+        tile_size: options.tile_size,
+        samples: chart.samples,
+        transparent_index: transparent,
+        bounds_deg: bounds,
+        levels,
+    };
+    Ok((zoom, meta, tile_digests))
 }
 
 fn metadata(options: &Options, charts: Vec<(u8, ChartMeta)>) -> Result<PackMetadata> {
