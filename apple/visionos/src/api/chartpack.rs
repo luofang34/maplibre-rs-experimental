@@ -13,49 +13,77 @@ use maplibre::chartpack::ChartpackLayer;
 
 use super::{c_str, MaplibreVisionOSMap};
 
-/// Shared opacity of one chart-pack layer, as `f32` bits.
-pub(crate) type Opacity = Arc<AtomicU32>;
+/// Controls of one chart-pack layer: its opacity (as `f32` bits) and load progress.
+pub(crate) struct Controls {
+    opacity: Arc<AtomicU32>,
+    progress: Arc<maplibre::chartpack::LoadProgress>,
+}
 
-/// Draws the chart pack at `path` as the style layer `layer_id`, which the style must declare as
-/// `{"id": layer_id, "type": "custom"}` at the depth the charts belong.
+/// Draws the chart packs at `paths` (`count` entries) as one chart set in the style layer
+/// `layer_id`, which the style must declare as `{"id": layer_id, "type": "custom"}` at the depth
+/// the charts belong. Charts draw in the order given.
 ///
-/// Returns `false` when an argument is missing or the pack cannot be opened.
+/// Returns `false` when an argument is missing or a pack cannot be opened.
 ///
 /// # Safety
 ///
-/// `map` must be a live map from `maplibre_visionos_create`; `layer_id` and `path` must be
-/// NUL-terminated UTF-8 strings.
+/// `map` must be a live map from `maplibre_visionos_create`; `layer_id` must be a NUL-terminated
+/// UTF-8 string and `paths` must point to `count` NUL-terminated UTF-8 strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn maplibre_visionos_add_chartpack_layer(
     map: *mut MaplibreVisionOSMap,
     layer_id: *const c_char,
-    path: *const c_char,
+    paths: *const *const c_char,
+    count: usize,
 ) -> bool {
-    let (Some(handle), Some(layer_id), Some(path)) = (
-        // SAFETY: the caller passes a live map or NULL.
-        unsafe { map.as_mut() },
-        // SAFETY: the caller passes NUL-terminated strings or NULL.
-        unsafe { c_str(layer_id) },
-        // SAFETY: as above.
-        unsafe { c_str(path) },
-    ) else {
+    // SAFETY: the caller passes a live map or NULL, and a NUL-terminated string or NULL.
+    let (Some(handle), Some(layer_id)) = (unsafe { map.as_mut() }, unsafe { c_str(layer_id) }) else {
         return false;
     };
-    match ChartpackLayer::open(layer_id, Path::new(path)) {
+    if paths.is_null() || count == 0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees `paths` points to `count` string pointers.
+    let raw = unsafe { std::slice::from_raw_parts(paths, count) };
+    // SAFETY: each pointer is a NUL-terminated string or NULL, per the contract above.
+    let Some(owned) = raw.iter().map(|p| unsafe { c_str(*p) }).collect::<Option<Vec<&str>>>() else {
+        return false;
+    };
+    let files: Vec<&Path> = owned.iter().map(Path::new).collect();
+    match ChartpackLayer::open(layer_id, &files) {
         Ok(layer) => {
-            handle
-                .chart_opacity
-                .insert(layer_id.to_owned(), layer.opacity_handle());
+            let controls = Controls { opacity: layer.opacity_handle(), progress: layer.load_progress() };
+            handle.chart_layers.insert(layer_id.to_owned(), controls);
             let _runtime = handle.runtime.enter();
             handle.map.register_custom_layer(layer);
-            tracing::info!(layer = layer_id, path, "chart pack layer added");
+            tracing::warn!(layer = layer_id, packs = count, "chart pack layer added");
             true
         }
         Err(error) => {
-            tracing::error!(layer = layer_id, path, %error, "cannot open chart pack");
+            tracing::error!(layer = layer_id, %error, "cannot open chart packs");
             false
         }
     }
+}
+
+/// Tiles the last frame of chart-pack layer `layer_id` wanted but still drew from a coarser
+/// stand-in; a host that draws on demand keeps drawing while this is non-zero. Returns 0 for an
+/// unknown layer.
+///
+/// # Safety
+///
+/// `map` must be a live map from `maplibre_visionos_create`; `layer_id` must be a NUL-terminated
+/// UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maplibre_visionos_chartpack_pending(
+    map: *const MaplibreVisionOSMap,
+    layer_id: *const c_char,
+) -> u32 {
+    // SAFETY: the caller passes a live map or NULL, and a NUL-terminated string or NULL.
+    let (Some(handle), Some(layer_id)) = (unsafe { map.as_ref() }, unsafe { c_str(layer_id) }) else {
+        return 0;
+    };
+    handle.chart_layers.get(layer_id).map_or(0, |c| c.progress.pending())
 }
 
 /// Sets the opacity (`0.0..=1.0`) of a chart-pack layer added by
@@ -79,9 +107,9 @@ pub unsafe extern "C" fn maplibre_visionos_set_chartpack_opacity(
     ) else {
         return false;
     };
-    match handle.chart_opacity.get(layer_id) {
-        Some(value) => {
-            value.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    match handle.chart_layers.get(layer_id) {
+        Some(controls) => {
+            controls.opacity.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             true
         }
         None => false,

@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use super::*;
 use crate::{
-    format::{ChartMeta, PackMetadata, TileKey},
+    format::{Body, ChartMeta, PackMetadata, Samples, TileKey},
     projection::{ChartProjection, Ellipsoid, LambertConformalConic, PolarStereographic},
     pyramid::{write_chart, Plane},
     reader::PackReader,
@@ -51,7 +51,15 @@ fn pack(sources: Vec<Source>) -> PackReader<Cursor<Vec<u8>>> {
     let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
     let mut charts = Vec::new();
     for (i, s) in sources.into_iter().enumerate() {
-        let levels = write_chart(&mut writer, i, s.plane, T, &palette(), CLEAR).unwrap();
+        let levels = write_chart(
+            &mut writer,
+            i,
+            s.plane,
+            T,
+            &Samples::Palette { colours: palette() },
+            Some(CLEAR),
+        )
+        .unwrap();
         charts.push(ChartMeta {
             id: format!("c{i}"),
             name: format!("Chart {i}"),
@@ -59,8 +67,8 @@ fn pack(sources: Vec<Source>) -> PackReader<Cursor<Vec<u8>>> {
             origin_m: s.origin_m,
             pixel_size_m: [s.pixel_m, -s.pixel_m],
             tile_size: T,
-            palette: palette(),
-            transparent_index: CLEAR,
+            samples: Samples::Palette { colours: palette() },
+            transparent_index: Some(CLEAR),
             bounds_deg: s.bounds_deg,
             levels,
         });
@@ -68,6 +76,7 @@ fn pack(sources: Vec<Source>) -> PackReader<Cursor<Vec<u8>>> {
     let meta = PackMetadata {
         title: "test".into(),
         attribution: String::new(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-180.0, -85.0, 180.0, 85.0],
         min_zoom: 0,
@@ -147,7 +156,7 @@ fn stored_tiles_round_trip_exactly() {
         plane: plane.clone(),
         bounds_deg: [-74.0, 40.0, -72.0, 43.0],
     }]);
-    let tiles = crate::pyramid::cut_tiles(&plane, T, CLEAR);
+    let tiles = crate::pyramid::cut_tiles(&plane, T, crate::pyramid::Padding::Value(CLEAR));
     let cols = plane.width.div_ceil(T);
     for (i, expected) in tiles.iter().enumerate() {
         let key = TileKey {
@@ -195,6 +204,7 @@ fn lambert_chart_resamples_to_the_projected_source_pixel() {
 fn polar_chart() -> (ChartProjection, [f64; 2], Plane) {
     let projection = ChartProjection::PolarStereographic(PolarStereographic {
         lat_ts_deg: 70.0,
+        scale_factor: 1.0,
         lon0_deg: -45.0,
         false_easting_m: 0.0,
         false_northing_m: 0.0,
@@ -291,4 +301,159 @@ fn tiles_outside_every_chart_render_nothing() {
         }
     )
     .is_none());
+}
+
+/// A grey Mars mosaic sheet centred on 180°, 20° wide, with every grey level in use and no
+/// transparent value: both sides of the antimeridian come out of it, in grey.
+#[test]
+fn grey_mars_sheet_across_the_antimeridian_without_transparency() {
+    let projection = ChartProjection::Equirectangular(crate::projection::Equirectangular {
+        lat_ts_deg: 0.0,
+        lat0_deg: 0.0,
+        lon0_deg: 180.0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::MARS_IAU2015,
+    });
+    let degree_m = 3_396_190.0_f64.to_radians();
+    let pixel_m = degree_m / 32.0;
+    let (w, h) = (640u32, 320u32);
+    let indices = (0..w * h)
+        .map(|i| ((i % w) / 16 + (i / w) / 16 * 7) as u8)
+        .collect();
+    let plane = Plane {
+        width: w,
+        height: h,
+        indices,
+    };
+    let origin = [-10.0 * degree_m, 5.0 * degree_m];
+    let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
+    let levels = write_chart(&mut writer, 0, plane.clone(), T, &Samples::Gray8, None).unwrap();
+    let meta = PackMetadata {
+        title: "mars".into(),
+        attribution: String::new(),
+        body: Body::mars(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [170.0, -5.0, 190.0, 5.0],
+        min_zoom: 0,
+        max_zoom: 8,
+        charts: vec![ChartMeta {
+            id: "m".into(),
+            name: "m".into(),
+            projection,
+            origin_m: origin,
+            pixel_size_m: [pixel_m, -pixel_m],
+            tile_size: T,
+            samples: Samples::Gray8,
+            transparent_index: None,
+            bounds_deg: [170.0, -5.0, 190.0, 5.0],
+            levels,
+        }],
+    };
+    assert!(meta.body.admits(&Ellipsoid::MARS_IAU2015));
+    let bytes = writer.finish(&meta).unwrap().into_inner();
+    let mut reader = PackReader::open(Cursor::new(bytes)).unwrap();
+    for x in [0u32, 63] {
+        let tile = OutputTile {
+            z: 6,
+            x,
+            y: 31,
+            size: 256,
+        };
+        let rendered = render_tile(&mut reader, tile).expect("both sides of 180° are covered");
+        let mut checked = 0;
+        for py in (0..tile.size).step_by(9) {
+            for px in (0..tile.size).step_by(9) {
+                let (lon, lat) = tile.lon_lat(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                let (px_m, py_m) = meta.charts[0].projection.forward(lon, lat);
+                let (sx, sy) = ((px_m - origin[0]) / pixel_m, (origin[1] - py_m) / pixel_m);
+                let (fx, fy) = (sx.rem_euclid(16.0), sy.rem_euclid(16.0));
+                if sx < 0.0
+                    || sy < 0.0
+                    || sx >= f64::from(w)
+                    || sy >= f64::from(h)
+                    || !(3.0..13.0).contains(&fx)
+                    || !(3.0..13.0).contains(&fy)
+                {
+                    continue;
+                }
+                let grey = plane.indices[(sy as u32 * w + sx as u32) as usize];
+                let at = ((py * tile.size + px) * 4) as usize;
+                assert_eq!(
+                    &rendered[at..at + 4],
+                    &[grey, grey, grey, 255],
+                    "tile {x} pixel {px},{py}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 30, "tile {x}: only {checked} checked");
+    }
+}
+
+/// Two seamless grey sheets of a size that is no whole number of tiles, abutting on a meridian
+/// that falls inside a tile: along their shared edge every rendered pixel keeps the sheets' grey,
+/// with no dark or see-through seam.
+#[test]
+fn abutting_grey_sheets_meet_without_a_seam() {
+    let degree_m = 3_396_190.0_f64.to_radians();
+    let pixel_m = degree_m / 50.0;
+    let (w, h) = (250u32, 300u32);
+    let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
+    let mut charts = Vec::new();
+    for (i, west) in [0.0_f64, 5.0].into_iter().enumerate() {
+        let plane = Plane {
+            width: w,
+            height: h,
+            indices: vec![140; (w * h) as usize],
+        };
+        let levels = write_chart(&mut writer, i, plane, T, &Samples::Gray8, None).unwrap();
+        charts.push(ChartMeta {
+            id: format!("s{i}"),
+            name: format!("s{i}"),
+            projection: ChartProjection::Equirectangular(crate::projection::Equirectangular {
+                lat_ts_deg: 0.0,
+                lat0_deg: 0.0,
+                lon0_deg: 0.0,
+                false_easting_m: 0.0,
+                false_northing_m: 0.0,
+                ellipsoid: Ellipsoid::MARS_IAU2015,
+            }),
+            origin_m: [west * degree_m, 3.0 * degree_m],
+            pixel_size_m: [pixel_m, -pixel_m],
+            tile_size: T,
+            samples: Samples::Gray8,
+            transparent_index: None,
+            bounds_deg: [west, -3.0, west + 5.0, 3.0],
+            levels,
+        });
+    }
+    let meta = PackMetadata {
+        title: "seam".into(),
+        attribution: String::new(),
+        body: Body::mars(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [0.0, -3.0, 10.0, 3.0],
+        min_zoom: 0,
+        max_zoom: 10,
+        charts,
+    };
+    let bytes = writer.finish(&meta).unwrap().into_inner();
+    let mut reader = PackReader::open(Cursor::new(bytes)).unwrap();
+    let tile = OutputTile {
+        z: 8,
+        x: 131,
+        y: 127,
+        size: 256,
+    };
+    let (west, _) = tile.lon_lat(0.0, 0.0);
+    let (east, _) = tile.lon_lat(256.0, 0.0);
+    assert!(
+        west < 5.0 && 5.0 < east,
+        "tile must straddle the shared meridian"
+    );
+    let rendered = render_tile(&mut reader, tile).expect("covered");
+    for px in rendered.as_chunks::<4>().0 {
+        assert_eq!(px, &[140, 140, 140, 255], "seam pixel");
+    }
 }

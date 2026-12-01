@@ -1,6 +1,8 @@
 //! Writing chart packs.
 //!
-//! Tiles are appended as they are produced; identical payloads are stored once. The metadata and
+//! Each level's payloads are laid out along a Hilbert curve over its tile grid, so tiles near each
+//! other on the map sit near each other in the file and a view reads few contiguous ranges; the
+//! index stays row-major for direct lookup. Identical payloads are stored once. The metadata and
 //! index go after the payloads and the header is written last, so a pack is produced in one pass
 //! without holding tile data in memory.
 
@@ -95,10 +97,17 @@ impl<W: Write + Seek> PackWriter<W> {
             });
         }
         let first_entry = self.entries.len() as u64;
-        for tile in tiles {
-            let entry = self.store(tile)?;
-            self.entries.push(entry);
+        let mut slots: Vec<Option<EncodedTile>> = tiles.into_iter().map(Some).collect();
+        let mut entries = vec![IndexEntry::ABSENT; slots.len()];
+        for at in crate::order::hilbert_order(cols, rows) {
+            let (Some(slot), Some(entry)) = (slots.get_mut(at), entries.get_mut(at)) else {
+                continue;
+            };
+            if let Some(tile) = slot.take() {
+                *entry = self.store(tile)?;
+            }
         }
+        self.entries.extend(entries);
         Ok(LevelMeta {
             width: size[0],
             height: size[1],

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{conformal_m, conformal_t, latitude_from_t, Ellipsoid};
+use crate::math::Portable;
 
 /// Lambert Conformal Conic parameters as GeoTIFF's `CT_LambertConfConic_2SP` keys carry them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,17 +43,17 @@ impl LambertConformalConic {
         let (m1, m2) = (conformal_m(e, p1), conformal_m(e, p2));
         let (t1, t2) = (conformal_t(e, p1), conformal_t(e, p2));
         let n = if (p1 - p2).abs() < 1e-12 {
-            p1.sin()
+            p1.psin()
         } else {
-            (m1.ln() - m2.ln()) / (t1.ln() - t2.ln())
+            (m1.pln() - m2.pln()) / (t1.pln() - t2.pln())
         };
         let a = self.ellipsoid.semi_major_m;
-        let af = a * m1 / (n * t1.powf(n));
+        let af = a * m1 / (n * t1.ppowf(n));
         Constants {
             e,
             n,
             af,
-            rho0: af * conformal_t(e, p0).powf(n),
+            rho0: af * conformal_t(e, p0).ppowf(n),
             lon0: self.lon0_deg.to_radians(),
         }
     }
@@ -60,12 +61,12 @@ impl LambertConformalConic {
     /// Projects longitude/latitude in degrees to easting/northing in metres.
     pub fn forward(&self, lon_deg: f64, lat_deg: f64) -> (f64, f64) {
         let c = self.constants();
-        let rho = c.af * conformal_t(c.e, lat_deg.to_radians()).powf(c.n);
+        let rho = c.af * conformal_t(c.e, lat_deg.to_radians()).ppowf(c.n);
         let dlon = super::normalise_lon(lon_deg - self.lon0_deg).to_radians();
         let theta = c.n * dlon;
         (
-            self.false_easting_m + rho * theta.sin(),
-            self.false_northing_m + c.rho0 - rho * theta.cos(),
+            self.false_easting_m + rho * theta.psin(),
+            self.false_northing_m + c.rho0 - rho * theta.pcos(),
         )
     }
 
@@ -76,11 +77,11 @@ impl LambertConformalConic {
         let dy = c.rho0 - (y_m - self.false_northing_m);
         let sign = c.n.signum();
         let rho = sign * (x * x + dy * dy).sqrt();
-        let theta = (sign * x).atan2(sign * dy);
+        let theta = (sign * x).patan2(sign * dy);
         let lat = if rho == 0.0 {
             sign * std::f64::consts::FRAC_PI_2
         } else {
-            latitude_from_t(c.e, (rho / c.af).powf(1.0 / c.n))
+            latitude_from_t(c.e, (rho / c.af).ppowf(1.0 / c.n))
         };
         ((theta / c.n + c.lon0).to_degrees(), lat.to_degrees())
     }

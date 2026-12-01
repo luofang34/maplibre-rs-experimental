@@ -1,14 +1,19 @@
-//! Polar stereographic, variant B (latitude of true scale), ellipsoidal (Snyder §21).
+//! Polar stereographic, ellipsoidal or spherical (Snyder §21).
 
 use serde::{Deserialize, Serialize};
 
 use super::{conformal_m, conformal_t, latitude_from_t, Ellipsoid};
+use crate::math::Portable;
 
-/// Polar stereographic parameters (EPSG:9829), as used by EPSG:3413 and EPSG:3031.
+/// Polar stereographic parameters. Variant B (EPSG:9829, as EPSG:3413 and EPSG:3031) names a
+/// latitude of true scale with `scale_factor` 1; variant A (EPSG:9810, as the IAU polar CRSs)
+/// sets `lat_ts_deg` to ±90 and gives the scale at the pole in `scale_factor`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolarStereographic {
     /// Latitude of true scale, degrees; its sign selects the north or south pole.
     pub lat_ts_deg: f64,
+    /// Scale factor applied on top of the true-scale latitude.
+    pub scale_factor: f64,
     /// Longitude pointing down the grid's negative y axis at the north pole, degrees.
     pub lon0_deg: f64,
     /// Easting of the pole, metres.
@@ -29,12 +34,16 @@ impl PolarStereographic {
         }
     }
 
-    /// Radius scale `a·m_c / t_c`, evaluated in the north-polar frame.
+    /// Radius scale `k0·a·m_c / t_c`, evaluated in the north-polar frame.
     fn scale(&self, e: f64) -> f64 {
+        self.scale_factor * self.true_scale(e)
+    }
+
+    fn true_scale(&self, e: f64) -> f64 {
         let phi_c = (self.hemisphere() * self.lat_ts_deg).to_radians();
         let a = self.ellipsoid.semi_major_m;
         if (phi_c - std::f64::consts::FRAC_PI_2).abs() < 1e-12 {
-            2.0 * a / ((1.0 + e).powf(1.0 + e) * (1.0 - e).powf(1.0 - e)).sqrt()
+            2.0 * a / ((1.0 + e).ppowf(1.0 + e) * (1.0 - e).ppowf(1.0 - e)).sqrt()
         } else {
             a * conformal_m(e, phi_c) / conformal_t(e, phi_c)
         }
@@ -47,8 +56,8 @@ impl PolarStereographic {
         let rho = self.scale(e) * conformal_t(e, (h * lat_deg).to_radians());
         let dlon = (h * (lon_deg - self.lon0_deg)).to_radians();
         (
-            self.false_easting_m + h * rho * dlon.sin(),
-            self.false_northing_m - h * rho * dlon.cos(),
+            self.false_easting_m + h * rho * dlon.psin(),
+            self.false_northing_m - h * rho * dlon.pcos(),
         )
     }
 
@@ -60,7 +69,7 @@ impl PolarStereographic {
         let y = h * (y_m - self.false_northing_m);
         let rho = (x * x + y * y).sqrt();
         let lat = latitude_from_t(e, rho / self.scale(e));
-        let dlon = if rho == 0.0 { 0.0 } else { x.atan2(-y) };
+        let dlon = if rho == 0.0 { 0.0 } else { x.patan2(-y) };
         (self.lon0_deg + h * dlon.to_degrees(), h * lat.to_degrees())
     }
 }

@@ -1,15 +1,15 @@
 //! Building a chart's tile pyramid from its full-resolution index plane.
 //!
 //! Level 0 is the published raster, stored exactly. Each further level halves the grid by
-//! averaging 2×2 blocks in RGB and mapping the result back to the nearest palette colour, so
-//! overview levels stay in the chart's palette and decode exactly like level 0. A reduced pixel
-//! is transparent when at least half of its block is.
+//! averaging 2×2 blocks: grey levels directly, palette colours in RGB and then mapped back to the
+//! nearest palette colour, so overview levels decode exactly like level 0. A reduced pixel is
+//! transparent when at least half of its block is.
 
 use std::io::{Seek, Write};
 
 use crate::{
     codec::{encode_tile, CodecError, EncodedTile},
-    format::LevelMeta,
+    format::{LevelMeta, Samples},
     writer::{PackWriter, WriteError},
 };
 
@@ -30,11 +30,11 @@ struct Quantiser {
 }
 
 impl Quantiser {
-    fn new(palette: &[[u8; 4]], transparent: u8) -> Self {
+    fn new(palette: &[[u8; 4]], transparent: Option<u8>) -> Self {
         let candidates: Vec<(u8, [i32; 3])> = palette
             .iter()
             .enumerate()
-            .filter(|&(i, _)| i != usize::from(transparent))
+            .filter(|&(i, _)| Some(i) != transparent.map(usize::from))
             .filter_map(|(i, c)| {
                 Some((
                     u8::try_from(i).ok()?,
@@ -56,7 +56,7 @@ impl Quantiser {
                                 acc + d * d
                             })
                         })
-                        .map_or(transparent, |(i, _)| *i);
+                        .map_or(0, |(i, _)| *i);
                     table.push(best);
                 }
             }
@@ -70,9 +70,11 @@ impl Quantiser {
     }
 }
 
-/// Halves `plane`, keeping it in `palette`.
-pub fn reduce(plane: &Plane, palette: &[[u8; 4]], transparent: u8) -> Plane {
-    let quantiser = Quantiser::new(palette, transparent);
+/// Halves `plane`, keeping its sample model.
+pub fn reduce(plane: &Plane, samples: &Samples, transparent: Option<u8>) -> Plane {
+    let colours = samples.colours();
+    let quantiser =
+        matches!(samples, Samples::Palette { .. }).then(|| Quantiser::new(&colours, transparent));
     let width = plane.width.div_ceil(2);
     let height = plane.height.div_ceil(2);
     let (sw, sh) = (plane.width as usize, plane.height as usize);
@@ -82,29 +84,34 @@ pub fn reduce(plane: &Plane, palette: &[[u8; 4]], transparent: u8) -> Plane {
             let (mut sum, mut opaque, mut total) = ([0u32; 3], 0u32, 0u32);
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (sx, sy) = (2 * x + dx, 2 * y + dy);
-                if sx >= sw || sy >= sh {
+                let Some(&index) = (sx < sw && sy < sh)
+                    .then(|| plane.indices.get(sy * sw + sx))
+                    .flatten()
+                else {
                     continue;
-                }
+                };
                 total += 1;
-                let index = plane
-                    .indices
-                    .get(sy * sw + sx)
-                    .copied()
-                    .unwrap_or(transparent);
-                if index == transparent {
+                if Some(index) == transparent {
                     continue;
                 }
-                if let Some(c) = palette.get(usize::from(index)) {
+                if let Some(c) = colours.get(usize::from(index)) {
                     opaque += 1;
                     for (s, v) in sum.iter_mut().zip(c) {
                         *s += u32::from(*v);
                     }
                 }
             }
-            indices.push(if opaque * 2 < total || opaque == 0 {
-                transparent
-            } else {
-                quantiser.nearest(sum.map(|s| (s + opaque / 2) / opaque))
+            let mean = sum.map(|s| (s + opaque / 2) / opaque.max(1));
+            indices.push(match (transparent, quantiser.as_ref()) {
+                (Some(clear), _) if opaque * 2 < total || opaque == 0 => clear,
+                (_, Some(quantiser)) => quantiser.nearest(mean),
+                (clear, None) => {
+                    let grey = u8::try_from(mean[0]).unwrap_or(u8::MAX);
+                    match clear {
+                        Some(c) if grey == c => c.checked_add(1).unwrap_or(c - 1),
+                        _ => grey,
+                    }
+                }
             });
         }
     }
@@ -115,17 +122,39 @@ pub fn reduce(plane: &Plane, palette: &[[u8; 4]], transparent: u8) -> Plane {
     }
 }
 
-/// Cuts `plane` into `tile_size²` tiles in row-major order, padding edges with `transparent`.
-pub fn cut_tiles(plane: &Plane, tile_size: u32, transparent: u8) -> Vec<Vec<u8>> {
+/// How tiles at the sheet's right and bottom edges are filled beyond the sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Padding {
+    /// With this value (the transparent value of sheets that have one).
+    Value(u8),
+    /// By repeating the sheet's edge pixels, so filtering at a seamless sheet's edge sees no
+    /// foreign value.
+    Replicate,
+}
+
+impl Padding {
+    /// The padding a sheet with `transparent` uses.
+    pub fn for_sheet(transparent: Option<u8>) -> Self {
+        transparent.map_or(Self::Replicate, Self::Value)
+    }
+}
+
+/// Cuts `plane` into `tile_size²` tiles in row-major order, filling beyond its edges by `padding`.
+pub fn cut_tiles(plane: &Plane, tile_size: u32, padding: Padding) -> Vec<Vec<u8>> {
     let t = tile_size as usize;
     let (w, h) = (plane.width as usize, plane.height as usize);
     let (cols, rows) = (w.div_ceil(t), h.div_ceil(t));
     let mut tiles = Vec::with_capacity(cols * rows);
     for row in 0..rows {
         for col in 0..cols {
-            let mut tile = vec![transparent; t * t];
-            for y in 0..t.min(h.saturating_sub(row * t)) {
-                let x_len = t.min(w - col * t);
+            let fill = match padding {
+                Padding::Value(v) => v,
+                Padding::Replicate => 0,
+            };
+            let mut tile = vec![fill; t * t];
+            let rows_in = t.min(h.saturating_sub(row * t));
+            let x_len = t.min(w - col * t);
+            for y in 0..rows_in {
                 let src = (row * t + y) * w + col * t;
                 if let (Some(dst), Some(line)) = (
                     tile.get_mut(y * t..y * t + x_len),
@@ -134,10 +163,32 @@ pub fn cut_tiles(plane: &Plane, tile_size: u32, transparent: u8) -> Vec<Vec<u8>>
                     dst.copy_from_slice(line);
                 }
             }
+            if padding == Padding::Replicate {
+                replicate_edges(&mut tile, t, x_len, rows_in);
+            }
             tiles.push(tile);
         }
     }
     tiles
+}
+
+/// Repeats the last real column rightwards and the last real row downwards.
+fn replicate_edges(tile: &mut [u8], t: usize, x_len: usize, rows_in: usize) {
+    if x_len == 0 || rows_in == 0 {
+        return;
+    }
+    for line in tile.chunks_exact_mut(t).take(rows_in) {
+        if let Some(&edge) = line.get(x_len - 1) {
+            line.iter_mut().skip(x_len).for_each(|v| *v = edge);
+        }
+    }
+    let last = (rows_in - 1) * t;
+    let Some(source) = tile.get(last..last + t).map(<[u8]>::to_vec) else {
+        return;
+    };
+    for line in tile.chunks_exact_mut(t).skip(rows_in) {
+        line.copy_from_slice(&source);
+    }
 }
 
 /// Encoding a chart failed.
@@ -160,7 +211,7 @@ pub enum PyramidError {
 /// Encodes tiles on `threads` threads, checking that each decodes back to its input.
 pub fn encode_tiles(
     tiles: &[Vec<u8>],
-    transparent: u8,
+    transparent: Option<u8>,
     threads: usize,
 ) -> Result<Vec<EncodedTile>, PyramidError> {
     let chunk = tiles.len().div_ceil(threads.max(1)).max(1);
@@ -181,7 +232,10 @@ pub fn encode_tiles(
     Ok(out)
 }
 
-fn encode_and_verify(tiles: &[Vec<u8>], transparent: u8) -> Result<Vec<EncodedTile>, PyramidError> {
+fn encode_and_verify(
+    tiles: &[Vec<u8>],
+    transparent: Option<u8>,
+) -> Result<Vec<EncodedTile>, PyramidError> {
     let mut check = Vec::new();
     tiles
         .iter()
@@ -208,15 +262,15 @@ pub fn write_chart<W: Write + Seek>(
     chart: usize,
     plane: Plane,
     tile_size: u32,
-    palette: &[[u8; 4]],
-    transparent: u8,
+    samples: &Samples,
+    transparent: Option<u8>,
 ) -> Result<Vec<LevelMeta>, PyramidError> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let mut levels = Vec::new();
     let mut current = plane;
     loop {
         let tiles = encode_tiles(
-            &cut_tiles(&current, tile_size, transparent),
+            &cut_tiles(&current, tile_size, Padding::for_sheet(transparent)),
             transparent,
             threads,
         )?;
@@ -231,6 +285,6 @@ pub fn write_chart<W: Write + Seek>(
         if current.width <= tile_size && current.height <= tile_size {
             return Ok(levels);
         }
-        current = reduce(&current, palette, transparent);
+        current = reduce(&current, samples, transparent);
     }
 }

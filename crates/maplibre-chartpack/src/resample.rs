@@ -10,10 +10,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use crate::{
-    codec::lookup_table,
-    format::{ChartMeta, PackMetadata, TileKey},
-};
+use crate::format::{ChartMeta, PackMetadata, TileKey};
 
 mod sample;
 
@@ -220,8 +217,11 @@ pub fn render(
         let Some(chart) = meta.charts.get(plan.chart as usize) else {
             continue;
         };
-        let window = sample::Window::assemble(chart, plan, tiles);
-        let pm = sample::premultiplied(&lookup_table(&chart.palette, chart.transparent_index));
+        let Some(level) = chart.levels.get(usize::from(plan.level)) else {
+            continue;
+        };
+        let window = sample::Window::assemble(chart, level, plan, tiles);
+        let pm = sample::premultiplied(&chart.colours());
         any |= sample::composite(&window, &pm, &plan.grid, size, GRID, &mut out);
     }
     any.then(|| {

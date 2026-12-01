@@ -7,11 +7,10 @@
 //! A side with no clear drop is the sheet's own edge. Sheets whose map area is not such a box take
 //! a polygon from the override table instead.
 
-use anyhow::{bail, Result};
-use maplibre_chartpack::projection::ChartProjection;
+use maplibre_chartpack::{math::Portable, projection::ChartProjection};
 use serde::Deserialize;
 
-use crate::geotiff::SourceChart;
+use crate::{error::BuildError, geotiff::SourceChart};
 
 mod reviewed;
 
@@ -184,7 +183,7 @@ impl Probe<'_> {
                 let (lon, lat) = line(0.05 + 0.9 * t);
                 let (px, py) = pixel_of(self.chart, lon, lat);
                 let (qx, qy) = pixel_of(self.chart, lon + inward.0, lat + inward.1);
-                let len = (qx - px).hypot(qy - py).max(1e-9);
+                let len = (qx - px).phypot(qy - py).max(1e-9);
                 let (ux, uy) = ((qx - px) / len, (qy - py) / len);
                 for d in PROBE_OFFSETS_PX {
                     let (Some(a), Some(b)) = (
@@ -304,12 +303,12 @@ fn fit_side(probe: &Probe<'_>, foot: [f64; 4], b: [f64; 4], side: usize) -> Opti
     found.map(|(v, _)| snap(v))
 }
 
-/// Fits the neatline box of a chart, refining each side against the others.
-pub fn detect_box(chart: &SourceChart) -> Result<MapArea> {
+/// Fits the neatline box of sheet `name`, refining each side against the others.
+pub fn detect_box(name: &str, chart: &SourceChart) -> Result<MapArea, BuildError> {
     let foot = footprint(chart);
     let probe = Probe {
         chart,
-        body: body_colours(&chart.palette),
+        body: body_colours(&chart.samples.colours()),
     };
     let mut fitted = [None; 4];
     let mut b = foot;
@@ -325,7 +324,10 @@ pub fn detect_box(chart: &SourceChart) -> Result<MapArea> {
         ];
     }
     if b[0] >= b[2] || b[1] >= b[3] {
-        bail!("neatline fit collapsed: {b:?}");
+        return Err(BuildError::Neatline {
+            name: name.to_owned(),
+            bounds: b,
+        });
     }
     Ok(MapArea::Box([
         fitted[0].unwrap_or(f64::NEG_INFINITY),

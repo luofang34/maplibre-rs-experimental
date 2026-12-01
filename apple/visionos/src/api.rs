@@ -46,8 +46,8 @@ pub struct MaplibreVisionOSMap {
     height: u32,
     frames: u64,
     pub(crate) opaque_environment: bool,
-    /// Opacity controls of chart-pack layers, by layer id.
-    pub(crate) chart_opacity: std::collections::HashMap<String, chartpack::Opacity>,
+    /// Opacity and load-progress controls of chart-pack layers, by layer id.
+    pub(crate) chart_layers: std::collections::HashMap<String, chartpack::Controls>,
 }
 
 /// Where the map's scene stands in the host's world. Mirrors `MaplibreVisionOSPlacement` in
@@ -240,7 +240,7 @@ fn create(
         height,
         frames: 0,
         opaque_environment: false,
-        chart_opacity: std::collections::HashMap::new(),
+        chart_layers: std::collections::HashMap::new(),
     })
 }
 

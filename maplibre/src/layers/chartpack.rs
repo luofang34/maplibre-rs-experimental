@@ -6,7 +6,7 @@
 //! filtering step. While a tile loads, the nearest loaded coarser tile covering it is drawn.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::Path,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -32,11 +32,11 @@ use self::{
     select::ViewEstimate,
 };
 
-/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles, so 80 MiB
-/// in all), enough for two charts that both fill a turned, pitched iPad Pro view.
-const RESIDENT_TILES: usize = 320;
-/// Decoded tiles uploaded per frame, bounding the upload cost of a single frame.
-const UPLOADS_PER_FRAME: usize = 6;
+/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles, so 128 MiB
+/// in all), enough for two charts that both fill a turned view pitched to the horizon.
+const RESIDENT_TILES: usize = 512;
+/// Decoded tiles uploaded per frame: 6 MiB of one-byte texels, bounding a frame's upload cost.
+const UPLOADS_PER_FRAME: usize = 24;
 /// Coarser levels searched for a stand-in while a tile loads.
 const FALLBACK_LEVELS: u8 = 4;
 
@@ -50,29 +50,62 @@ pub struct ChartpackLayer {
     ready: VecDeque<loader::LoadedTile>,
     draws: Vec<TileKey>,
     clock: u64,
+    /// Set once a body mismatch has been logged.
+    wrong_body_reported: bool,
     opacity: Arc<AtomicU32>,
+    progress: Arc<LoadProgress>,
+}
+
+/// How far the current view's tiles have loaded, readable from any thread.
+#[derive(Debug, Default)]
+pub struct LoadProgress {
+    wanted: AtomicU32,
+    resident: AtomicU32,
+}
+
+impl LoadProgress {
+    /// Tiles the last frame wanted.
+    pub fn wanted(&self) -> u32 {
+        self.wanted.load(Ordering::Relaxed)
+    }
+
+    /// Tiles the last frame wanted that were not yet on the GPU (drawn from a coarser stand-in).
+    pub fn pending(&self) -> u32 {
+        self.wanted
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.resident.load(Ordering::Relaxed))
+    }
 }
 
 impl ChartpackLayer {
-    /// Opens the pack at `path` for the style layer `id` (`"type": "custom"`).
-    pub fn open(id: impl Into<String>, path: &Path) -> Result<Self, OpenError> {
+    /// Opens the packs at `paths` as one chart set for the style layer `id` (`"type": "custom"`);
+    /// charts draw in the order the files and their charts come.
+    pub fn open(id: impl Into<String>, paths: &[&Path]) -> Result<Self, OpenError> {
         Ok(Self {
             id: id.into(),
-            loader: Loader::open(path)?,
+            loader: Loader::open(paths)?,
             gpu: None,
             tiles: HashMap::new(),
             ready: VecDeque::new(),
             draws: Vec::new(),
             clock: 0,
+            wrong_body_reported: false,
             opacity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            progress: Arc::default(),
         })
     }
 
     /// Blocks until every requested tile has been decoded or `timeout` passes; `true` when idle.
     /// Hosts that render on demand use it to know when another frame will show new tiles.
     pub fn idle_waiter(&self) -> impl Fn(std::time::Duration) -> bool + Send + Sync + 'static {
-        let outstanding = self.loader.outstanding.clone();
-        move |timeout| outstanding.wait_idle(timeout)
+        let queue = self.loader.queue.clone();
+        move |timeout| queue.wait_idle(timeout)
+    }
+
+    /// A handle reporting how far the current view has loaded; hosts that draw on demand keep
+    /// drawing while [`LoadProgress::pending`] is non-zero.
+    pub fn load_progress(&self) -> Arc<LoadProgress> {
+        self.progress.clone()
     }
 
     /// A handle that sets the layer's opacity in `0..=1` from any thread.
@@ -87,6 +120,9 @@ impl ChartpackLayer {
             let Some(loaded) = self.ready.pop_front() else {
                 break;
             };
+            if self.tiles.contains_key(&loaded.key) {
+                continue;
+            }
             let Some(chart) = self.loader.meta.charts.get(loaded.key.chart as usize) else {
                 continue;
             };
@@ -127,8 +163,6 @@ impl ChartpackLayer {
     }
 }
 
-const EARTH_RADIUS_M: f64 = 6_378_137.0;
-
 /// Framebuffer pixels between two clip-space points.
 fn pixel_distance(a: Vector4<f64>, b: Vector4<f64>, viewport: [u32; 2]) -> f64 {
     let half = [f64::from(viewport[0]) / 2.0, f64::from(viewport[1]) / 2.0];
@@ -166,7 +200,7 @@ fn metres_per_pixel(ctx: &CustomLayerContext<'_>) -> f64 {
         let b = view_proj * Vector4::new(x + dx, y, 0.0, 1.0);
         pixel_distance(a, b, ctx.viewport)
     };
-    step * EARTH_RADIUS_M / pixels.max(1e-9)
+    step * f64::from(ctx.projection.radius_meters) / pixels.max(1e-9)
 }
 
 impl CustomStyleLayer for ChartpackLayer {
@@ -185,6 +219,21 @@ impl CustomStyleLayer for ChartpackLayer {
     }
 
     fn prepare(&mut self, ctx: &CustomLayerContext<'_>) {
+        let globe_radius = f64::from(ctx.projection.radius_meters);
+        let pack_radius = self.loader.meta.body.mean_radius_m;
+        if (pack_radius / globe_radius - 1.0).abs() > 0.01 {
+            if !self.wrong_body_reported {
+                tracing::error!(
+                    pack = %self.loader.meta.body.name,
+                    pack_radius,
+                    globe_radius,
+                    "chart pack maps another body than the map; not drawing it"
+                );
+                self.wrong_body_reported = true;
+            }
+            self.draws.clear();
+            return;
+        }
         if self.gpu.is_none() {
             self.gpu = Some(Gpu::new(ctx, &self.loader.meta));
         }
@@ -192,16 +241,33 @@ impl CustomStyleLayer for ChartpackLayer {
         self.upload_finished(ctx);
         let view = ViewEstimate::new(
             (ctx.center.latitude, ctx.center.longitude),
-            metres_per_pixel(ctx),
+            (metres_per_pixel(ctx), globe_radius),
             ctx.viewport,
             (ctx.pitch_deg, ctx.bearing_deg),
         );
         let wanted = select::visible_tiles(&self.loader.meta, &view);
+        let resident = wanted
+            .iter()
+            .filter(|k| self.tiles.contains_key(k) || self.loader.queue.failed(k))
+            .count();
+        self.progress.wanted.store(
+            u32::try_from(wanted.len()).unwrap_or(u32::MAX),
+            Ordering::Relaxed,
+        );
+        self.progress.resident.store(
+            u32::try_from(resident).unwrap_or(u32::MAX),
+            Ordering::Relaxed,
+        );
+        let waiting: HashSet<TileKey> = self.ready.iter().map(|t| t.key).collect();
+        self.loader.want(
+            wanted
+                .iter()
+                .filter(|k| !self.tiles.contains_key(k) && !waiting.contains(k))
+                .copied()
+                .collect(),
+        );
         let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());
         for key in wanted {
-            if !self.tiles.contains_key(&key) {
-                self.loader.request(key);
-            }
             if let Some(found) = self.stand_in(key) {
                 if !draws.contains(&found) {
                     draws.push(found);

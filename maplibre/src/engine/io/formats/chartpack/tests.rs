@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use maplibre_chartpack::{
-    format::{ChartMeta, PackMetadata},
+    format::{Body, ChartMeta, PackMetadata, Samples},
     projection::{ChartProjection, Ellipsoid, PolarStereographic},
     pyramid::{write_chart, Plane},
     writer::PackWriter,
@@ -38,13 +38,16 @@ fn polar_pack() -> Vec<u8> {
             indices,
         },
         256,
-        &palette,
-        0,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        Some(0),
     )
     .unwrap();
     let meta = PackMetadata {
         title: "Arctic".into(),
         attribution: "test".into(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-180.0, 78.0, 180.0, 90.0],
         min_zoom: 0,
@@ -54,6 +57,7 @@ fn polar_pack() -> Vec<u8> {
             name: "Arctic".into(),
             projection: ChartProjection::PolarStereographic(PolarStereographic {
                 lat_ts_deg: 70.0,
+                scale_factor: 1.0,
                 lon0_deg: -45.0,
                 false_easting_m: 0.0,
                 false_northing_m: 0.0,
@@ -62,8 +66,8 @@ fn polar_pack() -> Vec<u8> {
             origin_m: [-1_200_000.0, 1_200_000.0],
             pixel_size_m: [3000.0, -3000.0],
             tile_size: 256,
-            palette,
-            transparent_index: 0,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: Some(0),
             bounds_deg: [-180.0, 78.0, 180.0, 90.0],
             levels,
         }],
@@ -138,4 +142,63 @@ fn tiles_outside_every_chart_have_an_empty_body() {
     let server = ArchiveServer::new(polar_pack());
     let reader = ChartpackReader::default();
     assert!(fetch(&reader, &server, &format!("chartpack://{PACK}/3/2/4")).is_empty());
+}
+
+/// With `CHARTPACK_EXPORT_PMTILES=<file>`, opens a `chartpack-export` archive through the
+/// PMTiles reader every `pmtiles://` source uses and decodes one tile per zoom; without it this
+/// does nothing.
+#[test]
+fn exported_pmtiles_open_as_an_ordinary_raster_source_when_requested() {
+    let Some(path) = std::env::var_os("CHARTPACK_EXPORT_PMTILES") else {
+        return;
+    };
+    use crate::io::pmtiles::{PmtilesReader, PmtilesUrl};
+    let server = ArchiveServer::new(std::fs::read(path).unwrap());
+    let reader = PmtilesReader::default();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let archive = "https://charts.invalid/export.pmtiles";
+    let json = runtime
+        .block_on(reader.fetch(&server, archive, PmtilesUrl::Archive(archive.into())))
+        .unwrap();
+    let tile_json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    let (min, max) = (
+        tile_json["minzoom"].as_u64().unwrap() as u8,
+        tile_json["maxzoom"].as_u64().unwrap() as u8,
+    );
+    let bounds: Vec<f64> = tile_json["bounds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let mut decoded = 0;
+    for z in min..=max {
+        let n = f64::from(1u32 << z);
+        let lon = (bounds[0] + bounds[2]) / 2.0;
+        let lat = ((bounds[1] + bounds[3]) / 2.0).to_radians();
+        let x = ((lon + 180.0) / 360.0 * n) as u32;
+        let y = ((1.0 - lat.tan().asinh() / std::f64::consts::PI) / 2.0 * n) as u32;
+        let Ok(bytes) = runtime.block_on(reader.fetch(
+            &server,
+            archive,
+            PmtilesUrl::Tile {
+                archive: archive.into(),
+                z,
+                x,
+                y,
+            },
+        )) else {
+            continue;
+        };
+        let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert!(
+            image.pixels().any(|p| p.0[3] == 255),
+            "z{z} tile has no opaque pixel"
+        );
+        decoded += 1;
+    }
+    assert!(decoded >= 3, "only {decoded} zooms decoded");
 }
