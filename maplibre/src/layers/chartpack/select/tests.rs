@@ -57,8 +57,9 @@ fn pack(charts: Vec<ChartMeta>) -> PackMetadata {
     }
 }
 
-/// At the iPad Pro 13" framebuffer, every zoom from overview to beyond native keeps the level
-/// that matches the screen, and two overlapping charts together stay within the resident set.
+/// At the iPad Pro 13" framebuffer, every zoom from overview to beyond native draws the view's
+/// centre at the level that matches the screen (the far side of a pitched view one coarser), and
+/// two overlapping charts together stay within the resident set.
 #[test]
 fn ipad_framebuffer_gets_the_matching_level_within_budget() {
     let ipad = [2752u32, 2064u32];
@@ -68,9 +69,14 @@ fn ipad_framebuffer_gets_the_matching_level_within_budget() {
             let view = ViewEstimate::new((41.5, -73.5), metres_per_pixel, ipad, (pitch, bearing));
             let keys = visible_tiles(&meta, &view);
             let expected = meta.charts.first().map(|c| level_for(c, &view)).unwrap();
+            let finest = keys.iter().map(|k| k.level).min().unwrap();
+            assert_eq!(
+                finest, expected,
+                "{metres_per_pixel} m/px, pitch {pitch}: centre coarsened"
+            );
             assert!(
-                keys.iter().all(|k| k.level == expected),
-                "{metres_per_pixel} m/px, pitch {pitch}: coarsened"
+                keys.iter().all(|k| k.level <= expected + 1),
+                "{metres_per_pixel} m/px, pitch {pitch}: far side more than one level coarser"
             );
             assert!(
                 keys.len() <= crate::layers::chartpack::RESIDENT_TILES,

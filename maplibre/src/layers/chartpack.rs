@@ -32,8 +32,9 @@ use self::{
     select::ViewEstimate,
 };
 
-/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles).
-const RESIDENT_TILES: usize = 256;
+/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles, so 80 MiB
+/// in all), enough for two charts that both fill a turned, pitched iPad Pro view.
+const RESIDENT_TILES: usize = 320;
 /// Decoded tiles uploaded per frame, bounding the upload cost of a single frame.
 const UPLOADS_PER_FRAME: usize = 6;
 /// Coarser levels searched for a stand-in while a tile loads.

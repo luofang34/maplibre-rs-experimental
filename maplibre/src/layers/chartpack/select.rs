@@ -18,8 +18,12 @@ pub(super) struct ViewEstimate {
     pub(super) metres_per_pixel: f64,
     /// `[west, south, east, north]` of the visible cap in degrees; west may be below -180.
     pub(super) bounds: [f64; 4],
-    /// Framebuffer size stretched by the pitch, in pixels.
+    /// Ground extent of the turned framebuffer, stretched by the pitch, in framebuffer pixels.
     reach: [f64; 2],
+    /// The same extent without the pitch stretch: the part of the view seen at full detail.
+    flat_reach: [f64; 2],
+    /// Centre latitude and longitude in degrees.
+    centre: (f64, f64),
 }
 
 impl ViewEstimate {
@@ -39,7 +43,10 @@ impl ViewEstimate {
             f64::from(viewport[1]) / 2.0 * pitch_stretch,
         );
         let (sin, cos) = bearing_deg.to_radians().sin_cos();
-        let half = [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()].map(|v| v * 1.05);
+        let turned =
+            |w: f64, h: f64| [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()];
+        let half = turned(w, h).map(|v| v * 1.05);
+        let flat = turned(w, h / pitch_stretch);
         let half_lat = (half[1] * metres_per_pixel / EARTH_RADIUS_M).to_degrees();
         let (south, north) = ((lat - half_lat).max(-90.0), (lat + half_lat).min(90.0));
         let widest = south.abs().max(north.abs());
@@ -54,6 +61,8 @@ impl ViewEstimate {
             metres_per_pixel,
             bounds: [lon - half_lon, south, lon + half_lon, north],
             reach: [half[0] * 2.0, half[1] * 2.0],
+            flat_reach: [flat[0] * 2.0, flat[1] * 2.0],
+            centre: (lat, lon),
         }
     }
 
@@ -67,13 +76,17 @@ impl ViewEstimate {
     }
 }
 
-/// Tiles one chart may need at its chosen level: the framebuffer in source pixels (at most
-/// √2 per screen pixel) in tiles, plus a ring for partial tiles at the edges.
+/// Tiles one chart may need: the unpitched framebuffer in source pixels (at most √2 per screen
+/// pixel) in tiles with a ring for partial tiles, plus a quarter as many again for the far side
+/// of a pitched view, which is drawn one level coarser.
 fn tile_budget(chart: &ChartMeta, view: &ViewEstimate) -> usize {
     let t = f64::from(chart.tile_size.max(1));
-    let across = view.reach[0] * std::f64::consts::SQRT_2 / t + 3.0;
-    let down = view.reach[1] * std::f64::consts::SQRT_2 / t + 3.0;
-    (across * down).ceil() as usize
+    let tiles = |reach: [f64; 2]| {
+        (reach[0] * std::f64::consts::SQRT_2 / t + 3.0)
+            * (reach[1] * std::f64::consts::SQRT_2 / t + 3.0)
+    };
+    let near = tiles(view.flat_reach);
+    (near + (tiles(view.reach) - near).max(0.0) / 4.0).ceil() as usize
 }
 
 /// Pyramid level whose pixels best match the screen: a source pixel spans between 1/√2 and √2
@@ -121,6 +134,55 @@ fn tile_range(chart: &ChartMeta, level: u8, view: &ViewEstimate) -> Option<[u32;
     ])
 }
 
+/// Tiles of `range` at `level`: those within the unpitched view of the centre as they are, the
+/// rest (the far side of a pitched view) replaced by their coarser parents.
+fn detail_split(
+    chart: &ChartMeta,
+    chart_index: u32,
+    level: u8,
+    range: [u32; 4],
+    view: &ViewEstimate,
+) -> Vec<TileKey> {
+    let [c0, r0, c1, r1] = range;
+    let t = f64::from(chart.tile_size.max(1));
+    let scale = f64::from(1u32 << level) * chart.pixel_size_m[0].abs();
+    let (x, y) = chart.projection.forward(view.centre.1, view.centre.0);
+    let centre = [
+        (x - chart.origin_m[0]) / scale / t,
+        (y - chart.origin_m[1]) / (scale * chart.pixel_size_m[1].signum()) / t,
+    ];
+    let near = view
+        .flat_reach
+        .map(|v| v * std::f64::consts::SQRT_2 / 2.0 / t + 1.0);
+    let coarser = usize::from(level) + 1 < chart.levels.len();
+    let mut keys = Vec::new();
+    for row in r0..=r1 {
+        for col in c0..=c1 {
+            let far = (f64::from(col) + 0.5 - centre[0]).abs() > near[0]
+                || (f64::from(row) + 0.5 - centre[1]).abs() > near[1];
+            let key = if far && coarser {
+                TileKey {
+                    chart: chart_index,
+                    level: level + 1,
+                    col: col / 2,
+                    row: row / 2,
+                }
+            } else {
+                TileKey {
+                    chart: chart_index,
+                    level,
+                    col,
+                    row,
+                }
+            };
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
+}
+
 /// Stored tiles to draw, per chart in drawing order.
 pub(super) fn visible_tiles(meta: &PackMetadata, view: &ViewEstimate) -> Vec<TileKey> {
     let mut keys = Vec::new();
@@ -132,22 +194,15 @@ pub(super) fn visible_tiles(meta: &PackMetadata, view: &ViewEstimate) -> Vec<Til
             continue;
         }
         let mut level = level_for(chart, view);
-        while let Some([c0, r0, c1, r1]) = tile_range(chart, level, view) {
-            let count = (c1 - c0 + 1) as usize * (r1 - r0 + 1) as usize;
-            if count > tile_budget(chart, view) && usize::from(level) + 1 < chart.levels.len() {
+        while let Some(range) = tile_range(chart, level, view) {
+            let chosen = detail_split(chart, chart_index, level, range, view);
+            if chosen.len() > tile_budget(chart, view)
+                && usize::from(level) + 1 < chart.levels.len()
+            {
                 level += 1;
                 continue;
             }
-            for row in r0..=r1 {
-                for col in c0..=c1 {
-                    keys.push(TileKey {
-                        chart: chart_index,
-                        level,
-                        col,
-                        row,
-                    });
-                }
-            }
+            keys.extend(chosen);
             break;
         }
     }
