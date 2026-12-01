@@ -11,17 +11,71 @@
 
 use std::{fs::File, io::BufReader, path::PathBuf};
 
-use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
     format::PackMetadata,
     math::Portable,
-    reader::PackReader,
+    reader::{PackReader, ReadError},
     resample::{plan, render, DecodedTiles, OutputTile},
 };
 use pmtiles::{Compression, PmTilesWriter, TileCoord, TileType};
 use tracing::info;
 
 const MERCATOR_LIMIT: f64 = 85.051_128_779_806_59;
+
+/// Why an export step failed.
+#[derive(Debug, thiserror::Error)]
+enum ExportError {
+    /// The command line is incomplete or malformed.
+    #[error("{0}")]
+    Usage(String),
+    /// An option value does not parse as the number it should be.
+    #[error("{flag} takes numbers, got {value:?}")]
+    Number {
+        /// The option.
+        flag: &'static str,
+        /// The text given.
+        value: String,
+        /// Why it does not parse.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// A stored tile of the pack cannot be read.
+    #[error("reading the pack's tiles for output tile {z}/{x}/{y}")]
+    Pack {
+        /// Output tile zoom.
+        z: u8,
+        /// Output tile column.
+        x: u32,
+        /// Output tile row.
+        y: u32,
+        /// The reader failure.
+        #[source]
+        source: ReadError,
+    },
+    /// An output tile cannot be encoded as WebP.
+    #[error("encoding a WebP tile")]
+    Webp(#[source] image_webp::EncodingError),
+    /// An output tile cannot be encoded as PNG.
+    #[error("encoding a PNG tile")]
+    Png(#[source] png::EncodingError),
+}
+
+fn usage(message: impl Into<String>) -> ExportError {
+    ExportError::Usage(message.into())
+}
+
+/// Parses `value` of `flag` as a number.
+fn number<T>(flag: &'static str, value: &str) -> Result<T, ExportError>
+where
+    T: std::str::FromStr,
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    value.parse().map_err(|e: T::Err| ExportError::Number {
+        flag,
+        value: value.to_owned(),
+        source: Box::new(e),
+    })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -38,64 +92,68 @@ struct Options {
     tile_size: u32,
 }
 
-fn parse(mut args: impl Iterator<Item = String>) -> Result<Options> {
+fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, ExportError> {
     let (mut pack, mut out, mut zooms, mut bbox) = (None, None, None, None);
     let (mut format, mut tile_size) = (Format::Webp, 512);
     while let Some(flag) = args.next() {
-        let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
+        let mut value = || {
+            args.next()
+                .ok_or_else(|| usage(format!("{flag} needs a value")))
+        };
         match flag.as_str() {
             "--pack" => pack = Some(PathBuf::from(value()?)),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--zooms" => {
                 let text = value()?;
-                let (a, b) = text.split_once('-').context("--zooms takes MIN-MAX")?;
-                zooms = Some((a.parse()?, b.parse()?));
+                let (a, b) = text
+                    .split_once('-')
+                    .ok_or_else(|| usage("--zooms takes MIN-MAX"))?;
+                zooms = Some((number("--zooms", a)?, number("--zooms", b)?));
             }
             "--bbox" => {
                 let v: Vec<f64> = value()?
                     .split(',')
-                    .map(str::parse)
+                    .map(|n| number("--bbox", n))
                     .collect::<Result<_, _>>()?;
-                bbox = Some(
-                    <[f64; 4]>::try_from(v)
-                        .map_err(|_| anyhow::anyhow!("--bbox needs four numbers"))?,
-                );
+                bbox =
+                    Some(<[f64; 4]>::try_from(v).map_err(|_| usage("--bbox needs four numbers"))?);
             }
             "--format" => {
                 format = match value()?.as_str() {
                     "webp" => Format::Webp,
                     "png" => Format::Png,
-                    other => bail!("unknown format {other}"),
+                    other => return Err(usage(format!("unknown format {other}"))),
                 }
             }
-            "--tile-size" => tile_size = value()?.parse()?,
-            other => bail!("unknown argument {other}"),
+            "--tile-size" => tile_size = number("--tile-size", &value()?)?,
+            other => return Err(usage(format!("unknown argument {other}"))),
         }
     }
     Ok(Options {
-        pack: pack.context("--pack is required")?,
-        out: out.context("--out is required")?,
-        zooms: zooms.context("--zooms is required")?,
+        pack: pack.ok_or_else(|| usage("--pack is required"))?,
+        out: out.ok_or_else(|| usage("--out is required"))?,
+        zooms: zooms.ok_or_else(|| usage("--zooms is required"))?,
         bbox,
         format,
         tile_size,
     })
 }
 
-fn encode(rgba: &[u8], size: u32, format: Format) -> Result<Vec<u8>> {
+fn encode(rgba: &[u8], size: u32, format: Format) -> Result<Vec<u8>, ExportError> {
     let mut out = Vec::new();
     match format {
-        Format::Webp => image_webp::WebPEncoder::new(&mut out).encode(
-            rgba,
-            size,
-            size,
-            image_webp::ColorType::Rgba8,
-        )?,
+        Format::Webp => image_webp::WebPEncoder::new(&mut out)
+            .encode(rgba, size, size, image_webp::ColorType::Rgba8)
+            .map_err(ExportError::Webp)?,
         Format::Png => {
             let mut encoder = png::Encoder::new(&mut out, size, size);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_compression(png::Compression::High);
-            encoder.write_header()?.write_image_data(rgba)?;
+            encoder
+                .write_header()
+                .map_err(ExportError::Png)?
+                .write_image_data(rgba)
+                .map_err(ExportError::Png)?;
         }
     }
     Ok(out)
@@ -121,13 +179,18 @@ fn render_one(
     reader: &mut PackReader<BufReader<File>>,
     cache: &mut DecodedTiles,
     tile: OutputTile,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<Vec<u8>>, ExportError> {
     let meta = reader.metadata.clone();
     let plans = plan(&meta, &tile);
     for p in &plans {
         for key in p.tiles() {
             if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(key) {
-                slot.insert(reader.tile(key)?);
+                slot.insert(reader.tile(key).map_err(|source| ExportError::Pack {
+                    z: tile.z,
+                    x: tile.x,
+                    y: tile.y,
+                    source,
+                })?);
             }
         }
     }
@@ -149,7 +212,7 @@ fn metadata_json(meta: &PackMetadata, options: &Options) -> String {
     .to_string()
 }
 
-fn main() -> Result<()> {
+fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
     let options = parse(std::env::args().skip(1))?;
     let mut reader = PackReader::open(BufReader::new(File::open(&options.pack)?))?;

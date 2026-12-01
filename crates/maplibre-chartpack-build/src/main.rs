@@ -23,5 +23,6 @@ fn main() -> Result<()> {
         })
         .init();
     let options = options::parse(std::env::args().skip(1))?;
-    run(&options)
+    run(&options)?;
+    Ok(())
 }

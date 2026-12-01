@@ -6,9 +6,11 @@
 mod build;
 mod catalogue;
 mod collar;
+mod error;
 mod geotiff;
 pub mod options;
 mod sheet;
 
 pub use build::run;
+pub use error::{BuildError, GeoTiffError};
 pub use options::{Options, Profile};

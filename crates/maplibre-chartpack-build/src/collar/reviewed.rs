@@ -1,10 +1,9 @@
 //! The reviewed override table: corrections a person checked against each sheet's review image.
 
-use anyhow::{bail, Result};
 use serde::Deserialize;
 
 use super::MapArea;
-use crate::geotiff::SourceChart;
+use crate::{error::BuildError, geotiff::SourceChart};
 
 /// Reviewed corrections for one sheet, keyed by sheet name in the overrides file.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -88,8 +87,13 @@ fn snap_inset(chart: &SourceChart, rect: [u32; 4], radius: u32) -> [u32; 4] {
 }
 
 impl Override {
-    /// The map area: detected unless skipped, with any reviewed sides substituted.
-    pub fn area(&self, detected: impl FnOnce() -> Result<MapArea>) -> Result<MapArea> {
+    /// The map area of sheet `name`: detected unless skipped, with any reviewed sides
+    /// substituted.
+    pub fn area(
+        &self,
+        name: &str,
+        detected: impl FnOnce() -> Result<MapArea, BuildError>,
+    ) -> Result<MapArea, BuildError> {
         let mut sides = if self.skip_detection {
             [
                 f64::NEG_INFINITY,
@@ -100,7 +104,9 @@ impl Override {
         } else {
             match detected()? {
                 MapArea::Box(b) => b,
-                MapArea::Polygon(_) => bail!("detection returned a polygon"),
+                MapArea::Polygon(_) => {
+                    return Err(BuildError::sheet(name, "detection returned a polygon"))
+                }
             }
         };
         if let Some(replace) = self.box_deg {

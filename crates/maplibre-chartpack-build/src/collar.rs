@@ -7,11 +7,10 @@
 //! A side with no clear drop is the sheet's own edge. Sheets whose map area is not such a box take
 //! a polygon from the override table instead.
 
-use anyhow::{bail, Result};
 use maplibre_chartpack::{math::Portable, projection::ChartProjection};
 use serde::Deserialize;
 
-use crate::geotiff::SourceChart;
+use crate::{error::BuildError, geotiff::SourceChart};
 
 mod reviewed;
 
@@ -304,8 +303,8 @@ fn fit_side(probe: &Probe<'_>, foot: [f64; 4], b: [f64; 4], side: usize) -> Opti
     found.map(|(v, _)| snap(v))
 }
 
-/// Fits the neatline box of a chart, refining each side against the others.
-pub fn detect_box(chart: &SourceChart) -> Result<MapArea> {
+/// Fits the neatline box of sheet `name`, refining each side against the others.
+pub fn detect_box(name: &str, chart: &SourceChart) -> Result<MapArea, BuildError> {
     let foot = footprint(chart);
     let probe = Probe {
         chart,
@@ -325,7 +324,10 @@ pub fn detect_box(chart: &SourceChart) -> Result<MapArea> {
         ];
     }
     if b[0] >= b[2] || b[1] >= b[3] {
-        bail!("neatline fit collapsed: {b:?}");
+        return Err(BuildError::Neatline {
+            name: name.to_owned(),
+            bounds: b,
+        });
     }
     Ok(MapArea::Box([
         fitted[0].unwrap_or(f64::NEG_INFINITY),

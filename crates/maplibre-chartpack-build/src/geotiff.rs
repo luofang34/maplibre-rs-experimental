@@ -2,7 +2,6 @@
 
 use std::io::Cursor;
 
-use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
     format::Samples,
     projection::{
@@ -14,6 +13,14 @@ use tiff::{
     decoder::{Decoder, Limits},
     tags::Tag,
 };
+
+use crate::error::GeoTiffError;
+
+type Result<T> = std::result::Result<T, GeoTiffError>;
+
+fn malformed(reason: &str) -> GeoTiffError {
+    GeoTiffError::Malformed(reason.to_owned())
+}
 
 /// One chart sheet as published.
 pub struct SourceChart {
@@ -39,12 +46,16 @@ struct GeoKeys {
 
 impl GeoKeys {
     fn parse(directory: &[u16], params: &[f64]) -> Result<Self> {
-        let count = usize::from(*directory.get(3).context("short GeoKeyDirectory")?);
+        let count = usize::from(
+            *directory
+                .get(3)
+                .ok_or_else(|| malformed("short GeoKeyDirectory"))?,
+        );
         let (mut shorts, mut doubles) = (Vec::new(), Vec::new());
         for k in 0..count {
             let entry = directory
                 .get(4 + 4 * k..8 + 4 * k)
-                .context("truncated GeoKeyDirectory")?;
+                .ok_or_else(|| malformed("truncated GeoKeyDirectory"))?;
             let &[id, location, _count, value] = entry else {
                 continue;
             };
@@ -70,8 +81,10 @@ impl GeoKeys {
     }
 
     fn need(&self, id: u16, name: &str) -> Result<f64> {
-        self.double(id)
-            .with_context(|| format!("GeoKey {name} ({id}) missing"))
+        self.double(id).ok_or_else(|| GeoTiffError::MissingGeoKey {
+            name: name.to_owned(),
+            id,
+        })
     }
 }
 
@@ -93,9 +106,9 @@ fn ellipsoid(keys: &GeoKeys) -> Result<Ellipsoid> {
         }),
         (None, Some(0.0)) => Ok(Ellipsoid::sphere(a)),
         (None, Some(inverse_f)) => Ok(Ellipsoid::from_inverse_flattening(a, inverse_f)),
-        (None, None) => {
-            bail!("GeoKeys give a semi-major axis but neither semi-minor axis nor flattening")
-        }
+        (None, None) => Err(malformed(
+            "GeoKeys give a semi-major axis but neither semi-minor axis nor flattening",
+        )),
     }
 }
 
@@ -133,7 +146,9 @@ fn projection(keys: &GeoKeys) -> Result<ChartProjection> {
                 lat_ts_deg: keys
                     .double(3081)
                     .or_else(|| keys.double(3078))
-                    .context("polar stereographic latitude of true scale missing")?,
+                    .ok_or_else(|| {
+                        malformed("polar stereographic latitude of true scale missing")
+                    })?,
                 scale_factor: keys.double(3092).unwrap_or(1.0),
                 lon0_deg: keys
                     .double(3095)
@@ -144,7 +159,9 @@ fn projection(keys: &GeoKeys) -> Result<ChartProjection> {
                 ellipsoid,
             }))
         }
-        other => bail!("unsupported coordinate transformation {other:?}"),
+        other => Err(GeoTiffError::Unsupported(format!(
+            "unsupported coordinate transformation {other:?}"
+        ))),
     }
 }
 
@@ -153,9 +170,9 @@ fn samples(decoder: &mut Decoder<Cursor<&[u8]>>) -> Result<Samples> {
     let photometric = decoder.get_tag_u32(Tag::PhotometricInterpretation)?;
     let bits = decoder.get_tag_u32_vec(Tag::BitsPerSample)?;
     if bits != [8] {
-        bail!(
+        return Err(GeoTiffError::Unsupported(format!(
             "sheet is not single-band 8-bit (bits {bits:?}); convert it with gdal_translate first"
-        );
+        )));
     }
     match photometric {
         PHOTOMETRIC_PALETTE => {
@@ -174,7 +191,9 @@ fn samples(decoder: &mut Decoder<Cursor<&[u8]>>) -> Result<Samples> {
             Ok(Samples::Palette { colours })
         }
         PHOTOMETRIC_MIN_IS_BLACK => Ok(Samples::Gray8),
-        other => bail!("photometric interpretation {other} is neither palette nor grey"),
+        other => Err(GeoTiffError::Unsupported(format!(
+            "photometric interpretation {other} is neither palette nor grey"
+        ))),
     }
 }
 
@@ -200,10 +219,12 @@ pub fn read(bytes: Vec<u8>) -> Result<SourceChart> {
         scale.get(1),
         tie.get(..6).and_then(|t| <&[f64; 6]>::try_from(t).ok()),
     ) else {
-        bail!("missing tiepoint or pixel scale");
+        return Err(malformed("missing tiepoint or pixel scale"));
     };
     if keys.short(1025) == Some(2) {
-        bail!("RasterPixelIsPoint georeferencing is not supported");
+        return Err(GeoTiffError::Unsupported(
+            "RasterPixelIsPoint georeferencing is not supported".to_owned(),
+        ));
     }
     let indices = read_strips(&mut decoder, &bytes, width, height)?;
     Ok(SourceChart {
@@ -233,10 +254,14 @@ fn read_strips(
     let compression = decoder.get_tag_u32(Tag::Compression).unwrap_or(1);
     let predictor = decoder.get_tag_u32(Tag::Predictor).unwrap_or(1);
     if predictor != 1 {
-        bail!("TIFF predictor {predictor} is not supported for palette charts");
+        return Err(GeoTiffError::Unsupported(format!(
+            "TIFF predictor {predictor} is not supported for palette charts"
+        )));
     }
     if decoder.find_tag(Tag::TileWidth)?.is_some() {
-        bail!("tiled palette TIFFs are not supported");
+        return Err(GeoTiffError::Unsupported(
+            "tiled palette TIFFs are not supported".to_owned(),
+        ));
     }
     let offsets = decoder.get_tag_u64_vec(Tag::StripOffsets)?;
     let counts = decoder.get_tag_u64_vec(Tag::StripByteCounts)?;
@@ -245,18 +270,28 @@ fn read_strips(
     let strip_bytes = width as usize * rows_per_strip as usize;
     let mut out = Vec::with_capacity(total);
     for (&offset, &count) in offsets.iter().zip(&counts) {
-        let start = usize::try_from(offset)?;
-        let strip = file
-            .get(start..start + usize::try_from(count)?)
-            .context("strip outside the file")?;
-        match u16::try_from(compression)? {
+        let outside = || malformed("strip outside the file");
+        let start = usize::try_from(offset).map_err(|_| outside())?;
+        let len = usize::try_from(count).map_err(|_| outside())?;
+        let strip = file.get(start..start + len).ok_or_else(outside)?;
+        let compression = u16::try_from(compression).map_err(|_| {
+            GeoTiffError::Unsupported(format!("TIFF compression {compression} is not supported"))
+        })?;
+        match compression {
             COMPRESSION_NONE => out.extend_from_slice(strip),
             COMPRESSION_LZW => decode_lzw_strip(strip, strip_bytes, &mut out)?,
-            other => bail!("TIFF compression {other} is not supported"),
+            other => {
+                return Err(GeoTiffError::Unsupported(format!(
+                    "TIFF compression {other} is not supported"
+                )))
+            }
         }
     }
     if out.len() < total {
-        bail!("strips hold {} pixels, image has {total}", out.len());
+        return Err(GeoTiffError::Malformed(format!(
+            "strips hold {} pixels, image has {total}",
+            out.len()
+        )));
     }
     out.truncate(total);
     Ok(out)
@@ -281,7 +316,7 @@ fn decode_lzw_strip(strip: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<
                     break;
                 }
             }
-            Err(e) => bail!("corrupt LZW strip after {written} bytes: {e}"),
+            Err(source) => return Err(GeoTiffError::Lzw { written, source }),
         }
     }
     out.truncate(written);
