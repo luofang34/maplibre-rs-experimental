@@ -1,7 +1,5 @@
 //! Tilted-camera, load-latency and opt-in real-pack review tests of the chart layer.
 
-use std::time::Duration;
-
 use super::*;
 
 /// With `CHARTPACK_REVIEW_PACK=<pack>` and `CHARTPACK_REVIEW_DIR=<dir>`, renders review images of
@@ -170,8 +168,8 @@ fn real_pack_jumps_at_ipad_size_when_requested() {
             ..Default::default()
         })
         .unwrap();
-        let started = std::time::Instant::now();
-        let mut frames = 0;
+        const MAX_JUMP_FRAMES: u32 = 3000;
+        let mut frames: u32 = 0;
         loop {
             map.run_frame().unwrap();
             frames += 1;
@@ -186,15 +184,12 @@ fn real_pack_jumps_at_ipad_size_when_requested() {
                 break;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "{lat},{lon}: still {} pending",
+                frames < MAX_JUMP_FRAMES,
+                "{lat},{lon}: still {} pending after {frames} frames",
                 progress.pending()
             );
         }
-        println!(
-            "jump to {lat},{lon} z{zoom} pitch {pitch}: sharp after {frames} frames, {:?}",
-            started.elapsed()
-        );
+        println!("jump to {lat},{lon} z{zoom} pitch {pitch}: sharp after {frames} frames");
     }
 }
 
@@ -218,7 +213,7 @@ fn frames_until_settled(path: &std::path::Path) -> u32 {
     let layer = ChartpackLayer::open("chart", &[path]).unwrap();
     let progress = layer.load_progress();
     map.register_custom_layer(layer);
-    let started = std::time::Instant::now();
+    const MAX_SETTLE_FRAMES: u32 = 600;
     let mut frames = 0;
     loop {
         map.run_frame().unwrap();
@@ -227,12 +222,12 @@ fn frames_until_settled(path: &std::path::Path) -> u32 {
             break;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "still {} tiles pending",
+            frames < MAX_SETTLE_FRAMES,
+            "still {} tiles pending after {frames} frames",
             progress.pending()
         );
     }
-    println!("settled after {frames} frames, {:?}", started.elapsed());
+    println!("settled after {frames} frames");
     frames
 }
 

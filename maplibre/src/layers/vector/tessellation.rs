@@ -8,7 +8,7 @@ use lyon::{
     path::{path::Builder, Path},
     tessellation::{
         geometry_builder::MaxIndex, BuffersBuilder, FillOptions, FillRule, FillTessellator,
-        FillVertex, FillVertexConstructor, StrokeOptions, StrokeTessellator, VertexBuffers,
+        FillVertex, FillVertexConstructor, StrokeTessellator, VertexBuffers,
     },
 };
 
@@ -387,26 +387,7 @@ where
         let vertex_start = self.buffer.vertices.len();
         let index_start = self.buffer.indices.len();
         let path = path_builder.build();
-        if self.outline_property.is_some() {
-            let outline_vertex_start = self.outline.vertices.len();
-            let outline_index_start = self.outline.indices.len();
-            self.stroke_tessellator
-                .tessellate_path(
-                    &path,
-                    &StrokeOptions::tolerance(DEFAULT_TOLERANCE)
-                        .with_line_width(outline::OUTLINE_WIDTH)
-                        .with_miter_limit(outline::OUTLINE_MITER_LIMIT),
-                    &mut BuffersBuilder::new(&mut self.outline, VertexConstructor {}),
-                )
-                .map_err(|error| GeozeroError::Geometry(error.to_string()))?;
-            line::concave_join::split_unclipped_concave_joins(
-                &mut self.outline,
-                outline_vertex_start,
-                outline_index_start,
-                outline::MAX_OUTLINE_NORMAL,
-            );
-            self.flush_polygon_outline_prepack(outline_index_start);
-        }
+        self.tessellate_outline(&path)?;
 
         if !self
             .earcut

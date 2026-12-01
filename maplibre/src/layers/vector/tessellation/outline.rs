@@ -1,8 +1,11 @@
 //! The one-pixel outline of a filled polygon, drawn as a feature after its fill.
 
-use lyon::tessellation::{StrokeVertex, StrokeVertexConstructor};
+use geozero::error::{GeozeroError, Result as GeoResult};
+use lyon::tessellation::{
+    geometry_builder::BuffersBuilder, StrokeOptions, StrokeVertex, StrokeVertexConstructor,
+};
 
-use super::{VertexConstructor, ZeroTessellator};
+use super::{line, VertexConstructor, ZeroTessellator};
 use crate::render::{shaders::GpuVertexKind, ShaderVertex};
 
 /// Only the path and its normals matter to the outline; the fill shader moves each vertex
@@ -35,6 +38,43 @@ where
         + Copy
         + Into<u32>,
 {
+    /// Strokes the one-pixel outline for `path`, subdividing straight edges on the globe grid so
+    /// the fill triangulation keeps minimal un-subdivided rings.
+    pub(super) fn tessellate_outline(&mut self, path: &lyon::path::Path) -> GeoResult<()> {
+        if self.outline_property.is_none() {
+            return Ok(());
+        }
+        let outline_vertex_start = self.outline.vertices.len();
+        let outline_index_start = self.outline.indices.len();
+        let subdivided = if self.subdivision_granularity >= 2 {
+            Some(line::stroke_grid::subdivide_path_on_grid(
+                path,
+                self.subdivision_granularity,
+                self.terrain_grid,
+            )?)
+        } else {
+            None
+        };
+        let stroke_path = subdivided.as_ref().unwrap_or(path);
+        self.stroke_tessellator
+            .tessellate_path(
+                stroke_path,
+                &StrokeOptions::tolerance(super::DEFAULT_TOLERANCE)
+                    .with_line_width(OUTLINE_WIDTH)
+                    .with_miter_limit(OUTLINE_MITER_LIMIT),
+                &mut BuffersBuilder::new(&mut self.outline, VertexConstructor {}),
+            )
+            .map_err(|error| GeozeroError::Geometry(error.to_string()))?;
+        line::concave_join::split_unclipped_concave_joins(
+            &mut self.outline,
+            outline_vertex_start,
+            outline_index_start,
+            MAX_OUTLINE_NORMAL,
+        );
+        self.flush_polygon_outline_prepack(outline_index_start);
+        Ok(())
+    }
+
     /// Compacts one tessellated polygon outline into 16-byte [`GpuShaderVertex`] storage so
     /// multi-polygon buildings never retain 56-byte [`ShaderVertex`] scratch across polygons.
     pub(super) fn flush_polygon_outline_prepack(&mut self, index_start: usize) {
