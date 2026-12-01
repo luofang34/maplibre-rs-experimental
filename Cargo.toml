@@ -73,7 +73,7 @@ log = { version = "0.4.20", features = ["release_max_level_warn"] }
 lyon = { version = "1.0.1", features = [] }
 unicode-normalization = { version = "0.1.24", default-features = false }
 # Keep this dependency compatible with the workspace MSRV.
-mlt-core = "=0.22.1"
+mlt-core = "=0.24.0"
 naga = { version = "30.0.1", features = ["wgsl-in"] }
 proptest = "1.12.0"
 android_logger = "0.15.1"
