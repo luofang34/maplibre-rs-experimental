@@ -217,12 +217,10 @@ impl ChartpackReader {
         };
         let plans = plan(&opened.meta, &output);
         let keys: Vec<TileKey> = plans.iter().flat_map(|p| p.tiles()).collect();
-        let loaded =
-            futures::future::join_all(keys.iter().map(|key| self.stored_tile(ctx, opened, *key)))
-                .await;
         let mut tiles = DecodedTiles::with_capacity(keys.len());
-        for (key, tile) in keys.into_iter().zip(loaded) {
-            tiles.insert(key, tile?);
+        for key in keys {
+            let tile = self.stored_tile(ctx, opened, key).await?;
+            tiles.insert(key, tile);
         }
         let opened = opened.clone();
         crate::io::cpu_work::run_cpu_bound(move || {

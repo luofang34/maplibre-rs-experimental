@@ -23,26 +23,20 @@ pub(super) struct ViewEstimate {
 }
 
 impl ViewEstimate {
-    /// Estimates the view from the centre, zoom, viewport, pitch and physical pixels per world
-    /// pixel (the factor between the 512-pixel world and the framebuffer).
+    /// Estimates the view from its centre, the ground size of a framebuffer pixel there, the
+    /// viewport and the pitch.
     pub(super) fn new(
         centre: (f64, f64),
-        zoom: f64,
+        metres_per_pixel: f64,
         viewport: [u32; 2],
         pitch_deg: f64,
-        screen_per_world: f64,
     ) -> Self {
         let (lat, lon) = centre;
-        let world_size = 512.0 * zoom.exp2();
-        let world_metres = 2.0 * std::f64::consts::PI * EARTH_RADIUS_M * lat.to_radians().cos();
-        let metres_per_pixel = world_metres / world_size / screen_per_world.max(1e-9);
         let half_diagonal = f64::from(viewport[0]).hypot(f64::from(viewport[1])) / 2.0;
         let pitch_stretch = 1.0 / pitch_deg.to_radians().cos().max(0.3);
-        let radius = (half_diagonal / screen_per_world.max(1e-9) * 360.0 / world_size
-            * lat.to_radians().cos()
-            * pitch_stretch
-            * 1.25)
-            .min(90.0);
+        let radius =
+            (half_diagonal * metres_per_pixel / EARTH_RADIUS_M).to_degrees() * pitch_stretch * 1.25;
+        let radius = radius.min(90.0);
         let (south, north) = ((lat - radius).max(-90.0), (lat + radius).min(90.0));
         let widest = south.abs().max(north.abs());
         let half_width = if north >= 89.9 || south <= -89.9 {

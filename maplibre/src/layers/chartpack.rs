@@ -6,7 +6,7 @@
 //! filtering step. While a tile loads, the nearest loaded coarser tile covering it is drawn.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::Path,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -45,6 +45,8 @@ pub struct ChartpackLayer {
     loader: Loader,
     gpu: Option<Gpu>,
     tiles: HashMap<TileKey, GpuTile>,
+    /// Decoded tiles waiting for upload.
+    ready: VecDeque<loader::LoadedTile>,
     draws: Vec<TileKey>,
     clock: u64,
     opacity: Arc<AtomicU32>,
@@ -58,6 +60,7 @@ impl ChartpackLayer {
             loader: Loader::open(path)?,
             gpu: None,
             tiles: HashMap::new(),
+            ready: VecDeque::new(),
             draws: Vec::new(),
             clock: 0,
             opacity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
@@ -77,8 +80,12 @@ impl ChartpackLayer {
     }
 
     fn upload_finished(&mut self, ctx: &CustomLayerContext<'_>) {
+        self.ready.extend(self.loader.drain());
         let Some(gpu) = &self.gpu else { return };
-        for loaded in self.loader.drain().into_iter().take(UPLOADS_PER_FRAME) {
+        for _ in 0..UPLOADS_PER_FRAME {
+            let Some(loaded) = self.ready.pop_front() else {
+                break;
+            };
             let Some(chart) = self.loader.meta.charts.get(loaded.key.chart as usize) else {
                 continue;
             };
@@ -117,19 +124,46 @@ impl ChartpackLayer {
     }
 }
 
-/// Physical framebuffer pixels per world pixel at the view centre.
-fn screen_per_world(ctx: &CustomLayerContext<'_>) -> f64 {
-    let world_size = 512.0 * ctx.zoom.exp2();
-    let lat = ctx.center.latitude.to_radians();
-    let x = (ctx.center.longitude + 180.0) / 360.0 * world_size;
-    let y = (1.0 - lat.tan().asinh() / std::f64::consts::PI) / 2.0 * world_size;
-    let view_proj = Matrix4::from(ctx.view_proj);
-    let a = view_proj * Vector4::new(x, y, 0.0, 1.0);
-    let b = view_proj * Vector4::new(x + 1.0, y, 0.0, 1.0);
-    let half_width = f64::from(ctx.viewport[0]) / 2.0;
-    let (ax, ay) = (a.x / a.w * half_width, a.y / a.w * half_width);
-    let (bx, by) = (b.x / b.w * half_width, b.y / b.w * half_width);
+const EARTH_RADIUS_M: f64 = 6_378_137.0;
+
+/// Framebuffer pixels between two clip-space points.
+fn pixel_distance(a: Vector4<f64>, b: Vector4<f64>, viewport: [u32; 2]) -> f64 {
+    let half = [f64::from(viewport[0]) / 2.0, f64::from(viewport[1]) / 2.0];
+    let (ax, ay) = (a.x / a.w * half[0], a.y / a.w * half[1]);
+    let (bx, by) = (b.x / b.w * half[0], b.y / b.w * half[1]);
     (bx - ax).hypot(by - ay)
+}
+
+/// Ground metres per framebuffer pixel at the view centre, measured through the projection the
+/// frame actually uses: the globe matrix once the globe is in, the flat view otherwise.
+fn metres_per_pixel(ctx: &CustomLayerContext<'_>) -> f64 {
+    let (lat, lon) = (
+        ctx.center.latitude.to_radians(),
+        ctx.center.longitude.to_radians(),
+    );
+    let step = 1e-4;
+    let pixels = if ctx.projection.transition > 0.0 {
+        let globe = Matrix4::from(ctx.projection.main_matrix.map(|c| c.map(f64::from)));
+        let point = |lon: f64| {
+            let p = crate::projection::globe::angular_radians_to_unit_sphere(lon, lat);
+            globe * Vector4::new(p.x, p.y, p.z, 1.0)
+        };
+        pixel_distance(
+            point(lon),
+            point(lon + step / lat.cos().max(1e-6)),
+            ctx.viewport,
+        )
+    } else {
+        let world_size = 512.0 * ctx.zoom.exp2();
+        let x = (ctx.center.longitude + 180.0) / 360.0 * world_size;
+        let y = (1.0 - lat.tan().asinh() / std::f64::consts::PI) / 2.0 * world_size;
+        let view_proj = Matrix4::from(ctx.view_proj);
+        let dx = step / (2.0 * std::f64::consts::PI) * world_size / lat.cos().max(1e-6);
+        let a = view_proj * Vector4::new(x, y, 0.0, 1.0);
+        let b = view_proj * Vector4::new(x + dx, y, 0.0, 1.0);
+        pixel_distance(a, b, ctx.viewport)
+    };
+    step * EARTH_RADIUS_M / pixels.max(1e-9)
 }
 
 impl CustomStyleLayer for ChartpackLayer {
@@ -155,10 +189,9 @@ impl CustomStyleLayer for ChartpackLayer {
         self.upload_finished(ctx);
         let view = ViewEstimate::new(
             (ctx.center.latitude, ctx.center.longitude),
-            ctx.zoom,
+            metres_per_pixel(ctx),
             ctx.viewport,
             ctx.pitch_deg,
-            screen_per_world(ctx),
         );
         let wanted = select::visible_tiles(&self.loader.meta, &view);
         let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());
@@ -202,6 +235,7 @@ impl CustomStyleLayer for ChartpackLayer {
 
     fn deinitialize(&mut self) {
         self.tiles.clear();
+        self.ready.clear();
         self.draws.clear();
         self.gpu = None;
     }

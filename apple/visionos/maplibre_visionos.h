@@ -146,6 +146,17 @@ bool maplibre_visionos_set_geojson_source(MaplibreVisionOSMap *map, const char *
 bool maplibre_visionos_set_image_source(MaplibreVisionOSMap *map, const char *source_name,
                                         const char *url, const double *corners_lon_lat);
 
+// Draws the chart pack (.chartpack) at `path` as the style layer `layer_id`, which the style
+// declares as {"id": layer_id, "type": "custom"} where the charts belong. Charts stay on their
+// native grids and are projected on the GPU, so they follow the globe to the poles. Returns false
+// if the pack cannot be opened.
+bool maplibre_visionos_add_chartpack_layer(MaplibreVisionOSMap *map, const char *layer_id,
+                                           const char *path);
+
+// Sets the opacity (0.0..1.0) of a layer added by maplibre_visionos_add_chartpack_layer.
+bool maplibre_visionos_set_chartpack_opacity(MaplibreVisionOSMap *map, const char *layer_id,
+                                             float opacity);
+
 // Updates raster-opacity (0.0..1.0) on a named raster layer in-place without recreating the map.
 bool maplibre_visionos_set_layer_opacity(MaplibreVisionOSMap *map, const char *layer_id,
                                          double opacity);
