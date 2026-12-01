@@ -7,8 +7,6 @@
 
 use maplibre_chartpack::format::{ChartMeta, PackMetadata, TileKey};
 
-/// Upper bound on tiles drawn per chart; past it the chart steps to a coarser level.
-const MAX_TILES_PER_CHART: usize = 64;
 const EARTH_RADIUS_M: f64 = 6_378_137.0;
 /// Lattice points per side when projecting the cap into a chart.
 const LATTICE: usize = 7;
@@ -20,6 +18,8 @@ pub(super) struct ViewEstimate {
     pub(super) metres_per_pixel: f64,
     /// `[west, south, east, north]` of the visible cap in degrees; west may be below -180.
     pub(super) bounds: [f64; 4],
+    /// Framebuffer size stretched by the pitch, in pixels.
+    reach: [f64; 2],
 }
 
 impl ViewEstimate {
@@ -47,6 +47,10 @@ impl ViewEstimate {
         Self {
             metres_per_pixel,
             bounds: [lon - half_width, south, lon + half_width, north],
+            reach: [
+                f64::from(viewport[0]),
+                f64::from(viewport[1]) * pitch_stretch,
+            ],
         }
     }
 
@@ -60,14 +64,20 @@ impl ViewEstimate {
     }
 }
 
-/// Pyramid level whose pixels best match the screen.
-fn level_for(chart: &ChartMeta, view: &ViewEstimate) -> u8 {
+/// Tiles one chart may need at its chosen level: the framebuffer in source pixels (at most
+/// √2 per screen pixel) in tiles, plus a ring for partial tiles at the edges.
+fn tile_budget(chart: &ChartMeta, view: &ViewEstimate) -> usize {
+    let t = f64::from(chart.tile_size.max(1));
+    let across = view.reach[0] * std::f64::consts::SQRT_2 / t + 3.0;
+    let down = view.reach[1] * std::f64::consts::SQRT_2 / t + 3.0;
+    (across * down).ceil() as usize
+}
+
+/// Pyramid level whose pixels best match the screen: a source pixel spans between 1/√2 and √2
+/// framebuffer pixels.
+pub(super) fn level_for(chart: &ChartMeta, view: &ViewEstimate) -> u8 {
     let ratio = view.metres_per_pixel / chart.pixel_size_m[0].abs().max(1e-9);
-    let level = if ratio >= 2.0 {
-        ratio.log2().floor()
-    } else {
-        0.0
-    };
+    let level = (ratio.log2() + 0.5).floor().max(0.0);
     let max = chart.levels.len().saturating_sub(1) as f64;
     level.clamp(0.0, max) as u8
 }
@@ -121,7 +131,7 @@ pub(super) fn visible_tiles(meta: &PackMetadata, view: &ViewEstimate) -> Vec<Til
         let mut level = level_for(chart, view);
         while let Some([c0, r0, c1, r1]) = tile_range(chart, level, view) {
             let count = (c1 - c0 + 1) as usize * (r1 - r0 + 1) as usize;
-            if count > MAX_TILES_PER_CHART && usize::from(level) + 1 < chart.levels.len() {
+            if count > tile_budget(chart, view) && usize::from(level) + 1 < chart.levels.len() {
                 level += 1;
                 continue;
             }
@@ -151,3 +161,6 @@ pub(super) fn parent(meta: &PackMetadata, key: TileKey) -> Option<TileKey> {
         row: key.row / 2,
     })
 }
+
+#[cfg(test)]
+mod tests;

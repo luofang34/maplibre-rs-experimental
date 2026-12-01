@@ -32,8 +32,8 @@ use self::{
     select::ViewEstimate,
 };
 
-/// Stored tiles kept on the GPU; each is one RGBA8 texture of the pack's tile size.
-const RESIDENT_TILES: usize = 96;
+/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles).
+const RESIDENT_TILES: usize = 256;
 /// Decoded tiles uploaded per frame, bounding the upload cost of a single frame.
 const UPLOADS_PER_FRAME: usize = 6;
 /// Coarser levels searched for a stand-in while a tile loads.
@@ -92,8 +92,10 @@ impl ChartpackLayer {
             let Some(mesh) = mesh::build(chart, loaded.key) else {
                 continue;
             };
-            let tile = gpu.upload(ctx.device, ctx.queue, chart.tile_size, &loaded.rgba, mesh);
-            self.tiles.insert(loaded.key, tile);
+            let place = (loaded.key.chart as usize, chart.tile_size);
+            if let Some(tile) = gpu.upload(ctx.device, ctx.queue, place, &loaded.indices, mesh) {
+                self.tiles.insert(loaded.key, tile);
+            }
         }
     }
 
@@ -183,7 +185,7 @@ impl CustomStyleLayer for ChartpackLayer {
 
     fn prepare(&mut self, ctx: &CustomLayerContext<'_>) {
         if self.gpu.is_none() {
-            self.gpu = Some(Gpu::new(ctx));
+            self.gpu = Some(Gpu::new(ctx, &self.loader.meta));
         }
         self.clock = self.clock.wrapping_add(1);
         self.upload_finished(ctx);

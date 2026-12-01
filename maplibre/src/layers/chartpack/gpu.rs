@@ -1,8 +1,9 @@
-//! GPU resources of the chart layer: one pipeline, a frame uniform, and per-tile textures, meshes
-//! and anchors.
+//! GPU resources of the chart layer: one pipeline, a frame uniform, a premultiplied palette per
+//! chart, and per-tile palette-index textures, meshes and anchors.
 
 use bytemuck_derive::{Pod, Zeroable};
 use cgmath::{Matrix4, Vector4};
+use maplibre_chartpack::{codec::lookup_table, format::PackMetadata};
 
 use super::mesh::{indices, TileMesh, Vertex};
 use crate::{custom_layer::CustomLayerContext, render::upload_queue::UploadQueue};
@@ -32,7 +33,8 @@ pub(super) struct Gpu {
     tile_layout: wgpu::BindGroupLayout,
     frame_buffer: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
-    sampler: wgpu::Sampler,
+    /// Premultiplied palette of each chart, 256 `vec4<f32>` entries.
+    palettes: Vec<wgpu::Buffer>,
     index_buffer: wgpu::Buffer,
     index_count: u32,
 }
@@ -75,18 +77,13 @@ fn layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayo
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    sample_type: wgpu::TextureSampleType::Uint,
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
+            uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
         ],
     });
     (frame, tile)
@@ -148,8 +145,8 @@ fn pipeline(
 }
 
 impl Gpu {
-    /// Builds the pipeline for the pass described by `ctx`.
-    pub(super) fn new(ctx: &CustomLayerContext<'_>) -> Self {
+    /// Builds the pipeline for the pass described by `ctx` and uploads the palettes of `meta`.
+    pub(super) fn new(ctx: &CustomLayerContext<'_>, meta: &PackMetadata) -> Self {
         let device = ctx.device;
         let (frame_layout, tile_layout) = layouts(device);
         let pipeline = pipeline(
@@ -173,12 +170,33 @@ impl Gpu {
                 resource: frame_buffer.as_entire_binding(),
             }],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("chartpack"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let palettes = meta
+            .charts
+            .iter()
+            .map(|chart| {
+                let lut = lookup_table(&chart.palette, chart.transparent_index);
+                let colours: Vec<[f32; 4]> = lut
+                    .iter()
+                    .map(|[r, g, b, a]| {
+                        let alpha = f32::from(*a) / 255.0;
+                        [
+                            f32::from(*r) / 255.0 * alpha,
+                            f32::from(*g) / 255.0 * alpha,
+                            f32::from(*b) / 255.0 * alpha,
+                            alpha,
+                        ]
+                    })
+                    .collect();
+                ctx.queue.create_buffer_init(
+                    device,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("chartpack palette"),
+                        contents: bytemuck::cast_slice(&colours),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    },
+                )
+            })
+            .collect();
         let index_data = indices();
         let index_buffer = ctx.queue.create_buffer_init(
             device,
@@ -193,21 +211,22 @@ impl Gpu {
             tile_layout,
             frame_buffer,
             frame_group,
-            sampler,
+            palettes,
             index_buffer,
             index_count: u32::try_from(index_data.len()).unwrap_or(0),
         }
     }
 
-    /// Uploads a decoded tile and its mesh.
+    /// Uploads a decoded tile's palette indices and its mesh; `None` if the chart is unknown.
     pub(super) fn upload(
         &self,
         device: &wgpu::Device,
         queue: &UploadQueue,
-        side: u32,
-        rgba: &[u8],
+        (chart, side): (usize, u32),
+        indices: &[u8],
         mesh: TileMesh,
-    ) -> GpuTile {
+    ) -> Option<GpuTile> {
+        let palette = self.palettes.get(chart)?;
         let size = wgpu::Extent3d {
             width: side,
             height: side,
@@ -219,16 +238,16 @@ impl Gpu {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: wgpu::TextureFormat::R8Uint,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
             texture.as_image_copy(),
-            rgba,
+            indices,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(side * 4),
+                bytes_per_row: Some(side),
                 rows_per_image: Some(side),
             },
             size,
@@ -254,7 +273,7 @@ impl Gpu {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: palette.as_entire_binding(),
                 },
             ],
         });
@@ -266,7 +285,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX,
             },
         );
-        GpuTile {
+        Some(GpuTile {
             _texture: texture,
             group,
             uniform,
@@ -274,7 +293,7 @@ impl Gpu {
             sphere_centre: mesh.sphere_centre,
             mercator_centre: mesh.mercator_centre,
             last_used: 0,
-        }
+        })
     }
 
     /// Writes the frame uniform and every drawn tile's anchors.

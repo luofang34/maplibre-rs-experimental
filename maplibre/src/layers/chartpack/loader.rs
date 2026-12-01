@@ -1,7 +1,7 @@
 //! Background reading and decoding of stored chart tiles from a local pack file.
 //!
-//! Worker threads read tile payloads with positioned reads, decode the palette indices and expand
-//! them to premultiplied RGBA, so the render thread only uploads finished pixels.
+//! Worker threads read tile payloads with positioned reads and decompress them to palette
+//! indices, so the render thread only uploads one byte per pixel.
 
 use std::{
     collections::HashSet,
@@ -15,7 +15,7 @@ use std::{
 };
 
 use maplibre_chartpack::{
-    codec::{decode_tile, lookup_table},
+    codec::decode_tile,
     format::{Header, IndexEntry, PackMetadata, TileKey, ENTRY_BYTES, HEADER_BYTES},
 };
 use thiserror::Error;
@@ -46,17 +46,16 @@ pub enum OpenError {
     },
 }
 
-/// A decoded tile as premultiplied RGBA8, `tile_size²` pixels.
+/// A decoded tile: `tile_size²` palette indices, row-major.
 pub(super) struct LoadedTile {
     pub(super) key: TileKey,
-    pub(super) rgba: Vec<u8>,
+    pub(super) indices: Vec<u8>,
 }
 
 struct Shared {
     file: File,
     meta: Arc<PackMetadata>,
     index: Vec<u8>,
-    luts: Vec<[[u8; 4]; 256]>,
 }
 
 /// Requests not yet answered, with a signal for when the count reaches zero.
@@ -108,13 +107,6 @@ fn read_at(file: &File, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn premultiply(lut: [[u8; 4]; 256]) -> [[u8; 4]; 256] {
-    lut.map(|[r, g, b, a]| {
-        let scale = |c: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
-        [scale(r), scale(g), scale(b), a]
-    })
-}
-
 impl Shared {
     fn load(&self, key: TileKey) -> Option<LoadedTile> {
         let chart = self.meta.charts.get(key.chart as usize)?;
@@ -131,10 +123,7 @@ impl Shared {
         let side = chart.tile_size as usize;
         let mut indices = vec![0u8; side * side];
         decode_tile(&entry, &payload, chart.transparent_index, &mut indices).ok()?;
-        let lut = self.luts.get(key.chart as usize)?;
-        let mut rgba = vec![0u8; side * side * 4];
-        maplibre_chartpack::codec::expand_rgba(&indices, lut, &mut rgba);
-        Some(LoadedTile { key, rgba })
+        Some(LoadedTile { key, indices })
     }
 }
 
@@ -162,16 +151,10 @@ impl Loader {
             )));
         };
         let meta = Arc::new(PackMetadata::parse(json).map_err(format)?);
-        let luts = meta
-            .charts
-            .iter()
-            .map(|c| premultiply(lookup_table(&c.palette, c.transparent_index)))
-            .collect();
         let shared = Arc::new(Shared {
             file,
             meta: meta.clone(),
             index: index.to_vec(),
-            luts,
         });
         let (request_tx, request_rx) = channel::<TileKey>();
         let (result_tx, result_rx) = channel::<LoadedTile>();
