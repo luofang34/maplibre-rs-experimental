@@ -120,6 +120,9 @@ impl ChartpackLayer {
             let Some(loaded) = self.ready.pop_front() else {
                 break;
             };
+            if self.tiles.contains_key(&loaded.key) {
+                continue;
+            }
             let Some(chart) = self.loader.meta.charts.get(loaded.key.chart as usize) else {
                 continue;
             };
@@ -243,7 +246,10 @@ impl CustomStyleLayer for ChartpackLayer {
             (ctx.pitch_deg, ctx.bearing_deg),
         );
         let wanted = select::visible_tiles(&self.loader.meta, &view);
-        let resident = wanted.iter().filter(|k| self.tiles.contains_key(k)).count();
+        let resident = wanted
+            .iter()
+            .filter(|k| self.tiles.contains_key(k) || self.loader.queue.failed(k))
+            .count();
         self.progress.wanted.store(
             u32::try_from(wanted.len()).unwrap_or(u32::MAX),
             Ordering::Relaxed,

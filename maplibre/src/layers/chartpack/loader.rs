@@ -69,9 +69,11 @@ struct Shared {
     place: Vec<(usize, u32)>,
 }
 
-/// Tiles waiting to be decoded, in priority order, and those being decoded. The layer replaces
-/// the waiting list every frame with what the view still lacks, so work for views already left
-/// behind is dropped rather than done first.
+/// Tiles waiting to be decoded, in priority order, those being decoded, those decoded but not
+/// yet drained by the layer, and those that could not be read. The layer replaces the waiting
+/// list every frame with what the view still lacks, so work for views already left behind is
+/// dropped rather than done first; tiles in any other state are never queued again, so a tile
+/// is decoded once and an unreadable one is tried once.
 #[derive(Default)]
 pub(super) struct WorkQueue {
     state: Mutex<QueueState>,
@@ -82,6 +84,8 @@ pub(super) struct WorkQueue {
 struct QueueState {
     todo: VecDeque<TileKey>,
     in_flight: HashSet<TileKey>,
+    delivered: HashSet<TileKey>,
+    failed: HashSet<TileKey>,
     closed: bool,
 }
 
@@ -113,10 +117,29 @@ impl WorkQueue {
         }
     }
 
-    fn done(&self, key: TileKey) {
+    fn done(&self, key: TileKey, read: bool) {
         let mut state = crate::util::sync::lock_unpoisoned(&self.state);
         state.in_flight.remove(&key);
+        if read {
+            state.delivered.insert(key);
+        } else {
+            state.failed.insert(key);
+        }
         self.changed.notify_all();
+    }
+
+    fn drained(&self, keys: &[TileKey]) {
+        let mut state = crate::util::sync::lock_unpoisoned(&self.state);
+        for key in keys {
+            state.delivered.remove(key);
+        }
+    }
+
+    /// Whether `key` could not be read; such a tile is never pending.
+    pub(super) fn failed(&self, key: &TileKey) -> bool {
+        crate::util::sync::lock_unpoisoned(&self.state)
+            .failed
+            .contains(key)
     }
 
     fn close(&self) {
@@ -268,9 +291,12 @@ impl Loader {
 
     /// Tiles finished since the last call.
     pub(super) fn drain(&self) -> Vec<LoadedTile> {
-        crate::util::sync::lock_unpoisoned(&self.results)
+        let done: Vec<LoadedTile> = crate::util::sync::lock_unpoisoned(&self.results)
             .try_iter()
-            .collect()
+            .collect();
+        let keys: Vec<TileKey> = done.iter().map(|t| t.key).collect();
+        self.queue.drained(&keys);
+        done
     }
 }
 
@@ -284,14 +310,14 @@ fn spawn_worker(
         .name(format!("chartpack-tiles-{worker}"))
         .spawn(move || {
             while let Some(key) = queue.next() {
-                let delivered = match shared.load(key) {
-                    Some(tile) => results.send(tile).is_ok(),
+                let (read, delivered) = match shared.load(key) {
+                    Some(tile) => (true, results.send(tile).is_ok()),
                     None => {
                         tracing::warn!(?key, "chart tile could not be read");
-                        true
+                        (false, true)
                     }
                 };
-                queue.done(key);
+                queue.done(key, read);
                 if !delivered {
                     return;
                 }

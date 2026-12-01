@@ -198,11 +198,9 @@ fn real_pack_jumps_at_ipad_size_when_requested() {
     }
 }
 
-/// After a jump, counts the frames until every tile the view wants is on the GPU (no coarse
-/// stand-ins), drawing as fast as frames come and never waiting for the decoders.
-#[test]
-fn a_new_view_is_sharp_within_a_few_frames() {
-    let path = write_pack("chartpack-latency");
+/// Frames until the layer reports no tile pending, drawing as fast as frames come and never
+/// waiting for the decoders.
+fn frames_until_settled(path: &std::path::Path) -> u32 {
     let style: Style = serde_json::from_value(serde_json::json!({
         "version": 8, "center": [-74.0, 40.0], "zoom": 9.0,
         "projection": { "type": "vertical-perspective" }, "sources": {},
@@ -217,7 +215,7 @@ fn a_new_view_is_sharp_within_a_few_frames() {
         .block_on(create_headless_renderer(1024, 768, None))
         .unwrap();
     let mut map = HeadlessMap::new(style, renderer, kernel, vec![Box::new(RenderPlugin)]).unwrap();
-    let layer = ChartpackLayer::open("chart", &[path.as_path()]).unwrap();
+    let layer = ChartpackLayer::open("chart", &[path]).unwrap();
     let progress = layer.load_progress();
     map.register_custom_layer(layer);
     let started = std::time::Instant::now();
@@ -234,9 +232,54 @@ fn a_new_view_is_sharp_within_a_few_frames() {
             progress.pending()
         );
     }
+    println!("settled after {frames} frames, {:?}", started.elapsed());
+    frames
+}
+
+/// After a jump, every tile the view wants is on the GPU (no coarse stand-ins) within a few
+/// frames.
+#[test]
+fn a_new_view_is_sharp_within_a_few_frames() {
+    let path = write_pack("chartpack-latency");
+    let frames = frames_until_settled(&path);
     std::fs::remove_file(&path).ok();
-    println!("view sharp after {frames} frames, {:?}", started.elapsed());
     assert!(frames <= 30, "took {frames} frames");
+}
+
+/// Tiles whose payloads cannot be decoded are tried once and then stop counting as pending, so
+/// a host that draws while tiles are pending goes idle.
+#[test]
+fn unreadable_tiles_do_not_stay_pending() {
+    use std::io::{Seek, SeekFrom, Write};
+    let path = write_pack("chartpack-unreadable");
+    let reader = maplibre_chartpack::reader::PackReader::open(std::io::BufReader::new(
+        std::fs::File::open(&path).unwrap(),
+    ))
+    .unwrap();
+    let chart = reader.metadata.charts.first().unwrap();
+    let level = chart.levels.first().unwrap();
+    let (start, end) = (0..level.rows)
+        .flat_map(|row| (0..level.cols).map(move |col| (col, row)))
+        .filter_map(|(col, row)| {
+            let entry = reader
+                .entry(TileKey {
+                    chart: 0,
+                    level: 0,
+                    col,
+                    row,
+                })
+                .ok()?;
+            (entry.len > 0).then_some((entry.offset, entry.offset + u64::from(entry.len)))
+        })
+        .fold((u64::MAX, 0), |(a, b), (s, e)| (a.min(s), b.max(e)));
+    drop(reader);
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.seek(SeekFrom::Start(start)).unwrap();
+    file.write_all(&vec![0xA5; (end - start) as usize]).unwrap();
+    drop(file);
+    let frames = frames_until_settled(&path);
+    std::fs::remove_file(&path).ok();
+    assert!(frames <= 60, "took {frames} frames");
 }
 
 /// The app's free-globe camera, tilted and turned: the chart still covers the view centre.
