@@ -100,7 +100,7 @@ web-sys = "0.3"  # Individual features are customized in each crate
 wgpu = { version = "30.0.1" }
 http-cache-reqwest = "0.16.0"
 rustc-hash = "2.1"
-harfrust = "0.14.0"
+harfrust = "0.16.2"
 skrifa = "0.48.0"
 read-fonts = "0.45.0"
 ab_glyph_rasterizer = "0.1.10"
