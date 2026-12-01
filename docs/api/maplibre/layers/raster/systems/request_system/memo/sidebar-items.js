@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["hash_drapes","hash_multi_raster"],"struct":["RasterRequestKey","RasterRequestMemo","WantedTilesAcc"],"type":["CachedRasterRegions","TerrainIndexKey"]};
+window.SIDEBAR_ITEMS = {"fn":["coarse_raster_ancestor","has_ready_raster_ancestor","hash_drapes","hash_multi_raster"],"struct":["RasterRequestKey","RasterRequestMemo","WantedTilesAcc"],"type":["CachedRasterRegions","TerrainIndexKey"]};

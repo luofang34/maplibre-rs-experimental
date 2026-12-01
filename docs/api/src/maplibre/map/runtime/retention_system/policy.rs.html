@@ -107,8 +107,8 @@
 <a href=#107 id=107 data-nosnippet>107</a>            .any(|c| idx.get_layers(c).is_some())
 <a href=#108 id=108 data-nosnippet>108</a>}
 <a href=#109 id=109 data-nosnippet>109</a>
-<a href=#110 id=110 data-nosnippet>110</a><span class="doccomment">/// Spares in-flight `z - 1` parent requests from immediate cancellation when an `in_use` child
-<a href=#111 id=111 data-nosnippet>111</a>/// still lacks any `Δz &lt;= 1` GPU stand-in, provided memory is comfortable and flight slots allow.
+<a href=#110 id=110 data-nosnippet>110</a><span class="doccomment">/// Spares nearest in-flight `z - 1..z - 4` ancestor requests from immediate cancellation when an
+<a href=#111 id=111 data-nosnippet>111</a>/// `in_use` child still lacks any `Δz &lt;= 1` GPU stand-in and memory/flight slots allow.
 <a href=#112 id=112 data-nosnippet>112</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>gentle_handoff_in_flight_parents&lt;S: BuildHasher&gt;(
 <a href=#113 id=113 data-nosnippet>113</a>    world: <span class="kw-2">&amp;</span>World,
 <a href=#114 id=114 data-nosnippet>114</a>    in_use: <span class="kw-2">&amp;</span>HashSet&lt;WorldTileCoords, S&gt;,
@@ -126,19 +126,65 @@
 <a href=#126 id=126 data-nosnippet>126</a>    };
 <a href=#127 id=127 data-nosnippet>127</a>    <span class="kw">let </span><span class="kw-2">mut </span>protected = Vec::new();
 <a href=#128 id=128 data-nosnippet>128</a>    <span class="kw">for </span><span class="kw-2">&amp;</span>coords <span class="kw">in </span>in_use {
-<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(parent) = coords.get_parent() <span class="kw">else </span>{
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw">if </span>has_near_gpu_stand_in(vector_pool, coords) {
 <a href=#130 id=130 data-nosnippet>130</a>            <span class="kw">continue</span>;
-<a href=#131 id=131 data-nosnippet>131</a>        };
-<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>in_flight_parent = !is_settled(<span class="kw-2">&amp;</span>world.tiles, parent)
-<a href=#133 id=133 data-nosnippet>133</a>            || tile_retry::is_pending(world, parent, RequestKind::Vector);
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">if </span>!in_use.contains(<span class="kw-2">&amp;</span>parent)
-<a href=#135 id=135 data-nosnippet>135</a>            &amp;&amp; in_flight_parent
-<a href=#136 id=136 data-nosnippet>136</a>            &amp;&amp; !has_near_gpu_stand_in(vector_pool, coords)
-<a href=#137 id=137 data-nosnippet>137</a>            &amp;&amp; !protected.contains(<span class="kw-2">&amp;</span>parent)
-<a href=#138 id=138 data-nosnippet>138</a>        {
-<a href=#139 id=139 data-nosnippet>139</a>            protected.push(parent);
-<a href=#140 id=140 data-nosnippet>140</a>        }
-<a href=#141 id=141 data-nosnippet>141</a>    }
-<a href=#142 id=142 data-nosnippet>142</a>    protected
-<a href=#143 id=143 data-nosnippet>143</a>}
+<a href=#131 id=131 data-nosnippet>131</a>        }
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span><span class="kw-2">mut </span>ancestor = coords.get_parent();
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">4 </span>{
+<a href=#134 id=134 data-nosnippet>134</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(anc) = ancestor <span class="kw">else </span>{
+<a href=#135 id=135 data-nosnippet>135</a>                <span class="kw">break</span>;
+<a href=#136 id=136 data-nosnippet>136</a>            };
+<a href=#137 id=137 data-nosnippet>137</a>            <span class="kw">let </span>in_flight_ancestor = !is_settled(<span class="kw-2">&amp;</span>world.tiles, anc)
+<a href=#138 id=138 data-nosnippet>138</a>                || tile_retry::is_pending(world, anc, RequestKind::Vector);
+<a href=#139 id=139 data-nosnippet>139</a>            <span class="kw">if </span>in_flight_ancestor {
+<a href=#140 id=140 data-nosnippet>140</a>                <span class="kw">if </span>!in_use.contains(<span class="kw-2">&amp;</span>anc) &amp;&amp; !protected.contains(<span class="kw-2">&amp;</span>anc) {
+<a href=#141 id=141 data-nosnippet>141</a>                    protected.push(anc);
+<a href=#142 id=142 data-nosnippet>142</a>                    <span class="kw">if </span>protected.len() &gt;= <span class="number">4 </span>{
+<a href=#143 id=143 data-nosnippet>143</a>                        <span class="kw">return </span>protected;
+<a href=#144 id=144 data-nosnippet>144</a>                    }
+<a href=#145 id=145 data-nosnippet>145</a>                }
+<a href=#146 id=146 data-nosnippet>146</a>                <span class="kw">break</span>;
+<a href=#147 id=147 data-nosnippet>147</a>            }
+<a href=#148 id=148 data-nosnippet>148</a>            ancestor = anc.get_parent();
+<a href=#149 id=149 data-nosnippet>149</a>        }
+<a href=#150 id=150 data-nosnippet>150</a>    }
+<a href=#151 id=151 data-nosnippet>151</a>    protected
+<a href=#152 id=152 data-nosnippet>152</a>}
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a><span class="attr">#[cfg(test)]
+<a href=#155 id=155 data-nosnippet>155</a></span><span class="kw">mod </span>tests {
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="kw">use </span><span class="kw">super</span>::gentle_handoff_in_flight_parents;
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="kw">use crate</span>::{
+<a href=#158 id=158 data-nosnippet>158</a>        coords::{WorldTileCoords, ZoomLevel},
+<a href=#159 id=159 data-nosnippet>159</a>        io::tile_retry::{<span class="self">self</span>, RequestKind},
+<a href=#160 id=160 data-nosnippet>160</a>        tcs::world::World,
+<a href=#161 id=161 data-nosnippet>161</a>        vector::VectorLayerBucketComponent,
+<a href=#162 id=162 data-nosnippet>162</a>    };
+<a href=#163 id=163 data-nosnippet>163</a>
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="attr">#[test]
+<a href=#165 id=165 data-nosnippet>165</a>    </span><span class="kw">fn </span>gentle_handoff_spares_in_flight_coarse_ancestor_until_child_settles() {
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span><span class="kw-2">mut </span>world = World::default();
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>target_z14 = WorldTileCoords {
+<a href=#168 id=168 data-nosnippet>168</a>            x: <span class="number">8192</span>,
+<a href=#169 id=169 data-nosnippet>169</a>            y: <span class="number">5400</span>,
+<a href=#170 id=170 data-nosnippet>170</a>            z: ZoomLevel::new(<span class="number">14</span>),
+<a href=#171 id=171 data-nosnippet>171</a>        };
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">let </span>coarse_z11 = target_z14
+<a href=#173 id=173 data-nosnippet>173</a>            .get_parent()
+<a href=#174 id=174 data-nosnippet>174</a>            .and_then(|p| p.get_parent())
+<a href=#175 id=175 data-nosnippet>175</a>            .and_then(|p| p.get_parent())
+<a href=#176 id=176 data-nosnippet>176</a>            .expect(<span class="string">"z11 coarse ancestor"</span>);
+<a href=#177 id=177 data-nosnippet>177</a>        world
+<a href=#178 id=178 data-nosnippet>178</a>            .tiles
+<a href=#179 id=179 data-nosnippet>179</a>            .spawn_mut(coarse_z11)
+<a href=#180 id=180 data-nosnippet>180</a>            .expect(<span class="string">"spawn"</span>)
+<a href=#181 id=181 data-nosnippet>181</a>            .insert(VectorLayerBucketComponent::default());
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">let </span>attempt = tile_retry::next_attempt(<span class="kw-2">&amp;mut </span>world);
+<a href=#183 id=183 data-nosnippet>183</a>        tile_retry::started(<span class="kw-2">&amp;mut </span>world, coarse_z11, RequestKind::Vector, attempt, <span class="prelude-val">None</span>);
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="kw">let </span>in_use = std::collections::HashSet::from([target_z14]);
+<a href=#185 id=185 data-nosnippet>185</a>
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>spared = gentle_handoff_in_flight_parents(<span class="kw-2">&amp;</span>world, <span class="kw-2">&amp;</span>in_use);
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="macro">assert_eq!</span>(spared, <span class="macro">vec!</span>[coarse_z11]);
+<a href=#188 id=188 data-nosnippet>188</a>    }
+<a href=#189 id=189 data-nosnippet>189</a>}
 </code></pre></div></section></main></body></html>

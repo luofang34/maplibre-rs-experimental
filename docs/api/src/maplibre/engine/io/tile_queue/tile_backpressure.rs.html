@@ -128,9 +128,9 @@
 <a href=#128 id=128 data-nosnippet>128</a>    available - reserved
 <a href=#129 id=129 data-nosnippet>129</a>}
 <a href=#130 id=130 data-nosnippet>130</a>
-<a href=#131 id=131 data-nosnippet>131</a><span class="doccomment">/// Shares available requests with the DEM pass without starving vector tiles under pressure.
-<a href=#132 id=132 data-nosnippet>132</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>vector_request_budget(world: <span class="kw-2">&amp;</span>World, has_terrain: bool) -&gt; usize {
-<a href=#133 id=133 data-nosnippet>133</a>    reserve_budget(request_budget(world), has_terrain, <span class="number">2</span>, <span class="number">4</span>)
+<a href=#131 id=131 data-nosnippet>131</a><span class="doccomment">/// Shares available requests with the raster and DEM passes without starving vector tiles under pressure.
+<a href=#132 id=132 data-nosnippet>132</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>vector_request_budget(world: <span class="kw-2">&amp;</span>World, has_dem_or_raster: bool) -&gt; usize {
+<a href=#133 id=133 data-nosnippet>133</a>    reserve_budget(request_budget(world), has_dem_or_raster, <span class="number">2</span>, <span class="number">4</span>)
 <a href=#134 id=134 data-nosnippet>134</a>}
 <a href=#135 id=135 data-nosnippet>135</a>
 <a href=#136 id=136 data-nosnippet>136</a><span class="doccomment">/// Shares available requests with the raster pass so slow remote DEM fetches never starve
