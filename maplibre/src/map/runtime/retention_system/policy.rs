@@ -22,28 +22,38 @@ pub(super) const WASM_MIN_CACHE_TILES: usize = 4;
 pub(super) const NATIVE_MIN_CACHE_TILES: usize = 8;
 pub(super) const WASM_MAX_CACHE_TILES: usize = 96;
 pub(super) const NATIVE_MAX_CACHE_TILES: usize = 96;
+pub(super) const WASM_MIN_CACHE_BYTES: usize = 16 << 20;
+pub(super) const WASM_CACHE_BYTES_PER_VIEW_TILE: usize = 2_816 << 10;
 pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;
+
+const fn clamp_usize(value: usize, min: usize, max: usize) -> usize {
+    if value < min {
+        min
+    } else if value > max {
+        max
+    } else {
+        value
+    }
+}
 
 pub(super) const fn cache_budget_for_platform(
     pressure: MemoryPressure,
     view_tiles: usize,
     is_wasm: bool,
 ) -> CacheBudget {
-    let (min_tiles, max_tiles, comfortable_bytes, low_bytes) = if is_wasm {
+    let (min_tiles, max_tiles, low_bytes) = if is_wasm {
         (
             WASM_MIN_CACHE_TILES,
             WASM_MAX_CACHE_TILES,
-            WASM_CACHE_BYTES,
             WASM_LOW_CACHE_BYTES,
         )
     } else {
         (
             NATIVE_MIN_CACHE_TILES,
             NATIVE_MAX_CACHE_TILES,
-            NATIVE_CACHE_BYTES,
             NATIVE_LOW_CACHE_BYTES,
         )
     };
@@ -55,17 +65,14 @@ pub(super) const fn cache_budget_for_platform(
         },
         MemoryPressure::Comfortable => {
             let scaled = view_tiles.saturating_mul(CACHE_TILES_PER_VIEW_TILE);
-            let tiles = if scaled < min_tiles {
-                min_tiles
-            } else if scaled > max_tiles {
-                max_tiles
+            let tiles = clamp_usize(scaled, min_tiles, max_tiles);
+            let bytes = if is_wasm {
+                let scaled_bytes = view_tiles.saturating_mul(WASM_CACHE_BYTES_PER_VIEW_TILE);
+                clamp_usize(scaled_bytes, WASM_MIN_CACHE_BYTES, WASM_CACHE_BYTES)
             } else {
-                scaled
+                NATIVE_CACHE_BYTES
             };
-            CacheBudget {
-                tiles,
-                bytes: comfortable_bytes,
-            }
+            CacheBudget { tiles, bytes }
         }
     }
 }

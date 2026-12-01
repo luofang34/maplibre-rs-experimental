@@ -149,9 +149,6 @@ pub(crate) fn eligible_globe_anchor_key<'a>(
         return None;
     }
     if padding == ViewStatePadding::Loose {
-        if view_state.eye_settled() {
-            return None;
-        }
         let pitch_deg = view_state.camera().get_pitch().0.to_degrees().abs();
         let fov_deg = view_state.field_of_view().0.to_degrees();
         let needs_nadir_apron = (view_request.headroom_meters > 0.0 && pitch_deg > 45.0)

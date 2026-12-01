@@ -260,3 +260,36 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
         held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z10], &[z10, z12]);
     assert!(held_3.is_empty());
 }
+
+#[test]
+fn pure_globe_covering_key_elides_flat_mvp_matrix_changes_across_pan() {
+    let style = crate::style::Style::from_document(crate::style::StyleDocument {
+        projection: Some(
+            crate::style::expression::projection::ProjectionSpecification {
+                projection_type: crate::projection::ProjectionType::Globe,
+            },
+        ),
+        ..Default::default()
+    });
+    let zoom = crate::coords::Zoom::new(2.0);
+    let size = crate::window::PhysicalSize::new(800, 600).expect("size");
+    let v1 = ViewState::new(
+        size,
+        crate::coords::WorldCoords::from_lat_lon(crate::coords::LatLon::new(10.0, 10.0), zoom),
+        zoom,
+        cgmath::Deg(0.0),
+        cgmath::Rad(0.6435),
+    );
+    let v2 = ViewState::new(
+        size,
+        crate::coords::WorldCoords::from_lat_lon(crate::coords::LatLon::new(12.0, 15.0), zoom),
+        zoom,
+        cgmath::Deg(0.0),
+        cgmath::Rad(0.6435),
+    );
+    assert!(is_pure_globe(&style, &v1));
+    assert_eq!(
+        CoveringViewKey::of(&v1, None),
+        CoveringViewKey::of(&v2, None)
+    );
+}

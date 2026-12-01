@@ -67,7 +67,7 @@ impl VectorGroupState {
         item: &LayerItem,
         entry: &'w IndexEntry,
         pass: &mut TrackedRenderPass<'w>,
-        runs: bool,
+        (feature_slot, runs): (Option<u32>, bool),
     ) -> bool {
         let Some(tvp_range) = item.source_shape.buffer_range() else {
             return false;
@@ -77,9 +77,12 @@ impl VectorGroupState {
             pass.set_stencil_reference(reference);
             self.last_stencil = Some(reference);
         }
-        let (first, base_vertex) =
-            res.buffer_pool
-                .bind_layer_cached(pass, entry, (3, res.whole), &mut self.slabs);
+        let (first, base_vertex) = res.buffer_pool.bind_layer_cached(
+            pass,
+            entry,
+            (feature_slot, res.whole),
+            &mut self.slabs,
+        );
         pass.set_vertex_buffer(1, res.tile_view_pattern.buffer().slice(tvp_range));
         pass.set_vertex_buffer(
             2,
@@ -133,7 +136,7 @@ fn draw_fill_group<'w>(
             continue;
         };
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, false);
+        let _ = state.draw_entry(res, item, entry, pass, (Some(3), false));
     }
 }
 
@@ -152,7 +155,7 @@ fn draw_circle_group<'w>(
             continue;
         };
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, false);
+        let _ = state.draw_entry(res, item, entry, pass, (Some(3), false));
     }
 }
 
@@ -183,7 +186,7 @@ fn draw_pattern_group<'w>(
             continue;
         };
         state.bind_pipeline_and_proj(pass, pipeline, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, true);
+        let _ = state.draw_entry(res, item, entry, pass, (Some(3), true));
     }
 }
 
@@ -276,7 +279,7 @@ fn draw_line_group<'w>(
                         return Ok(());
                     }
                     pass.set_bind_group(2, bind_group, &[uniform_offset]);
-                    if state.draw_entry(res, item, entry, pass, true) {
+                    if state.draw_entry(res, item, entry, pass, (Some(3), true)) {
                         Ok(())
                     } else {
                         Err(())
@@ -288,7 +291,7 @@ fn draw_line_group<'w>(
             }
         } else {
             state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-            let _ = state.draw_entry(res, item, entry, pass, true);
+            let _ = state.draw_entry(res, item, entry, pass, (Some(3), true));
         }
     }
 }
@@ -343,8 +346,11 @@ fn draw_extrusion_subchunk<'w>(
         let Some(selected) = select_extrusion_pipeline(mode, pass_kind, entry) else {
             continue;
         };
+        let has_feature_slot =
+            pass_kind != extrusion_pass::DEPTH && (is_pattern || !entry.is_compact_extrusion());
+        let feature_slot = has_feature_slot.then_some(3);
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, is_pattern);
+        let _ = state.draw_entry(res, item, entry, pass, (feature_slot, is_pattern));
     }
 }
 

@@ -18,19 +18,31 @@ use crate::{
 
 type SelectionKey = (u64, u64, u64, u64, u64, u64, usize);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CoveringViewKey {
-    gpu_vp_bits: [[u64; 4]; 4],
+    pure_globe: bool,
+    gpu_vp_bits: Option<[[u64; 4]; 4]>,
     zoom_bits: u64,
     style_zoom_bits: u64,
     viewport_bits: (u64, u64),
 }
 
+fn is_pure_globe(style: &Style, view: &ViewState) -> bool {
+    style
+        .projection
+        .as_ref()
+        .is_some_and(|spec| spec.projection_type.globe_transition(view.zoom().value()) >= 1.0)
+}
+
 impl CoveringViewKey {
-    fn of(view: &ViewState, gpu_vp: &crate::render::camera::ViewProjection) -> Self {
-        let m: [[f64; 4]; 4] = gpu_vp.0.into();
+    fn of(view: &ViewState, gpu_vp: Option<&crate::render::camera::ViewProjection>) -> Self {
+        let gpu_vp_bits = gpu_vp.map(|vp| {
+            let m: [[f64; 4]; 4] = vp.0.into();
+            m.map(|col| col.map(f64::to_bits))
+        });
         Self {
-            gpu_vp_bits: m.map(|col| col.map(f64::to_bits)),
+            pure_globe: gpu_vp.is_none(),
+            gpu_vp_bits,
             zoom_bits: view.zoom().value().to_bits(),
             style_zoom_bits: view.style_zoom().value().to_bits(),
             viewport_bits: (view.width().to_bits(), view.height().to_bits()),
@@ -301,15 +313,23 @@ fn refresh_reused_covering(
     view: &ViewState,
     queue: &crate::render::upload_queue::UploadQueue,
 ) {
+    let pure_globe = is_pure_globe(style, view);
+    if pure_globe {
+        let fast_key = CoveringViewKey::of(view, None);
+        if world
+            .resources
+            .get::<SymbolCovering>()
+            .is_some_and(|c| c.tiles.is_empty() || c.last_upload_view == Some(fast_key))
+        {
+            return;
+        }
+    }
     let gpu_vp = frame_gpu_view_projection(world, style, view);
+    let view_key = CoveringViewKey::of(view, (!pure_globe).then_some(&gpu_vp));
     let Some(covering) = world.resources.get_mut::<SymbolCovering>() else {
         return;
     };
-    if covering.tiles.is_empty() {
-        return;
-    }
-    let view_key = CoveringViewKey::of(view, &gpu_vp);
-    if covering.last_upload_view == Some(view_key) {
+    if covering.tiles.is_empty() || covering.last_upload_view == Some(view_key) {
         return;
     }
     let SymbolCovering {
@@ -347,6 +367,7 @@ fn upload_covering_tiles(
     selection_key: Option<SelectionKey>,
 ) {
     let gpu_vp = frame_gpu_view_projection(world, style, view);
+    let pure_globe = is_pure_globe(style, view);
     let mut entries = world
         .resources
         .get_mut::<SymbolCovering>()
@@ -361,7 +382,7 @@ fn upload_covering_tiles(
     );
     let required = (std::mem::size_of_val(entries.as_slice()) as u64).max(256);
     ensure_covering_buffer(world, device, queue, required);
-    let view_key = CoveringViewKey::of(view, &gpu_vp);
+    let view_key = CoveringViewKey::of(view, (!pure_globe).then_some(&gpu_vp));
     if let Some(covering) = world.resources.get_mut::<SymbolCovering>() {
         let bytes = bytemuck::cast_slice(&entries);
         if !bytes.is_empty() && covering.last_uploaded_bytes.as_slice() != bytes {

@@ -83,8 +83,8 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         let style_bytes = style_layer_id.as_bytes();
         let feature_bytes = maplibre::sdf::assets::wire::encode_symbol_features(&features);
         drop(features);
-        let atlas_bytes = atlas.as_ref().map(|a| encode_symbol_atlas(coords, a));
-        let atlas_len = atlas_bytes.as_ref().map_or(0, Vec::len);
+        let atlas_plan = atlas.as_ref().map(|a| prepare_symbol_atlas_wire(coords, a));
+        let atlas_len = atlas_plan.map_or(0, |(_, _, _, len)| len);
 
         let total = SYMBOL_HEADER_BYTES
             + vert_bytes
@@ -97,7 +97,7 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         out.extend_from_slice(&coords.x.to_le_bytes());
         out.extend_from_slice(&coords.y.to_le_bytes());
         out.push(u8::from(coords.z));
-        out.push(u8::from(atlas_bytes.is_some()));
+        out.push(u8::from(atlas_plan.is_some()));
         out.extend_from_slice(&[0, 0]);
         out.extend_from_slice(&usable_indices.to_le_bytes());
         out.extend_from_slice(&(raw_vertices.len() as u32).to_le_bytes());
@@ -115,8 +115,8 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         out.extend_from_slice(style_bytes);
         out.extend_from_slice(&feature_bytes);
         drop(feature_bytes);
-        if let Some(atlas) = atlas_bytes {
-            out.extend_from_slice(&atlas);
+        if let (Some(atlas), Some((already_sent, ptr_id, dims, _))) = (atlas.as_ref(), atlas_plan) {
+            append_symbol_atlas_wire(&mut out, atlas, already_sent, ptr_id, dims);
         }
         FlatBufferTransferable::from_vec(WebMessageTag::SymbolLayerTessellated, out, 0)
     }
@@ -378,10 +378,10 @@ pub(super) fn atlas_from_wire_bytes(
     Some(insert_atlas_cache(key, [width, height], pixels.to_vec()))
 }
 
-fn encode_symbol_atlas(
+fn prepare_symbol_atlas_wire(
     coords: WorldTileCoords,
     atlas: &std::sync::Arc<maplibre::sdf::assets::SymbolAtlas>,
-) -> Vec<u8> {
+) -> (bool, u64, [u32; 2], usize) {
     type SentKey = (WorldTileCoords, usize);
     type SentMap =
         rustc_hash::FxHashMap<SentKey, std::sync::Weak<maplibre::sdf::assets::SymbolAtlas>>;
@@ -393,13 +393,12 @@ fn encode_symbol_atlas(
     let ptr_id = ptr_usize as u64;
     let already_sent = SENT_ATLASES.with(|sent| {
         let mut sent = sent.borrow_mut();
-        if let Some(existing) = sent
+        if sent
             .get(&(coords, ptr_usize))
             .and_then(std::sync::Weak::upgrade)
+            .is_some_and(|existing| std::sync::Arc::ptr_eq(&existing, atlas))
         {
-            if std::sync::Arc::ptr_eq(&existing, atlas) {
-                return true;
-            }
+            return true;
         }
         if sent.len() >= 64 {
             sent.retain(|_, weak| weak.strong_count() > 0);
@@ -407,26 +406,35 @@ fn encode_symbol_atlas(
         sent.insert((coords, ptr_usize), std::sync::Arc::downgrade(atlas));
         false
     });
-    let (atlas_w, atlas_h) = atlas.dimensions();
-    if already_sent {
-        let mut out = Vec::with_capacity(24);
-        out.extend_from_slice(&ATLAS_WIRE_MAGIC.to_le_bytes());
-        out.extend_from_slice(&ATLAS_WIRE_REF.to_le_bytes());
-        out.extend_from_slice(&atlas_w.to_le_bytes());
-        out.extend_from_slice(&atlas_h.to_le_bytes());
-        out.extend_from_slice(&ptr_id.to_le_bytes());
-        return out;
+    let dims = [atlas.dimensions().0, atlas.dimensions().1];
+    let byte_len = if already_sent {
+        24
+    } else {
+        24 + atlas.with_pixels(<[u8]>::len)
+    };
+    (already_sent, ptr_id, dims, byte_len)
+}
+
+fn append_symbol_atlas_wire(
+    out: &mut Vec<u8>,
+    atlas: &std::sync::Arc<maplibre::sdf::assets::SymbolAtlas>,
+    already_sent: bool,
+    ptr_id: u64,
+    [atlas_w, atlas_h]: [u32; 2],
+) {
+    let kind = if already_sent {
+        ATLAS_WIRE_REF
+    } else {
+        ATLAS_WIRE_FULL
+    };
+    out.extend_from_slice(&ATLAS_WIRE_MAGIC.to_le_bytes());
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&atlas_w.to_le_bytes());
+    out.extend_from_slice(&atlas_h.to_le_bytes());
+    out.extend_from_slice(&ptr_id.to_le_bytes());
+    if !already_sent {
+        atlas.with_pixels(|pixels| out.extend_from_slice(pixels));
     }
-    atlas.with_pixels(|pixels| {
-        let mut out = Vec::with_capacity(24 + pixels.len());
-        out.extend_from_slice(&ATLAS_WIRE_MAGIC.to_le_bytes());
-        out.extend_from_slice(&ATLAS_WIRE_FULL.to_le_bytes());
-        out.extend_from_slice(&atlas_w.to_le_bytes());
-        out.extend_from_slice(&atlas_h.to_le_bytes());
-        out.extend_from_slice(&ptr_id.to_le_bytes());
-        out.extend_from_slice(pixels);
-        out
-    })
 }
 
 fn decode_symbol_atlas_owned(

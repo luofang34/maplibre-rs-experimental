@@ -19,6 +19,18 @@ pub(super) fn extrusion_zoom_floor(zoom: f64, minzoom: Option<f64>) -> f32 {
     })
 }
 
+/// Smooth cubic Bezier ease-in-out curve on `[0.0, 1.0]` (`f(0.5) == 0.5`).
+#[inline]
+pub(super) fn ease_cubic_in_out(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        let u = 1.0 - t;
+        1.0 - 4.0 * u * u * u
+    }
+}
+
 impl ActivePaintRamp {
     #[inline]
     pub(super) fn progress(&self, now_ms: f64) -> f32 {
@@ -29,7 +41,7 @@ impl ActivePaintRamp {
         if self.duration_ms <= 0.0 || elapsed >= self.duration_ms {
             return 1.0;
         }
-        (elapsed / self.duration_ms) as f32
+        ease_cubic_in_out(elapsed / self.duration_ms) as f32
     }
 
     #[inline]
@@ -106,4 +118,20 @@ pub(super) fn upsert_ramp(
         },
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ease_cubic_in_out;
+
+    #[test]
+    fn cubic_ease_in_out_matches_s_curve_endpoints_and_midpoint() {
+        assert_eq!(ease_cubic_in_out(-0.5), 0.0);
+        assert_eq!(ease_cubic_in_out(0.0), 0.0);
+        assert!((ease_cubic_in_out(0.25) - 0.0625).abs() < 1e-12);
+        assert!((ease_cubic_in_out(0.5) - 0.5).abs() < 1e-12);
+        assert!((ease_cubic_in_out(0.75) - 0.9375).abs() < 1e-12);
+        assert_eq!(ease_cubic_in_out(1.0), 1.0);
+        assert_eq!(ease_cubic_in_out(1.5), 1.0);
+    }
 }

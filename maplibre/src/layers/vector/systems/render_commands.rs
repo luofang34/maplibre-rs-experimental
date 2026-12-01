@@ -241,7 +241,7 @@ fn bind_vector_tile_buffers<'w>(
 ) -> Option<(u32, i32, std::ops::Range<u32>)> {
     let source_shape = &item.source_shape;
     pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
-    let (first, base_vertex) = buffer_pool.bind_layer(pass, entry, (3, whole));
+    let (first, base_vertex) = buffer_pool.bind_layer(pass, entry, (Some(3), whole));
     let tile_view_pattern_buffer = source_shape.buffer_range()?;
     pass.set_vertex_buffer(
         1,

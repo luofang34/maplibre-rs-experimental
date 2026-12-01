@@ -20,7 +20,7 @@ struct VertexOutput {
 const POSED_GLYPH: f32 = 65536.0;
 
 fn anchor_visibility(clip: vec4<f32>) -> f32 {
-    if clip.w <= 0.0 { return 0.0; }
+    if clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w { return 0.0; }
     let bypass = clamp(symbol_fade.z, 0.0, 1.0);
     if bypass >= 0.999 { return 1.0; }
     // The snapshot holds one texel per device pixel of the whole target, which on a denser
@@ -148,7 +148,8 @@ fn main(
         } else if transition < 1.0 {
             d_top = mix(transform * vec4<f32>(0.0, 0.0, 100.0, 0.0), d_top, transition);
         }
-        var up = (d_top.xy * c.w - c.xy * d_top.w) / (c.w * c.w)
+        let c_w2 = max(c.w * c.w, 1e-12);
+        var up = (d_top.xy * c.w - c.xy * d_top.w) / c_w2
             * vec2<f32>(viewport_width, -viewport_height);
         if length(up) < 0.01 {
             let d_north = project_tile_tangent_from_surface(
@@ -158,7 +159,7 @@ fn main(
                 transform,
                 tile_mercator_coords,
             );
-            up = (d_north.xy * c.w - c.xy * d_north.w) / (c.w * c.w)
+            up = (d_north.xy * c.w - c.xy * d_north.w) / c_w2
                 * vec2<f32>(viewport_width, -viewport_height);
         }
         world_angle = atan2(up.y, up.x) + PROJECTION_PI * 0.5;
@@ -178,7 +179,7 @@ fn main(
             transform,
             tile_mercator_coords,
         );
-        let delta = (tangent.xy * clip.w - clip.xy * tangent.w) / (clip.w * clip.w)
+        let delta = (tangent.xy * clip.w - clip.xy * tangent.w) / max(clip.w * clip.w, 1e-12)
             * vec2<f32>(viewport_width, -viewport_height);
         if alignment.x < 0.5 { angle = atan2(delta.y, delta.x); }
         let keep_upright = select(symbol.placement.w, symbol.placement.z, is_text);
@@ -208,6 +209,7 @@ fn main(
     let shift = select(symbol.translate.zw, symbol.translate.xy, is_text);
     position.x += shift.x * 2.0 / viewport_width * position.w;
     position.y -= shift.y * 2.0 / viewport_height * position.w;
+    let depth_clipped = alignment.x < 0.5 && (position.z < 0.0 || position.z > position.w);
     // A small relative bias resolves coplanar labels without lifting them above unrelated hills.
     position.z += max(abs(position.z) * 2e-5, 1e-10);
     var near_visibility = 1.0;
@@ -234,7 +236,9 @@ fn main(
     // under one glyph never takes part of a word and glyphs do not flicker one by one.
     let visibility = fade_opacity * metrics.w * near_visibility * anchor_visibility(label_clip);
     // Hidden geometry must not cross the eye plane and produce unbounded clipped triangles.
-    if visibility <= 0.001 || projected.clip_position.w <= 0.0 { position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    if visibility <= 0.001 || projected.clip_position.w <= 0.0 || projected.horizon_distance < 0.0 || depth_clipped {
+        position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     return VertexOutput(vec2<f32>(a_data.xy) / symbol.atlas.xy, kind, size,
         visibility, projected.horizon_distance, style_fill, style_halo, metrics, position);
 }
@@ -316,11 +320,12 @@ fn flat_main(
     var world_angle = 0.0;
     if projection.transition_and_padding.w > 0.5 {
         let top = transform * vec4<f32>(anchor, elevation + 100.0, 1.0);
-        var up = (top.xy * projected_clip.w - projected_clip.xy * top.w) / (projected_clip.w * projected_clip.w)
+        let proj_w2 = max(projected_clip.w * projected_clip.w, 1e-12);
+        var up = (top.xy * projected_clip.w - projected_clip.xy * top.w) / proj_w2
             * vec2<f32>(viewport_width, -viewport_height);
         if length(up) < 0.01 {
             let north = transform * vec4<f32>(anchor + vec2<f32>(0.0, -16.0), elevation, 1.0);
-            up = (north.xy * projected_clip.w - projected_clip.xy * north.w) / (projected_clip.w * projected_clip.w)
+            up = (north.xy * projected_clip.w - projected_clip.xy * north.w) / proj_w2
                 * vec2<f32>(viewport_width, -viewport_height);
         }
         world_angle = atan2(up.y, up.x) + PROJECTION_PI * 0.5;
@@ -330,7 +335,7 @@ fn flat_main(
     if alignment.y > 0.5 {
         let clip = projected_clip;
         let tangent = transform * vec4<f32>(cos(angle), sin(angle), 0.0, 0.0);
-        let delta = (tangent.xy * clip.w - clip.xy * tangent.w) / (clip.w * clip.w)
+        let delta = (tangent.xy * clip.w - clip.xy * tangent.w) / max(clip.w * clip.w, 1e-12)
             * vec2<f32>(viewport_width, -viewport_height);
         if alignment.x < 0.5 { angle = atan2(delta.y, delta.x); }
         let keep_upright = select(symbol.placement.w, symbol.placement.z, is_text);
@@ -356,6 +361,7 @@ fn flat_main(
     let shift = select(symbol.translate.zw, symbol.translate.xy, is_text);
     position.x += shift.x * 2.0 / viewport_width * position.w;
     position.y -= shift.y * 2.0 / viewport_height * position.w;
+    let depth_clipped = alignment.x < 0.5 && (position.z < 0.0 || position.z > position.w);
     position.z += max(abs(position.z) * 2e-5, 1e-10);
     var near_visibility = 1.0;
     if alignment.x > 0.5 {
@@ -366,7 +372,9 @@ fn flat_main(
         near_visibility = select(0.0, 1.0, projected_clip.w - depth_radius > 0.0);
     }
     let visibility = fade_opacity * metrics.w * near_visibility * anchor_visibility(label_clip);
-    if visibility <= 0.001 || projected_clip.w <= 0.0 { position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    if visibility <= 0.001 || projected_clip.w <= 0.0 || depth_clipped {
+        position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     return VertexOutput(vec2<f32>(a_data.xy) / symbol.atlas.xy, kind, size,
         visibility, 1.0, style_fill, style_halo, metrics, position);
 }

@@ -314,12 +314,16 @@ impl super::CollisionSystem {
         let (epoch, has_symbols) = {
             let (layers, has_symbols) =
                 self.prepare_epoch_layers(ctx, &mut params, use_slicing, bearing);
-            let projection =
-                crate::render::projection::projection_data_for_view(&ctx.style, &ctx.view_state)
-                    .map_err(|error| {
-                        tracing::error!(%error, "symbol projection failed");
-                        crate::schedule::system::SystemError::Setup
-                    })?;
+            let projection = crate::render::resolved_view::ResolvedFrameView::get_or_resolve(
+                &ctx.world,
+                &ctx.style,
+                &ctx.view_state,
+            )
+            .map(|resolved| resolved.shader_projection)
+            .map_err(|error| {
+                tracing::error!(%error, "symbol projection failed");
+                crate::schedule::system::SystemError::Setup
+            })?;
             let epoch = sliced::ActiveEpoch::begin(
                 &ctx.world,
                 &ctx.style,

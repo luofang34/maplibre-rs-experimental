@@ -12,24 +12,27 @@ pub struct LineShader {
 
 impl Shader for LineShader {
     fn describe_vertex(&self) -> VertexState {
-        line_vertex(concat!(
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line_flat.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
-            ))
-        ))
+        line_vertex(
+            concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line_flat.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
+                ))
+            ),
+            tile_layout(),
+        )
     }
 
     fn describe_fragment(&self) -> FragmentState {
@@ -53,24 +56,29 @@ pub struct PlainLineShader {
 
 impl Shader for PlainLineShader {
     fn describe_vertex(&self) -> VertexState {
-        let source = if self.globe {
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line_plain_globe.vertex.wgsl"
-                ))
+        if self.globe {
+            line_vertex(
+                concat!(
+                    include_str!(concat!(
+                        env!("OUT_DIR"),
+                        "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+                    )),
+                    include_str!(concat!(
+                        env!("OUT_DIR"),
+                        "/wgsl/engine/render/gpu/shaders/line_plain_globe.vertex.wgsl"
+                    ))
+                ),
+                plain_tile_layout(true),
             )
         } else {
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line_plain_flat.vertex.wgsl"
-            ))
-        };
-        line_vertex(source)
+            line_vertex(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line_plain_flat.vertex.wgsl"
+                )),
+                plain_tile_layout(false),
+            )
+        }
     }
 
     fn describe_fragment(&self) -> FragmentState {
@@ -93,28 +101,31 @@ pub struct TerrainLineShader {
 
 impl Shader for TerrainLineShader {
     fn describe_vertex(&self) -> VertexState {
-        line_vertex(concat!(
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/terrain_surface.wgsl.part"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line_terrain.wgsl"
-            )),
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
-            ))
-        ))
+        line_vertex(
+            concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/terrain_surface.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line_terrain.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
+                ))
+            ),
+            tile_layout(),
+        )
     }
 
     fn describe_fragment(&self) -> FragmentState {
@@ -128,7 +139,7 @@ impl Shader for TerrainLineShader {
     }
 }
 
-fn line_vertex(source: &'static str) -> VertexState {
+fn line_vertex(source: &'static str, tiles: VertexBufferLayout) -> VertexState {
     VertexState {
         source,
         entry_point: "main",
@@ -144,7 +155,7 @@ fn line_vertex(source: &'static str) -> VertexState {
                 ]
                 .to_vec(),
             },
-            tile_layout(),
+            tiles,
             // layer metadata
             VertexBufferLayout {
                 array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
@@ -199,6 +210,30 @@ fn line_fragment(format: wgpu::TextureFormat, source: &'static str) -> FragmentS
             write_mask: wgpu::ColorWrites::ALL,
         })],
     }
+}
+
+fn plain_tile_layout(globe: bool) -> VertexBufferLayout {
+    let mut attrs = ShaderTileMetadata::transform_attributes().to_vec();
+    attrs.extend([
+        attribute(
+            std::mem::offset_of!(ShaderTileMetadata, line_width_scale) as u64,
+            wgpu::VertexFormat::Float32x2,
+            9,
+        ),
+        attribute(
+            std::mem::offset_of!(ShaderTileMetadata, clip_antimeridian) as u64,
+            wgpu::VertexFormat::Uint32,
+            14,
+        ),
+    ]);
+    if globe {
+        attrs.push(attribute(
+            std::mem::offset_of!(ShaderTileMetadata, tile_mercator_coords) as u64,
+            wgpu::VertexFormat::Float32x4,
+            2,
+        ));
+    }
+    ShaderTileMetadata::instance_layout(attrs)
 }
 
 fn tile_layout() -> VertexBufferLayout {
