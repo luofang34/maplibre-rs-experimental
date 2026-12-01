@@ -221,11 +221,12 @@ pub(super) fn resolve_view_tiles(
     let computed =
         view_region_for_projection(style, view_state, world, visible_level, request_padding)?.map(
             |region| {
-                let tiles: Vec<_> = if request_padding == ViewStatePadding::Tight {
+                let mut tiles: Vec<_> = if request_padding == ViewStatePadding::Tight {
                     region.copies().collect()
                 } else {
                     region.iter().collect()
                 };
+                crate::render::eye_covering::sort_tiles_center_out(&mut tiles, view_state);
                 (Arc::from(tiles), u8::from(visible_level))
             },
         );

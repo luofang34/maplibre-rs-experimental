@@ -26,6 +26,8 @@ pub(crate) struct LayerReplacements {
     pub requested: Arc<[String]>,
     /// Which of [`requested`](Self::requested) the request has delivered so far.
     pub delivered: Vec<String>,
+    /// Prior `overscaled_zoom` of a committed tile before an in-flight refresh overwrote it.
+    pub previous_overscaled_zoom: Option<u8>,
 }
 
 impl Default for LayerReplacements {
@@ -36,6 +38,7 @@ impl Default for LayerReplacements {
             revision: 0,
             requested: Arc::from([]),
             delivered: Vec::new(),
+            previous_overscaled_zoom: None,
         }
     }
 }
@@ -68,6 +71,7 @@ pub(crate) fn begin(world: &mut World, coords: WorldTileCoords, requested: Arc<[
         replacements.keep_vector = keep_vector;
         replacements.requested = requested;
         replacements.delivered.clear();
+        replacements.previous_overscaled_zoom = None;
     }
     crate::sdf::begin_symbols(world, coords);
 }
@@ -80,6 +84,7 @@ pub(crate) fn drop_undelivered(world: &mut World, coords: WorldTileCoords) {
     let Some(pending) = world.tiles.query_mut::<&mut LayerReplacements>(coords) else {
         return;
     };
+    pending.previous_overscaled_zoom = None;
     let requested = std::mem::replace(&mut pending.requested, Arc::from([]));
     let omitted: Vec<String> = requested
         .iter()
@@ -105,11 +110,22 @@ pub(crate) fn has_committed_resident_layers(world: &World, coords: WorldTileCoor
 
 /// Discards staged refresh data at `coords` after cancellation while preserving committed layers.
 pub(crate) fn discard_pending_refresh(world: &mut World, coords: WorldTileCoords) {
-    if let Some(pending) = world.tiles.query_mut::<&mut LayerReplacements>(coords) {
-        pending.vector.clear();
-        pending.requested = Arc::from([]);
-        pending.delivered.clear();
-        pending.keep_vector = false;
+    let prev_overscaled = world
+        .tiles
+        .query_mut::<&mut LayerReplacements>(coords)
+        .and_then(|pending| {
+            pending.vector.clear();
+            pending.requested = Arc::from([]);
+            pending.delivered.clear();
+            pending.keep_vector = false;
+            pending.previous_overscaled_zoom.take()
+        });
+    if let Some(prev_zoom) = prev_overscaled
+        && let Some(tile) = world
+            .tiles
+            .query_mut::<&mut VectorLayerBucketComponent>(coords)
+    {
+        tile.overscaled_zoom = prev_zoom;
     }
     crate::sdf::discard_pending_symbols(world, coords);
     if let Some(paint_store) = world

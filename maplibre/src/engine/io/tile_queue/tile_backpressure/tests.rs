@@ -122,3 +122,11 @@ fn dem_budget_leaves_headroom_for_raster_requests() {
         MAX_TILES_IN_FLIGHT - (MAX_TILES_IN_FLIGHT / 3).min(8)
     );
 }
+
+#[test]
+fn vector_budget_reserves_headroom_when_raster_or_dem_is_present() {
+    let world = World::default();
+    assert_eq!(vector_request_budget(&world, false), MAX_TILES_IN_FLIGHT);
+    let shared = vector_request_budget(&world, true);
+    assert!(shared > 0 && shared < MAX_TILES_IN_FLIGHT);
+}

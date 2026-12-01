@@ -107,8 +107,8 @@ fn has_near_gpu_stand_in(pool: Option<&VectorBufferPool>, coords: WorldTileCoord
             .any(|c| idx.get_layers(c).is_some())
 }
 
-/// Spares in-flight `z - 1` parent requests from immediate cancellation when an `in_use` child
-/// still lacks any `Δz <= 1` GPU stand-in, provided memory is comfortable and flight slots allow.
+/// Spares nearest in-flight `z - 1..z - 4` ancestor requests from immediate cancellation when an
+/// `in_use` child still lacks any `Δz <= 1` GPU stand-in and memory/flight slots allow.
 pub(super) fn gentle_handoff_in_flight_parents<S: BuildHasher>(
     world: &World,
     in_use: &HashSet<WorldTileCoords, S>,
@@ -126,18 +126,64 @@ pub(super) fn gentle_handoff_in_flight_parents<S: BuildHasher>(
     };
     let mut protected = Vec::new();
     for &coords in in_use {
-        let Some(parent) = coords.get_parent() else {
+        if has_near_gpu_stand_in(vector_pool, coords) {
             continue;
-        };
-        let in_flight_parent = !is_settled(&world.tiles, parent)
-            || tile_retry::is_pending(world, parent, RequestKind::Vector);
-        if !in_use.contains(&parent)
-            && in_flight_parent
-            && !has_near_gpu_stand_in(vector_pool, coords)
-            && !protected.contains(&parent)
-        {
-            protected.push(parent);
+        }
+        let mut ancestor = coords.get_parent();
+        for _ in 0..4 {
+            let Some(anc) = ancestor else {
+                break;
+            };
+            let in_flight_ancestor = !is_settled(&world.tiles, anc)
+                || tile_retry::is_pending(world, anc, RequestKind::Vector);
+            if in_flight_ancestor {
+                if !in_use.contains(&anc) && !protected.contains(&anc) {
+                    protected.push(anc);
+                    if protected.len() >= 4 {
+                        return protected;
+                    }
+                }
+                break;
+            }
+            ancestor = anc.get_parent();
         }
     }
     protected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gentle_handoff_in_flight_parents;
+    use crate::{
+        coords::{WorldTileCoords, ZoomLevel},
+        io::tile_retry::{self, RequestKind},
+        tcs::world::World,
+        vector::VectorLayerBucketComponent,
+    };
+
+    #[test]
+    fn gentle_handoff_spares_in_flight_coarse_ancestor_until_child_settles() {
+        let mut world = World::default();
+        let target_z14 = WorldTileCoords {
+            x: 8192,
+            y: 5400,
+            z: ZoomLevel::new(14),
+        };
+        let coarse_z11 = target_z14
+            .get_parent()
+            .and_then(|p| p.get_parent())
+            .and_then(|p| p.get_parent())
+            .expect("z11 coarse ancestor");
+        world
+            .tiles
+            .spawn_mut(coarse_z11)
+            .expect("spawn")
+            .insert(VectorLayerBucketComponent::default());
+        let attempt = tile_retry::next_attempt(&mut world);
+        tile_retry::started(&mut world, coarse_z11, RequestKind::Vector, attempt, None);
+        let in_use = std::collections::HashSet::from([target_z14]);
+
+        let spared = gentle_handoff_in_flight_parents(&world, &in_use);
+        assert_eq!(spared, vec![coarse_z11]);
+    }
 }

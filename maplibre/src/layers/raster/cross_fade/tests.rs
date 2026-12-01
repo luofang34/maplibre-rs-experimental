@@ -69,3 +69,16 @@ fn live_timed_fade_tracks_departing_descendants_and_decays_to_completion() {
     assert!(!active_end);
     assert!(fade.departing(Some("sat")).is_none());
 }
+
+#[test]
+fn zero_fade_duration_skips_departing_overlay_to_avoid_translucent_seams() {
+    let mut fade = RasterCrossFade::default();
+    let t0 = instant::Instant::now();
+    let children: HashSet<_> = [tile(0, 0, 2), tile(1, 0, 2)].into_iter().collect();
+    let parent: HashSet<_> = [tile(0, 0, 1)].into_iter().collect();
+
+    fade.update_live_fades("natural_earth", &children, 0, t0);
+    fade.update_live_fades("natural_earth", &parent, 0, t0);
+    assert!(!fade.has_active_timed_fade());
+    assert!(fade.departing(Some("natural_earth")).is_none());
+}

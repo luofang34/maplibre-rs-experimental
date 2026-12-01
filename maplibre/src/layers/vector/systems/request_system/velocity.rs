@@ -13,6 +13,22 @@ struct FallbackMotionTracker {
     anchor_zoom: f64,
 }
 
+#[derive(Default)]
+struct ZoomMotionTracker {
+    prev_zoom: Option<f64>,
+}
+
+/// Returns `true` when camera zoom changed rapidly (`|Δz| > 0.08`) since the previous frame.
+pub(super) fn record_zoom_step(world: &mut World, view_state: &ViewState) -> bool {
+    let zoom = view_state.zoom().value();
+    let tracker = world.resources.get_or_init_mut::<ZoomMotionTracker>();
+    let rapid = tracker
+        .prev_zoom
+        .is_some_and(|prev| (zoom - prev).abs() > 0.08);
+    tracker.prev_zoom = Some(zoom);
+    rapid
+}
+
 fn wrapped_norm_distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     let raw_dx = (a[0] - b[0]).rem_euclid(1.0);
     let dx = raw_dx.min(1.0 - raw_dx);
