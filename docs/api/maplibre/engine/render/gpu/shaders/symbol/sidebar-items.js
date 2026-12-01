@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["SymbolShader"]};
+window.SIDEBAR_ITEMS = {"fn":["symbol_tile_layout"],"struct":["SymbolShader"]};

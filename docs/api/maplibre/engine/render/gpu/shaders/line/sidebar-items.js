@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["line_fragment","line_vertex","tile_layout"],"struct":["LineShader","PlainLineShader","TerrainLineShader"]};
+window.SIDEBAR_ITEMS = {"fn":["line_fragment","line_vertex","plain_tile_layout","tile_layout"],"struct":["LineShader","PlainLineShader","TerrainLineShader"]};

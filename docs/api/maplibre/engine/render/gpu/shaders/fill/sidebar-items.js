@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["fill_feature_layout","fill_layer_layout","fill_vertex_layout"],"struct":["FillPatternShader","FillShader"]};
+window.SIDEBAR_ITEMS = {"fn":["fill_feature_layout","fill_flat_tile_layout","fill_layer_layout","fill_vertex_layout"],"struct":["FillPatternShader","FillShader"]};

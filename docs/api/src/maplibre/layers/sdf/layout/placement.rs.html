@@ -297,7 +297,7 @@
 <a href=#297 id=297 data-nosnippet>297</a>                <span class="self">self</span>.projection,
 <a href=#298 id=298 data-nosnippet>298</a>            )<span class="question-mark">?</span>,
 <a href=#299 id=299 data-nosnippet>299</a>        };
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">if </span>clip.w &lt;= <span class="number">0.0 </span>{
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">if </span>clip.w &lt;= <span class="number">0.0 </span>|| (!metrics.map_aligned &amp;&amp; (clip.z &lt; <span class="number">0.0 </span>|| clip.z &gt; clip.w)) {
 <a href=#301 id=301 data-nosnippet>301</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#302 id=302 data-nosnippet>302</a>        }
 <a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">let </span>ratio = <span class="kw">if </span>fixed_symbol_scale(<span class="self">self</span>.view) {

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["extrusion_zoom_floor","resolve_timing","upsert_ramp"],"struct":["ActivePaintRamp"]};
+window.SIDEBAR_ITEMS = {"fn":["ease_cubic_in_out","extrusion_zoom_floor","resolve_timing","upsert_ramp"],"struct":["ActivePaintRamp"]};

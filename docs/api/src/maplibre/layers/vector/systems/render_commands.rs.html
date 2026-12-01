@@ -241,7 +241,7 @@
 <a href=#241 id=241 data-nosnippet>241</a>) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, i32, std::ops::Range&lt;u32&gt;)&gt; {
 <a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">let </span>source_shape = <span class="kw-2">&amp;</span>item.source_shape;
 <a href=#243 id=243 data-nosnippet>243</a>    pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
-<a href=#244 id=244 data-nosnippet>244</a>    <span class="kw">let </span>(first, base_vertex) = buffer_pool.bind_layer(pass, entry, (<span class="number">3</span>, whole));
+<a href=#244 id=244 data-nosnippet>244</a>    <span class="kw">let </span>(first, base_vertex) = buffer_pool.bind_layer(pass, entry, (<span class="prelude-val">Some</span>(<span class="number">3</span>), whole));
 <a href=#245 id=245 data-nosnippet>245</a>    <span class="kw">let </span>tile_view_pattern_buffer = source_shape.buffer_range()<span class="question-mark">?</span>;
 <a href=#246 id=246 data-nosnippet>246</a>    pass.set_vertex_buffer(
 <a href=#247 id=247 data-nosnippet>247</a>        <span class="number">1</span>,

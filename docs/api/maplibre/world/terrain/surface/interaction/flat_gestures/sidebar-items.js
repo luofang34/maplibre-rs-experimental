@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["pan_mercator_by_pixels","set_location_at_pixel","zoom_mercator_around"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_PAN_HORIZONTAL_GAIN","MAX_PAN_VERTICAL_GAIN"],"fn":["bounded_flat_ground_delta","pan_mercator_by_pixels","set_location_at_pixel","world_on_plane_in_front","zoom_mercator_around"]};
