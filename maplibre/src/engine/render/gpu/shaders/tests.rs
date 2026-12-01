@@ -107,6 +107,7 @@ fn stages() -> Vec<Stage> {
     let extrusions = [
         ExtrusionPass::Depth,
         ExtrusionPass::Color,
+        ExtrusionPass::ElevationColor,
         ExtrusionPass::PatternColor,
     ]
     .map(|pass| -> (&'static str, Box<dyn Shader>) {
@@ -204,6 +205,13 @@ fn stages() -> Vec<Stage> {
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/depth_probe_multisampled.wgsl"
+            )),
+        ),
+        (
+            "layer composite",
+            include_str!(concat!(
+                env!("OUT_DIR"),
+                "/wgsl/engine/render/gpu/shaders/layer_composite.wgsl"
             )),
         ),
     ] {

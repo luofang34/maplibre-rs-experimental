@@ -16,8 +16,9 @@ struct VertexOutput {
 fn shade(in: VertexOutput, mode: u32) -> vec4<f32> {
     let sample = textureSample(atlas, atlas_sampler, in.uv);
     let distance = select(sample.a, sample.r, in.kind == 0u);
-    // Euclidean coverage keeps diagonal strokes as crisp as horizontal strokes.
-    let derivative = max(0.84 * length(vec2<f32>(dpdx(distance), dpdy(distance))), 0.015);
+    let uv_px = in.uv * symbol.atlas.xy;
+    let texels_per_pixel = sqrt(length(dpdx(uv_px)) * length(dpdy(uv_px)));
+    let fill_gamma = clamp(0.105 * texels_per_pixel, 0.005, 0.18);
     var color: vec4<f32>;
     if in.kind == 1u || in.kind == 3u {
         if mode == 1u { discard; }
@@ -28,17 +29,20 @@ fn shade(in: VertexOutput, mode: u32) -> vec4<f32> {
         let halo = in.halo;
         let metrics = in.metrics;
         let scale = max(select(in.size, in.size / 24.0, is_text), 0.01);
-        let fill_coverage = smoothstep(0.75 - derivative, 0.75 + derivative, distance);
+        let fill_coverage = smoothstep(0.75 - fill_gamma, 0.75 + fill_gamma, distance);
         let fill_alpha = fill_coverage * fill.a;
         let width = select(metrics.y, min(metrics.y, in.size * 0.25), is_text);
         let edge = 0.75 - width / (8.0 * scale);
-        let softness = derivative + metrics.z / (8.0 * scale);
-        let halo_alpha = select(0.0, smoothstep(edge-softness, edge+softness, distance) * halo.a, width > 0.0);
+        let halo_gamma = fill_gamma + metrics.z * 1.19 / (8.0 * scale);
+        let halo_coverage = select(
+            0.0,
+            smoothstep(edge - halo_gamma, edge + halo_gamma, distance),
+            width > 0.0,
+        );
         // The halo is a ring around the glyph: its inside stays clear even where the fill is
         // transparent.
-        let halo_gamma = (metrics.z * 1.19 / 8.0 + 0.105) / scale;
         let hole = smoothstep(0.75, 0.75 + 2.0 * halo_gamma, distance);
-        let ring = min(halo_alpha, 1.0 - hole);
+        let ring = min(halo_coverage, 1.0 - hole) * halo.a;
         if mode == 1u {
             color = vec4<f32>(halo.rgb * ring, ring);
         } else if mode == 2u {

@@ -33,6 +33,9 @@ impl Node for MainPassNode {
     }
 
     fn run(&self, render_context: &mut RenderContext, state: &RenderResources, world: &World) {
+        if try_run_blended_main_pass(render_context, state, world) {
+            return;
+        }
         let Initialized(render_target) = &state.render_target else {
             return;
         };
@@ -163,7 +166,38 @@ fn draw_layers<'w>(
     layer_state
 }
 
-fn main_pass_ref_domains(world: &World, inline_translucent_work: bool) -> Option<u8> {
+fn try_run_blended_main_pass(
+    render_context: &mut RenderContext,
+    state: &RenderResources,
+    world: &World,
+) -> bool {
+    let Some(composite) = world
+        .resources
+        .get::<crate::render::layer_composite::LayerCompositeResources>()
+        .filter(|composite| !composite.is_empty())
+    else {
+        return false;
+    };
+    let all = world
+        .resources
+        .get::<RenderPhase<LayerItem>>()
+        .map_or(&[][..], AsRef::as_ref);
+    let needs_copy = crate::render::layer_composite::frame_needs_backdrop_copy(composite, all);
+    if !crate::render::layer_composite::has_active_blends(composite, all)
+        || !composite.is_ready(needs_copy)
+    {
+        return false;
+    }
+    crate::render::layer_composite::draw::run_main_pass_with_blends(
+        render_context,
+        state,
+        world,
+        composite,
+    );
+    true
+}
+
+pub(super) fn main_pass_ref_domains(world: &World, inline_translucent_work: bool) -> Option<u8> {
     use crate::render::pass_refs::PassFrameRefs;
     let layers = world
         .resources

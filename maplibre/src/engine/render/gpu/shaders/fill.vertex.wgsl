@@ -16,7 +16,6 @@ fn main(
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
-    @location(10) z_index: f32,
     @location(15) layer_translate: vec2<f32>,
 ) -> VertexOutput {
     // Tile-space z is elevation in metres; fills clip against the globe horizon via Z.

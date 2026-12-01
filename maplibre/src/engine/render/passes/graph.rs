@@ -344,6 +344,7 @@ impl LayerPassHooks {
             | LayerDrawKind::VectorPattern
             | LayerDrawKind::ExtrusionDepth
             | LayerDrawKind::ExtrusionColor
+            | LayerDrawKind::ExtrusionElevationColor
             | LayerDrawKind::ExtrusionPatternColor
             | LayerDrawKind::ExtrusionTranslucentBack
             | LayerDrawKind::ExtrusionTranslucentFront => self

@@ -90,7 +90,7 @@ fn drawn_shapes(map: &SymbolMap, text: &str) -> Vec<[f32; 5]> {
                 .query::<&crate::sdf::SymbolLayersDataComponent>(coords)
         })
         .flat_map(|symbols| &symbols.layers)
-        .filter(|layer| !layer.buffer.buffer.indices.is_empty())
+        .filter(|layer| layer.buffer.has_symbol_indices())
         .filter_map(|layer| layer.atlas.as_ref())
         .find(|atlas| {
             atlas

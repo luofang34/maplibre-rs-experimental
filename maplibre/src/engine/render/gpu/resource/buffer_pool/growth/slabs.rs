@@ -75,8 +75,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             req_elems,
             rem_elems,
             max_v_page,
-            DEFAULT_PAGE_VERTICES,
-            [2 * 1024, 4 * 1024, 16 * 1024],
+            self.page_vertices,
+            step_ladder(self.page_vertices, 1024),
             family_pages,
         );
         let v_bytes = fitting_buffer_size(strides.vertex as usize, slab_elems, self.max_page_bytes);
@@ -179,8 +179,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             req_elems,
             rem_i,
             max_i_page,
-            DEFAULT_PAGE_INDICES,
-            [4 * 1024, 16 * 1024, 32 * 1024],
+            self.page_indices,
+            step_ladder(self.page_indices, 3072),
             existing_count,
         );
         let i_bytes = fitting_buffer_size(elem_stride as usize, slab_elems, self.max_page_bytes);
@@ -423,6 +423,14 @@ fn place_slot<T>(slabs: &mut Vec<Option<T>>, slot_idx: usize, slab: T) {
     } else {
         slabs.push(Some(slab));
     }
+}
+
+fn step_ladder(page_limit: u64, floor: u64) -> [u64; 3] {
+    [
+        (page_limit / 4).clamp(floor, page_limit),
+        (page_limit / 2).clamp(floor, page_limit),
+        page_limit,
+    ]
 }
 
 fn elem_div(bytes: u64, stride: u64) -> u64 {

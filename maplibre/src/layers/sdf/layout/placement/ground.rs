@@ -17,12 +17,28 @@ pub(in crate::layers::sdf) struct TileProjector {
     tile: TileCoords,
     pub(in crate::layers::sdf) flat_mvp: Option<Matrix4<f64>>,
     transition: f64,
-    clip_cull: bool,
     globe_matrix: Option<Matrix4<f64>>,
     clipping_plane: Option<Vector4<f64>>,
     radius_meters: f64,
     pub(in crate::layers::sdf) z_scale: f64,
     pub(in crate::layers::sdf) tile_y: f64,
+}
+
+#[inline]
+fn globe_horizon_occluded(
+    surface: cgmath::Vector3<f64>,
+    elevation: f64,
+    radius_meters: f64,
+    plane: Vector4<f64>,
+    transition: f64,
+) -> bool {
+    if transition <= 0.2 {
+        return false;
+    }
+    let clip_t = ((transition - 0.2) / 0.8).clamp(0.0, 1.0);
+    let elevated = surface * (1.0 + elevation.max(0.0) / radius_meters);
+    let raw_dist = plane.dot(elevated.extend(1.0));
+    1.0 * (1.0 - clip_t) + raw_dist * clip_t < 0.0
 }
 
 impl TileProjector {
@@ -51,7 +67,6 @@ impl TileProjector {
             tile,
             flat_mvp,
             transition,
-            clip_cull: projection.transition >= 0.98,
             globe_matrix,
             clipping_plane,
             radius_meters: f64::from(projection.radius_meters),
@@ -79,7 +94,13 @@ impl TileProjector {
             anchor[1],
         );
         let plane = self.clipping_plane?;
-        if self.clip_cull && plane.dot(surface.extend(1.0)) < 0.0 {
+        if globe_horizon_occluded(
+            surface,
+            elevation,
+            self.radius_meters,
+            plane,
+            self.transition,
+        ) {
             return None;
         }
         let globe =
@@ -141,12 +162,13 @@ pub(in crate::layers::sdf) fn project(
         anchor[0],
         anchor[1],
     );
+    let radius_meters = f64::from(projection.radius_meters);
     let plane = Vector4::<f32>::from(projection.clipping_plane).cast::<f64>()?;
-    if projection.transition >= 0.98 && plane.dot(surface.extend(1.0)) < 0.0 {
+    if globe_horizon_occluded(surface, elevation, radius_meters, plane, transition) {
         return None;
     }
     let globe = Matrix4::<f32>::from(projection.main_matrix).cast::<f64>()?
-        * (surface * (1.0 + elevation / f64::from(projection.radius_meters))).extend(1.0);
+        * (surface * (1.0 + elevation / radius_meters)).extend(1.0);
     if transition >= 1.0 {
         return Some(globe);
     }

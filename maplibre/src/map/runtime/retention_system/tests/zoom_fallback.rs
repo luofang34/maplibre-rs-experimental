@@ -339,9 +339,12 @@ fn adjacent_zoom_relatives_survive_eviction_ahead_of_unrelated_tiles() {
 fn wasm_cache_budget_expands_comfortable_while_keeping_low_and_critical_tight() {
     use crate::render::memory_budget::{MemoryBudget, MemoryPressure};
 
+    let flat =
+        super::super::policy::cache_budget_for_platform(MemoryPressure::Comfortable, 6, true);
+    assert_eq!((flat.tiles, flat.bytes), (18, 16_896 << 10));
     let comf =
         super::super::policy::cache_budget_for_platform(MemoryPressure::Comfortable, 12, true);
-    assert_eq!((comf.tiles, comf.bytes), (36, 96 << 20));
+    assert_eq!((comf.tiles, comf.bytes), (36, 33 << 20));
     let pitched =
         super::super::policy::cache_budget_for_platform(MemoryPressure::Comfortable, 28, true);
     let dense_manhattan_z14 = 25 * ((3_usize) << 20); // 25 * 3 MiB = 75 MiB

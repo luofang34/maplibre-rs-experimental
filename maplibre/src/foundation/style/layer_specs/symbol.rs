@@ -21,7 +21,6 @@ mod shaping;
 pub const ZOOM_ONLY_ENUMS: &[&str] = &[
     "symbol-placement",
     "text-rotation-alignment",
-    "icon-rotation-alignment",
     "text-pitch-alignment",
     "icon-pitch-alignment",
     "text-overlap",
@@ -153,9 +152,8 @@ pub(crate) fn property(name: &str) -> Option<SymbolPropertySpec> {
         "text-font" => S::Font,
         "text-transform" => S::FeatureEnum(&["none", "uppercase", "lowercase"]),
         "symbol-placement" => S::Enum(&["point", "line", "line-center"]),
-        "text-pitch-alignment" | "icon-pitch-alignment" | "icon-rotation-alignment" => {
-            S::Enum(&["auto", "map", "viewport"])
-        }
+        "text-pitch-alignment" | "icon-pitch-alignment" => S::Enum(&["auto", "map", "viewport"]),
+        "icon-rotation-alignment" => S::FeatureEnum(&["auto", "map", "viewport"]),
         "text-rotation-alignment" => S::Enum(&["auto", "map", "viewport", "viewport-glyph"]),
         "symbol-height-anchor" => S::Enum(&["ground", "absolute"]),
         "text-translate" | "icon-translate" => S::Pair(Zoom),

@@ -15,8 +15,7 @@ use maplibre::{
     kernel::Kernel,
     plugin::{Plugin, PluginError},
     render::Renderer,
-    schedule::Schedule,
-    schedule::system::heap::HeapSampler,
+    schedule::{system::heap::HeapSampler, Schedule},
     tcs::world::World,
 };
 use tracing_subscriber::{

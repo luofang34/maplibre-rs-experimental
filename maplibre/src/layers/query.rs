@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::{
-    render::view_state::ViewState,
+    render::{resolved_view::ResolvedFrameView, view_state::ViewState},
     sdf::query::{
-        query_rendered_symbols_in, QueryError, QueryGeometry, QueryOptions, RenderedSymbol,
+        query_rendered_symbols_with_elevation, QueryError, QueryGeometry, QueryOptions,
+        RenderedSymbol,
     },
     style::Style,
     tcs::world::World,
@@ -22,6 +23,7 @@ mod collect;
 mod extrusion;
 mod globe;
 mod ground;
+mod occlusion;
 mod order;
 mod overzoomed;
 mod surface;
@@ -98,10 +100,35 @@ pub fn query_rendered_features(
     crate::tcs::geometry_index::register_mvt_materializer(
         crate::io::vector_tile::index_mvt_bytes_rescaled,
     );
-    let symbols = query_rendered_symbols_in(world, style, geometry, options)?;
+    let symbols = query_rendered_symbols_with_elevation(world, style, geometry, options)?;
+    let terrain_view = ResolvedFrameView::get_or_resolve(world, style, view_state)
+        .ok()
+        .and_then(|resolved| {
+            let terrain_index = surface::resolve_terrain_index(world, style, &resolved)?;
+            (!terrain_index.is_empty()).then_some((resolved, terrain_index))
+        });
     let mut found: Vec<(u32, Option<f64>, QueriedFeature)> = symbols
         .into_iter()
-        .map(|symbol| {
+        .filter(|(_, mercator, elevation)| {
+            let Some((resolved, terrain_index)) = &terrain_view else {
+                return true;
+            };
+            let world_pt = [
+                mercator[0] * resolved.world_size,
+                mercator[1] * resolved.world_size,
+            ];
+            let Some(projected) = resolved.project_world_point(world_pt, *elevation) else {
+                return false;
+            };
+            let ctx = occlusion::OcclusionContext {
+                view_state,
+                world,
+                resolved,
+                terrain_index: Some(terrain_index.as_ref()),
+            };
+            !occlusion::is_standing_point_occluded(ctx, &projected)
+        })
+        .map(|(symbol, _, _)| {
             let index = style
                 .layers
                 .iter()

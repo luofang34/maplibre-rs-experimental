@@ -143,6 +143,23 @@ impl SDFShaderFeatureMetadata {
         self.pose_xy = [dx, dy];
     }
 
+    /// Encodes a per-feature icon alignment override in the unused low bits of `packed[2]` when
+    /// `!has_pose()`.
+    #[inline]
+    pub fn set_icon_alignment_override(&mut self, map_pitch: bool, map_rotation: bool) {
+        packing::set_icon_alignment_override_words(&mut self.packed, map_pitch, map_rotation);
+    }
+
+    /// Returns `(map_pitch, map_rotation)` when this vertex carries a per-feature icon alignment
+    /// override and no curved-line glyph pose.
+    #[inline]
+    pub const fn icon_alignment_override(&self) -> Option<(bool, bool)> {
+        if self.has_pose() || (self.packed[2] & 1) == 0 {
+            return None;
+        }
+        Some(((self.packed[2] & 2) != 0, (self.packed[2] & 4) != 0))
+    }
+
     /// Whether target collision opacity is greater than zero.
     #[inline]
     pub const fn has_target_opacity(&self) -> bool {

@@ -88,7 +88,7 @@ impl PaintTransitionState {
     #[inline]
     pub fn get(&self, layer_id: StyleLayerId, prop: TrackedPaintProp) -> Option<f32> {
         if let Some(ramp) = self.active.get(&(layer_id, prop)) {
-            return Some(ramp.sample(self.last_now_ms));
+            return Some(ramp.sample_at(self.last_now_ms, f64::from_bits(self.last_zoom_bits)));
         }
         if prop == TrackedPaintProp::FillExtrusionOpacity
             && self
@@ -135,9 +135,10 @@ impl PaintTransitionState {
     /// Normalized `[0.0, 1.0]` fade-in progress for emerging 3D extrusions (`None` once settled).
     pub fn extrusion_opacity_progress(&self) -> Option<f32> {
         let mut best: Option<f32> = None;
+        let zoom = f64::from_bits(self.last_zoom_bits);
         for (&(_, prop), ramp) in &self.active {
             if prop == TrackedPaintProp::FillExtrusionOpacity && ramp.target > ramp.start {
-                let p = ramp.progress(self.last_now_ms);
+                let p = ramp.effective_progress(self.last_now_ms, zoom);
                 best = Some(best.map_or(p, |cur| cur.max(p)));
             }
         }
@@ -187,6 +188,7 @@ impl PaintTransitionState {
 
         let style_changed = !self.initialized || self.last_style_rev != style_rev;
         let zoom_changed = !self.initialized || self.last_zoom_bits != zoom_bits;
+        self.last_zoom_bits = zoom_bits;
         let snapshot_only = !self.initialized
             || (style_changed
                 && !self.known_layers.is_empty()
@@ -213,7 +215,6 @@ impl PaintTransitionState {
         self.initialized = true;
         self.enabled = true;
         self.last_style_rev = style_rev;
-        self.last_zoom_bits = zoom_bits;
         self.advance_active_ramps(now_ms) || promoted
     }
 
@@ -349,11 +350,18 @@ impl PaintTransitionState {
                 if is_extrusion_resident(id) {
                     self.pending_extrusion_entries
                         .remove(&(id, TrackedPaintProp::FillExtrusionOpacity));
-                    self.start_ramp(
-                        (style, layer, TrackedPaintProp::FillExtrusionOpacity),
-                        (0.0, target),
-                        now_ms,
-                    );
+                    if ramp::extrusion_zoom_floor(zoom, layer.minzoom) >= 1.0 {
+                        self.active
+                            .remove(&(id, TrackedPaintProp::FillExtrusionOpacity));
+                        self.settled_this_frame.insert(id);
+                        self.bump_domain(PaintDomain::Vector);
+                    } else {
+                        self.start_ramp(
+                            (style, layer, TrackedPaintProp::FillExtrusionOpacity),
+                            (0.0, target),
+                            now_ms,
+                        );
+                    }
                 } else {
                     self.pending_extrusion_entries
                         .insert((id, TrackedPaintProp::FillExtrusionOpacity), target);
@@ -398,8 +406,14 @@ impl PaintTransitionState {
                 continue;
             };
             if let Some(layer) = style.layers.iter().find(|l| l.layer_id() == id) {
-                let target = eval_prop_info(layer, prop, zoom).map_or(stored_target, |(v, _)| v);
-                self.start_ramp((style, layer, prop), (0.0, target), now_ms);
+                if ramp::extrusion_zoom_floor(zoom, layer.minzoom) >= 1.0 {
+                    self.settled_this_frame.insert(id);
+                    self.bump_domain(PaintDomain::Vector);
+                } else {
+                    let target =
+                        eval_prop_info(layer, prop, zoom).map_or(stored_target, |(v, _)| v);
+                    self.start_ramp((style, layer, prop), (0.0, target), now_ms);
+                }
             }
         }
         true
@@ -408,38 +422,26 @@ impl PaintTransitionState {
     fn start_ramp(
         &mut self,
         (style, layer, prop): (&Style, &StyleLayer, TrackedPaintProp),
-        (prev_val, target): (f32, f32),
+        values: (f32, f32),
         now_ms: f64,
     ) {
-        let id = layer.layer_id();
-        let (duration_ms, delay_ms) = ramp::resolve_timing(style, layer, prop);
-        if duration_ms <= 0.0 && delay_ms <= 0.0 {
-            if self.active.remove(&(id, prop)).is_some() {
-                self.settled_this_frame.insert(id);
-                self.bump_domain(prop.domain());
-            }
-            return;
+        let zoom = f64::from_bits(self.last_zoom_bits);
+        if let Err(true) = ramp::upsert_ramp(
+            &mut self.active,
+            (style, layer, prop),
+            values,
+            (now_ms, zoom),
+        ) {
+            self.settled_this_frame.insert(layer.layer_id());
+            self.bump_domain(prop.domain());
         }
-        let start = self
-            .active
-            .get(&(id, prop))
-            .map_or(prev_val, |existing| existing.sample(now_ms));
-        self.active.insert(
-            (id, prop),
-            ActivePaintRamp {
-                start,
-                target,
-                start_ms: now_ms,
-                delay_ms,
-                duration_ms,
-            },
-        );
     }
 
     fn advance_active_ramps(&mut self, now_ms: f64) -> bool {
         if self.active.is_empty() {
             return !self.settled_this_frame.is_empty();
         }
+        let zoom = f64::from_bits(self.last_zoom_bits);
         let mut vector_dirty = false;
         let mut symbol_dirty = false;
         let mut bg_dirty = false;
@@ -450,7 +452,7 @@ impl PaintTransitionState {
                 PaintDomain::Symbol => symbol_dirty = true,
                 PaintDomain::Background => bg_dirty = true,
             }
-            if ramp.is_complete(now_ms) {
+            if ramp.is_complete_at(now_ms, zoom) {
                 completed.push(key);
             }
         }

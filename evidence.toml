@@ -37,7 +37,7 @@ module_cycle_allowlist = []
 
 [[architecture.layers]]
 name = "foundation"
-crates = ["maplibre-build-tools", "maplibre-coords", "maplibre-tcs"]
+crates = ["maplibre-build-tools", "maplibre-chartpack", "maplibre-coords", "maplibre-tcs"]
 allow_same_layer = true
 
 [[architecture.layers]]
@@ -59,7 +59,7 @@ allow_same_layer = true
 
 [[architecture.layers]]
 name = "apps_and_tests"
-crates = ["maplibre-demo", "benchmarks", "render-tests"]
+crates = ["maplibre-demo", "benchmarks", "render-tests", "maplibre-chartpack-build"]
 allow_same_layer = false
 
 [[architecture.dep_closures]]

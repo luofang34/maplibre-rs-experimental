@@ -1,4 +1,5 @@
 //! C map lifecycle and host-facing data structures.
+mod chartpack;
 mod diagnostics;
 mod frame;
 mod metal_texture;
@@ -9,6 +10,9 @@ use std::{
 };
 
 use cgmath::{Deg, Matrix4};
+pub use chartpack::{
+    maplibre_visionos_add_chartpack_layer, maplibre_visionos_set_chartpack_opacity,
+};
 use diagnostics::init_logging;
 pub use frame::{
     maplibre_visionos_drag_orbit, maplibre_visionos_effective_zoom,
@@ -36,12 +40,14 @@ const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 /// A live map rendering into an offscreen texture.
 pub struct MaplibreVisionOSMap {
-    runtime: tokio::runtime::Runtime,
+    pub(crate) runtime: tokio::runtime::Runtime,
     pub(crate) map: HeadlessMap,
     width: u32,
     height: u32,
     frames: u64,
     pub(crate) opaque_environment: bool,
+    /// Opacity and load-progress controls of chart-pack layers, by layer id.
+    pub(crate) chart_layers: std::collections::HashMap<String, chartpack::Controls>,
 }
 
 /// Where the map's scene stands in the host's world. Mirrors `MaplibreVisionOSPlacement` in
@@ -234,6 +240,7 @@ fn create(
         height,
         frames: 0,
         opaque_environment: false,
+        chart_layers: std::collections::HashMap::new(),
     })
 }
 

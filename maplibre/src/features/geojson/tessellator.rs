@@ -126,7 +126,13 @@ pub(super) fn build_tessellator(
             cfg.pattern_property = crate::vector::pattern::per_feature_pattern(paint);
         }
         LayerPaint::FillExtrusion(p) => {
-            cfg.style_property = p.fill_extrusion_color.clone();
+            if p.uses_elevation_color() {
+                cfg.fallback_color = [1.0; 4];
+            } else {
+                cfg.style_property = p.fill_extrusion_color.clone();
+                cfg.premultiply_extrusion_rgb =
+                    p.fill_extrusion_translucent != Some(true) && p.has_per_feature_opacity();
+            }
         }
         LayerPaint::Circle(p) => cfg.style_property = p.circle_color.clone(),
         LayerPaint::Line(p) => {

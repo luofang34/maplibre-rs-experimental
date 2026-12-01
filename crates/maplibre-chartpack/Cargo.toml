@@ -1,0 +1,34 @@
+[package]
+name = "maplibre-chartpack"
+version = "0.1.0"
+description = "Native-grid palette chart archives: projections, tile codec, archive format and Web Mercator resampling."
+
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+libm = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ruzstd = { version = "0.8", default-features = false }
+
+[features]
+default = ["encode"]
+# Encoding and pack writing (native only): the C zstd encoder, the pyramid builder and the writer.
+encode = []
+
+[dev-dependencies]
+proptest.workspace = true

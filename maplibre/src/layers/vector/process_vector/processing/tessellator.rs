@@ -98,7 +98,13 @@ fn configure_tessellator_paint(
             );
         }
         LayerPaint::FillExtrusion(paint) => {
-            cfg.style_property = paint.fill_extrusion_color.clone();
+            if paint.uses_elevation_color() {
+                cfg.fallback_color = [1.0; 4];
+            } else {
+                cfg.style_property = paint.fill_extrusion_color.clone();
+                cfg.premultiply_extrusion_rgb = paint.fill_extrusion_translucent != Some(true)
+                    && paint.has_per_feature_opacity();
+            }
         }
         LayerPaint::Circle(paint) => cfg.style_property = paint.circle_color.clone(),
         LayerPaint::Line(paint) => {

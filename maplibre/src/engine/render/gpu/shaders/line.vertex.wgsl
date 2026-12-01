@@ -227,11 +227,7 @@ fn main(
         );
     }
 
-    let dash_scale = line_scale.y * select(
-        mix(1.0, projection.globe_circle.x, projection.transition_and_padding.x),
-        1.0,
-        spatial || ground.on_terrain,
-    );
+    let dash_scale = line_scale.y;
 
     // Scale dashes by `line-floorwidth` evaluated at `zoom.floor()` (`extra.x >= 0.0`), or the
     // tile-zoom per-feature width when `line-width` is data-driven (`extra.x < 0.0`).

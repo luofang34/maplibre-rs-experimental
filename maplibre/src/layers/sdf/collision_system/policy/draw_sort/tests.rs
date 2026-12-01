@@ -171,3 +171,42 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
     assert!(!sort.follow_bearing(&world, &renderer.queue, target, &layers, budget));
     assert!(!sort.needs_bearing_sort(&world, target, &layers));
 }
+
+#[test]
+fn released_canonical_and_reordered_symbol_indices_preserve_metadata_and_draw_sort() {
+    let mut canonical = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
+        vec![ShaderSymbolVertex::default(); 8],
+        vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+        12,
+    );
+    canonical.release_uploaded_symbol_vertices();
+    assert!(canonical.buffer.vertices.is_empty());
+    assert!(canonical.buffer.indices.is_empty());
+    assert_eq!(canonical.uploaded_quad_starts_bytes(), 0);
+    assert!(canonical.has_symbol_indices());
+    assert_eq!(canonical.symbol_index_count(), 12);
+    assert_eq!(canonical.symbol_quad_first_vertex(0), Some(0));
+    assert_eq!(canonical.symbol_quad_first_vertex(6), Some(4));
+
+    let mut reordered = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
+        vec![ShaderSymbolVertex::default(); 8],
+        vec![4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3],
+        12,
+    );
+    reordered.release_uploaded_symbol_vertices();
+    assert!(reordered.buffer.indices.is_empty());
+    assert!(reordered.uploaded_quad_starts_bytes() > 0);
+    assert_eq!(reordered.symbol_quad_first_vertex(0), Some(4));
+    assert_eq!(reordered.symbol_quad_first_vertex(6), Some(0));
+
+    let layer = SymbolLayerData {
+        atlas: None,
+        coords: WorldTileCoords::default(),
+        source_layer: "places".into(),
+        style_layer_id: "labels".into(),
+        buffer: reordered,
+        features: vec![label([0.0, 100.0], 0..6), label([0.0, 0.0], 6..12)],
+    };
+    let sorted = indices_in_order(&layer, 0.0).expect("reconstructed draw order");
+    assert_eq!(sorted, vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+}

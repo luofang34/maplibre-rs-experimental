@@ -1,9 +1,10 @@
-use std::{cmp::Reverse, collections::HashSet};
+use std::{cmp::Reverse, collections::HashMap};
 
 use super::{
     circle, extrusion,
     globe::visible_in_screen_box,
     ground,
+    occlusion::OcclusionContext,
     order::Candidate,
     overzoomed, source_promote_property, source_properties,
     surface::{camera_query_bounds, resolve_terrain_index, surface_footprint, ScreenQuery},
@@ -35,8 +36,8 @@ type TopDown = (u8, i32, i32, i32, Reverse<u32>);
 struct Search<'a> {
     candidates: Vec<Candidate<'a>>,
     query_filter: Option<Filter>,
-    /// Features already reported, per layer and per tile.
-    seen: HashSet<(String, WorldTileCoords, Identity)>,
+    /// Features already reported, per layer and per tile, mapped to index in `found`.
+    seen: HashMap<(String, WorldTileCoords, Identity), usize>,
     found: Vec<(TopDown, Found)>,
     screen: ScreenQuery,
     ground: Vec<[f64; 2]>,
@@ -151,7 +152,7 @@ pub(super) fn vector_features(
     let mut search = Search {
         candidates,
         query_filter,
-        seen: HashSet::new(),
+        seen: HashMap::new(),
         found: Vec::new(),
         screen,
         ground,
@@ -298,18 +299,18 @@ fn candidate_hit_depth(
                 ),
             )
     };
+    let occlusion = OcclusionContext {
+        view_state: search.view_state,
+        world: search.world,
+        resolved: search.resolved,
+        terrain_index: search.terrain_index,
+    };
     match (&geometry.exact, layer.type_.as_str()) {
         (ExactGeometry::Polygon(polygon), "fill-extrusion") => extrusion::extruded_depth(
             polygon,
             tile,
             candidate,
-            (
-                &geometry.properties,
-                search.screen,
-                search.world,
-                search.resolved,
-                search.terrain_index,
-            ),
+            (&geometry.properties, search.screen, occlusion),
         )
         .map(Some),
         (exact, "heatmap") => match &layer.paint {
@@ -327,13 +328,7 @@ fn candidate_hit_depth(
                     exact,
                     (tile, candidate),
                     (paint, &geometry.properties),
-                    (
-                        search.screen,
-                        search.world,
-                        search.resolved,
-                        search.terrain_index,
-                        search.whole_visible_hemisphere,
-                    ),
+                    (search.screen, occlusion, search.whole_visible_hemisphere),
                 ) =>
             {
                 Some(None)
@@ -420,12 +415,19 @@ fn record_query_hit(
         Some(id) => Identity::Id(id.clone()),
         None => Identity::Part(std::sync::Arc::as_ptr(&geometry.properties) as usize),
     };
-    if !search
-        .seen
-        .insert((layer_id.to_owned(), tile.coords, identity))
-    {
+    let key = (layer_id.to_owned(), tile.coords, identity);
+    if let Some(&existing_idx) = search.seen.get(&key) {
+        if let (Some(new_depth), Some((_, (_, existing_depth, _)))) =
+            (depth, search.found.get_mut(existing_idx))
+        {
+            if existing_depth.is_none_or(|old| new_depth < old) {
+                *existing_depth = Some(new_depth);
+            }
+        }
         return;
     }
+    let idx = search.found.len();
+    search.seen.insert(key, idx);
     let order = (
         u8::from(tile.coords.z),
         tile.coords.y,

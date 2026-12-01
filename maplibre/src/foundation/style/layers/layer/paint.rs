@@ -3,7 +3,7 @@
 use csscolorparser::Color;
 use serde::{Deserialize, Serialize};
 
-use super::StyleProperty;
+use super::{LayerBlend, StyleProperty};
 pub use crate::style::{
     property::{RasterResampling, ResamplingMode},
     symbol::SymbolPaint,
@@ -81,6 +81,13 @@ pub struct FillPaint {
     /// Coordinate frame for `fill_translate`.
     #[serde(rename = "fill-translate-anchor", default)]
     pub fill_translate_anchor: TranslateAnchor,
+    /// W3C blend mode used to composite the entire fill layer onto the backdrop.
+    #[serde(
+        rename = "fill-layer-blend",
+        default,
+        skip_serializing_if = "LayerBlend::is_normal"
+    )]
+    pub fill_layer_blend: LayerBlend,
 }
 
 /// Extruded polygon appearance; heights are in metres above the ground.
@@ -274,6 +281,13 @@ pub struct LinePaint {
         skip_serializing_if = "Option::is_none"
     )]
     pub line_elevation_datum: Option<StyleProperty<String>>,
+    /// W3C blend mode used to composite the entire line layer onto the backdrop.
+    #[serde(
+        rename = "line-layer-blend",
+        default,
+        skip_serializing_if = "LayerBlend::is_normal"
+    )]
+    pub line_layer_blend: LayerBlend,
 }
 
 /// Raster image adjustments retained for serialization and validation.
@@ -337,6 +351,13 @@ pub struct RasterPaint {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raster_saturation: Option<StyleProperty<f32>>,
+    /// W3C blend mode used to composite the entire raster layer onto the backdrop.
+    #[serde(
+        rename = "raster-layer-blend",
+        default,
+        skip_serializing_if = "LayerBlend::is_normal"
+    )]
+    pub raster_layer_blend: LayerBlend,
 }
 
 impl Default for RasterPaint {
@@ -350,6 +371,7 @@ impl Default for RasterPaint {
             raster_opacity: Some(StyleProperty::Constant(1.0)),
             raster_resampling: Some(RasterResampling::Constant(ResamplingMode::Linear)),
             raster_saturation: Some(StyleProperty::Constant(0.0)),
+            raster_layer_blend: LayerBlend::Normal,
         }
     }
 }

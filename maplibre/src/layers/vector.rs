@@ -34,7 +34,7 @@ use crate::{
 };
 
 mod assets;
-pub(crate) use assets::{content, line_dash, pattern};
+pub(crate) use assets::{content, extrusion_elevation, line_dash, pattern};
 pub mod feature_paint;
 pub use resource::{
     AllocationError, BackingBufferType, BufferPool, IndexEntry, LayerGeometryUpload, RingIndex,
@@ -105,8 +105,10 @@ pub(crate) struct LinePipeline {
 
 #[derive(Default)]
 struct ExtrusionModePipelines {
-    depth: Option<wgpu::RenderPipeline>,
+    depth: Option<crate::render::resource::FeaturePipelinePair>,
     color: Option<crate::render::resource::FeaturePipelinePair>,
+    /// Shaded extrusion pass evaluating per-fragment `["elevation"]` stops.
+    elevation: Option<crate::render::resource::FeaturePipelinePair>,
     compact_depth: Option<wgpu::RenderPipeline>,
     compact_color: Option<wgpu::RenderPipeline>,
     /// The colour pass with an image in place of the colour.

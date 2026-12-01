@@ -20,6 +20,21 @@ struct FlatColorVertexOutput {
     @builtin(position) @invariant position: vec4<f32>,
 };
 
+struct ElevationVertexOutput {
+    @location(0) elevation_meters: f32,
+    @location(1) lighting_params: vec4<f32>,
+    @location(2) light_rgb: vec3<f32>,
+    @location(4) horizon_distance: f32,
+    @builtin(position) @invariant position: vec4<f32>,
+};
+
+struct FlatElevationVertexOutput {
+    @location(0) elevation_meters: f32,
+    @location(1) lighting_params: vec4<f32>,
+    @location(2) light_rgb: vec3<f32>,
+    @builtin(position) @invariant position: vec4<f32>,
+};
+
 struct VertexOutput {
     @location(0) v_color: vec4<f32>,
     @location(4) horizon_distance: f32,
@@ -76,10 +91,11 @@ fn shade_extrusion_color(
     translucent_shell: f32,
 ) -> vec4<f32> {
     let is_translucent = translucent_shell > 0.0;
+    let per_feature_opacity = !is_translucent && light_color.a < 0.5;
     let intensity = paint.z;
-    // Standard opaque extrusions darken RGB by `color.a`; translucent volumes keep vivid chromaticity
-    // and carry `color.a` into true premultiplied alpha.
-    let surface = select(color.rgb * color.a, color.rgb, is_translucent);
+    // Standard opaque extrusions darken RGB by `color.a`; per-feature opacity and translucent
+    // volumes already carry premultiplied or vivid RGB and store feature opacity in `color.a`.
+    let surface = select(color.rgb * color.a, color.rgb, is_translucent || per_feature_opacity);
     let colorvalue = dot(surface, vec3<f32>(0.2126, 0.7152, 0.0722));
     let lit = surface + vec3<f32>(0.03);
     let graded = elev.is_wall && trunc(normal.y * 16384.0) != 0.0;
@@ -99,11 +115,36 @@ fn shade_extrusion_color(
         vec3<f32>(1.0),
     );
     let alpha = select(
-        paint.x,
+        select(paint.x, clamp(color.a * paint.x, 0.0, 1.0), per_feature_opacity),
         clamp(color.a * paint.x * translucent_shell, 0.0, 1.0),
         is_translucent,
     );
     return vec4<f32>(rgb * alpha, alpha);
+}
+
+fn compute_elevation_lighting(
+    elev: ExtrusionElevation,
+    normal: vec3<f32>,
+    color: vec4<f32>,
+    light_color: vec4<f32>,
+    paint: vec4<f32>,
+    light_position: vec4<f32>,
+) -> vec4<f32> {
+    let intensity = paint.z;
+    let ndotl = clamp(dot(normal, light_position.xyz), 0.0, 1.0);
+    let graded = elev.is_wall && trunc(normal.y * 16384.0) != 0.0;
+    var gradient_factor = 1.0;
+    if graded {
+        let gradient = clamp(
+            (elev.top + elev.base) * pow(elev.roof / 150.0, 0.5),
+            mix(0.7, 0.98, 1.0 - intensity),
+            1.0,
+        );
+        gradient_factor = (1.0 - paint.y) + paint.y * gradient;
+    }
+    let per_feature_opacity = light_color.a < 0.5;
+    let alpha = select(paint.x, clamp(color.a * paint.x, 0.0, 1.0), per_feature_opacity);
+    return vec4<f32>(ndotl, intensity, gradient_factor, alpha);
 }
 
 fn shade_unpacked_extrusion(
@@ -128,6 +169,17 @@ fn shade_unpacked_extrusion(
     layer_translate: vec2<f32>,
     translucent_shell: f32,
 ) -> VertexOutput {
+    if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
+        return VertexOutput(
+            vec4<f32>(0.0),
+            -1.0,
+            vec2<f32>(0.0),
+            vec2<f32>(0.0),
+            vec2<f32>(0.0),
+            vec4<f32>(0.0),
+            vec4<f32>(2.0, 2.0, 2.0, 1.0),
+        );
+    }
     let elev = compute_extrusion_elevation(
         kind, overscale, base_in, height, rise, zoom_factor, paint, light_position, translucent_shell,
     );
@@ -193,6 +245,9 @@ fn shade_extrusion(
     layer_translate: vec2<f32>,
     translucent_shell: f32,
 ) -> ColorVertexOutput {
+    if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
+        return ColorVertexOutput(vec4<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
     let is_wall = kind >= 2u;
@@ -235,6 +290,9 @@ fn shade_compact_extrusion(
     layer_translate: vec2<f32>,
     translucent_shell: f32,
 ) -> ColorVertexOutput {
+    if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
+        return ColorVertexOutput(vec4<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
     let is_wall = kind >= 2u;
@@ -267,12 +325,17 @@ fn depth_main(
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
     @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> DepthVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return DepthVertexOutput(-1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
     let overscale = f32((v_wall_edge >> 16u) & 7u);
@@ -355,6 +418,64 @@ fn pattern_main(
         tile_mercator_coords, translate1, translate2, translate3, translate4,
         color, zoom_factor, light_color, paint, light_position, layer_translate,
         0.0,
+    );
+}
+
+@vertex
+fn elevation_main(
+    @location(0) v_pos_q2: vec2<i32>,
+    @location(1) v_wall_edge: u32,
+    @location(2) tile_mercator_coords: vec4<f32>,
+    @location(4) translate1: vec4<f32>,
+    @location(5) translate2: vec4<f32>,
+    @location(6) translate3: vec4<f32>,
+    @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
+    @location(9) zoom_factor: f32,
+    @location(10) v_heights: vec2<u32>,
+    @location(12) light_color: vec4<f32>,
+    @location(13) paint: vec4<f32>,
+    @location(14) light_position: vec4<f32>,
+    @location(15) layer_translate: vec2<f32>,
+) -> ElevationVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return ElevationVertexOutput(
+            0.0,
+            vec4<f32>(0.0),
+            vec3<f32>(0.0),
+            -1.0,
+            vec4<f32>(2.0, 2.0, 2.0, 1.0),
+        );
+    }
+    let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
+    let kind = v_wall_edge & 3u;
+    let is_wall = kind >= 2u;
+    let is_floor = kind == 1u;
+    let angle = f32((v_wall_edge >> 2u) & 0x3fffu) * (PROJECTION_TWO_PI / 16384.0);
+    let cap_normal = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0), is_floor);
+    let normal = select(cap_normal, vec3<f32>(cos(angle), sin(angle), 0.0), is_wall);
+    let overscale = f32((v_wall_edge >> 16u) & 7u);
+    let base_in = f32(bitcast<i32>(v_heights.x << 8u) >> 8u) / 16.0;
+    let height = f32(bitcast<i32>(v_heights.y << 8u) >> 8u) / 16.0;
+    let rise_bits = (v_heights.x >> 24u) | ((v_heights.y >> 16u) & 0xff00u);
+    let rise = unpack2x16float(rise_bits).x;
+    let elev = compute_extrusion_elevation(
+        kind, overscale, base_in, height, rise, zoom_factor, paint, light_position, 0.0,
+    );
+    let projected = project_tile_position_3d(
+        vec3<f32>(position + layer_translate, elev.z),
+        mat4x4<f32>(translate1, translate2, translate3, translate4),
+        tile_mercator_coords,
+    );
+    let lighting_params = compute_elevation_lighting(
+        elev, normal, color, light_color, paint, light_position,
+    );
+    return ElevationVertexOutput(
+        elev.z,
+        lighting_params,
+        light_color.rgb,
+        projected.horizon_distance,
+        projected.clip_position,
     );
 }
 
@@ -519,12 +640,17 @@ fn flat_depth_main(
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
     @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatDepthVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return FlatDepthVertexOutput(vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
     let overscale = f32((v_wall_edge >> 16u) & 7u);
@@ -566,6 +692,53 @@ fn flat_compact_depth_main(
 }
 
 @vertex
+fn flat_elevation_main(
+    @location(0) v_pos_q2: vec2<i32>,
+    @location(1) v_wall_edge: u32,
+    @location(4) translate1: vec4<f32>,
+    @location(5) translate2: vec4<f32>,
+    @location(6) translate3: vec4<f32>,
+    @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
+    @location(9) zoom_factor: f32,
+    @location(10) v_heights: vec2<u32>,
+    @location(12) light_color: vec4<f32>,
+    @location(13) paint: vec4<f32>,
+    @location(14) light_position: vec4<f32>,
+    @location(15) layer_translate: vec2<f32>,
+) -> FlatElevationVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return FlatElevationVertexOutput(
+            0.0,
+            vec4<f32>(0.0),
+            vec3<f32>(0.0),
+            vec4<f32>(2.0, 2.0, 2.0, 1.0),
+        );
+    }
+    let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
+    let kind = v_wall_edge & 3u;
+    let is_wall = kind >= 2u;
+    let is_floor = kind == 1u;
+    let angle = f32((v_wall_edge >> 2u) & 0x3fffu) * (PROJECTION_TWO_PI / 16384.0);
+    let cap_normal = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0), is_floor);
+    let normal = select(cap_normal, vec3<f32>(cos(angle), sin(angle), 0.0), is_wall);
+    let overscale = f32((v_wall_edge >> 16u) & 7u);
+    let base_in = f32(bitcast<i32>(v_heights.x << 8u) >> 8u) / 16.0;
+    let height = f32(bitcast<i32>(v_heights.y << 8u) >> 8u) / 16.0;
+    let rise_bits = (v_heights.x >> 24u) | ((v_heights.y >> 16u) & 0xff00u);
+    let rise = unpack2x16float(rise_bits).x;
+    let elev = compute_extrusion_elevation(
+        kind, overscale, base_in, height, rise, zoom_factor, paint, light_position, 0.0,
+    );
+    let clip = mat4x4<f32>(translate1, translate2, translate3, translate4)
+        * vec4<f32>(position + layer_translate, elev.z, 1.0);
+    let lighting_params = compute_elevation_lighting(
+        elev, normal, color, light_color, paint, light_position,
+    );
+    return FlatElevationVertexOutput(elev.z, lighting_params, light_color.rgb, clip);
+}
+
+@vertex
 fn flat_main(
     @location(0) v_pos_q2: vec2<i32>,
     @location(1) v_wall_edge: u32,
@@ -581,6 +754,9 @@ fn flat_main(
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatColorVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return FlatColorVertexOutput(vec4<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
     let is_wall = kind >= 2u;
@@ -619,6 +795,9 @@ fn flat_compact_main(
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatColorVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return FlatColorVertexOutput(vec4<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
     let is_wall = kind >= 2u;

@@ -145,19 +145,30 @@ impl DrawSort {
 /// The layer's indices with each label's run in drawn order; `None` when the runs do not
 /// cover the buffer as tessellation leaves them.
 fn indices_in_order(layer: &SymbolLayerData, bearing: f64) -> Option<Vec<u32>> {
-    let source = &layer.buffer.indices;
+    let total = layer.buffer.symbol_index_count();
     let covered: usize = layer
         .features
         .iter()
         .map(|feature| feature.indices.len())
         .sum();
-    if covered != source.len() {
+    if covered != total {
         return None;
     }
-    let mut indices = Vec::with_capacity(source.len());
+    let source = &layer.buffer.indices;
+    let mut indices = Vec::with_capacity(total);
     for index in drawn_order(&layer.features, bearing) {
         let feature = layer.features.get(index)?;
-        indices.extend_from_slice(source.get(feature.indices.clone())?);
+        if !source.is_empty() {
+            indices.extend_from_slice(source.get(feature.indices.clone())?);
+        } else {
+            if !feature.indices.len().is_multiple_of(6) {
+                return None;
+            }
+            for q_idx in feature.indices.clone().step_by(6) {
+                let v = layer.buffer.symbol_quad_first_vertex(q_idx)?;
+                indices.extend_from_slice(&[v, v + 1, v + 2, v, v + 2, v + 3]);
+            }
+        }
     }
     Some(indices)
 }

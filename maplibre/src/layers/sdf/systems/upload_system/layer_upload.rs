@@ -180,15 +180,15 @@ fn upload_single_symbol_layer(
 fn symbol_upload_bytes(
     buffer: &OverAlignedVertexBuffer<crate::render::shaders::ShaderSymbolVertex, u32>,
 ) -> usize {
-    let index_stride = if buffer.vertices.len() <= 65_536 {
+    let index_stride = if buffer.vertex_count() <= 65_536 {
         size_of::<u16>()
     } else {
         size_of::<u32>()
     };
-    buffer.vertices.len()
+    buffer.vertex_count()
         * (size_of::<crate::render::shaders::ShaderSymbolVertex>()
             + size_of::<SDFShaderFeatureMetadata>())
-        + buffer.indices.len() * index_stride
+        + buffer.symbol_index_count() * index_stride
 }
 
 fn prepare_committed_atlas(
@@ -249,8 +249,13 @@ pub(crate) fn upload_symbol_layer(
     budget: &mut FrameUploads,
 ) -> (bool, bool, bool) {
     let stamp = (style.revision(), symbol_buffer_pool.eviction_generation());
-    let moving = budget.is_moving();
-    let (exact_zoom_q32, target_zoom_q32, atlas_zoom) = atlas_zoom_target(zoom, moving);
+    let moving = symbol_style.has_zoom_dependent_uniforms && budget.is_moving();
+    let (exact_zoom_q32, target_zoom_q32, atlas_zoom) = if symbol_style.has_zoom_dependent_uniforms
+    {
+        atlas_zoom_target(zoom, moving)
+    } else {
+        (0, 0, zoom)
+    };
     if all_tiles_uploaded(tiles, visible, stamp, target_zoom_q32) {
         let needs_settle = moving
             && target_zoom_q32 != exact_zoom_q32

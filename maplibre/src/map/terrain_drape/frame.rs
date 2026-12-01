@@ -55,6 +55,7 @@ impl DrapeableLayersCache {
                     .iter()
                     .filter(|layer| {
                         is_drapeable(&layer.type_)
+                            && layer.layer_blend().is_normal()
                             && crate::vector::structures::kind(layer).is_none()
                     })
                     .map(crate::style::layer::StyleLayer::layer_id),

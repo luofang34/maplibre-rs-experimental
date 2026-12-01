@@ -149,9 +149,6 @@ pub(crate) fn eligible_globe_anchor_key<'a>(
         return None;
     }
     if padding == ViewStatePadding::Loose {
-        if view_state.eye_settled() {
-            return None;
-        }
         let pitch_deg = view_state.camera().get_pitch().0.to_degrees().abs();
         let fov_deg = view_state.field_of_view().0.to_degrees();
         let needs_nadir_apron = (view_request.headroom_meters > 0.0 && pitch_deg > 45.0)
@@ -237,4 +234,112 @@ pub(crate) fn compute_globe_anchor(
         tiles: Arc::from(tiles),
         level: u8::from(view_request.level),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use cgmath::Deg;
+
+    use super::*;
+    use crate::{
+        coords::{LatLon, WorldCoords, Zoom},
+        render::tile_view_pattern::DEFAULT_TILE_SIZE,
+        style::expression::projection::{ProjectionSpecification, ProjectionType},
+        window::PhysicalSize,
+    };
+
+    #[test]
+    fn globe_covering_anchor_reuses_at_z4_and_defers_to_variable_zoom_above() {
+        let style = Style::from_document(crate::style::StyleDocument {
+            projection: Some(ProjectionSpecification {
+                projection_type: ProjectionType::Globe,
+            }),
+            ..Default::default()
+        });
+        let world = World::default();
+        let Some(size) = PhysicalSize::new(512, 512) else {
+            return;
+        };
+        let fov = Deg(36.87);
+        let zoom = Zoom::new(4.1);
+        let initial_view = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(35.0, 20.0), zoom),
+            zoom,
+            Deg(0.0),
+            fov,
+        );
+        let level = initial_view.zoom().zoom_level(DEFAULT_TILE_SIZE);
+        let Some((key0, req0, cam0)) = eligible_globe_anchor_key(
+            &style,
+            &initial_view,
+            &world,
+            level,
+            ViewStatePadding::Tight,
+        ) else {
+            panic!("z4.1 tight covering must be anchor-eligible");
+        };
+        let Ok(anchor) = compute_globe_anchor(
+            key0,
+            req0,
+            ViewStatePadding::Tight,
+            &cam0,
+            initial_view.center_elevation(),
+        ) else {
+            panic!("anchor must build");
+        };
+
+        let small_zoom = Zoom::new(4.102);
+        let moved = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(35.002, 20.002), small_zoom),
+            small_zoom,
+            Deg(0.0),
+            fov,
+        );
+        let cur_level = moved.zoom().zoom_level(DEFAULT_TILE_SIZE);
+        let Some((cur_key, _, cur_cam)) =
+            eligible_globe_anchor_key(&style, &moved, &world, cur_level, ViewStatePadding::Tight)
+        else {
+            panic!("moved view must be anchor-eligible");
+        };
+        let Some((cached, exact_order)) = anchor.try_reuse(&cur_key, &cur_cam) else {
+            panic!("small pan/zoom at z4.1 must hit anchor");
+        };
+        let expected = super::super::view_region_for_projection(
+            &style,
+            &moved,
+            &world,
+            cur_level,
+            ViewStatePadding::Tight,
+        )
+        .ok()
+        .flatten()
+        .map(|region| region.iter().collect::<Vec<_>>())
+        .unwrap_or_default();
+        let actual = if exact_order {
+            cached
+        } else {
+            anchor.sorted_for_camera(&cur_cam)
+        };
+        assert_eq!(actual.as_ref(), expected.as_slice());
+
+        // Above z4, `variable_zoom` activates per tile so anchor caching cleanly returns `None`.
+        let z5 = Zoom::new(5.1);
+        let z5_view = ViewState::new(
+            size,
+            WorldCoords::from_lat_lon(LatLon::new(35.0, 20.0), z5),
+            z5,
+            Deg(0.0),
+            fov,
+        );
+        assert!(eligible_globe_anchor_key(
+            &style,
+            &z5_view,
+            &world,
+            z5_view.zoom().zoom_level(DEFAULT_TILE_SIZE),
+            ViewStatePadding::Tight,
+        )
+        .is_none());
+    }
 }

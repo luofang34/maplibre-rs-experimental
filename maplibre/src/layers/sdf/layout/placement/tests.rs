@@ -182,3 +182,50 @@ fn polar_camera_pan_preserves_globe_label_tile_unit_scale() {
         );
     }
 }
+
+#[test]
+fn viewport_aligned_bounds_reject_behind_camera_and_past_far_plane_anchors() {
+    let style = Style::default();
+    let zoom = Zoom::new(14.0);
+    let mut view = ViewState::new(
+        PhysicalSize::new(800, 600).expect("viewport"),
+        WorldCoords::from_lat_lon(LatLon::new(40.7, -74.0), zoom),
+        zoom,
+        cgmath::Deg(0.0),
+        cgmath::Deg(36.869_897_645_844_02),
+    );
+    view.set_max_pitch(cgmath::Deg(85.0));
+    view.camera_mut().set_pitch(cgmath::Deg(68.0));
+    let projection = projection_data_for_view(&style, &view).expect("projection");
+    let mut uniforms = SymbolUniforms::new(&SymbolPaint::default(), 14.0, [1, 1]);
+    uniforms.text_layout = [0.0; 4];
+    let part = SymbolBounds {
+        bounds: [-10.0, -10.0, 10.0, 10.0],
+        height: 0.0,
+        angle: 0.0,
+        text: true,
+    };
+    let coords = WorldTileCoords {
+        x: 0,
+        y: 0,
+        z: ZoomLevel::new(14),
+    };
+    let check_clip = |clip| {
+        Placement {
+            coords,
+            anchor: [2048.0, 2048.0],
+            elevation: 0.0,
+            anchor_clip: Some((0.0, clip)),
+            view: &view,
+            projection: &projection,
+            projector: None,
+            uniforms: &uniforms,
+        }
+        .bounds(&part)
+    };
+
+    assert!(check_clip(cgmath::Vector4::new(0.0, 0.0, 0.5, 1.0)).is_some());
+    assert!(check_clip(cgmath::Vector4::new(0.0, 0.0, -0.01, 1.0)).is_none());
+    assert!(check_clip(cgmath::Vector4::new(0.0, 0.0, 1.01, 1.0)).is_none());
+    assert!(check_clip(cgmath::Vector4::new(0.0, 0.0, 0.5, -1.0)).is_none());
+}

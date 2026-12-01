@@ -134,6 +134,10 @@ fn symbol_runtime_keys_capture_icon_text_fit_and_height_offset() {
     let mut props = serde_json::Map::new();
     props.insert("icon-text-fit".to_owned(), json!(["get", "fit_mode"]));
     props.insert("symbol-height-offset".to_owned(), json!(["get", "elev_m"]));
+    props.insert(
+        "icon-rotation-alignment".to_owned(),
+        json!(["match", ["get", "align_key"], "road", "map", "viewport"]),
+    );
     props.insert("text-font".to_owned(), json!(["get", "font_stack"]));
     let layer = StyleLayer {
         id: "shields".to_owned(),
@@ -149,6 +153,26 @@ fn symbol_runtime_keys_capture_icon_text_fit_and_height_offset() {
     let runtime = symbol_runtime_referenced_keys(&layer, None).expect("runtime keys");
     assert!(runtime.contains("fit_mode"));
     assert!(runtime.contains("elev_m"));
+    assert!(runtime.contains("align_key"));
     assert!(!runtime.contains("font_stack"));
     assert!(!runtime.contains("shield_class"));
+
+    let style: crate::style::Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": { "v": { "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } } },
+        "layers": [{
+            "id": "shields",
+            "type": "symbol",
+            "source": "v",
+            "layout": {
+                "icon-image": "shield",
+                "icon-rotation-alignment": ["match", ["get", "align_key"], "road", "map", "viewport"]
+            }
+        }]
+    }))
+    .expect("style parses");
+    assert!(
+        style.validate().is_ok(),
+        "data-driven icon-rotation-alignment must validate cleanly"
+    );
 }

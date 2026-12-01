@@ -47,6 +47,16 @@ pub struct FillShader {
     pub format: wgpu::TextureFormat,
 }
 
+fn fill_flat_tile_layout() -> VertexBufferLayout {
+    let mut attrs = ShaderTileMetadata::transform_attributes().to_vec();
+    attrs.push(attribute(
+        std::mem::offset_of!(ShaderTileMetadata, zoom_factor) as u64,
+        wgpu::VertexFormat::Float32,
+        9,
+    ));
+    ShaderTileMetadata::instance_layout(attrs)
+}
+
 impl FillShader {
     /// Returns either the globe-aware vertex descriptor or the lean flat-Mercator variant.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
@@ -58,7 +68,13 @@ impl FillShader {
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/fill_flat.vertex.wgsl"
                 )),
-                ..self.describe_vertex()
+                entry_point: "main",
+                buffers: vec![
+                    fill_vertex_layout(),
+                    fill_flat_tile_layout(),
+                    fill_layer_layout(),
+                    fill_feature_layout(),
+                ],
             }
         }
     }
@@ -96,14 +112,11 @@ fn fill_layer_layout() -> VertexBufferLayout {
     VertexBufferLayout {
         array_stride: std::mem::size_of::<super::ShaderLayerMetadata>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
-        attributes: vec![
-            attribute(0, wgpu::VertexFormat::Float32, 10),
-            attribute(
-                2 * wgpu::VertexFormat::Float32.size(),
-                wgpu::VertexFormat::Float32x2,
-                15,
-            ),
-        ],
+        attributes: vec![attribute(
+            2 * wgpu::VertexFormat::Float32.size(),
+            wgpu::VertexFormat::Float32x2,
+            15,
+        )],
     }
 }
 

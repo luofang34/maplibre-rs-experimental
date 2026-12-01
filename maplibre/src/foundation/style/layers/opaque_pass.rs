@@ -61,6 +61,7 @@ impl StyleLayer {
             }
             Some(LayerPaint::Fill(paint)) => {
                 paint.fill_pattern.is_none()
+                    && paint.fill_layer_blend.is_normal()
                     && paint.fill_color.as_ref().is_some_and(|color| {
                         color.is_feature_constant()
                             && opaque(

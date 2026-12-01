@@ -461,3 +461,38 @@ fn globe_covering_anchor_matches_fresh_covering_and_invalidates_on_key_changes()
     .expect("style bump eligible");
     assert!(anchor.try_reuse(&style_key, &style_cam).is_none());
 }
+
+#[test]
+fn loose_globe_anchor_key_is_eligible_for_low_pitch_normal_camera() {
+    use crate::{
+        coords::{LatLon, WorldCoords, Zoom},
+        style::expression::projection::ProjectionSpecification,
+        window::PhysicalSize,
+    };
+    let style = Style::from_document(crate::style::StyleDocument {
+        projection: Some(ProjectionSpecification {
+            projection_type: ProjectionType::Globe,
+        }),
+        ..Default::default()
+    });
+    let zoom = Zoom::new(2.0);
+    let view = ViewState::new(
+        PhysicalSize::new(1400, 900).expect("viewport"),
+        WorldCoords::from_lat_lon(LatLon::new(65.0, 15.0), zoom),
+        zoom,
+        cgmath::Deg(0.0),
+        cgmath::Rad(0.6435011087932844),
+    );
+    let world = World::default();
+    let eligible = eligible_globe_anchor_key(
+        &style,
+        &view,
+        &world,
+        zoom.zoom_level(DEFAULT_TILE_SIZE),
+        ViewStatePadding::Loose,
+    );
+    assert!(
+        eligible.is_some(),
+        "normal camera loose globe anchor caching must not be dead-coded"
+    );
+}

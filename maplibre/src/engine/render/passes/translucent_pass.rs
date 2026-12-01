@@ -145,7 +145,7 @@ pub(crate) fn draw_contents_inline<'w>(
     );
 }
 
-fn copy_symbol_depth_if_needed(
+pub(super) fn copy_symbol_depth_if_needed(
     render_context: &mut RenderContext,
     depth_texture: &wgpu::Texture,
     world: &World,
@@ -225,6 +225,31 @@ impl Node for TranslucentPassNode {
         if render_context.inline_translucent_pass || !has_work(world) {
             return;
         }
+        let layer_state =
+            crate::render::render_commands::stencil_groups::resolve_pass_layer_state(world);
+        let above_items = layer_state
+            .above
+            .as_ref()
+            .map_or(&[][..], |above| above.items);
+        if let Some(composite) = world
+            .resources
+            .get::<crate::render::layer_composite::LayerCompositeResources>()
+            && crate::render::layer_composite::has_active_blends(composite, above_items)
+        {
+            let needs_copy =
+                crate::render::layer_composite::frame_needs_backdrop_copy(composite, above_items)
+                    && !render_context.between_main_and_translucent_has_work;
+            if composite.is_ready(needs_copy) {
+                crate::render::layer_composite::translucent::run_translucent_pass_with_blends(
+                    render_context,
+                    state,
+                    world,
+                    composite,
+                    layer_state,
+                );
+                return;
+            }
+        }
         let (
             Initialized(render_target),
             Initialized(multisampling_texture),
@@ -254,12 +279,6 @@ impl Node for TranslucentPassNode {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-        let layer_state =
-            crate::render::render_commands::stencil_groups::resolve_pass_layer_state(world);
-        let above_items = layer_state
-            .above
-            .as_ref()
-            .map_or(&[][..], |above| above.items);
         let domains = crate::render::render_commands::stencil_groups::layer_items_ref_domains(
             above_items,
             crate::render::pass_refs::PassFrameRefs::DOMAIN_SDF

@@ -13,6 +13,8 @@ pub enum ExtrusionPass {
     Depth,
     /// Lit colour where the depth pass left its nearest surface, once per pixel.
     Color,
+    /// Lit colour interpolated from per-fragment `["elevation"]` stops.
+    ElevationColor,
     /// The colour pass with an image in place of the colour.
     PatternColor,
     /// Back-facing shell of a translucent 3D volume, depth-tested without writing depth.
@@ -131,7 +133,10 @@ fn extrusion_fragment_entry(pass: ExtrusionPass, globe: bool) -> &'static str {
                 "depth_flat"
             }
         }
-        ExtrusionPass::Color | ExtrusionPass::TranslucentBack | ExtrusionPass::TranslucentFront => {
+        ExtrusionPass::Color
+        | ExtrusionPass::ElevationColor
+        | ExtrusionPass::TranslucentBack
+        | ExtrusionPass::TranslucentFront => {
             if globe {
                 "main"
             } else {
@@ -182,6 +187,7 @@ impl FillExtrusionShader {
             vertex.entry_point = match self.pass {
                 ExtrusionPass::Depth => "flat_depth_main",
                 ExtrusionPass::Color => "flat_main",
+                ExtrusionPass::ElevationColor => "flat_elevation_main",
                 ExtrusionPass::PatternColor => "pattern_main",
                 ExtrusionPass::TranslucentBack => "translucent_back_main",
                 ExtrusionPass::TranslucentFront => "translucent_front_main",
@@ -192,11 +198,19 @@ impl FillExtrusionShader {
 
     /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
-        FragmentState {
-            source: include_str!(concat!(
+        let source = if self.pass == ExtrusionPass::ElevationColor {
+            include_str!(concat!(
+                env!("OUT_DIR"),
+                "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.fragment.wgsl"
+            ))
+        } else {
+            include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-            )),
+            ))
+        };
+        FragmentState {
+            source,
             entry_point: extrusion_fragment_entry(self.pass, globe),
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -204,6 +218,7 @@ impl FillExtrusionShader {
                 write_mask: match self.pass {
                     ExtrusionPass::Depth => wgpu::ColorWrites::empty(),
                     ExtrusionPass::Color
+                    | ExtrusionPass::ElevationColor
                     | ExtrusionPass::PatternColor
                     | ExtrusionPass::TranslucentBack
                     | ExtrusionPass::TranslucentFront => wgpu::ColorWrites::ALL,
@@ -215,18 +230,17 @@ impl FillExtrusionShader {
 
 impl Shader for FillExtrusionShader {
     fn describe_vertex(&self) -> VertexState {
-        let mut buffers = vec![
+        let buffers = vec![
             extrusion_vertex_layout(),
             ShaderTileMetadata::basic_layout(),
             extrusion_layer_layout(false),
+            extrusion_feature_layout(),
         ];
-        if self.pass != ExtrusionPass::Depth {
-            buffers.push(extrusion_feature_layout());
-        }
         VertexState {
             source: extrusion_vertex_source(),
             entry_point: match self.pass {
                 ExtrusionPass::Depth => "depth_main",
+                ExtrusionPass::ElevationColor => "elevation_main",
                 ExtrusionPass::PatternColor => "pattern_main",
                 ExtrusionPass::TranslucentBack => "translucent_back_main",
                 ExtrusionPass::TranslucentFront => "translucent_front_main",
@@ -248,7 +262,9 @@ impl FillExtrusionCompactShader {
         if !globe {
             vertex.entry_point = match self.pass {
                 ExtrusionPass::Depth => "flat_compact_depth_main",
-                ExtrusionPass::Color | ExtrusionPass::PatternColor => "flat_compact_main",
+                ExtrusionPass::Color
+                | ExtrusionPass::ElevationColor
+                | ExtrusionPass::PatternColor => "flat_compact_main",
                 ExtrusionPass::TranslucentBack => "compact_translucent_back_main",
                 ExtrusionPass::TranslucentFront => "compact_translucent_front_main",
             };
@@ -274,7 +290,9 @@ impl Shader for FillExtrusionCompactShader {
                 ExtrusionPass::Depth => "compact_depth_main",
                 ExtrusionPass::TranslucentBack => "compact_translucent_back_main",
                 ExtrusionPass::TranslucentFront => "compact_translucent_front_main",
-                ExtrusionPass::Color | ExtrusionPass::PatternColor => "compact_main",
+                ExtrusionPass::Color
+                | ExtrusionPass::ElevationColor
+                | ExtrusionPass::PatternColor => "compact_main",
             },
             buffers: vec![
                 extrusion_compact_vertex_layout(),

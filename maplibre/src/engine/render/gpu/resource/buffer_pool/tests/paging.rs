@@ -453,3 +453,45 @@ fn paged_pool_utilizes_vertex_budget_without_layer_metadata_starvation() {
     }
     assert!(pool.page_count() >= 50);
 }
+
+#[test]
+fn with_page_limits_caps_vertex_and_index_slab_allocations() {
+    let mut pool: BufferPool<TestQueue, TestBuffer, TestVertex, u32, u32, u32> =
+        BufferPool::with_page_factory(
+            BufferPoolSizes {
+                vertices: 1_000_000,
+                indices: 3_000_000,
+                feature_metadata: 1_000_000,
+                layer_metadata: 1024,
+            },
+            16 * 1024 * 1024,
+            move |_typ, bytes| TestBuffer {
+                size: bytes.max(16),
+            },
+        )
+        .with_page_limits(4 * 1024, 12 * 1024);
+
+    // Allocate 4 slabs of 1,000 vertices each so the step ladder reaches the cap (`4 * 1024`).
+    for x in 0..4 {
+        pool.allocate_layer_geometry(
+            &TestQueue,
+            WorldTileCoords::from((x, 0, 14_u8.into())),
+            style_layer("symbol"),
+            &geometry(1000),
+            0,
+            &[0; 1000],
+        )
+        .expect("fits");
+    }
+    let max_vertex_slab_elems = pool
+        .vertex_slabs
+        .iter()
+        .flatten()
+        .map(|slab| slab.element_capacity)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_vertex_slab_elems <= 4 * 1024,
+        "expected vertex slab cap <= 4096 elems, got {max_vertex_slab_elems}"
+    );
+}

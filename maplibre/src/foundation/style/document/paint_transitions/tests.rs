@@ -306,3 +306,52 @@ fn building_2d_to_3d_handoff_ramps_from_zero_and_defers_until_extrusion_is_resid
         None
     );
 }
+
+#[test]
+fn rapid_zoom_past_minzoom_completes_extrusion_fade_without_ghosting() {
+    let style: Style = serde_json::from_str(
+        r##"{
+            "version": 8,
+            "sources": {},
+            "layers": [{
+                "id": "building-3d",
+                "type": "fill-extrusion",
+                "source": "openmaptiles",
+                "source-layer": "building",
+                "minzoom": 14,
+                "paint": { "fill-extrusion-opacity": 0.8 }
+            }]
+        }"##,
+    )
+    .expect("style parses");
+    let b3d_id = StyleLayerId::intern("building-3d");
+    let mut state = PaintTransitionState::default();
+
+    assert!(!state.update_with_resident(&style, 13.5, Duration::ZERO, true, |id| id == b3d_id));
+    // Rapid jump straight into deep street zoom (>= minzoom + 1.0) renders solid immediately.
+    state.update_with_resident(&style, 15.5, Duration::from_millis(16), true, |id| {
+        id == b3d_id
+    });
+    assert!(!state.is_active());
+    assert_eq!(
+        state.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
+        None
+    );
+
+    // When a gentle cross into 14.02 begins fading, zooming quickly to z >= 15.0 completes it.
+    let mut state2 = PaintTransitionState::default();
+    state2.update_with_resident(&style, 13.95, Duration::ZERO, true, |id| id == b3d_id);
+    assert!(
+        state2.update_with_resident(&style, 14.02, Duration::from_millis(100), true, |id| id
+            == b3d_id)
+    );
+    assert!(state2.is_active());
+    state2.update_with_resident(&style, 15.1, Duration::from_millis(116), true, |id| {
+        id == b3d_id
+    });
+    assert!(!state2.is_active());
+    assert_eq!(
+        state2.get(b3d_id, TrackedPaintProp::FillExtrusionOpacity),
+        None
+    );
+}

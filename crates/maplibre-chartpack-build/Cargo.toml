@@ -1,0 +1,42 @@
+[package]
+name = "maplibre-chartpack-build"
+version = "0.1.0"
+description = "Builds chart packs from published GeoTIFF chart sheets."
+publish = false
+
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "chartpack-build"
+path = "src/main.rs"
+
+[[bin]]
+name = "chartpack-export"
+path = "src/export.rs"
+
+[dependencies]
+anyhow = "1"
+maplibre-chartpack = { path = "../maplibre-chartpack", version = "0.1.0" }
+image-webp = "0.2"
+pmtiles = { version = "0.19", default-features = false, features = ["write"] }
+png.workspace = true
+serde.workspace = true
+sha2 = "0.10"
+serde_json.workspace = true
+thiserror.workspace = true
+tiff = "0.11"
+weezl = "0.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }

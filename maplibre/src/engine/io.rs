@@ -7,12 +7,14 @@ pub use geozero::mvt::tile::Layer as RawLayer;
 pub mod apc;
 pub mod cpu_work;
 mod formats;
+#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
+pub use formats::chartpack;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 pub use formats::mbtiles;
 #[cfg(feature = "embed-static-tiles")]
 pub use formats::static_tile_fetcher;
 pub(crate) use formats::vector_tile;
-pub use formats::{offline, pmtiles, resource_loader, tile_json};
+pub use formats::{offline, pmtiles, raw_rgba, resource_loader, tile_json};
 
 pub use crate::tcs::geometry_index;
 pub mod scheduler;

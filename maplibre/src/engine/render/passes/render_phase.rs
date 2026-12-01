@@ -169,6 +169,8 @@ pub enum LayerDrawKind {
     ExtrusionDepth,
     /// Opaque 3D extrusion shaded pass (`DrawExtrusionColor`).
     ExtrusionColor,
+    /// Opaque 3D extrusion elevation-ramped shaded pass (`DrawExtrusionElevationColor`).
+    ExtrusionElevationColor,
     /// Opaque 3D extrusion patterned pass (`DrawExtrusionPatternColor`).
     ExtrusionPatternColor,
     /// Translucent 3D extrusion back-face shell (`DrawExtrusionTranslucentBack`).

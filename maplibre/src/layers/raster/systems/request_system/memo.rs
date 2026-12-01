@@ -218,3 +218,38 @@ impl RasterRequestMemo {
         }
     }
 }
+
+pub(super) fn coarse_raster_ancestor(
+    coords: WorldTileCoords,
+    minzoom: u8,
+) -> Option<WorldTileCoords> {
+    let dz = if u8::from(coords.z) >= 4 { 3 } else { 2 };
+    let target = u8::from(coords.z).saturating_sub(dz).max(minzoom);
+    if target >= u8::from(coords.z) {
+        return None;
+    }
+    let mut current = coords;
+    while u8::from(current.z) > target {
+        current = current.get_parent()?;
+    }
+    Some(current)
+}
+
+pub(super) fn has_ready_raster_ancestor(
+    world: &World,
+    source: &RasterSourceId,
+    coords: WorldTileCoords,
+    minzoom: u8,
+) -> bool {
+    let mut current = coords.get_parent();
+    while let Some(parent) = current {
+        if u8::from(parent.z) < minzoom {
+            break;
+        }
+        if super::source_ready_at(world, source, parent) {
+            return true;
+        }
+        current = parent.get_parent();
+    }
+    false
+}

@@ -89,3 +89,28 @@ fn globe_tile_mesh_cache_scratch_is_available() {
     let extreme = mesh_key(coords(0, 0, 40), TileMeshUsage::Raster, false);
     assert_eq!(extreme.granularity, 32);
 }
+
+#[test]
+fn granularity_128_with_borders_and_poles_fits_u16_indices() {
+    use super::{
+        create_tile_mesh_into, TileIndexType, TileMeshIndicesRef, TileMeshOptions, TileMeshScratch,
+    };
+
+    let mut scratch = TileMeshScratch::default();
+    let views = create_tile_mesh_into(
+        &mut scratch,
+        TileMeshOptions {
+            granularity: 128,
+            generate_borders: true,
+            extend_to_north_pole: true,
+            extend_to_south_pole: true,
+        },
+        TileIndexType::U16,
+    )
+    .expect("128-subdivision tile mesh with borders and both poles fits in u16");
+    assert!(views.vertices.len() <= usize::from(u16::MAX));
+    match views.indices {
+        TileMeshIndicesRef::U16(indices) => assert!(!indices.is_empty()),
+        TileMeshIndicesRef::U32(_) => panic!("expected u16 indices"),
+    }
+}

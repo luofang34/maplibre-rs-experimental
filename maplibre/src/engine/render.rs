@@ -57,7 +57,7 @@ pub use passes::host_gpu;
 pub(crate) use passes::{
     depth_copy,
     depth_copy::register_persistent_depth_check,
-    graph_runner, main_pass,
+    graph_runner, layer_composite, main_pass,
     main_pass::{EMPTY_STENCIL_REFERENCE, STENCIL_MARK},
     translucent_pass,
 };

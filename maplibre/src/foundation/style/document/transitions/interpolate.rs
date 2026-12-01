@@ -80,43 +80,91 @@ fn interpolate_color(from: Color, to: Color, progress: f64) -> String {
     Color::new(straight(red), straight(green), straight(blue), alpha).css()
 }
 
+enum PaintSlice<'a> {
+    Scalar(&'a Value, usize),
+    Array(&'a [Value]),
+}
+
+impl<'a> PaintSlice<'a> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Scalar(_, len) => *len,
+            Self::Array(items) => items.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<&'a Value> {
+        match self {
+            Self::Scalar(value, _) => Some(value),
+            Self::Array(items) => items.get(index),
+        }
+    }
+}
+
+fn resolve_paint_slices<'a>(
+    from: &'a Value,
+    to: &'a Value,
+    from_is_scalar: bool,
+    to_is_scalar: bool,
+) -> Option<(PaintSlice<'a>, PaintSlice<'a>)> {
+    match (from_is_scalar, to_is_scalar) {
+        (true, false) => {
+            let b = to.as_array().filter(|arr| !arr.is_empty())?;
+            Some((PaintSlice::Scalar(from, b.len()), PaintSlice::Array(b)))
+        }
+        (false, true) => {
+            let a = from.as_array().filter(|arr| !arr.is_empty())?;
+            Some((PaintSlice::Array(a), PaintSlice::Scalar(to, a.len())))
+        }
+        (false, false) => {
+            let a = from.as_array().filter(|arr| !arr.is_empty())?;
+            let b = to.as_array().filter(|arr| arr.len() == a.len())?;
+            Some((PaintSlice::Array(a), PaintSlice::Array(b)))
+        }
+        (true, true) => None,
+    }
+}
+
 /// Interpolates two constant paint JSON values (`f64`/`f32` numbers, premultiplied-alpha colors,
-/// `[f32; 2]` translations/offsets, and fixed-length numeric or color arrays) at `progress` in
-/// `[0.0, 1.0]`. Returns `None` for expressions, nulls, booleans, and mismatched types.
+/// `[f32; 2]` translations/offsets, fixed-length numeric or color arrays, and scalar-to-array
+/// promotions) at `progress` in `[0.0, 1.0]`. Returns `None` for expressions, nulls, booleans,
+/// and mismatched types.
 pub fn interpolate_paint_value(from: &Value, to: &Value, progress: f64) -> Option<Value> {
     let t = progress.clamp(0.0, 1.0);
     if let (Some(a), Some(b)) = (from.as_f64(), to.as_f64()) {
         return Some(Value::from(a + (b - a) * t));
     }
-    if let (Some(a), Some(b)) = (parse_constant_color(from), parse_constant_color(to)) {
+    let from_color = parse_constant_color(from);
+    let to_color = parse_constant_color(to);
+    if let (Some(a), Some(b)) = (from_color, to_color) {
         return Some(Value::from(interpolate_color(a, b, t)));
     }
-    let (Some(a_arr), Some(b_arr)) = (from.as_array(), to.as_array()) else {
-        return None;
-    };
-    if a_arr.is_empty() || a_arr.len() != b_arr.len() {
-        return None;
-    }
-    let nums: Option<Vec<Value>> = a_arr
-        .iter()
-        .zip(b_arr.iter())
-        .map(|(x, y)| Some(Value::from(x.as_f64()? + (y.as_f64()? - x.as_f64()?) * t)))
-        .collect();
-    if let Some(values) = nums {
+    let (left, right) = resolve_paint_slices(
+        from,
+        to,
+        from.as_f64().is_some() || from_color.is_some(),
+        to.as_f64().is_some() || to_color.is_some(),
+    )?;
+    if let Some(values) = (0..left.len())
+        .map(|i| {
+            Some(Value::from(
+                left.get(i)?.as_f64()? + (right.get(i)?.as_f64()? - left.get(i)?.as_f64()?) * t,
+            ))
+        })
+        .collect::<Option<Vec<Value>>>()
+    {
         return Some(Value::Array(values));
     }
-    let colors: Option<Vec<Value>> = a_arr
-        .iter()
-        .zip(b_arr.iter())
-        .map(|(x, y)| {
+    (0..left.len())
+        .map(|i| {
             Some(Value::from(interpolate_color(
-                parse_constant_color(x)?,
-                parse_constant_color(y)?,
+                parse_constant_color(left.get(i)?)?,
+                parse_constant_color(right.get(i)?)?,
                 t,
             )))
         })
-        .collect();
-    colors.map(Value::Array)
+        .collect::<Option<Vec<Value>>>()
+        .map(Value::Array)
 }
 
 /// Default MapLibre Style Spec JSON value for an unset paint property when starting a transition.
@@ -157,6 +205,8 @@ pub(crate) fn default_paint_json(layer: &StyleLayer, property: &str) -> Option<V
         "circle-radius" => Some(Value::from(5.0)),
         "heatmap-radius" => Some(Value::from(30.0)),
         "hillshade-exaggeration" => Some(Value::from(0.5)),
+        "hillshade-illumination-direction" => Some(Value::from(335.0)),
+        "hillshade-illumination-altitude" => Some(Value::from(45.0)),
         "fill-translate"
         | "line-translate"
         | "circle-translate"

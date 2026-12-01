@@ -99,6 +99,14 @@ impl Expression {
         }
     }
 
+    /// Whether any sub-expression reads `["elevation"]`.
+    pub fn uses_elevation(&self) -> bool {
+        fn without_elevation(expr: &Expression) -> bool {
+            !expr.uses_elevation()
+        }
+        matches!(self, Self::Global(Global::Elevation)) || !self.children_all(without_elevation)
+    }
+
     fn children_all(&self, predicate: fn(&Expression) -> bool) -> bool {
         let mut all = true;
         self.for_each_child(&mut |child| {

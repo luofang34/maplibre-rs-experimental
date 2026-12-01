@@ -20,6 +20,13 @@ pub struct UniformLayerUpload<'a, TM, FM, V: Pod, I: Pod> {
 }
 
 impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V, I, TM, FM> {
+    /// Overrides the steady-state vertex and index slab element caps for on-demand pools.
+    pub fn with_page_limits(mut self, page_vertices: u64, page_indices: u64) -> Self {
+        self.page_vertices = page_vertices.max(1024);
+        self.page_indices = page_indices.max(3072);
+        self
+    }
+
     /// Marks this pool to suballocate `feature_metadata` independently from uniform `vertices`,
     /// allowing uniform-paint layers to reserve zero `feature_metadata` bytes (or a single
     /// instance-stepped record) and sibling layers on the same source layer to share vertices.
@@ -213,7 +220,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             self.free_entry_ranges(old);
         }
         if !removed.is_empty() {
-            self.reclaim_empty_pages_with_queue(1, Some(queue));
+            let keep_spare = usize::from(!cfg!(target_arch = "wasm32"));
+            self.reclaim_empty_pages_with_queue(keep_spare, Some(queue));
         }
         Ok(())
     }

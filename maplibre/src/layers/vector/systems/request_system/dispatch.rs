@@ -71,13 +71,7 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
             coords,
             source,
         })?;
-    crate::vector::content::begin(world, coords, requested);
-    if let Some(tile) = world
-        .tiles
-        .query_mut::<&mut VectorLayerBucketComponent>(coords)
-    {
-        tile.overscaled_zoom = overscaled_zoom;
-    }
+    begin_vector_tile_request(world, coords, overscaled_zoom, requested);
     tile_retry::started(
         world,
         coords,
@@ -92,8 +86,69 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
     Ok(())
 }
 
+fn begin_vector_tile_request(
+    world: &mut crate::tcs::world::World,
+    coords: crate::coords::WorldTileCoords,
+    overscaled_zoom: u8,
+    requested: Arc<[String]>,
+) {
+    let prev_done_zoom = world
+        .tiles
+        .query::<&VectorLayerBucketComponent>(coords)
+        .filter(|tile| tile.done && !tile.failed && tile.overscaled_zoom != overscaled_zoom)
+        .map(|tile| tile.overscaled_zoom);
+    crate::vector::content::begin(world, coords, requested);
+    if let Some(prev_zoom) = prev_done_zoom
+        && let Some(replacements) = world
+            .tiles
+            .query_mut::<&mut crate::vector::content::LayerReplacements>(coords)
+    {
+        replacements.previous_overscaled_zoom = Some(prev_zoom);
+    }
+    if let Some(tile) = world
+        .tiles
+        .query_mut::<&mut VectorLayerBucketComponent>(coords)
+    {
+        tile.overscaled_zoom = overscaled_zoom;
+    }
+}
+
 /// Whether tiles are laid out for the zoom they are magnified to: layout and filter
 /// expressions are evaluated at that zoom, and labels along a line space themselves by it.
 pub fn depends_on_overscaling(style: &crate::style::Style) -> bool {
     style.layers.iter().any(|layer| layer.paint.is_some())
+}
+
+/// Skips redundant `overscaled_zoom` re-layouts on already-committed `maxzoom` tiles during
+/// rapid wheel/pinch zoom so destination zoom performs one clean re-layout when motion slows.
+pub(super) fn should_defer_overscaled_relayout(
+    world: &mut crate::tcs::world::World,
+    style: &crate::style::Style,
+    coords: crate::coords::WorldTileCoords,
+    (rapid_zoom, max_zoom, magnifies, overscaled_zoom, pixel_ratio): (
+        bool,
+        Option<u8>,
+        bool,
+        u8,
+        f32,
+    ),
+) -> bool {
+    if !rapid_zoom || !magnifies {
+        return false;
+    }
+    let Some(max_z) = max_zoom else {
+        return false;
+    };
+    if u8::from(coords.z) < max_z || overscaled_zoom < max_z {
+        return false;
+    }
+    let Some(tile) = world.tiles.query::<&VectorLayerBucketComponent>(coords) else {
+        return false;
+    };
+    tile.done
+        && !tile.failed
+        && tile.overscaled_zoom >= max_z
+        && !crate::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
+        && !tile_retry::due(world, coords, RequestKind::Vector)
+        && !style.has_active_transitions()
 }

@@ -173,6 +173,7 @@ pub(crate) fn layer_items_ref_domains(items: &[LayerItem], mut domains: u8) -> u
             | LayerDrawKind::VectorPattern
             | LayerDrawKind::ExtrusionDepth
             | LayerDrawKind::ExtrusionColor
+            | LayerDrawKind::ExtrusionElevationColor
             | LayerDrawKind::ExtrusionPatternColor
             | LayerDrawKind::ExtrusionTranslucentBack
             | LayerDrawKind::ExtrusionTranslucentFront => PassFrameRefs::DOMAIN_VECTOR,
@@ -188,13 +189,13 @@ pub(crate) fn layer_items_ref_domains(items: &[LayerItem], mut domains: u8) -> u
 }
 
 /// Draws one layer's items inside its tile masks, updating `stencil_state`.
-pub(crate) fn draw_group<'w>(
-    pass: &mut TrackedRenderPass<'w>,
-    world: &'w World,
+pub(crate) fn draw_group<'p, 's: 'p>(
+    pass: &mut TrackedRenderPass<'p>,
+    world: &'p World,
     layer_hooks: Option<crate::render::graph::LayerPassHooks>,
-    (masks, unique_stencils): (Option<&'w [TileMaskItem]>, bool),
-    stencil_state: &mut StencilState<'w>,
-    group: &'w [LayerItem],
+    (masks, unique_stencils): (Option<&'p [TileMaskItem]>, bool),
+    stencil_state: &mut StencilState<'s>,
+    group: &'s [LayerItem],
 ) {
     if let Some(masks) = masks {
         apply_layer_masks(pass, world, masks, unique_stencils, stencil_state, group);
@@ -212,9 +213,9 @@ fn owns_mask(mask: &TileMaskItem, layers: &[LayerItem]) -> bool {
         .any(|layer| layer.source_shape.buffer_range() == mask.source_shape.buffer_range())
 }
 
-fn render_mask_list<'w, I: Iterator<Item = &'w TileMaskItem>>(
-    (world, pattern, mesh_cache): (&'w World, &'w WgpuTileViewPattern, &'w GlobeTileMeshCache),
-    pass: &mut TrackedRenderPass<'w>,
+fn render_mask_list<'p, I: Iterator<Item = &'p TileMaskItem>>(
+    (world, pattern, mesh_cache): (&'p World, &'p WgpuTileViewPattern, &'p GlobeTileMeshCache),
+    pass: &mut TrackedRenderPass<'p>,
     masks: I,
     fixed_reference: Option<u32>,
 ) {
@@ -225,11 +226,11 @@ fn render_mask_list<'w, I: Iterator<Item = &'w TileMaskItem>>(
     }
 }
 
-fn clear_stale_masks<'w>(
-    ctx: (&'w World, &'w WgpuTileViewPattern, &'w GlobeTileMeshCache),
-    pass: &mut TrackedRenderPass<'w>,
-    masks: &'w [TileMaskItem],
-    state: StencilState<'w>,
+fn clear_stale_masks<'p, 's>(
+    ctx: (&'p World, &'p WgpuTileViewPattern, &'p GlobeTileMeshCache),
+    pass: &mut TrackedRenderPass<'p>,
+    masks: &'p [TileMaskItem],
+    state: StencilState<'s>,
 ) {
     match state {
         StencilState::Cleared => {}
@@ -251,13 +252,13 @@ fn clear_stale_masks<'w>(
     }
 }
 
-pub(crate) fn apply_layer_masks<'w>(
-    pass: &mut TrackedRenderPass<'w>,
-    world: &'w World,
-    masks: &'w [TileMaskItem],
+pub(crate) fn apply_layer_masks<'p, 's: 'p>(
+    pass: &mut TrackedRenderPass<'p>,
+    world: &'p World,
+    masks: &'p [TileMaskItem],
     unique_stencils: bool,
-    state: &mut StencilState<'w>,
-    current: &'w [LayerItem],
+    state: &mut StencilState<'s>,
+    current: &'s [LayerItem],
 ) {
     let Some(first) = current.first() else {
         return;
