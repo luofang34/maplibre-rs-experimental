@@ -1,0 +1,23 @@
+[package]
+name = "maplibre-chartpack"
+version = "0.1.0"
+description = "Native-grid palette chart archives: projections, tile codec, archive format and Web Mercator resampling."
+
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zstd = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+proptest.workspace = true
