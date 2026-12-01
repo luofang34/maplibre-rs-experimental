@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["mbtiles","offline","pmtiles","resource_loader","tile_json","vector_tile"]};
+window.SIDEBAR_ITEMS = {"mod":["mbtiles","offline","pmtiles","raw_rgba","resource_loader","tile_json","vector_tile"]};
