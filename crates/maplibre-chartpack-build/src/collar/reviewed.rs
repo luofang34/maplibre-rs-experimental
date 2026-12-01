@@ -38,6 +38,7 @@ fn default_snap() -> u32 {
 /// Share of frame-coloured (paper white or near-black) pixels along a row or column segment.
 fn frame_share(chart: &SourceChart, vertical: bool, at: u32, span: (u32, u32)) -> f64 {
     let (w, h) = (chart.plane.width, chart.plane.height);
+    let colours = chart.samples.colours();
     let (mut hits, mut n) = (0u32, 0u32);
     for t in (span.0..span.1).step_by(2) {
         let (x, y) = if vertical { (at, t) } else { (t, at) };
@@ -48,7 +49,7 @@ fn frame_share(chart: &SourceChart, vertical: bool, at: u32, span: (u32, u32)) -
             .plane
             .indices
             .get((y * w + x) as usize)
-            .and_then(|v| chart.palette.get(usize::from(*v)))
+            .and_then(|v| colours.get(usize::from(*v)))
         else {
             continue;
         };

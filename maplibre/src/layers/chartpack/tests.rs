@@ -1,7 +1,7 @@
 use std::{io::BufWriter, path::PathBuf, time::Duration};
 
 use maplibre_chartpack::{
-    format::{ChartMeta, PackMetadata},
+    format::{Body, ChartMeta, PackMetadata, Samples},
     projection::{ChartProjection, Ellipsoid, LambertConformalConic},
     pyramid::{write_chart, Plane},
     writer::PackWriter,
@@ -53,13 +53,16 @@ fn write_pack(name: &str) -> PathBuf {
             indices,
         },
         256,
-        &palette,
-        0,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        Some(0),
     )
     .unwrap();
     let meta = PackMetadata {
         title: "test".into(),
         attribution: String::new(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-75.2, 39.1, -72.8, 40.9],
         min_zoom: 0,
@@ -71,8 +74,8 @@ fn write_pack(name: &str) -> PathBuf {
             origin_m: [-100_000.0, 100_000.0],
             pixel_size_m: [100.0, -100.0],
             tile_size: 256,
-            palette,
-            transparent_index: 0,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: Some(0),
             bounds_deg: [-75.2, 39.1, -72.8, 40.9],
             levels,
         }],
@@ -89,8 +92,17 @@ struct View<'a> {
     size: u32,
 }
 
-/// Renders `pack` alone over black and returns RGBA8 pixels.
+/// Renders `pack` alone over black on Earth and returns RGBA8 pixels.
 fn render(pack: &std::path::Path, view: &View<'_>) -> Vec<u8> {
+    render_on(pack, view, crate::projection::body::Body::EARTH)
+}
+
+/// Renders `pack` alone over black on `body` and returns RGBA8 pixels.
+fn render_on(
+    pack: &std::path::Path,
+    view: &View<'_>,
+    body: crate::projection::body::Body,
+) -> Vec<u8> {
     let style: Style = serde_json::from_value(serde_json::json!({
         "version": 8,
         "center": view.centre,
@@ -118,6 +130,7 @@ fn render(pack: &std::path::Path, view: &View<'_>) -> Vec<u8> {
         vec![Box::new(RenderPlugin), Box::new(BackgroundPlugin)],
     )
     .unwrap();
+    map.set_body(body);
     let layer = ChartpackLayer::open("chart", pack).unwrap();
     let wait = layer.idle_waiter();
     map.register_custom_layer(layer);
@@ -246,6 +259,7 @@ fn write_polar_pack(name: &str) -> PathBuf {
     let projection =
         ChartProjection::PolarStereographic(maplibre_chartpack::projection::PolarStereographic {
             lat_ts_deg: 70.0,
+            scale_factor: 1.0,
             lon0_deg: -45.0,
             false_easting_m: 0.0,
             false_northing_m: 0.0,
@@ -262,10 +276,21 @@ fn write_polar_pack(name: &str) -> PathBuf {
         height: h,
         indices: vec![7; (w * h) as usize],
     };
-    let levels = write_chart(&mut writer, 0, plane, 256, &palette, 0).unwrap();
+    let levels = write_chart(
+        &mut writer,
+        0,
+        plane,
+        256,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        Some(0),
+    )
+    .unwrap();
     let meta = PackMetadata {
         title: "polar".into(),
         attribution: String::new(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-180.0, 78.0, 180.0, 90.0],
         min_zoom: 0,
@@ -277,8 +302,8 @@ fn write_polar_pack(name: &str) -> PathBuf {
             origin_m: [-1_200_000.0, 1_200_000.0],
             pixel_size_m: [3000.0, -3000.0],
             tile_size: 256,
-            palette,
-            transparent_index: 0,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: Some(0),
             bounds_deg: [-180.0, 78.0, 180.0, 90.0],
             levels,
         }],
@@ -317,5 +342,80 @@ fn chart_is_drawn_at_its_projected_place_on_the_globe() {
     assert_eq!(
         centre_pixel("vertical-perspective", "chartpack-globe"),
         COLOUR
+    );
+}
+
+/// A grey Moon mosaic sheet (IAU 2015 sphere, equirectangular, no transparent value) drawn on a
+/// Moon-sized globe; the same pack on an Earth-sized globe is refused, not misdrawn.
+#[test]
+fn grey_moon_sheet_draws_on_the_moon_and_not_on_earth() {
+    use maplibre_chartpack::projection::Equirectangular;
+    let projection = ChartProjection::Equirectangular(Equirectangular {
+        lat_ts_deg: 0.0,
+        lat0_deg: 0.0,
+        lon0_deg: 0.0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::MOON_IAU2015,
+    });
+    let (w, h) = (1024u32, 1024u32);
+    let path =
+        std::env::temp_dir().join(format!("chartpack-moon-{}.chartpack", std::process::id()));
+    let mut writer =
+        PackWriter::new(BufWriter::new(std::fs::File::create(&path).unwrap())).unwrap();
+    let plane = Plane {
+        width: w,
+        height: h,
+        indices: vec![180; (w * h) as usize],
+    };
+    let levels = write_chart(&mut writer, 0, plane, 256, &Samples::Gray8, None).unwrap();
+    let degree_m = 1_737_400.0_f64.to_radians();
+    let meta = PackMetadata {
+        title: "moon".into(),
+        attribution: String::new(),
+        body: Body::moon(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [18.0, -2.0, 28.0, 8.0],
+        min_zoom: 0,
+        max_zoom: 10,
+        charts: vec![ChartMeta {
+            id: "moon".into(),
+            name: "Moon".into(),
+            projection,
+            origin_m: [18.0 * degree_m, 8.0 * degree_m],
+            pixel_size_m: [10.0 * degree_m / 1024.0, -10.0 * degree_m / 1024.0],
+            tile_size: 256,
+            samples: Samples::Gray8,
+            transparent_index: None,
+            bounds_deg: [18.0, -2.0, 28.0, 8.0],
+            levels,
+        }],
+    };
+    writer.finish(&meta).unwrap();
+    let view = View {
+        projection: "vertical-perspective",
+        centre: [23.0, 3.0],
+        zoom: 6.0,
+        pitch: 0.0,
+        size: SIZE,
+    };
+    let moon_body = crate::projection::body::Body {
+        radius_meters: 1_737_400.0,
+        highest_ground_meters: 10_786.0,
+        lowest_ground_meters: -9_118.0,
+    };
+    let moon = render_on(&path, &view, moon_body);
+    let earth = render(&path, &view);
+    std::fs::remove_file(&path).ok();
+    let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    assert_eq!(
+        &moon[at..at + 4],
+        &[180, 180, 180, 255],
+        "grey sheet at the view centre on the Moon"
+    );
+    assert_eq!(
+        &earth[at..at + 3],
+        &[0, 0, 0],
+        "a Moon pack must not draw on Earth"
     );
 }

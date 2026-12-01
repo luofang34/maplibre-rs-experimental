@@ -15,6 +15,9 @@ pub enum CodecError {
     /// The zstd frame is corrupt.
     #[error("corrupt zstd tile payload")]
     Zstd(#[source] std::io::Error),
+    /// An empty tile in a chart that has no transparent value.
+    #[error("tile marked absent in a chart without a transparent value")]
+    AbsentWithoutTransparent,
     /// The decoded size does not match the tile size.
     #[error("tile decoded to {got} bytes, expected {expected}")]
     Size {
@@ -37,10 +40,10 @@ pub struct EncodedTile {
 }
 
 /// Encodes a tile of `tile_size²` indices, picking the cheapest codec.
-pub fn encode_tile(indices: &[u8], transparent: u8) -> Result<EncodedTile, CodecError> {
-    let first = indices.first().copied().unwrap_or(transparent);
+pub fn encode_tile(indices: &[u8], transparent: Option<u8>) -> Result<EncodedTile, CodecError> {
+    let first = indices.first().copied().unwrap_or(0);
     if indices.iter().all(|&v| v == first) {
-        let codec = if first == transparent {
+        let codec = if Some(first) == transparent {
             Codec::Absent
         } else {
             Codec::Fill
@@ -63,11 +66,11 @@ pub fn encode_tile(indices: &[u8], transparent: u8) -> Result<EncodedTile, Codec
 pub fn decode_tile(
     entry: &IndexEntry,
     payload: &[u8],
-    transparent: u8,
+    transparent: Option<u8>,
     out: &mut [u8],
 ) -> Result<(), CodecError> {
     match entry.codec {
-        Codec::Absent => out.fill(transparent),
+        Codec::Absent => out.fill(transparent.ok_or(CodecError::AbsentWithoutTransparent)?),
         Codec::Fill => out.fill(entry.fill),
         Codec::ZstdIndices => {
             let got = zstd::bulk::decompress_to_buffer(payload, out).map_err(CodecError::Zstd)?;
@@ -89,16 +92,4 @@ pub fn expand_rgba(indices: &[u8], palette: &[[u8; 4]; 256], out: &mut [u8]) {
             *pixel = *colour;
         }
     }
-}
-
-/// A full 256-entry palette with the transparent index cleared to alpha 0.
-pub fn lookup_table(palette: &[[u8; 4]], transparent: u8) -> [[u8; 4]; 256] {
-    let mut table = [[0u8; 4]; 256];
-    for (slot, colour) in table.iter_mut().zip(palette) {
-        *slot = *colour;
-    }
-    if let Some(slot) = table.get_mut(usize::from(transparent)) {
-        *slot = [0, 0, 0, 0];
-    }
-    table
 }

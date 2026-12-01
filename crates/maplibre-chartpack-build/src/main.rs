@@ -1,7 +1,8 @@
-//! `chartpack-build`: turns a zip of palette GeoTIFF chart sheets into one chart pack.
+//! `chartpack-build`: turns a zip of 8-bit palette or grey GeoTIFF sheets into one chart pack.
 //!
 //! ```text
-//! chartpack-build --zip Sectional.zip --out vfr_sectional.chartpack --title T --attribution A
+//! chartpack-build --zip Sectional.zip --out vfr_sectional.chartpack --body earth
+//!     --profile faa-sectional --title T --attribution A
 //!     [--provenance p.json] [--overrides o.json] [--review dir] [--only "New York,Denver"]
 //!     [--detect-only]
 //! ```
@@ -16,8 +17,21 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 
 /// Parsed command line.
+/// How sheets of a product are prepared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// FAA paper charts: neatline detection, reviewed overrides and an edge trim clear the
+    /// collar, legends and insets.
+    FaaSectional,
+    /// Seamless mosaics cut into sheets: every pixel is map; GDAL nodata, if declared, is the
+    /// only transparent value.
+    Mosaic,
+}
+
 pub struct Options {
     zip: PathBuf,
+    body: Option<maplibre_chartpack::format::Body>,
+    profile: Option<Profile>,
     out: Option<PathBuf>,
     title: String,
     attribution: String,
@@ -34,6 +48,8 @@ pub struct Options {
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Options> {
     let mut o = Options {
         zip: PathBuf::new(),
+        body: None,
+        profile: None,
         out: None,
         title: String::from("Chart pack"),
         attribution: String::new(),
@@ -50,6 +66,21 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Options> {
         let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--zip" => o.zip = value()?.into(),
+            "--body" => {
+                o.body = Some(match value()?.as_str() {
+                    "earth" => maplibre_chartpack::format::Body::earth(),
+                    "moon" => maplibre_chartpack::format::Body::moon(),
+                    "mars" => maplibre_chartpack::format::Body::mars(),
+                    other => bail!("unknown body {other}; expected earth, moon or mars"),
+                })
+            }
+            "--profile" => {
+                o.profile = Some(match value()?.as_str() {
+                    "faa-sectional" => Profile::FaaSectional,
+                    "mosaic" => Profile::Mosaic,
+                    other => bail!("unknown profile {other}; expected faa-sectional or mosaic"),
+                })
+            }
             "--out" => o.out = Some(value()?.into()),
             "--title" => o.title = value()?,
             "--attribution" => o.attribution = value()?,
@@ -66,6 +97,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Options> {
     }
     if o.zip.as_os_str().is_empty() {
         bail!("--zip is required");
+    }
+    if o.body.is_none() || o.profile.is_none() {
+        bail!("--body and --profile are required");
     }
     if o.out.is_none() && !o.detect_only {
         bail!("--out is required unless --detect-only");

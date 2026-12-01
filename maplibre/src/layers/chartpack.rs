@@ -50,6 +50,8 @@ pub struct ChartpackLayer {
     ready: VecDeque<loader::LoadedTile>,
     draws: Vec<TileKey>,
     clock: u64,
+    /// Set once a body mismatch has been logged.
+    wrong_body_reported: bool,
     opacity: Arc<AtomicU32>,
 }
 
@@ -64,6 +66,7 @@ impl ChartpackLayer {
             ready: VecDeque::new(),
             draws: Vec::new(),
             clock: 0,
+            wrong_body_reported: false,
             opacity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
         })
     }
@@ -127,8 +130,6 @@ impl ChartpackLayer {
     }
 }
 
-const EARTH_RADIUS_M: f64 = 6_378_137.0;
-
 /// Framebuffer pixels between two clip-space points.
 fn pixel_distance(a: Vector4<f64>, b: Vector4<f64>, viewport: [u32; 2]) -> f64 {
     let half = [f64::from(viewport[0]) / 2.0, f64::from(viewport[1]) / 2.0];
@@ -166,7 +167,7 @@ fn metres_per_pixel(ctx: &CustomLayerContext<'_>) -> f64 {
         let b = view_proj * Vector4::new(x + dx, y, 0.0, 1.0);
         pixel_distance(a, b, ctx.viewport)
     };
-    step * EARTH_RADIUS_M / pixels.max(1e-9)
+    step * f64::from(ctx.projection.radius_meters) / pixels.max(1e-9)
 }
 
 impl CustomStyleLayer for ChartpackLayer {
@@ -185,6 +186,21 @@ impl CustomStyleLayer for ChartpackLayer {
     }
 
     fn prepare(&mut self, ctx: &CustomLayerContext<'_>) {
+        let globe_radius = f64::from(ctx.projection.radius_meters);
+        let pack_radius = self.loader.meta.body.mean_radius_m;
+        if (pack_radius / globe_radius - 1.0).abs() > 0.01 {
+            if !self.wrong_body_reported {
+                tracing::error!(
+                    pack = %self.loader.meta.body.name,
+                    pack_radius,
+                    globe_radius,
+                    "chart pack maps another body than the map; not drawing it"
+                );
+                self.wrong_body_reported = true;
+            }
+            self.draws.clear();
+            return;
+        }
         if self.gpu.is_none() {
             self.gpu = Some(Gpu::new(ctx, &self.loader.meta));
         }
@@ -192,7 +208,7 @@ impl CustomStyleLayer for ChartpackLayer {
         self.upload_finished(ctx);
         let view = ViewEstimate::new(
             (ctx.center.latitude, ctx.center.longitude),
-            metres_per_pixel(ctx),
+            (metres_per_pixel(ctx), globe_radius),
             ctx.viewport,
             (ctx.pitch_deg, ctx.bearing_deg),
         );

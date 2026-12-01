@@ -17,7 +17,7 @@ use crate::projection::ChartProjection;
 /// File magic.
 pub const MAGIC: [u8; 8] = *b"MLCHART1";
 /// Format revision this crate writes and reads.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 /// Size of the fixed header.
 pub const HEADER_BYTES: u64 = 64;
 /// Size of one index entry.
@@ -126,7 +126,7 @@ impl Header {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Codec {
-    /// Every pixel is the chart's transparent index; there is no payload.
+    /// The tile lies wholly outside the chart's map area; there is no payload.
     Absent = 0,
     /// Every pixel is [`IndexEntry::fill`]; there is no payload.
     Fill = 1,
@@ -215,7 +215,85 @@ pub struct LevelMeta {
     pub first_entry: u64,
 }
 
-/// One chart sheet: its grid, projection, palette and pyramid.
+/// What a stored sample means.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Samples {
+    /// Indices into a colour table (paper charts).
+    Palette {
+        /// RGBA colour per index.
+        colours: Vec<[u8; 4]>,
+    },
+    /// Grey levels 0..=255 (planetary image mosaics, shaded relief).
+    Gray8,
+}
+
+impl Samples {
+    /// Opaque RGBA colour of every sample value.
+    pub fn colours(&self) -> [[u8; 4]; 256] {
+        match self {
+            Self::Palette { colours } => {
+                let mut table = [[0, 0, 0, 255]; 256];
+                for (slot, colour) in table.iter_mut().zip(colours) {
+                    *slot = *colour;
+                }
+                table
+            }
+            Self::Gray8 => std::array::from_fn(|i| {
+                let v = u8::try_from(i).unwrap_or(u8::MAX);
+                [v, v, v, 255]
+            }),
+        }
+    }
+}
+
+/// The body a pack maps. Every chart's ellipsoid must belong to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Body {
+    /// Body name, for example `"Earth"`, `"Moon"` or `"Mars"`.
+    pub name: String,
+    /// NAIF/IAU body identifier: 399 Earth, 301 Moon, 499 Mars.
+    pub naif_id: u32,
+    /// Mean radius in metres, which renderers compare with their globe's.
+    pub mean_radius_m: f64,
+}
+
+impl Body {
+    /// Earth (IUGG mean radius).
+    pub fn earth() -> Self {
+        Self {
+            name: "Earth".into(),
+            naif_id: 399,
+            mean_radius_m: 6_371_008.8,
+        }
+    }
+
+    /// The Moon (IAU 2015).
+    pub fn moon() -> Self {
+        Self {
+            name: "Moon".into(),
+            naif_id: 301,
+            mean_radius_m: 1_737_400.0,
+        }
+    }
+
+    /// Mars (IAU 2015).
+    pub fn mars() -> Self {
+        Self {
+            name: "Mars".into(),
+            naif_id: 499,
+            mean_radius_m: 3_396_190.0,
+        }
+    }
+
+    /// Whether `ellipsoid` plausibly belongs to this body (axes within 1 % of its mean radius).
+    pub fn admits(&self, ellipsoid: &crate::projection::Ellipsoid) -> bool {
+        let close = |axis: f64| (axis / self.mean_radius_m - 1.0).abs() < 0.01;
+        close(ellipsoid.semi_major_m) && close(ellipsoid.semi_minor_m)
+    }
+}
+
+/// One chart sheet: its grid, projection, samples and pyramid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChartMeta {
     /// Stable identifier, for example `"new-york"`.
@@ -230,14 +308,33 @@ pub struct ChartMeta {
     pub pixel_size_m: [f64; 2],
     /// Edge length of a square tile in pixels.
     pub tile_size: u32,
-    /// Palette, one RGBA entry per index.
-    pub palette: Vec<[u8; 4]>,
-    /// The index that marks pixels outside the chart's map area.
-    pub transparent_index: u8,
+    /// What sample values mean.
+    pub samples: Samples,
+    /// The sample value marking pixels outside the map area, if the sheet has any.
+    pub transparent_index: Option<u8>,
     /// `[west, south, east, north]` of the map area in degrees; east may exceed 180.
     pub bounds_deg: [f64; 4],
     /// Levels from full resolution down.
     pub levels: Vec<LevelMeta>,
+}
+
+impl ChartMeta {
+    /// RGBA colour of every sample value, with the transparent value cleared.
+    pub fn colours(&self) -> [[u8; 4]; 256] {
+        let mut table = self.samples.colours();
+        if let Some(slot) = self
+            .transparent_index
+            .and_then(|i| table.get_mut(usize::from(i)))
+        {
+            *slot = [0, 0, 0, 0];
+        }
+        table
+    }
+
+    /// Value that fills pixels a tile has beyond the sheet's edge.
+    pub fn padding(&self) -> u8 {
+        self.transparent_index.unwrap_or(0)
+    }
 }
 
 /// Everything in a pack except tile payloads and the index.
@@ -247,6 +344,8 @@ pub struct PackMetadata {
     pub title: String,
     /// Attribution string for map credits.
     pub attribution: String,
+    /// The body every chart maps.
+    pub body: Body,
     /// Free-form provenance: product, edition dates, upstream digests.
     pub provenance: serde_json::Value,
     /// Union of all charts' bounds, `[west, south, east, north]`.

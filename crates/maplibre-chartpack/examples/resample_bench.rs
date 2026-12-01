@@ -3,7 +3,7 @@
 use std::{io::Cursor, time::Instant};
 
 use maplibre_chartpack::{
-    format::{ChartMeta, PackMetadata},
+    format::{Body, ChartMeta, PackMetadata, Samples},
     projection::{ChartProjection, Ellipsoid, LambertConformalConic},
     pyramid::{write_chart, Plane},
     reader::PackReader,
@@ -54,12 +54,15 @@ fn synthetic_pack() -> BenchResult<PackReader<Cursor<Vec<u8>>>> {
             indices,
         },
         512,
-        &palette,
-        0,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        Some(0),
     )?;
     let meta = PackMetadata {
         title: String::new(),
         attribution: String::new(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-75.0, 40.0, -71.0, 43.0],
         min_zoom: 0,
@@ -71,8 +74,8 @@ fn synthetic_pack() -> BenchResult<PackReader<Cursor<Vec<u8>>>> {
             origin_m: [origin.0, origin.1],
             pixel_size_m: [42.3, -42.3],
             tile_size: 512,
-            palette,
-            transparent_index: 0,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: Some(0),
             bounds_deg: [-75.0, 40.0, -71.0, 43.0],
             levels,
         }],

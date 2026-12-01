@@ -309,7 +309,7 @@ pub fn detect_box(chart: &SourceChart) -> Result<MapArea> {
     let foot = footprint(chart);
     let probe = Probe {
         chart,
-        body: body_colours(&chart.palette),
+        body: body_colours(&chart.samples.colours()),
     };
     let mut fitted = [None; 4];
     let mut b = foot;

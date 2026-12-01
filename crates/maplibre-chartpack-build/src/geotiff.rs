@@ -1,10 +1,13 @@
-//! Reading palette GeoTIFF chart sheets: indices, colour table and georeferencing.
+//! Reading 8-bit palette or grey GeoTIFF sheets: samples, colour table and georeferencing.
 
 use std::io::Cursor;
 
 use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
-    projection::{ChartProjection, Ellipsoid, LambertConformalConic, PolarStereographic},
+    format::Samples,
+    projection::{
+        ChartProjection, Ellipsoid, Equirectangular, LambertConformalConic, PolarStereographic,
+    },
     pyramid::Plane,
 };
 use tiff::{
@@ -14,10 +17,12 @@ use tiff::{
 
 /// One chart sheet as published.
 pub struct SourceChart {
-    /// Index plane.
+    /// Sample plane.
     pub plane: Plane,
-    /// RGBA palette, 256 entries.
-    pub palette: Vec<[u8; 4]>,
+    /// What the samples mean.
+    pub samples: Samples,
+    /// The GDAL nodata value, if the sheet declares one.
+    pub nodata: Option<u8>,
     /// Grid projection.
     pub projection: ChartProjection,
     /// Projected outer corner of pixel (0, 0).
@@ -73,14 +78,29 @@ impl GeoKeys {
 const PHOTOMETRIC_PALETTE: u32 = 3;
 const CT_LAMBERT_2SP: u16 = 8;
 const CT_POLAR_STEREOGRAPHIC: u16 = 15;
+const CT_EQUIRECTANGULAR: u16 = 17;
+const PHOTOMETRIC_MIN_IS_BLACK: u32 = 1;
+/// GDAL's nodata tag, an ASCII number.
+const TAG_GDAL_NODATA: u16 = 42113;
+
+/// The ellipsoid the GeoKeys name; there is no default, so a sheet never silently lands on Earth.
+fn ellipsoid(keys: &GeoKeys) -> Result<Ellipsoid> {
+    let a = keys.need(2057, "GeogSemiMajorAxis")?;
+    match (keys.double(2058), keys.double(2059)) {
+        (Some(b), _) => Ok(Ellipsoid {
+            semi_major_m: a,
+            semi_minor_m: b,
+        }),
+        (None, Some(0.0)) => Ok(Ellipsoid::sphere(a)),
+        (None, Some(inverse_f)) => Ok(Ellipsoid::from_inverse_flattening(a, inverse_f)),
+        (None, None) => {
+            bail!("GeoKeys give a semi-major axis but neither semi-minor axis nor flattening")
+        }
+    }
+}
 
 fn projection(keys: &GeoKeys) -> Result<ChartProjection> {
-    let ellipsoid = Ellipsoid {
-        semi_major_m: keys.double(2057).unwrap_or(Ellipsoid::GRS80.semi_major_m),
-        inverse_flattening: keys
-            .double(2059)
-            .unwrap_or(Ellipsoid::GRS80.inverse_flattening),
-    };
+    let ellipsoid = ellipsoid(keys)?;
     let either = |a: u16, b: u16| keys.double(a).or_else(|| keys.double(b)).unwrap_or(0.0);
     match keys.short(3075) {
         Some(CT_LAMBERT_2SP) => Ok(ChartProjection::LambertConformalConic2Sp(
@@ -94,12 +114,27 @@ fn projection(keys: &GeoKeys) -> Result<ChartProjection> {
                 ellipsoid,
             },
         )),
+        Some(CT_EQUIRECTANGULAR) => Ok(ChartProjection::Equirectangular(Equirectangular {
+            lat_ts_deg: keys.double(3078).unwrap_or(0.0),
+            lat0_deg: keys
+                .double(3089)
+                .or_else(|| keys.double(3081))
+                .unwrap_or(0.0),
+            lon0_deg: keys
+                .double(3088)
+                .or_else(|| keys.double(3080))
+                .unwrap_or(0.0),
+            false_easting_m: either(3082, 3086),
+            false_northing_m: either(3083, 3087),
+            ellipsoid,
+        })),
         Some(CT_POLAR_STEREOGRAPHIC) => {
             Ok(ChartProjection::PolarStereographic(PolarStereographic {
                 lat_ts_deg: keys
                     .double(3081)
                     .or_else(|| keys.double(3078))
                     .context("polar stereographic latitude of true scale missing")?,
+                scale_factor: keys.double(3092).unwrap_or(1.0),
                 lon0_deg: keys
                     .double(3095)
                     .or_else(|| keys.double(3080))
@@ -113,27 +148,46 @@ fn projection(keys: &GeoKeys) -> Result<ChartProjection> {
     }
 }
 
-/// Decodes a palette GeoTIFF.
-pub fn read(bytes: Vec<u8>) -> Result<SourceChart> {
-    let mut decoder = Decoder::new(Cursor::new(bytes.as_slice()))?.with_limits(Limits::unlimited());
+/// The sample model of the sheet: its colour table, or grey levels.
+fn samples(decoder: &mut Decoder<Cursor<&[u8]>>) -> Result<Samples> {
     let photometric = decoder.get_tag_u32(Tag::PhotometricInterpretation)?;
     let bits = decoder.get_tag_u32_vec(Tag::BitsPerSample)?;
-    if photometric != PHOTOMETRIC_PALETTE || bits != [8] {
-        bail!("chart is not an 8-bit palette image (photometric {photometric}, bits {bits:?})");
+    if bits != [8] {
+        bail!(
+            "sheet is not single-band 8-bit (bits {bits:?}); convert it with gdal_translate first"
+        );
     }
+    match photometric {
+        PHOTOMETRIC_PALETTE => {
+            let colour_map = decoder.get_tag_u16_vec(Tag::ColorMap)?;
+            let entries = colour_map.len() / 3;
+            let colours = (0..256)
+                .map(|i| {
+                    let channel = |c: usize| {
+                        colour_map
+                            .get(c * entries + i)
+                            .map_or(0, |v| (v >> 8) as u8)
+                    };
+                    [channel(0), channel(1), channel(2), 255]
+                })
+                .collect();
+            Ok(Samples::Palette { colours })
+        }
+        PHOTOMETRIC_MIN_IS_BLACK => Ok(Samples::Gray8),
+        other => bail!("photometric interpretation {other} is neither palette nor grey"),
+    }
+}
+
+/// Decodes an 8-bit palette or grey GeoTIFF.
+pub fn read(bytes: Vec<u8>) -> Result<SourceChart> {
+    let mut decoder = Decoder::new(Cursor::new(bytes.as_slice()))?.with_limits(Limits::unlimited());
+    let samples = samples(&mut decoder)?;
     let (width, height) = decoder.dimensions()?;
-    let colour_map = decoder.get_tag_u16_vec(Tag::ColorMap)?;
-    let entries = colour_map.len() / 3;
-    let palette = (0..256)
-        .map(|i| {
-            let channel = |c: usize| {
-                colour_map
-                    .get(c * entries + i)
-                    .map_or(0, |v| (v >> 8) as u8)
-            };
-            [channel(0), channel(1), channel(2), 255]
-        })
-        .collect();
+    let nodata = decoder
+        .get_tag_ascii_string(Tag::Unknown(TAG_GDAL_NODATA))
+        .ok()
+        .and_then(|text| text.trim().trim_end_matches('\0').parse::<f64>().ok())
+        .and_then(|v| (v.fract() == 0.0 && (0.0..=255.0).contains(&v)).then_some(v as u8));
     let scale = decoder.get_tag_f64_vec(Tag::ModelPixelScaleTag)?;
     let tie = decoder.get_tag_f64_vec(Tag::ModelTiepointTag)?;
     let directory = decoder.get_tag_u16_vec(Tag::GeoKeyDirectoryTag)?;
@@ -158,7 +212,8 @@ pub fn read(bytes: Vec<u8>) -> Result<SourceChart> {
             height,
             indices,
         },
-        palette,
+        samples,
+        nodata,
         projection: projection(&keys)?,
         origin_m: [x - i * sx, y + j * sy],
         pixel_size_m: [sx, -sy],

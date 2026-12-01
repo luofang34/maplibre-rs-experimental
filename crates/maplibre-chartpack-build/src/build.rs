@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
-    format::{ChartMeta, PackMetadata, TileKey},
+    format::{ChartMeta, PackMetadata, Samples, TileKey},
     pyramid::{cut_tiles, write_chart},
     reader::PackReader,
     writer::PackWriter,
@@ -16,9 +16,9 @@ use maplibre_chartpack::{
 use tracing::{info, warn};
 
 use crate::{
-    collar::{clear_collar, detect_box, opaque_bounds, Override},
+    collar::{clear_collar, detect_box, footprint, opaque_bounds, Override},
     geotiff::{self, SourceChart},
-    Options,
+    Options, Profile,
 };
 
 fn slug(name: &str) -> String {
@@ -45,6 +45,7 @@ fn sheet_name(entry: &str) -> Option<String> {
 
 /// An index the sheet never uses, or the rarest one merged into its nearest colour.
 fn choose_transparent(chart: &mut SourceChart) -> u8 {
+    let palette = chart.samples.colours();
     let mut counts = [0u64; 256];
     for &v in &chart.plane.indices {
         if let Some(c) = counts.get_mut(usize::from(v)) {
@@ -60,15 +61,11 @@ fn choose_transparent(chart: &mut SourceChart) -> u8 {
     let rarest = (0..=255u8)
         .min_by_key(|&i| counts.get(usize::from(i)).copied())
         .unwrap_or(255);
-    let colour = chart
-        .palette
-        .get(usize::from(rarest))
-        .copied()
-        .unwrap_or([0; 4]);
+    let colour = palette.get(usize::from(rarest)).copied().unwrap_or([0; 4]);
     let nearest = (0..=255u8)
         .filter(|&i| i != rarest)
         .min_by_key(|&i| {
-            let c = chart.palette.get(usize::from(i)).copied().unwrap_or([0; 4]);
+            let c = palette.get(usize::from(i)).copied().unwrap_or([0; 4]);
             c.iter()
                 .zip(colour)
                 .take(3)
@@ -119,7 +116,7 @@ fn inspect(options: &Options, name: &str, chart: &SourceChart) -> Result<()> {
             window[0],
             window[1]
         ));
-        crate::sheet::write_crop(&file, &chart.plane, &chart.palette, *window)?;
+        crate::sheet::write_crop(&file, &chart.plane, &chart.samples.colours(), *window)?;
     }
     for (_, [x, y, _, _]) in options.probes.iter().filter(|(n, _)| n == name) {
         let (lon, lat) = crate::collar::pixel_lon_lat(chart, f64::from(*x), f64::from(*y));
@@ -128,9 +125,45 @@ fn inspect(options: &Options, name: &str, chart: &SourceChart) -> Result<()> {
     Ok(())
 }
 
-/// Clears the sheet's collar, legends and insets; returns the transparent index and map bounds.
-fn cut_collar(
+/// Prepares a sheet for its product profile; returns its transparent value and map bounds.
+fn prepare(
     options: &Options,
+    overrides: &HashMap<String, Override>,
+    name: &str,
+    chart: &mut SourceChart,
+) -> Result<(Option<u8>, [f64; 4])> {
+    let (transparent, bounds) = match options.profile {
+        Some(Profile::FaaSectional) => {
+            if !matches!(chart.samples, Samples::Palette { .. }) {
+                bail!("{name}: the faa-sectional profile needs a palette sheet");
+            }
+            let (t, b) = cut_collar(overrides, name, chart)?;
+            (Some(t), b)
+        }
+        _ => match chart.nodata {
+            Some(t) => (
+                Some(t),
+                opaque_bounds(chart, t).with_context(|| format!("{name} is all nodata"))?,
+            ),
+            None => (None, footprint(chart)),
+        },
+    };
+    info!(%name, ?transparent, ?bounds, "sheet prepared");
+    if let Some(dir) = &options.review {
+        let path = dir.join(format!("{}.png", slug(name)));
+        crate::sheet::write_review(
+            &path,
+            &chart.plane,
+            &chart.samples.colours(),
+            transparent,
+            900,
+        )?;
+    }
+    Ok((transparent, bounds))
+}
+
+/// Clears an FAA sheet's collar, legends and insets; returns the transparent index and bounds.
+fn cut_collar(
     overrides: &HashMap<String, Override>,
     name: &str,
     chart: &mut SourceChart,
@@ -145,10 +178,6 @@ fn cut_collar(
         .with_context(|| format!("{name} has no map area left"))?;
     let share = cleared as f64 / chart.plane.indices.len() as f64;
     info!(%name, ?area, ?bounds, cleared_share = format!("{share:.3}"), "map area");
-    if let Some(dir) = &options.review {
-        let path = dir.join(format!("{}.png", slug(name)));
-        crate::sheet::write_review(&path, &chart.plane, &chart.palette, transparent, 900)?;
-    }
     Ok((transparent, bounds))
 }
 
@@ -175,21 +204,30 @@ pub fn run(options: &Options) -> Result<()> {
         zip.by_name(entry)?.read_to_end(&mut bytes)?;
         let mut chart = geotiff::read(bytes).with_context(|| format!("reading {entry}"))?;
         inspect(options, name, &chart)?;
-        let (transparent, bounds) = cut_collar(options, &overrides, name, &mut chart)?;
+        let body = options.body.as_ref().context("--body is required")?;
+        if !body.admits(&chart.projection.ellipsoid()) {
+            bail!(
+                "{name}: its ellipsoid {:?} does not belong to {}",
+                chart.projection.ellipsoid(),
+                body.name
+            );
+        }
+        let (transparent, bounds) = prepare(options, &overrides, name, &mut chart)?;
         let Some(writer) = writer.as_mut() else {
             continue;
         };
-        let tile_digests: Vec<u64> = cut_tiles(&chart.plane, options.tile_size, transparent)
-            .iter()
-            .map(|t| digest(t))
-            .collect();
+        let tile_digests: Vec<u64> =
+            cut_tiles(&chart.plane, options.tile_size, transparent.unwrap_or(0))
+                .iter()
+                .map(|t| digest(t))
+                .collect();
         let zoom = native_zoom(&chart, bounds);
         let levels = write_chart(
             writer,
             charts.len(),
             chart.plane,
             options.tile_size,
-            &chart.palette,
+            &chart.samples,
             transparent,
         )?;
         info!(%name, levels = levels.len(), stored_mb = writer.stored_bytes() / 1_000_000, "written");
@@ -203,7 +241,7 @@ pub fn run(options: &Options) -> Result<()> {
                 origin_m: chart.origin_m,
                 pixel_size_m: chart.pixel_size_m,
                 tile_size: options.tile_size,
-                palette: chart.palette,
+                samples: chart.samples,
                 transparent_index: transparent,
                 bounds_deg: bounds,
                 levels,
@@ -239,6 +277,7 @@ fn metadata(options: &Options, charts: Vec<(u8, ChartMeta)>) -> Result<PackMetad
     );
     Ok(PackMetadata {
         title: options.title.clone(),
+        body: options.body.clone().context("--body is required")?,
         attribution: options.attribution.clone(),
         provenance,
         bounds_deg: bounds,

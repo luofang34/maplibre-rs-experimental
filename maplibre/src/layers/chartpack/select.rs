@@ -7,7 +7,6 @@
 
 use maplibre_chartpack::format::{ChartMeta, PackMetadata, TileKey};
 
-const EARTH_RADIUS_M: f64 = 6_378_137.0;
 /// Lattice points per side when projecting the cap into a chart.
 const LATTICE: usize = 7;
 
@@ -16,6 +15,8 @@ const LATTICE: usize = 7;
 pub(super) struct ViewEstimate {
     /// Ground metres per physical screen pixel at the centre.
     pub(super) metres_per_pixel: f64,
+    /// Radius of the body the map shows, metres.
+    radius_m: f64,
     /// `[west, south, east, north]` of the visible cap in degrees; west may be below -180.
     pub(super) bounds: [f64; 4],
     /// Ground extent of the turned framebuffer, stretched by the pitch, in framebuffer pixels.
@@ -32,7 +33,7 @@ impl ViewEstimate {
     /// framebuffer's rectangle on the ground).
     pub(super) fn new(
         centre: (f64, f64),
-        metres_per_pixel: f64,
+        (metres_per_pixel, radius_m): (f64, f64),
         viewport: [u32; 2],
         (pitch_deg, bearing_deg): (f64, f64),
     ) -> Self {
@@ -47,18 +48,19 @@ impl ViewEstimate {
             |w: f64, h: f64| [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()];
         let half = turned(w, h).map(|v| v * 1.05);
         let flat = turned(w, h / pitch_stretch);
-        let half_lat = (half[1] * metres_per_pixel / EARTH_RADIUS_M).to_degrees();
+        let half_lat = (half[1] * metres_per_pixel / radius_m).to_degrees();
         let (south, north) = ((lat - half_lat).max(-90.0), (lat + half_lat).min(90.0));
         let widest = south.abs().max(north.abs());
         let half_lon = if north >= 89.9 || south <= -89.9 {
             180.0
         } else {
-            ((half[0] * metres_per_pixel / EARTH_RADIUS_M).to_degrees()
+            ((half[0] * metres_per_pixel / radius_m).to_degrees()
                 / widest.to_radians().cos().max(1e-6))
             .min(180.0)
         };
         Self {
             metres_per_pixel,
+            radius_m,
             bounds: [lon - half_lon, south, lon + half_lon, north],
             reach: [half[0] * 2.0, half[1] * 2.0],
             flat_reach: [flat[0] * 2.0, flat[1] * 2.0],
@@ -89,10 +91,28 @@ fn tile_budget(chart: &ChartMeta, view: &ViewEstimate) -> usize {
     (near + (tiles(view.reach) - near).max(0.0) / 4.0).ceil() as usize
 }
 
+/// Ground size in metres of one full-resolution chart pixel at the view centre: the geometric
+/// mean of its east–west and north–south extent, which differ where a grid is not conformal
+/// (an equirectangular sheet away from its standard parallel).
+fn ground_pixel_m(chart: &ChartMeta, view: &ViewEstimate) -> f64 {
+    let (lat, lon) = view.centre;
+    let step_deg = (1_000.0 / view.radius_m).to_degrees();
+    let pixel = |lon: f64, lat: f64| {
+        let (x, y) = chart.projection.forward(lon, lat);
+        [x / chart.pixel_size_m[0], y / chart.pixel_size_m[1]]
+    };
+    let lat = lat.clamp(-89.9, 89.9);
+    let here = pixel(lon, lat);
+    let north = pixel(lon, lat + step_deg);
+    let east = pixel(lon + step_deg / lat.to_radians().cos().max(1e-6), lat);
+    let along = |p: [f64; 2]| (p[0] - here[0]).hypot(p[1] - here[1]).max(1e-12);
+    1_000.0 / (along(north) * along(east)).sqrt()
+}
+
 /// Pyramid level whose pixels best match the screen: a source pixel spans between 1/√2 and √2
 /// framebuffer pixels.
 pub(super) fn level_for(chart: &ChartMeta, view: &ViewEstimate) -> u8 {
-    let ratio = view.metres_per_pixel / chart.pixel_size_m[0].abs().max(1e-9);
+    let ratio = view.metres_per_pixel / ground_pixel_m(chart, view).max(1e-9);
     let level = (ratio.log2() + 0.5).floor().max(0.0);
     let max = chart.levels.len().saturating_sub(1) as f64;
     level.clamp(0.0, max) as u8

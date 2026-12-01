@@ -15,6 +15,7 @@ fn lcc(lat0: f64, lon0: f64, lat1: f64, lat2: f64) -> ChartProjection {
 fn stere(lat_ts: f64, lon0: f64) -> ChartProjection {
     ChartProjection::PolarStereographic(PolarStereographic {
         lat_ts_deg: lat_ts,
+        scale_factor: 1.0,
         lon0_deg: lon0,
         false_easting_m: 0.0,
         false_northing_m: 0.0,
@@ -82,4 +83,56 @@ fn longitude_unwraps_across_antimeridian() {
         xw < xe,
         "179E must lie west of 179W on a chart centred at 175W"
     );
+}
+
+fn polar_variant_a(north: bool, radius: f64) -> ChartProjection {
+    ChartProjection::PolarStereographic(PolarStereographic {
+        lat_ts_deg: if north { 90.0 } else { -90.0 },
+        scale_factor: 1.0,
+        lon0_deg: 0.0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::sphere(radius),
+    })
+}
+
+fn equirectangular(lon0: f64, radius: f64) -> ChartProjection {
+    ChartProjection::Equirectangular(Equirectangular {
+        lat_ts_deg: 0.0,
+        lat0_deg: 0.0,
+        lon0_deg: lon0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::sphere(radius),
+    })
+}
+
+#[test]
+fn equirectangular_matches_iau_2015_mars_49910() {
+    let p = equirectangular(0.0, 3_396_190.0);
+    assert_close(&p, 10.0, 20.0, 592746.975233062, 1185493.95046612);
+    assert_close(&p, -170.0, -45.0, -10076698.5789621, -2667361.38854878);
+    assert_close(&p, 179.9, 0.0, 10663518.0844428, 0.0);
+}
+
+#[test]
+fn equirectangular_matches_iau_2015_moon_30115_centred_on_180() {
+    let p = equirectangular(180.0, 1_737_400.0);
+    assert_close(&p, 10.0, 20.0, -5154969.57210541, 606467.00848299);
+    assert_close(&p, -170.0, -45.0, 303233.504241494, -1364550.76908673);
+}
+
+#[test]
+fn polar_stereographic_matches_iau_2015_mars_49930_and_moon_30135() {
+    let mars = polar_variant_a(true, 3_396_190.0);
+    assert_close(&mars, 30.0, 80.0, 297128.124180108, -514641.007437581);
+    assert_close(&mars, -120.0, 65.0, -1304090.83792085, 752917.196321326);
+    let moon = polar_variant_a(false, 1_737_400.0);
+    assert_close(&moon, 100.0, -80.0, 299387.079737169, -52790.0198331794);
+}
+
+#[test]
+fn sphere_has_zero_eccentricity_and_ellipsoids_keep_theirs() {
+    assert_eq!(Ellipsoid::MARS_IAU2015.eccentricity(), 0.0);
+    assert!((Ellipsoid::GRS80.eccentricity() - 0.081_819_191_042_8).abs() < 1e-12);
 }

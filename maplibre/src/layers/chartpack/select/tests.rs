@@ -1,5 +1,5 @@
 use maplibre_chartpack::{
-    format::{ChartMeta, LevelMeta, PackMetadata},
+    format::{Body, ChartMeta, LevelMeta, PackMetadata, Samples},
     projection::{ChartProjection, Ellipsoid, LambertConformalConic},
 };
 
@@ -38,8 +38,10 @@ fn new_york() -> ChartMeta {
         origin_m: [-412_711.3, 236_140.2],
         pixel_size_m: [42.334, -42.336],
         tile_size: 512,
-        palette: vec![[0, 0, 0, 255]; 256],
-        transparent_index: 0,
+        samples: Samples::Palette {
+            colours: vec![[0, 0, 0, 255]; 256],
+        },
+        transparent_index: Some(0),
         bounds_deg: [-77.0, 40.0, -68.65, 44.29],
         levels,
     }
@@ -49,6 +51,7 @@ fn pack(charts: Vec<ChartMeta>) -> PackMetadata {
     PackMetadata {
         title: String::new(),
         attribution: String::new(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-180.0, -85.0, 180.0, 85.0],
         min_zoom: 0,
@@ -66,7 +69,12 @@ fn ipad_framebuffer_gets_the_matching_level_within_budget() {
     let meta = pack(vec![new_york(), new_york()]);
     for metres_per_pixel in [20.0, 42.0, 60.0, 85.0, 170.0, 340.0, 680.0] {
         for (pitch, bearing) in [(0.0, 0.0), (45.0, 0.0), (0.0, 30.0), (50.0, 120.0)] {
-            let view = ViewEstimate::new((41.5, -73.5), metres_per_pixel, ipad, (pitch, bearing));
+            let view = ViewEstimate::new(
+                (41.5, -73.5),
+                (metres_per_pixel, 6_371_008.8),
+                ipad,
+                (pitch, bearing),
+            );
             let keys = visible_tiles(&meta, &view);
             let expected = meta.charts.first().map(|c| level_for(c, &view)).unwrap();
             let finest = keys.iter().map(|k| k.level).min().unwrap();

@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use maplibre_chartpack::{
-    format::{ChartMeta, PackMetadata},
+    format::{Body, ChartMeta, PackMetadata, Samples},
     projection::{ChartProjection, Ellipsoid, PolarStereographic},
     pyramid::{write_chart, Plane},
     writer::PackWriter,
@@ -38,13 +38,16 @@ fn polar_pack() -> Vec<u8> {
             indices,
         },
         256,
-        &palette,
-        0,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        Some(0),
     )
     .unwrap();
     let meta = PackMetadata {
         title: "Arctic".into(),
         attribution: "test".into(),
+        body: Body::earth(),
         provenance: serde_json::Value::Null,
         bounds_deg: [-180.0, 78.0, 180.0, 90.0],
         min_zoom: 0,
@@ -54,6 +57,7 @@ fn polar_pack() -> Vec<u8> {
             name: "Arctic".into(),
             projection: ChartProjection::PolarStereographic(PolarStereographic {
                 lat_ts_deg: 70.0,
+                scale_factor: 1.0,
                 lon0_deg: -45.0,
                 false_easting_m: 0.0,
                 false_northing_m: 0.0,
@@ -62,8 +66,8 @@ fn polar_pack() -> Vec<u8> {
             origin_m: [-1_200_000.0, 1_200_000.0],
             pixel_size_m: [3000.0, -3000.0],
             tile_size: 256,
-            palette,
-            transparent_index: 0,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: Some(0),
             bounds_deg: [-180.0, 78.0, 180.0, 90.0],
             levels,
         }],

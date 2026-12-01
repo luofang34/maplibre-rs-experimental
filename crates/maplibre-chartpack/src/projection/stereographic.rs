@@ -1,14 +1,18 @@
-//! Polar stereographic, variant B (latitude of true scale), ellipsoidal (Snyder §21).
+//! Polar stereographic, ellipsoidal or spherical (Snyder §21).
 
 use serde::{Deserialize, Serialize};
 
 use super::{conformal_m, conformal_t, latitude_from_t, Ellipsoid};
 
-/// Polar stereographic parameters (EPSG:9829), as used by EPSG:3413 and EPSG:3031.
+/// Polar stereographic parameters. Variant B (EPSG:9829, as EPSG:3413 and EPSG:3031) names a
+/// latitude of true scale with `scale_factor` 1; variant A (EPSG:9810, as the IAU polar CRSs)
+/// sets `lat_ts_deg` to ±90 and gives the scale at the pole in `scale_factor`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolarStereographic {
     /// Latitude of true scale, degrees; its sign selects the north or south pole.
     pub lat_ts_deg: f64,
+    /// Scale factor applied on top of the true-scale latitude.
+    pub scale_factor: f64,
     /// Longitude pointing down the grid's negative y axis at the north pole, degrees.
     pub lon0_deg: f64,
     /// Easting of the pole, metres.
@@ -29,8 +33,12 @@ impl PolarStereographic {
         }
     }
 
-    /// Radius scale `a·m_c / t_c`, evaluated in the north-polar frame.
+    /// Radius scale `k0·a·m_c / t_c`, evaluated in the north-polar frame.
     fn scale(&self, e: f64) -> f64 {
+        self.scale_factor * self.true_scale(e)
+    }
+
+    fn true_scale(&self, e: f64) -> f64 {
         let phi_c = (self.hemisphere() * self.lat_ts_deg).to_radians();
         let a = self.ellipsoid.semi_major_m;
         if (phi_c - std::f64::consts::FRAC_PI_2).abs() < 1e-12 {

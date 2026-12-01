@@ -1,9 +1,9 @@
-//! GPU resources of the chart layer: one pipeline, a frame uniform, a premultiplied palette per
-//! chart, and per-tile palette-index textures, meshes and anchors.
+//! GPU resources of the chart layer: one pipeline, a frame uniform, a premultiplied colour table
+//! per chart (its palette or a grey ramp), and per-tile palette-index textures, meshes and anchors.
 
 use bytemuck_derive::{Pod, Zeroable};
 use cgmath::{Matrix4, Vector4};
-use maplibre_chartpack::{codec::lookup_table, format::PackMetadata};
+use maplibre_chartpack::format::PackMetadata;
 
 use super::mesh::{indices, TileMesh, Vertex};
 use crate::{custom_layer::CustomLayerContext, render::upload_queue::UploadQueue};
@@ -174,7 +174,7 @@ impl Gpu {
             .charts
             .iter()
             .map(|chart| {
-                let lut = lookup_table(&chart.palette, chart.transparent_index);
+                let lut = chart.colours();
                 let colours: Vec<[f32; 4]> = lut
                     .iter()
                     .map(|[r, g, b, a]| {
