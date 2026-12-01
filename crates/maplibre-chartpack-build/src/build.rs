@@ -9,7 +9,7 @@ use std::{
 use anyhow::{bail, Context, Result};
 use maplibre_chartpack::{
     format::{ChartMeta, PackMetadata, Samples, TileKey},
-    pyramid::{cut_tiles, write_chart},
+    pyramid::{cut_tiles, write_chart, Padding},
     reader::PackReader,
     writer::PackWriter,
 };
@@ -181,6 +181,35 @@ fn cut_collar(
     Ok((transparent, bounds))
 }
 
+/// Refuses sheets the format cannot place correctly: another body's ellipsoid, an ellipsoidal
+/// non-Earth grid, or a sheet too wide for one mesh.
+fn check_sheet(options: &Options, name: &str, chart: &SourceChart) -> Result<()> {
+    let body = options.body.as_ref().context("--body is required")?;
+    let ellipsoid = chart.projection.ellipsoid();
+    if body.naif_id != 399 && ellipsoid.semi_major_m != ellipsoid.semi_minor_m {
+        bail!(
+            "{name}: an ellipsoidal {} grid is ambiguous between planetocentric and planetographic \
+             latitude; reproject it to the IAU sphere first",
+            body.name
+        );
+    }
+    let span = crate::collar::footprint(chart);
+    if span[2] - span[0] >= 180.0 {
+        bail!(
+            "{name}: spans {:.0}° of longitude; cut it into sheets under 180° wide first",
+            span[2] - span[0]
+        );
+    }
+    if !body.admits(&chart.projection.ellipsoid()) {
+        bail!(
+            "{name}: its ellipsoid {:?} does not belong to {}",
+            chart.projection.ellipsoid(),
+            body.name
+        );
+    }
+    Ok(())
+}
+
 /// Runs the build described by `options`.
 pub fn run(options: &Options) -> Result<()> {
     let overrides = load_overrides(options)?;
@@ -204,23 +233,19 @@ pub fn run(options: &Options) -> Result<()> {
         zip.by_name(entry)?.read_to_end(&mut bytes)?;
         let mut chart = geotiff::read(bytes).with_context(|| format!("reading {entry}"))?;
         inspect(options, name, &chart)?;
-        let body = options.body.as_ref().context("--body is required")?;
-        if !body.admits(&chart.projection.ellipsoid()) {
-            bail!(
-                "{name}: its ellipsoid {:?} does not belong to {}",
-                chart.projection.ellipsoid(),
-                body.name
-            );
-        }
+        check_sheet(options, name, &chart)?;
         let (transparent, bounds) = prepare(options, &overrides, name, &mut chart)?;
         let Some(writer) = writer.as_mut() else {
             continue;
         };
-        let tile_digests: Vec<u64> =
-            cut_tiles(&chart.plane, options.tile_size, transparent.unwrap_or(0))
-                .iter()
-                .map(|t| digest(t))
-                .collect();
+        let tile_digests: Vec<u64> = cut_tiles(
+            &chart.plane,
+            options.tile_size,
+            Padding::for_sheet(transparent),
+        )
+        .iter()
+        .map(|t| digest(t))
+        .collect();
         let zoom = native_zoom(&chart, bounds);
         let levels = write_chart(
             writer,

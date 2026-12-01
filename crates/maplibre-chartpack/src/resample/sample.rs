@@ -3,7 +3,8 @@
 //! Source coordinates are linear across each grid cell, so they are stepped by a constant per
 //! pixel instead of re-interpolated. Bilinear weights are 8-bit fixed point over a premultiplied
 //! palette, and a pixel whose four neighbours share one index is copied straight from the palette,
-//! which covers most of a chart. Samples beyond the sheet's own pixels carry no colour.
+//! which covers most of a chart. Samples beyond the sheet's own pixels carry no colour; the
+//! outer half of an edge pixel keeps its colour, so abutting sheets meet without a seam.
 
 use super::{ChartPlan, DecodedTiles};
 use crate::format::{ChartMeta, LevelMeta};
@@ -89,8 +90,30 @@ fn colour(pm: &Premultiplied, index: u16) -> [u32; 4] {
     pm.get(usize::from(index)).copied().unwrap_or([0; 4])
 }
 
-/// The four sample values around window position (`xi`, `yi`).
+/// The four sample values around window position (`xi`, `yi`), clamped to the sheet's own
+/// pixels so a sample in the outer half of an edge pixel keeps that pixel's colour.
 fn quad(window: &Window, xi: i64, yi: i64) -> [u16; 4] {
+    let max = |valid: usize| i64::try_from(valid).unwrap_or(i64::MAX) - 1;
+    let (x0, x1) = (
+        xi.clamp(0, max(window.valid[0])),
+        (xi + 1).clamp(0, max(window.valid[0])),
+    );
+    let (y0, y1) = (
+        yi.clamp(0, max(window.valid[1])),
+        (yi + 1).clamp(0, max(window.valid[1])),
+    );
+    if x1 == x0 + 1 && y1 == y0 + 1 {
+        return quad_inside(window, x0, y0);
+    }
+    [
+        window.index(x0, y0),
+        window.index(x1, y0),
+        window.index(x0, y1),
+        window.index(x1, y1),
+    ]
+}
+
+fn quad_inside(window: &Window, xi: i64, yi: i64) -> [u16; 4] {
     let inside = xi >= 0
         && yi >= 0
         && (xi as usize) + 1 < window.valid[0]
@@ -113,6 +136,15 @@ fn quad(window: &Window, xi: i64, yi: i64) -> [u16; 4] {
 
 /// Premultiplied colour at fixed-point window coordinates (16.16, pixel centres at integers).
 fn sample(window: &Window, pm: &Premultiplied, sx: i32, sy: i32) -> [u32; 4] {
+    let half = 1 << 15;
+    let limit = |valid: usize| i64::try_from(valid).unwrap_or(i64::MAX) * 65_536 - i64::from(half);
+    if i64::from(sx) < -i64::from(half)
+        || i64::from(sy) < -i64::from(half)
+        || i64::from(sx) > limit(window.valid[0])
+        || i64::from(sy) > limit(window.valid[1])
+    {
+        return [0; 4];
+    }
     let (xi, yi) = (sx >> 16, sy >> 16);
     let [a, b, c, d] = quad(window, i64::from(xi), i64::from(yi));
     if a == b && a == c && a == d {

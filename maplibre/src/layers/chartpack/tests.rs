@@ -419,3 +419,79 @@ fn grey_moon_sheet_draws_on_the_moon_and_not_on_earth() {
         "a Moon pack must not draw on Earth"
     );
 }
+
+/// Two seamless grey Mars sheets whose size is no whole number of tiles, meeting at the view
+/// centre: a row across the meeting line is the sheets' grey throughout on the globe.
+#[test]
+fn abutting_grey_sheets_meet_without_a_seam_on_the_globe() {
+    use maplibre_chartpack::projection::Equirectangular;
+    let degree_m = 3_396_190.0_f64.to_radians();
+    let pixel_m = degree_m / 50.0;
+    let (w, h) = (250u32, 300u32);
+    let path =
+        std::env::temp_dir().join(format!("chartpack-seam-{}.chartpack", std::process::id()));
+    let mut writer =
+        PackWriter::new(BufWriter::new(std::fs::File::create(&path).unwrap())).unwrap();
+    let mut charts = Vec::new();
+    for (i, west) in [0.0_f64, 5.0].into_iter().enumerate() {
+        let plane = Plane {
+            width: w,
+            height: h,
+            indices: vec![140; (w * h) as usize],
+        };
+        let levels = write_chart(&mut writer, i, plane, 256, &Samples::Gray8, None).unwrap();
+        charts.push(ChartMeta {
+            id: format!("s{i}"),
+            name: format!("s{i}"),
+            projection: ChartProjection::Equirectangular(Equirectangular {
+                lat_ts_deg: 0.0,
+                lat0_deg: 0.0,
+                lon0_deg: 0.0,
+                false_easting_m: 0.0,
+                false_northing_m: 0.0,
+                ellipsoid: Ellipsoid::MARS_IAU2015,
+            }),
+            origin_m: [west * degree_m, 3.0 * degree_m],
+            pixel_size_m: [pixel_m, -pixel_m],
+            tile_size: 256,
+            samples: Samples::Gray8,
+            transparent_index: None,
+            bounds_deg: [west, -3.0, west + 5.0, 3.0],
+            levels,
+        });
+    }
+    let meta = PackMetadata {
+        title: "seam".into(),
+        attribution: String::new(),
+        body: Body::mars(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [0.0, -3.0, 10.0, 3.0],
+        min_zoom: 0,
+        max_zoom: 10,
+        charts,
+    };
+    writer.finish(&meta).unwrap();
+    let mars = crate::projection::body::Body {
+        radius_meters: 3_396_190.0,
+        highest_ground_meters: 21_229.0,
+        lowest_ground_meters: -8_200.0,
+    };
+    let view = View {
+        projection: "vertical-perspective",
+        centre: [5.0, 0.0],
+        zoom: 8.0,
+        pitch: 0.0,
+        size: SIZE,
+    };
+    let rgba = render_on(&path, &view, mars);
+    std::fs::remove_file(&path).ok();
+    let row = SIZE / 2;
+    for x in SIZE / 4..SIZE * 3 / 4 {
+        let at = ((row * SIZE + x) * 4) as usize;
+        assert_eq!(
+            &rgba[at..at + 4],
+            &[140, 140, 140, 255],
+            "pixel {x} across the shared meridian"
+        );
+    }
+}

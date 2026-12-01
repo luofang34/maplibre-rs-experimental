@@ -156,7 +156,7 @@ fn stored_tiles_round_trip_exactly() {
         plane: plane.clone(),
         bounds_deg: [-74.0, 40.0, -72.0, 43.0],
     }]);
-    let tiles = crate::pyramid::cut_tiles(&plane, T, CLEAR);
+    let tiles = crate::pyramid::cut_tiles(&plane, T, crate::pyramid::Padding::Value(CLEAR));
     let cols = plane.width.div_ceil(T);
     for (i, expected) in tiles.iter().enumerate() {
         let key = TileKey {
@@ -388,5 +388,72 @@ fn grey_mars_sheet_across_the_antimeridian_without_transparency() {
             }
         }
         assert!(checked > 30, "tile {x}: only {checked} checked");
+    }
+}
+
+/// Two seamless grey sheets of a size that is no whole number of tiles, abutting on a meridian
+/// that falls inside a tile: along their shared edge every rendered pixel keeps the sheets' grey,
+/// with no dark or see-through seam.
+#[test]
+fn abutting_grey_sheets_meet_without_a_seam() {
+    let degree_m = 3_396_190.0_f64.to_radians();
+    let pixel_m = degree_m / 50.0;
+    let (w, h) = (250u32, 300u32);
+    let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
+    let mut charts = Vec::new();
+    for (i, west) in [0.0_f64, 5.0].into_iter().enumerate() {
+        let plane = Plane {
+            width: w,
+            height: h,
+            indices: vec![140; (w * h) as usize],
+        };
+        let levels = write_chart(&mut writer, i, plane, T, &Samples::Gray8, None).unwrap();
+        charts.push(ChartMeta {
+            id: format!("s{i}"),
+            name: format!("s{i}"),
+            projection: ChartProjection::Equirectangular(crate::projection::Equirectangular {
+                lat_ts_deg: 0.0,
+                lat0_deg: 0.0,
+                lon0_deg: 0.0,
+                false_easting_m: 0.0,
+                false_northing_m: 0.0,
+                ellipsoid: Ellipsoid::MARS_IAU2015,
+            }),
+            origin_m: [west * degree_m, 3.0 * degree_m],
+            pixel_size_m: [pixel_m, -pixel_m],
+            tile_size: T,
+            samples: Samples::Gray8,
+            transparent_index: None,
+            bounds_deg: [west, -3.0, west + 5.0, 3.0],
+            levels,
+        });
+    }
+    let meta = PackMetadata {
+        title: "seam".into(),
+        attribution: String::new(),
+        body: Body::mars(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [0.0, -3.0, 10.0, 3.0],
+        min_zoom: 0,
+        max_zoom: 10,
+        charts,
+    };
+    let bytes = writer.finish(&meta).unwrap().into_inner();
+    let mut reader = PackReader::open(Cursor::new(bytes)).unwrap();
+    let tile = OutputTile {
+        z: 8,
+        x: 131,
+        y: 127,
+        size: 256,
+    };
+    let (west, _) = tile.lon_lat(0.0, 0.0);
+    let (east, _) = tile.lon_lat(256.0, 0.0);
+    assert!(
+        west < 5.0 && 5.0 < east,
+        "tile must straddle the shared meridian"
+    );
+    let rendered = render_tile(&mut reader, tile).expect("covered");
+    for px in rendered.as_chunks::<4>().0 {
+        assert_eq!(px, &[140, 140, 140, 255], "seam pixel");
     }
 }

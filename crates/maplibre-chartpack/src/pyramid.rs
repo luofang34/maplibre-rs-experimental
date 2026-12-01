@@ -105,7 +105,13 @@ pub fn reduce(plane: &Plane, samples: &Samples, transparent: Option<u8>) -> Plan
             indices.push(match (transparent, quantiser.as_ref()) {
                 (Some(clear), _) if opaque * 2 < total || opaque == 0 => clear,
                 (_, Some(quantiser)) => quantiser.nearest(mean),
-                (_, None) => u8::try_from(mean[0]).unwrap_or(u8::MAX),
+                (clear, None) => {
+                    let grey = u8::try_from(mean[0]).unwrap_or(u8::MAX);
+                    match clear {
+                        Some(c) if grey == c => c.checked_add(1).unwrap_or(c - 1),
+                        _ => grey,
+                    }
+                }
             });
         }
     }
@@ -116,17 +122,39 @@ pub fn reduce(plane: &Plane, samples: &Samples, transparent: Option<u8>) -> Plan
     }
 }
 
-/// Cuts `plane` into `tile_size²` tiles in row-major order, padding edges with `padding`.
-pub fn cut_tiles(plane: &Plane, tile_size: u32, padding: u8) -> Vec<Vec<u8>> {
+/// How tiles at the sheet's right and bottom edges are filled beyond the sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Padding {
+    /// With this value (the transparent value of sheets that have one).
+    Value(u8),
+    /// By repeating the sheet's edge pixels, so filtering at a seamless sheet's edge sees no
+    /// foreign value.
+    Replicate,
+}
+
+impl Padding {
+    /// The padding a sheet with `transparent` uses.
+    pub fn for_sheet(transparent: Option<u8>) -> Self {
+        transparent.map_or(Self::Replicate, Self::Value)
+    }
+}
+
+/// Cuts `plane` into `tile_size²` tiles in row-major order, filling beyond its edges by `padding`.
+pub fn cut_tiles(plane: &Plane, tile_size: u32, padding: Padding) -> Vec<Vec<u8>> {
     let t = tile_size as usize;
     let (w, h) = (plane.width as usize, plane.height as usize);
     let (cols, rows) = (w.div_ceil(t), h.div_ceil(t));
     let mut tiles = Vec::with_capacity(cols * rows);
     for row in 0..rows {
         for col in 0..cols {
-            let mut tile = vec![padding; t * t];
-            for y in 0..t.min(h.saturating_sub(row * t)) {
-                let x_len = t.min(w - col * t);
+            let fill = match padding {
+                Padding::Value(v) => v,
+                Padding::Replicate => 0,
+            };
+            let mut tile = vec![fill; t * t];
+            let rows_in = t.min(h.saturating_sub(row * t));
+            let x_len = t.min(w - col * t);
+            for y in 0..rows_in {
                 let src = (row * t + y) * w + col * t;
                 if let (Some(dst), Some(line)) = (
                     tile.get_mut(y * t..y * t + x_len),
@@ -135,10 +163,32 @@ pub fn cut_tiles(plane: &Plane, tile_size: u32, padding: u8) -> Vec<Vec<u8>> {
                     dst.copy_from_slice(line);
                 }
             }
+            if padding == Padding::Replicate {
+                replicate_edges(&mut tile, t, x_len, rows_in);
+            }
             tiles.push(tile);
         }
     }
     tiles
+}
+
+/// Repeats the last real column rightwards and the last real row downwards.
+fn replicate_edges(tile: &mut [u8], t: usize, x_len: usize, rows_in: usize) {
+    if x_len == 0 || rows_in == 0 {
+        return;
+    }
+    for line in tile.chunks_exact_mut(t).take(rows_in) {
+        if let Some(&edge) = line.get(x_len - 1) {
+            line.iter_mut().skip(x_len).for_each(|v| *v = edge);
+        }
+    }
+    let last = (rows_in - 1) * t;
+    let Some(source) = tile.get(last..last + t).map(<[u8]>::to_vec) else {
+        return;
+    };
+    for line in tile.chunks_exact_mut(t).skip(rows_in) {
+        line.copy_from_slice(&source);
+    }
 }
 
 /// Encoding a chart failed.
@@ -220,7 +270,7 @@ pub fn write_chart<W: Write + Seek>(
     let mut current = plane;
     loop {
         let tiles = encode_tiles(
-            &cut_tiles(&current, tile_size, transparent.unwrap_or(0)),
+            &cut_tiles(&current, tile_size, Padding::for_sheet(transparent)),
             transparent,
             threads,
         )?;
