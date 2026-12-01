@@ -114,6 +114,8 @@ pub(crate) fn queue_custom_layers_system(
         .as_ref()
         .map_or(0.0, |spec| spec.projection_type.globe_transition(zoom));
 
+    let projection =
+        crate::render::projection::projection_data_for_view(style, view_state).unwrap_or_default();
     let mut queued_items = Vec::new();
     if let Some(registry) = world.resources.get_mut::<CustomLayerRegistry>() {
         let prep_ctx = CustomLayerContext {
@@ -130,6 +132,7 @@ pub(crate) fn queue_custom_layers_system(
             pitch_deg,
             bearing_deg,
             globe_transition,
+            projection,
         };
         for (index, id) in &visible_custom {
             if let Some(entry) = registry.layers.get_mut(id) {
@@ -167,6 +170,7 @@ pub(crate) fn queue_custom_layers_system(
         pitch_deg,
         bearing_deg,
         globe_transition,
+        projection,
     });
 
     let Some(layer_phase) = world.resources.get_mut::<RenderPhase<LayerItem>>() else {

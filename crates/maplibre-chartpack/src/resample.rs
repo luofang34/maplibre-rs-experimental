@@ -226,6 +226,7 @@ pub fn render(
     }
     any.then(|| {
         sample::unpremultiply(&mut out);
+        sample::bleed_edges(&mut out, size);
         out
     })
 }

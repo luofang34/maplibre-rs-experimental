@@ -138,8 +138,9 @@ fn cut_collar(
     let transparent = choose_transparent(chart);
     let fix = overrides.get(name).cloned().unwrap_or_default();
     let area = fix.area(|| detect_box(chart).with_context(|| format!("neatline of {name}")))?;
-    let cleared =
-        clear_collar(chart, &area, transparent) + fix.apply_pixel_masks(chart, transparent);
+    let cleared = clear_collar(chart, &area, transparent)
+        + fix.apply_pixel_masks(chart, transparent)
+        + crate::collar::trim_sheet_edges(chart, transparent);
     let bounds = opaque_bounds(chart, transparent)
         .with_context(|| format!("{name} has no map area left"))?;
     let share = cleared as f64 / chart.plane.indices.len() as f64;

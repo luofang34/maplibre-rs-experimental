@@ -198,3 +198,39 @@ pub(super) fn unpremultiply(rgba: &mut [u8]) {
         }
     }
 }
+
+/// Copies colour from opaque neighbours into fully transparent pixels next to them, twice, so
+/// bilinear filtering and mipmapping of straight-alpha textures do not pull black into chart
+/// edges. Alpha is left at zero.
+pub(super) fn bleed_edges(rgba: &mut [u8], size: usize) {
+    for _ in 0..2 {
+        let source = rgba.to_vec();
+        let opaque = |x: usize, y: usize| -> Option<[u8; 3]> {
+            let at = (y * size + x) * 4;
+            match source.get(at..at + 4) {
+                Some(&[r, g, b, a]) if a > 0 => Some([r, g, b]),
+                _ => None,
+            }
+        };
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if pixel[3] != 0 {
+                continue;
+            }
+            let (x, y) = (i % size, i / size);
+            let neighbours = [
+                (x.wrapping_sub(1), y),
+                (x + 1, y),
+                (x, y.wrapping_sub(1)),
+                (x, y + 1),
+            ];
+            if let Some(rgb) = neighbours
+                .into_iter()
+                .filter(|&(nx, ny)| nx < size && ny < size)
+                .find_map(|(nx, ny)| opaque(nx, ny))
+            {
+                pixel[..3].copy_from_slice(&rgb);
+                pixel[3] = 0;
+            }
+        }
+    }
+}
