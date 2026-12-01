@@ -193,7 +193,7 @@ impl CustomStyleLayer for ChartpackLayer {
             (ctx.center.latitude, ctx.center.longitude),
             metres_per_pixel(ctx),
             ctx.viewport,
-            ctx.pitch_deg,
+            (ctx.pitch_deg, ctx.bearing_deg),
         );
         let wanted = select::visible_tiles(&self.loader.meta, &view);
         let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());

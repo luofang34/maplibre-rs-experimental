@@ -24,33 +24,36 @@ pub(super) struct ViewEstimate {
 
 impl ViewEstimate {
     /// Estimates the view from its centre, the ground size of a framebuffer pixel there, the
-    /// viewport and the pitch.
+    /// viewport, the pitch (which stretches the far side) and the bearing (which turns the
+    /// framebuffer's rectangle on the ground).
     pub(super) fn new(
         centre: (f64, f64),
         metres_per_pixel: f64,
         viewport: [u32; 2],
-        pitch_deg: f64,
+        (pitch_deg, bearing_deg): (f64, f64),
     ) -> Self {
         let (lat, lon) = centre;
-        let half_diagonal = f64::from(viewport[0]).hypot(f64::from(viewport[1])) / 2.0;
         let pitch_stretch = 1.0 / pitch_deg.to_radians().cos().max(0.3);
-        let radius =
-            (half_diagonal * metres_per_pixel / EARTH_RADIUS_M).to_degrees() * pitch_stretch * 1.25;
-        let radius = radius.min(90.0);
-        let (south, north) = ((lat - radius).max(-90.0), (lat + radius).min(90.0));
+        let (w, h) = (
+            f64::from(viewport[0]) / 2.0,
+            f64::from(viewport[1]) / 2.0 * pitch_stretch,
+        );
+        let (sin, cos) = bearing_deg.to_radians().sin_cos();
+        let half = [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()].map(|v| v * 1.05);
+        let half_lat = (half[1] * metres_per_pixel / EARTH_RADIUS_M).to_degrees();
+        let (south, north) = ((lat - half_lat).max(-90.0), (lat + half_lat).min(90.0));
         let widest = south.abs().max(north.abs());
-        let half_width = if north >= 89.9 || south <= -89.9 {
+        let half_lon = if north >= 89.9 || south <= -89.9 {
             180.0
         } else {
-            (radius / widest.to_radians().cos().max(1e-6)).min(180.0)
+            ((half[0] * metres_per_pixel / EARTH_RADIUS_M).to_degrees()
+                / widest.to_radians().cos().max(1e-6))
+            .min(180.0)
         };
         Self {
             metres_per_pixel,
-            bounds: [lon - half_width, south, lon + half_width, north],
-            reach: [
-                f64::from(viewport[0]),
-                f64::from(viewport[1]) * pitch_stretch,
-            ],
+            bounds: [lon - half_lon, south, lon + half_lon, north],
+            reach: [half[0] * 2.0, half[1] * 2.0],
         }
     }
 

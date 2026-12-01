@@ -64,8 +64,8 @@ fn ipad_framebuffer_gets_the_matching_level_within_budget() {
     let ipad = [2752u32, 2064u32];
     let meta = pack(vec![new_york(), new_york()]);
     for metres_per_pixel in [20.0, 42.0, 60.0, 85.0, 170.0, 340.0, 680.0] {
-        for pitch in [0.0, 45.0] {
-            let view = ViewEstimate::new((41.5, -73.5), metres_per_pixel, ipad, pitch);
+        for (pitch, bearing) in [(0.0, 0.0), (45.0, 0.0), (0.0, 30.0), (50.0, 120.0)] {
+            let view = ViewEstimate::new((41.5, -73.5), metres_per_pixel, ipad, (pitch, bearing));
             let keys = visible_tiles(&meta, &view);
             let expected = meta.charts.first().map(|c| level_for(c, &view)).unwrap();
             assert!(
