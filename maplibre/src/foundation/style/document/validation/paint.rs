@@ -56,8 +56,18 @@ impl LayerValidation<'_> {
         self.property(
             "paint.fill-extrusion-color",
             p.fill_extrusion_color.as_ref(),
-            Feature,
+            super::Evaluation::FeatureElevation,
         );
+        if p.uses_elevation_color()
+            && p.fill_extrusion_color
+                .as_ref()
+                .is_some_and(|color| !color.is_feature_constant())
+        {
+            self.unsupported(
+                "paint.fill-extrusion-color",
+                "elevation-based fill-extrusion-color cannot also read feature properties",
+            );
+        }
         self.property(
             "paint.fill-extrusion-height",
             p.fill_extrusion_height.as_ref(),
@@ -88,15 +98,10 @@ impl LayerValidation<'_> {
             p.fill_extrusion_rounded_corner_distance.as_ref(),
             Feature,
         );
-        let opacity_scope = if p.fill_extrusion_translucent == Some(true) {
-            Feature
-        } else {
-            Zoom
-        };
         self.property(
             "paint.fill-extrusion-opacity",
             p.fill_extrusion_opacity.as_ref(),
-            opacity_scope,
+            Feature,
         );
     }
 

@@ -17,6 +17,8 @@ pub(super) struct PipelineSetup<'a> {
     pub(super) projection: &'a wgpu::BindGroupLayout,
     /// The second bind group of every pipeline that draws an image.
     pub(super) pattern: wgpu::BindGroupLayout,
+    /// The `@group(1)` ramp layout for `["elevation"]`-colored extrusions.
+    pub(super) extrusion_elevation: wgpu::BindGroupLayout,
 }
 
 impl PipelineSetup<'_> {

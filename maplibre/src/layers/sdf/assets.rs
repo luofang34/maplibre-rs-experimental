@@ -91,8 +91,11 @@ pub enum TextFit {
 /// Immutable atlas shared by all symbol layers of a tile.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct SymbolAtlas {
-    /// RGBA pixels.
+    /// RGBA or single-channel SDF pixels (4 bytes/pixel unless [`Self::alpha_only`] is set).
     pub pixels: Vec<u8>,
+    /// True when the atlas contains only single-channel (`R8Unorm`) glyph SDF texels.
+    #[serde(default)]
+    pub alpha_only: bool,
     /// Transient RGBA staging buffer freed immediately after GPU texture upload.
     #[serde(skip)]
     pub gpu_staging: Option<Arc<std::sync::Mutex<Vec<u8>>>>,
@@ -189,14 +192,40 @@ impl SymbolAtlas {
         map.get(font)?.get(text).map(Vec::as_slice)
     }
 
-    /// Creates an atlas whose RGBA bytes are staged for one-shot GPU upload on `wasm32`.
+    /// Bytes per pixel in [`Self::pixels`] and GPU staging (`1` for `R8Unorm`, `4` for `Rgba8Unorm`).
+    #[inline]
+    pub fn bytes_per_pixel(&self) -> usize {
+        if self.alpha_only {
+            1
+        } else {
+            4
+        }
+    }
+
+    /// Creates an atlas whose pixel bytes are staged for one-shot GPU upload on `wasm32`.
     #[cfg(target_arch = "wasm32")]
     pub fn with_wasm_staging(size: [u32; 2], pixels: Vec<u8>) -> Self {
+        Self::with_wasm_staging_format(size, pixels, false)
+    }
+
+    /// Creates an atlas whose RGBA or `R8Unorm` bytes are staged for one-shot GPU upload on `wasm32`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn with_wasm_staging_format(size: [u32; 2], pixels: Vec<u8>, alpha_only: bool) -> Self {
         Self {
             size,
+            alpha_only,
             gpu_staging: Some(Arc::new(std::sync::Mutex::new(pixels))),
             ..Default::default()
         }
+    }
+
+    /// Releases worker-only glyph and shaping lookup tables while preserving dimensions and icons.
+    #[cfg(test)]
+    pub(crate) fn release_tessellation_tables(&mut self) {
+        self.glyphs = HashMap::default();
+        self.face_glyphs = HashMap::default();
+        self.shaped_runs = HashMap::default();
+        self.vertical_shaped_runs = HashMap::default();
     }
 
     /// Returns a compact handle sharing only texture dimensions and one-shot GPU staging pixels,
@@ -206,6 +235,7 @@ impl SymbolAtlas {
         {
             Arc::new(Self {
                 size: self.size,
+                alpha_only: self.alpha_only,
                 gpu_staging: self.gpu_staging.clone(),
                 pixels: if self.gpu_staging.is_some() {
                     Vec::new()

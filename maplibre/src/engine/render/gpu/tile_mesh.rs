@@ -195,6 +195,11 @@ impl GlobeTileMeshCache {
             entry.last_used = self.epoch;
             return Ok(());
         }
+        let index_type = if key.granularity <= 128 {
+            TileIndexType::U16
+        } else {
+            TileIndexType::U32
+        };
         let views = create_tile_mesh_into(
             &mut self.scratch,
             TileMeshOptions {
@@ -203,7 +208,7 @@ impl GlobeTileMeshCache {
                 extend_to_north_pole: key.extend_to_north_pole,
                 extend_to_south_pole: key.extend_to_south_pole,
             },
-            TileIndexType::U32,
+            index_type,
         )
         .map_err(|source| GpuTileMeshError::Generate { source })?;
         let index_count = u32::try_from(views.indices.len())
@@ -224,7 +229,6 @@ impl GlobeTileMeshCache {
         );
         drop(gpu_vertices);
         let (index_buffer, index_format) = upload_indices(device, queue, views.indices);
-        self.scratch = TileMeshScratch::default();
         self.meshes.insert(
             key,
             CachedMesh {

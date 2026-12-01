@@ -8,23 +8,24 @@
 use geo::{LineString, Polygon};
 
 pub(super) use super::surface::ScreenQuery;
-use super::{surface::sample_ground_elevation, tiles::QueryTile, Candidate};
+use super::{
+    occlusion::{terrain_depth_at_pixel, OcclusionContext},
+    surface::sample_ground_elevation,
+    tiles::QueryTile,
+    Candidate,
+};
 use crate::{
     render::resolved_view::ResolvedFrameView,
     style::layer::{ElevationDatum, ExtrusionPart, LayerPaint},
-    tcs::world::World,
-    terrain::coverage::TerrainCoverageIndex,
 };
 #[cfg(test)]
 use crate::{render::view_state::ViewState, style::Style};
 
-/// A point projected to the window with its depth.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Projected {
-    x: f64,
-    y: f64,
-    depth: f64,
-}
+mod face;
+
+#[cfg(test)]
+use face::{clip_face_to_box, face_depth};
+use face::{visible_face_depth, Projected};
 
 /// Projects a world-pixel position `metres` above sea level to the window, or `None` behind the
 /// camera or globe horizon.
@@ -46,37 +47,6 @@ fn project_resolved(
 fn project(view_state: &ViewState, point: [f64; 2], metres: f64) -> Option<Projected> {
     let resolved = ResolvedFrameView::resolve(&Style::default(), view_state).ok()?;
     project_resolved(&resolved, point, metres)
-}
-
-/// The depth at which `screen` meets `face`: where a point falls on the face's plane, or
-/// for a box the face's nearest corner, as GL JS `getIntersectionDistance`.
-fn face_depth(screen: ScreenQuery, face: &[Projected]) -> f64 {
-    let ScreenQuery::Point([px, py]) = screen else {
-        return face
-            .iter()
-            .map(|corner| corner.depth)
-            .fold(f64::INFINITY, f64::min);
-    };
-    let Some(a) = face.first() else {
-        return f64::INFINITY;
-    };
-    let Some(b) = face.iter().find(|b| (b.x, b.y) != (a.x, a.y)) else {
-        return f64::INFINITY;
-    };
-    let dot = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] + u[1] * v[1];
-    let ab = [b.x - a.x, b.y - a.y];
-    let ap = [px - a.x, py - a.y];
-    for c in face {
-        let ac = [c.x - a.x, c.y - a.y];
-        let denom = dot(ab, ab) * dot(ac, ac) - dot(ab, ac) * dot(ab, ac);
-        let v = (dot(ac, ac) * dot(ap, ab) - dot(ab, ac) * dot(ap, ac)) / denom;
-        let w = (dot(ab, ab) * dot(ap, ac) - dot(ab, ac) * dot(ap, ab)) / denom;
-        let depth = a.depth * (1.0 - v - w) + b.depth * v + c.depth * w;
-        if depth.is_finite() {
-            return depth;
-        }
-    }
-    f64::INFINITY
 }
 
 fn face(corners: &[Projected]) -> Polygon<f64> {
@@ -112,91 +82,159 @@ fn to_projected(p: crate::render::resolved_view::ProjectedWindowPoint) -> Projec
     }
 }
 
-/// The depth at which `query` meets `part` of the extrusion of `rings` (world pixels, outer ring
-/// first) from `base` to `top` metres, or `None` when it misses it.
-fn intersection_depth_part(
+#[derive(Clone, Copy)]
+struct ExtrusionHeights<'a> {
+    raw_base: f64,
+    raw_top: f64,
+    base_datum: ElevationDatum,
+    height_datum: ElevationDatum,
+    centroid_ground: f64,
+    occlusion: Option<OcclusionContext<'a>>,
+}
+
+impl ExtrusionHeights<'_> {
+    fn base_and_top(&self, pt: [f64; 2]) -> (f64, f64) {
+        let needs_vertex = self.base_datum == ElevationDatum::VertexAgl
+            || self.height_datum == ElevationDatum::VertexAgl;
+        let vertex_ground = if needs_vertex {
+            self.occlusion.map_or(0.0, |ctx| {
+                sample_ground_elevation(ctx.world, ctx.resolved, ctx.terrain_index, pt)
+            })
+        } else {
+            0.0
+        };
+        let resolve = |datum| match datum {
+            ElevationDatum::Msl => 0.0,
+            ElevationDatum::CentroidAgl => self.centroid_ground,
+            ElevationDatum::VertexAgl => vertex_ground,
+        };
+        let base = self.raw_base + resolve(self.base_datum);
+        let top = (self.raw_top + resolve(self.height_datum)).max(base);
+        (base, top)
+    }
+}
+
+fn horizontal_face_depth(
     resolved: &ResolvedFrameView,
     rings: &[Vec<[f64; 2]>],
-    (base, top): (f64, f64),
-    (part, has_floating_floor): (ExtrusionPart, bool),
-    query: ScreenQuery,
+    heights: ExtrusionHeights<'_>,
+    use_top: bool,
+    (query, point_terrain_depth): (ScreenQuery, Option<f64>),
 ) -> Option<f64> {
     let project_wp = |point: [f64; 2], metres: f64| resolved.project_world_point(point, metres);
-    let clip_rings = |metres: f64| -> Vec<Vec<Projected>> {
-        rings
+    let clipped: Vec<Vec<Projected>> = rings
+        .iter()
+        .filter_map(|ring| {
+            let pts: Vec<([f64; 2], f64)> = ring
+                .iter()
+                .map(|&pt| {
+                    let (base, top) = heights.base_and_top(pt);
+                    (pt, if use_top { top } else { base })
+                })
+                .collect();
+            let projected: Vec<Projected> =
+                super::globe::project_clipped_ring_3d(&pts, &project_wp)
+                    .into_iter()
+                    .map(to_projected)
+                    .collect();
+            ring_from_projected(projected)
+        })
+        .collect();
+    let (outer, holes) = clipped.split_first()?;
+    let polygon = Polygon::new(
+        LineString::from(outer.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>()),
+        holes
             .iter()
-            .filter_map(|ring| {
-                let pts: Vec<([f64; 2], f64)> = ring.iter().map(|&pt| (pt, metres)).collect();
-                let clipped: Vec<Projected> =
-                    super::globe::project_clipped_ring_3d(&pts, &project_wp)
-                        .into_iter()
-                        .map(to_projected)
-                        .collect();
-                ring_from_projected(clipped)
-            })
-            .collect()
-    };
-    let mut nearest = f64::INFINITY;
-    let mut met = false;
-    if matches!(part, ExtrusionPart::Full | ExtrusionPart::Roof) {
-        let tops = clip_rings(top);
-        if let Some((outer, holes)) = tops.split_first() {
-            let roof = Polygon::new(
-                LineString::from(outer.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>()),
-                holes
-                    .iter()
-                    .map(|ring| {
-                        LineString::from(ring.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>())
-                    })
-                    .collect(),
-            );
-            if query.meets(&roof) {
-                met = true;
-                nearest = face_depth(query, outer);
-            }
-        }
-    }
-    if matches!(part, ExtrusionPart::Floor) || (part == ExtrusionPart::Full && has_floating_floor) {
-        let bases = clip_rings(base);
-        if let Some((outer, holes)) = bases.split_first() {
-            let floor = Polygon::new(
-                LineString::from(outer.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>()),
-                holes
-                    .iter()
-                    .map(|ring| {
-                        LineString::from(ring.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>())
-                    })
-                    .collect(),
-            );
-            if query.meets(&floor) {
-                met = true;
-                nearest = nearest.min(face_depth(query, outer));
-            }
-        }
-    }
-    if matches!(part, ExtrusionPart::Full | ExtrusionPart::Walls) {
-        for ring in rings {
-            for pair in ring.windows(2) {
-                let &[a, b] = pair else {
-                    continue;
-                };
-                let quad = [(a, top), (b, top), (b, base), (a, base)];
-                let clipped: Vec<Projected> =
-                    super::globe::project_clipped_ring_3d(&quad, &project_wp)
-                        .into_iter()
-                        .map(to_projected)
-                        .collect();
-                let Some(wall) = ring_from_projected(clipped) else {
-                    continue;
-                };
-                if query.meets(&face(&wall)) {
-                    met = true;
-                    nearest = nearest.min(face_depth(query, &wall));
+            .map(|ring| LineString::from(ring.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>()))
+            .collect(),
+    );
+    query
+        .meets(&polygon)
+        .then(|| visible_face_depth(query, outer, heights.occlusion, point_terrain_depth))
+        .flatten()
+}
+
+fn nearest_wall_depth(
+    resolved: &ResolvedFrameView,
+    rings: &[Vec<[f64; 2]>],
+    heights: ExtrusionHeights<'_>,
+    (query, point_terrain_depth): (ScreenQuery, Option<f64>),
+) -> Option<f64> {
+    let project_wp = |point: [f64; 2], metres: f64| resolved.project_world_point(point, metres);
+    let mut nearest: Option<f64> = None;
+    for ring in rings {
+        for pair in ring.windows(2) {
+            let &[a, b] = pair else {
+                continue;
+            };
+            let (a_base, a_top) = heights.base_and_top(a);
+            let (b_base, b_top) = heights.base_and_top(b);
+            let quad = [(a, a_top), (b, b_top), (b, b_base), (a, a_base)];
+            let clipped: Vec<Projected> = super::globe::project_clipped_ring_3d(&quad, &project_wp)
+                .into_iter()
+                .map(to_projected)
+                .collect();
+            let Some(wall) = ring_from_projected(clipped) else {
+                continue;
+            };
+            if query.meets(&face(&wall)) {
+                if let Some(d) =
+                    visible_face_depth(query, &wall, heights.occlusion, point_terrain_depth)
+                {
+                    nearest = Some(nearest.map_or(d, |cur| cur.min(d)));
                 }
             }
         }
     }
-    met.then_some(nearest)
+    nearest
+}
+
+/// The depth at which `query` meets `part` of the extrusion of `rings` (world pixels, outer ring
+/// first), or `None` when it misses or is occluded behind terrain.
+fn intersection_depth_part(
+    resolved: &ResolvedFrameView,
+    rings: &[Vec<[f64; 2]>],
+    heights: ExtrusionHeights<'_>,
+    (part, has_floating_floor): (ExtrusionPart, bool),
+    query: ScreenQuery,
+) -> Option<f64> {
+    let point_terrain_depth = match (query, heights.occlusion) {
+        (ScreenQuery::Point(px), Some(ctx)) => terrain_depth_at_pixel(ctx, px),
+        _ => None,
+    };
+    let mut nearest: Option<f64> = None;
+    let mut consider = |candidate: Option<f64>| {
+        if let Some(d) = candidate {
+            nearest = Some(nearest.map_or(d, |cur| cur.min(d)));
+        }
+    };
+    if matches!(part, ExtrusionPart::Full | ExtrusionPart::Roof) {
+        consider(horizontal_face_depth(
+            resolved,
+            rings,
+            heights,
+            true,
+            (query, point_terrain_depth),
+        ));
+    }
+    if matches!(part, ExtrusionPart::Floor) || (part == ExtrusionPart::Full && has_floating_floor) {
+        consider(horizontal_face_depth(
+            resolved,
+            rings,
+            heights,
+            false,
+            (query, point_terrain_depth),
+        ));
+    }
+    if matches!(part, ExtrusionPart::Full | ExtrusionPart::Walls) {
+        consider(nearest_wall_depth(
+            resolved,
+            rings,
+            heights,
+            (query, point_terrain_depth),
+        ));
+    }
+    nearest
 }
 
 #[cfg(test)]
@@ -207,10 +245,18 @@ pub(super) fn intersection_depth(
     query: ScreenQuery,
 ) -> Option<f64> {
     let resolved = ResolvedFrameView::resolve(&Style::default(), view_state).ok()?;
+    let heights = ExtrusionHeights {
+        raw_base: span.0,
+        raw_top: span.1,
+        base_datum: ElevationDatum::Msl,
+        height_datum: ElevationDatum::Msl,
+        centroid_ground: 0.0,
+        occlusion: None,
+    };
     intersection_depth_part(
         &resolved,
         rings,
-        span,
+        heights,
         (ExtrusionPart::Full, span.0 > 0.0),
         query,
     )
@@ -236,12 +282,7 @@ fn extrusion_rings(
         .collect()
 }
 
-fn sample_extrusion_ground(
-    rings: &[Vec<[f64; 2]>],
-    world: &World,
-    resolved: &ResolvedFrameView,
-    terrain_index: Option<&TerrainCoverageIndex>,
-) -> f64 {
+fn sample_extrusion_ground(rings: &[Vec<[f64; 2]>], occlusion: OcclusionContext<'_>) -> f64 {
     let Some(ext) = rings.first().filter(|ext| !ext.is_empty()) else {
         return 0.0;
     };
@@ -251,9 +292,9 @@ fn sample_extrusion_ground(
         .take(count)
         .fold([0.0, 0.0], |acc, pt| [acc[0] + pt[0], acc[1] + pt[1]]);
     sample_ground_elevation(
-        world,
-        resolved,
-        terrain_index,
+        occlusion.world,
+        occlusion.resolved,
+        occlusion.terrain_index,
         [sum[0] / count as f64, sum[1] / count as f64],
     )
 }
@@ -287,18 +328,16 @@ pub(super) fn extruded_depth(
     polygon: &geo_types::Polygon<f64>,
     tile: &QueryTile,
     candidate: &Candidate,
-    (properties, screen, world, resolved, terrain_index): (
+    (properties, screen, occlusion): (
         &crate::style::expression::FeatureProperties,
         ScreenQuery,
-        &World,
-        &ResolvedFrameView,
-        Option<&TerrainCoverageIndex>,
+        OcclusionContext<'_>,
     ),
 ) -> Option<f64> {
     let Some(LayerPaint::FillExtrusion(paint)) = &candidate.layer.paint else {
         return None;
     };
-    let zoom = resolved.zoom_value();
+    let zoom = occlusion.resolved.zoom_value();
     let part = paint
         .fill_extrusion_part
         .as_ref()
@@ -309,32 +348,28 @@ pub(super) fn extruded_depth(
     let rings = extrusion_rings(polygon, tile, candidate.translate);
     let base_datum = eval_extrusion_datum(&paint.fill_extrusion_base_datum, properties, zoom);
     let height_datum = eval_extrusion_datum(&paint.fill_extrusion_height_datum, properties, zoom);
-    let ground = if terrain_index.is_some()
-        && (base_datum != ElevationDatum::Msl || height_datum != ElevationDatum::Msl)
+    let centroid_ground = if occlusion.has_terrain()
+        && (base_datum == ElevationDatum::CentroidAgl
+            || height_datum == ElevationDatum::CentroidAgl)
     {
-        sample_extrusion_ground(&rings, world, resolved, terrain_index)
+        sample_extrusion_ground(&rings, occlusion)
     } else {
         0.0
     };
     let raw_base = eval_extrusion_metres(&paint.fill_extrusion_base, properties, zoom);
     let raw_top = eval_extrusion_metres(&paint.fill_extrusion_height, properties, zoom);
-    let base = raw_base
-        + if base_datum == ElevationDatum::Msl {
-            0.0
-        } else {
-            ground
-        };
-    let top = (raw_top
-        + if height_datum == ElevationDatum::Msl {
-            0.0
-        } else {
-            ground
-        })
-    .max(base);
+    let heights = ExtrusionHeights {
+        raw_base,
+        raw_top,
+        base_datum,
+        height_datum,
+        centroid_ground,
+        occlusion: Some(occlusion),
+    };
     intersection_depth_part(
-        resolved,
+        occlusion.resolved,
         &rings,
-        (base, top),
+        heights,
         (part, raw_base > 0.0),
         screen,
     )

@@ -50,6 +50,7 @@ pub struct CollisionSystem {
     last_vis_hash: Option<u64>,
     last_terrain_signature: Option<u64>,
     last_external_view: Option<bool>,
+    last_pool_revision: u64,
     history: temporal::PlacementHistory,
     depth_occlusion: upload_flush::DepthOcclusionState,
     uploaded:
@@ -241,12 +242,39 @@ impl CollisionSystem {
         self.handle_aborted_or_deferred_active_epoch(ctx, &env)
     }
 
+    fn prune_evicted_uploads(&mut self, world: &crate::tcs::world::World) {
+        if self.uploaded.is_empty() {
+            return;
+        }
+        let Some(Eventually::Initialized(pool)) =
+            world.resources.get::<Eventually<SymbolBufferPool>>()
+        else {
+            return;
+        };
+        let rev = pool.revision();
+        if rev == self.last_pool_revision {
+            return;
+        }
+        self.last_pool_revision = rev;
+        let index = pool.as_ref();
+        self.uploaded.retain(|(coords, layer_id), cached| {
+            let keep = index
+                .get_layers(*coords)
+                .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == *layer_id));
+            if !keep {
+                self.scratch.recycle(std::mem::take(&mut cached.quads));
+            }
+            keep
+        });
+    }
+
     fn run_placement_step(
         &mut self,
         ctx: &mut MapContext,
         config: PlacementConfig,
         caller_immediate: bool,
     ) -> SystemResult {
+        self.prune_evicted_uploads(&ctx.world);
         let now = ctx
             .world
             .resources
@@ -292,7 +320,7 @@ impl CollisionSystem {
             || (triggers.moving_this_frame
                 && !caller_immediate
                 && !self.initial_boot_loading
-                && earlier_stage_spent > std::time::Duration::from_micros(2_200)
+                && earlier_stage_spent > std::time::Duration::from_micros(1_200)
                 && self.controller.defer_for_frame_budget(zoom, triggers))
         {
             self.run_skipped_or_deferred(ctx, now, in_flight, sort_pending);

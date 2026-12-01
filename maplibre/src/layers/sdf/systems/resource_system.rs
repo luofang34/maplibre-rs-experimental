@@ -29,11 +29,11 @@ fn tiles_have_symbols(world: &crate::tcs::world::World) -> bool {
             world
                 .tiles
                 .query::<&crate::sdf::SymbolLayersDataComponent>(coords)
-                .is_some_and(|c| c.layers.iter().any(|l| !l.buffer.indices.is_empty()))
+                .is_some_and(|c| c.layers.iter().any(|l| l.buffer.has_symbol_indices()))
                 || world
                     .tiles
                     .query::<&crate::sdf::SymbolLayerReplacements>(coords)
-                    .is_some_and(|r| r.symbols.iter().any(|l| !l.buffer.indices.is_empty()))
+                    .is_some_and(|r| r.symbols.iter().any(|l| l.buffer.has_symbol_indices()))
         })
 }
 
@@ -118,12 +118,7 @@ pub fn resource_system(
     if let Some(Eventually::Uninitialized) = world.resources.get::<Eventually<SymbolPipeline>>() {
         if !has_symbol_layers {
             if let Some(pool) = world.resources.get_mut::<Eventually<SymbolBufferPool>>() {
-                pool.initialize(|| {
-                    BufferPool::from_device_with_sizes(
-                        &renderer.device,
-                        renderer.settings.symbol_pools,
-                    )
-                });
+                pool.initialize(|| create_symbol_buffer_pool(renderer));
             }
             return Ok(());
         }
@@ -160,9 +155,7 @@ pub fn resource_system(
     )>() else {
         return Err(SystemError::Dependencies);
     };
-    pool.initialize(|| {
-        BufferPool::from_device_with_sizes(&renderer.device, renderer.settings.symbol_pools)
-    });
+    pool.initialize(|| create_symbol_buffer_pool(renderer));
     if matches!(pipeline, Eventually::Uninitialized) && !has_symbol_layers {
         return Ok(());
     }
@@ -274,4 +267,13 @@ fn create_symbol_descriptor(
         depth.depth_compare = Some(wgpu::CompareFunction::Always);
     }
     descriptor
+}
+
+fn create_symbol_buffer_pool(renderer: &crate::render::Renderer) -> SymbolBufferPool {
+    let pool = BufferPool::from_device_with_sizes(&renderer.device, renderer.settings.symbol_pools);
+    if cfg!(target_arch = "wasm32") {
+        pool.with_page_limits(4 * 1024, 12 * 1024)
+    } else {
+        pool
+    }
 }

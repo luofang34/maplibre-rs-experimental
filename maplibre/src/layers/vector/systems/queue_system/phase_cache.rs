@@ -38,6 +38,7 @@ struct CompiledLayerRule {
     index: u32,
     minzoom: Option<f64>,
     maxzoom: Option<f64>,
+    is_elevation_color_extrusion: bool,
     is_translucent_extrusion: bool,
     is_unclipped_3d: bool,
     is_drapeable: bool,
@@ -55,12 +56,17 @@ impl CompiledLayerRule {
             &layer.paint,
             Some(LayerPaint::FillExtrusion(paint)) if paint.fill_extrusion_translucent == Some(true)
         );
+        let is_elevation_color_extrusion = matches!(
+            &layer.paint,
+            Some(LayerPaint::FillExtrusion(paint)) if paint.uses_elevation_color()
+        );
         let is_unclipped_3d = is_translucent_extrusion
             || matches!(
                 crate::vector::structures::kind(layer),
                 Some(crate::vector::structures::StructureKind::ElevatedLine)
             );
         let is_drapeable = crate::terrain::is_drapeable(&layer.type_)
+            && layer.layer_blend().is_normal()
             && crate::vector::structures::kind(layer).is_none();
         let is_heatmap = layer.type_ == "heatmap";
         let is_extrusion_handoff_base = layer.is_extrusion_handoff_base(style);
@@ -95,6 +101,7 @@ impl CompiledLayerRule {
             index: layer.index,
             minzoom: layer.minzoom,
             maxzoom: layer.maxzoom,
+            is_elevation_color_extrusion,
             is_translucent_extrusion,
             is_unclipped_3d,
             is_drapeable,
@@ -165,6 +172,7 @@ impl CompiledLayerRule {
 struct StyleSetsMut<'a> {
     pattern_layers: &'a mut FxHashSet<StyleLayerId>,
     missing_image_layers: &'a mut FxHashSet<StyleLayerId>,
+    elevation_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
     translucent_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
     unclipped_3d_layers: &'a mut FxHashSet<StyleLayerId>,
     zero_opacity_layers: &'a mut FxHashSet<StyleLayerId>,
@@ -231,7 +239,14 @@ impl CompiledStyleRules {
                 | (u8::from(rule.is_drapeable) << 6)
                 | (u8::from(rule.is_heatmap) << 7);
             let keep_handoff_base = handoff_active && rule.is_extrusion_handoff_base;
-            (rule.id, rule.index, bits, keep_handoff_base).hash(&mut hasher);
+            (
+                rule.id,
+                rule.index,
+                bits,
+                keep_handoff_base,
+                rule.is_elevation_color_extrusion,
+            )
+                .hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -247,6 +262,7 @@ impl CompiledStyleRules {
             transitions.is_some_and(PaintTransitionState::is_extrusion_handoff_active);
         sets.pattern_layers.clear();
         sets.missing_image_layers.clear();
+        sets.elevation_extrusion_layers.clear();
         sets.translucent_extrusion_layers.clear();
         sets.unclipped_3d_layers.clear();
         sets.zero_opacity_layers.clear();
@@ -259,6 +275,9 @@ impl CompiledStyleRules {
             }
             if rule.names_missing_image(style, style_zoom) {
                 sets.missing_image_layers.insert(rule.id);
+            }
+            if rule.is_elevation_color_extrusion {
+                sets.elevation_extrusion_layers.insert(rule.id);
             }
             if rule.is_translucent_extrusion {
                 sets.translucent_extrusion_layers.insert(rule.id);
@@ -310,6 +329,7 @@ pub(super) struct VectorQueueScratch {
     pub(super) layer_state_digest: u64,
     pub(super) pattern_layers: FxHashSet<StyleLayerId>,
     pub(super) missing_image_layers: FxHashSet<StyleLayerId>,
+    pub(super) elevation_extrusion_layers: FxHashSet<StyleLayerId>,
     pub(super) translucent_extrusion_layers: FxHashSet<StyleLayerId>,
     pub(super) unclipped_3d_layers: FxHashSet<StyleLayerId>,
     pub(super) zero_opacity_layers: FxHashSet<StyleLayerId>,
@@ -372,6 +392,7 @@ impl VectorQueueScratch {
             StyleSetsMut {
                 pattern_layers: &mut self.pattern_layers,
                 missing_image_layers: &mut self.missing_image_layers,
+                elevation_extrusion_layers: &mut self.elevation_extrusion_layers,
                 translucent_extrusion_layers: &mut self.translucent_extrusion_layers,
                 unclipped_3d_layers: &mut self.unclipped_3d_layers,
                 zero_opacity_layers: &mut self.zero_opacity_layers,

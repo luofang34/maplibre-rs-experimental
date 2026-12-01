@@ -113,6 +113,7 @@ enum Evaluation {
     Zoom,
     Feature,
     Elevation,
+    FeatureElevation,
     Density,
     Progress,
     Filter,
@@ -215,7 +216,11 @@ impl LayerValidation<'_> {
             .and_then(|expression| missing_input(expression, evaluation))
         {
             self.unsupported(name, reason);
-        } else if !matches!(evaluation, Evaluation::Feature) && !property.is_feature_constant() {
+        } else if !matches!(
+            evaluation,
+            Evaluation::Feature | Evaluation::FeatureElevation
+        ) && !property.is_feature_constant()
+        {
             self.unsupported(
                 name,
                 "this rendering path does not evaluate per-feature values",
@@ -233,11 +238,19 @@ impl LayerValidation<'_> {
 fn missing_input(expression: &Expression, evaluation: Evaluation) -> Option<&'static str> {
     let mut missing = match expression {
         Expression::Feature(FeatureProperty::Id | FeatureProperty::GeometryType)
-            if !matches!(evaluation, Evaluation::Filter | Evaluation::Feature) =>
+            if !matches!(
+                evaluation,
+                Evaluation::Filter | Evaluation::Feature | Evaluation::FeatureElevation
+            ) =>
         {
             Some("this property evaluation has no feature ID or geometry type")
         }
-        Expression::Global(Global::Elevation) if !matches!(evaluation, Evaluation::Elevation) => {
+        Expression::Global(Global::Elevation)
+            if !matches!(
+                evaluation,
+                Evaluation::Elevation | Evaluation::FeatureElevation
+            ) =>
+        {
             Some("this evaluation has no terrain elevation")
         }
         Expression::Global(Global::HeatmapDensity)

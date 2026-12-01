@@ -364,7 +364,7 @@ fn hash_layer_entry(
     index.hash(&mut h);
     rev.hash(&mut h);
     layer.features.len().hash(&mut h);
-    layer.buffer.indices.len().hash(&mut h);
+    layer.buffer.symbol_index_count().hash(&mut h);
     layer
         .atlas
         .as_ref()

@@ -149,9 +149,13 @@ fn apply_extrusion_metadata(
     extrusion_opacity: Option<f32>,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
-    // Translucent volumes fold `fill-extrusion-opacity` into each feature's colour alpha.
-    let opacity = if paint.fill_extrusion_translucent == Some(true) {
+    let is_translucent = paint.fill_extrusion_translucent == Some(true);
+    let per_feature_opacity = !is_translucent && paint.has_per_feature_opacity();
+    // Translucent and per-feature-opacity standard volumes fold `fill-extrusion-opacity` into `.a`.
+    let opacity = if is_translucent {
         1.0
+    } else if per_feature_opacity {
+        extrusion_opacity.unwrap_or(1.0).clamp(0.0, 1.0)
     } else {
         extrusion_opacity
             .unwrap_or_else(|| {
@@ -163,6 +167,7 @@ fn apply_extrusion_metadata(
             })
             .clamp(0.0, 1.0)
     };
+    let light_color_a = if per_feature_opacity { 0.0 } else { 1.0 };
     let gradient = paint.fill_extrusion_vertical_gradient.unwrap_or(true);
     let height_blend = paint
         .fill_extrusion_height
@@ -174,7 +179,12 @@ fn apply_extrusion_metadata(
         .as_ref()
         .and_then(|base| base.zoom_interpolation_factor(zoom))
         .map_or(0.0, |factor| 1.0 + factor);
-    layer_metadata.stroke_color = [light.color[0], light.color[1], light.color[2], 1.0];
+    layer_metadata.stroke_color = [
+        light.color[0],
+        light.color[1],
+        light.color[2],
+        light_color_a,
+    ];
     layer_metadata.circle_params = [opacity, f32::from(gradient), light.intensity, height_blend];
     layer_metadata.circle_flags = [
         light.position[0],
@@ -340,7 +350,7 @@ pub(super) fn uniform_color_depends_on_zoom(layer: &StyleLayer) -> bool {
             p.fill_extrusion_color
                 .as_ref()
                 .is_some_and(|v| !v.is_zoom_constant())
-                || (p.fill_extrusion_translucent == Some(true)
+                || (p.has_per_feature_opacity()
                     && p.fill_extrusion_opacity
                         .as_ref()
                         .is_some_and(|v| !v.is_zoom_constant()))

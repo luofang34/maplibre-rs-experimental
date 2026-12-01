@@ -25,11 +25,44 @@ pub(super) const NATIVE_MAX_CACHE_TILES: usize = 96;
 pub(super) const WASM_MIN_CACHE_BYTES: usize = 16 << 20;
 pub(super) const WASM_CACHE_BYTES_PER_VIEW_TILE: usize = 2_816 << 10;
 pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
+pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;
 
-const fn clamp_usize(value: usize, min: usize, max: usize) -> usize {
+pub(super) fn effective_bytes_budget(
+    budget_bytes: usize,
+    kept_bytes: usize,
+    vector_pool: Option<&VectorBufferPool>,
+    symbol_pool: Option<&crate::sdf::SymbolBufferPool>,
+) -> usize {
+    let total_gpu = vector_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize);
+    tighten_bytes_for_gpu_cap(
+        budget_bytes,
+        kept_bytes,
+        total_gpu,
+        cfg!(target_arch = "wasm32"),
+    )
+}
+
+pub(super) fn tighten_bytes_for_gpu_cap(
+    budget_bytes: usize,
+    kept_bytes: usize,
+    total_gpu_device_bytes: usize,
+    is_wasm: bool,
+) -> usize {
+    if !is_wasm
+        || budget_bytes == usize::MAX
+        || total_gpu_device_bytes <= WASM_TOTAL_GPU_BUFFER_SOFT_CAP
+    {
+        return budget_bytes;
+    }
+    let excess = total_gpu_device_bytes - WASM_TOTAL_GPU_BUFFER_SOFT_CAP;
+    budget_bytes.min(kept_bytes.saturating_sub(excess))
+}
+
+pub(super) const fn clamp_usize(value: usize, min: usize, max: usize) -> usize {
     if value < min {
         min
     } else if value > max {

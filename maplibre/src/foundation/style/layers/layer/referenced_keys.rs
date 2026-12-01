@@ -24,6 +24,7 @@ const SYMBOL_RUNTIME_PROPERTIES: &[&str] = &[
     "icon-halo-blur",
     "icon-opacity",
     "icon-size",
+    "icon-rotation-alignment",
     "text-allow-overlap",
     "icon-allow-overlap",
     "text-ignore-placement",

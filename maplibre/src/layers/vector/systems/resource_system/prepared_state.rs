@@ -32,6 +32,7 @@ pub(super) struct VectorPreparedState {
     initial_zoom_checked: bool,
     eager_extrusion: bool,
     pub(super) needs_extrusion_opaque: bool,
+    pub(super) needs_extrusion_elevation: bool,
     pub(super) needs_extrusion_pattern: bool,
     pub(super) needs_extrusion_translucent: bool,
     pub(super) extrusion_layers: Vec<(String, Option<f64>, Option<f64>)>,
@@ -67,6 +68,7 @@ impl VectorPreparedState {
         self.initial_zoom_checked = false;
         self.eager_extrusion = false;
         self.needs_extrusion_opaque = scan.needs_extrusion_opaque;
+        self.needs_extrusion_elevation = scan.needs_extrusion_elevation;
         self.needs_extrusion_pattern = scan.needs_extrusion_pattern;
         self.needs_extrusion_translucent = scan.needs_extrusion_translucent;
         self.extrusion_layers = scan.extrusion_layers;
@@ -157,6 +159,7 @@ struct StyleLayerScan {
     needs_circle_dynamic_radius: bool,
     extrusion_minzoom: Option<f64>,
     needs_extrusion_opaque: bool,
+    needs_extrusion_elevation: bool,
     needs_extrusion_pattern: bool,
     needs_extrusion_translucent: bool,
     extrusion_layers: Vec<(String, Option<f64>, Option<f64>)>,
@@ -238,6 +241,9 @@ impl StyleLayerScan {
             if extrusion.fill_extrusion_translucent == Some(true) {
                 self.needs_extrusion_translucent = true;
                 is_translucent = true;
+            }
+            if extrusion.uses_elevation_color() {
+                self.needs_extrusion_elevation = true;
             }
         }
         if !is_translucent {

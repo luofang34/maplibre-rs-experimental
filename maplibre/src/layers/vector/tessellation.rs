@@ -85,6 +85,8 @@ pub struct ZeroTessellator<I: std::ops::Add + From<lyon::tessellation::VertexId>
     /// When set, a line feature's colour is its length in tile units and its opacity, which the
     /// shader turns into a position along the gradient ramp.
     pub line_gradient: bool,
+    /// When set, darkens standard extrusion RGB by CSS colour alpha on CPU before folding per-feature opacity into `.a`.
+    pub premultiply_extrusion_rgb: bool,
     /// Cap and join of stroked lines.
     pub stroke: crate::style::line_stroke::LineStroke,
     /// Entries added for the polygons of the feature being tessellated, when each is a building.
@@ -181,6 +183,7 @@ impl<I: std::ops::Add + From<lyon::tessellation::VertexId> + MaxIndex> Default
             line_feature_style: None,
             line_elevation: None,
             line_gradient: false,
+            premultiply_extrusion_rgb: false,
             stroke: Default::default(),
             join_property: None,
             split_corners: false,

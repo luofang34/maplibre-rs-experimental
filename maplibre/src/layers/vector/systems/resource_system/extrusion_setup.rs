@@ -15,6 +15,7 @@ pub(super) struct ExtrusionPipelineNeeds {
     pub(super) globe: bool,
     pub(super) standard_opaque: bool,
     pub(super) compact_opaque: bool,
+    pub(super) elevation: bool,
     pub(super) pattern: bool,
     pub(super) standard_translucent: bool,
     pub(super) compact_translucent: bool,
@@ -29,13 +30,14 @@ impl PipelineSetup<'_> {
         fragment: crate::render::resource::FragmentState,
     ) -> crate::render::resource::RenderPipelineDescriptor {
         use shaders::ExtrusionPass::{
-            Color, Depth, PatternColor, TranslucentBack, TranslucentFront,
+            Color, Depth, ElevationColor, PatternColor, TranslucentBack, TranslucentFront,
         };
 
         let mut descriptor = TilePipeline::new(
             match pass {
                 Depth => "extrusion_depth_pipeline",
                 Color => "extrusion_color_pipeline",
+                ElevationColor => "extrusion_elevation_pipeline",
                 PatternColor => "extrusion_pattern_pipeline",
                 TranslucentBack => "extrusion_translucent_back_pipeline",
                 TranslucentFront => "extrusion_translucent_front_pipeline",
@@ -73,10 +75,10 @@ impl PipelineSetup<'_> {
             };
             match pass {
                 Depth | TranslucentBack | TranslucentFront => {}
-                Color | PatternColor => state.stencil.front = marked,
+                Color | ElevationColor | PatternColor => state.stencil.front = marked,
             }
             state.stencil.back = state.stencil.front;
-            if matches!(pass, Color | PatternColor) {
+            if matches!(pass, Color | ElevationColor | PatternColor) {
                 state.stencil.read_mask = STENCIL_MARK;
                 state.stencil.write_mask = STENCIL_MARK;
             } else if matches!(pass, TranslucentBack | TranslucentFront) {
@@ -85,23 +87,6 @@ impl PipelineSetup<'_> {
             }
         }
         descriptor
-    }
-
-    fn create_extrusion_depth(
-        &self,
-        pass: shaders::ExtrusionPass,
-        globe: bool,
-    ) -> wgpu::RenderPipeline {
-        let shader = shaders::FillExtrusionShader {
-            format: self.format,
-            pass,
-        };
-        let descriptor = self.extrusion_descriptor(
-            pass,
-            shader.describe_vertex_for_globe(globe),
-            shader.describe_fragment_for_globe(globe),
-        );
-        descriptor.initialize_with_prefix_layouts(self.device, &[self.projection])
     }
 
     fn create_extrusion_clear_mark(&self) -> wgpu::RenderPipeline {
@@ -157,10 +142,10 @@ impl PipelineSetup<'_> {
             shader.describe_vertex_for_globe(globe),
             shader.describe_fragment_for_globe(globe),
         );
-        let layouts: &[&wgpu::BindGroupLayout] = if pass == shaders::ExtrusionPass::PatternColor {
-            &[self.projection, &self.pattern]
-        } else {
-            &[self.projection]
+        let layouts: &[&wgpu::BindGroupLayout] = match pass {
+            shaders::ExtrusionPass::PatternColor => &[self.projection, &self.pattern],
+            shaders::ExtrusionPass::ElevationColor => &[self.projection, &self.extrusion_elevation],
+            _ => &[self.projection],
         };
         descriptor.initialize_pair_with_binding(self.device, layouts, Self::layer_color_binding())
     }
@@ -196,6 +181,7 @@ impl PipelineSetup<'_> {
         }
         if !(needs.standard_opaque
             || needs.compact_opaque
+            || needs.elevation
             || needs.pattern
             || needs.standard_translucent
             || needs.compact_translucent)
@@ -207,9 +193,8 @@ impl PipelineSetup<'_> {
             .slot_mut(globe)
             .get_or_insert_with(ExtrusionModePipelines::default);
         if needs.standard_opaque {
-            ep.depth.get_or_insert_with(|| {
-                self.create_extrusion_depth(shaders::ExtrusionPass::Depth, globe)
-            });
+            ep.depth
+                .get_or_insert_with(|| self.create_extrusion(shaders::ExtrusionPass::Depth, globe));
             ep.color
                 .get_or_insert_with(|| self.create_extrusion(shaders::ExtrusionPass::Color, globe));
         }
@@ -219,6 +204,11 @@ impl PipelineSetup<'_> {
             });
             ep.compact_color.get_or_insert_with(|| {
                 self.create_compact_extrusion(shaders::ExtrusionPass::Color, globe)
+            });
+        }
+        if needs.elevation {
+            ep.elevation.get_or_insert_with(|| {
+                self.create_extrusion(shaders::ExtrusionPass::ElevationColor, globe)
             });
         }
         if needs.pattern {

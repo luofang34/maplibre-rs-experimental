@@ -5,6 +5,7 @@ pub mod graph;
 pub(crate) mod graph_runner;
 #[cfg(feature = "headless")]
 pub mod host_gpu;
+pub(crate) mod layer_composite;
 pub(crate) mod main_pass;
 pub mod render_commands;
 pub mod render_phase;

@@ -100,7 +100,9 @@ fn visible_raster_layers(
         .layers
         .iter()
         .filter(|layer| {
-            RASTER_LAYER_TYPES.contains(&layer.type_.as_str()) && layer.is_visible_at(zoom)
+            RASTER_LAYER_TYPES.contains(&layer.type_.as_str())
+                && layer.layer_blend().is_normal()
+                && layer.is_visible_at(zoom)
         })
         .filter_map(|layer| {
             let Some(Initialized(resources)) = raster else {
@@ -202,6 +204,7 @@ fn vector_layer_specs(
     for entry in entries {
         if entry.style_layer.is_visible_at(zoom)
             && is_drapeable(&entry.style_layer.type_)
+            && entry.style_layer.layer_blend().is_normal()
             && crate::vector::structures::kind(&entry.style_layer).is_none()
         {
             specs.push(VectorLayerSpec {

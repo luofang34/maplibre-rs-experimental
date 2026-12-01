@@ -107,7 +107,11 @@ fn main(
     let px_off_x = (a_pixel_and_height.x << 16u) >> 16u;
     let px_off_y = a_pixel_and_height.x >> 16u;
     let height_offset = bitcast<f32>(a_pixel_and_height.y);
-    let alignment = select(symbol.icon_layout, symbol.text_layout, is_text);
+    var alignment = select(symbol.icon_layout, symbol.text_layout, is_text);
+    if !is_text && !has_pose && (packed.z & 1u) != 0u {
+        alignment.x = select(0.0, 1.0, (packed.z & 2u) != 0u);
+        alignment.y = select(0.0, 1.0, (packed.z & 4u) != 0u);
+    }
     let anchor = vec2<f32>(a_pos_offset.xy) + select(vec2<f32>(0.0), pose_xy, has_pose);
     let label_elevation = ground_elev * alignment.w + height_offset;
     // A glyph along a line lies on the ground under it, so a label climbing a slope lies on it.
@@ -300,7 +304,11 @@ fn flat_main(
     let px_off_x = (a_pixel_and_height.x << 16u) >> 16u;
     let px_off_y = a_pixel_and_height.x >> 16u;
     let height_offset = bitcast<f32>(a_pixel_and_height.y);
-    let alignment = select(symbol.icon_layout, symbol.text_layout, is_text);
+    var alignment = select(symbol.icon_layout, symbol.text_layout, is_text);
+    if !is_text && !has_pose && (packed.z & 1u) != 0u {
+        alignment.x = select(0.0, 1.0, (packed.z & 2u) != 0u);
+        alignment.y = select(0.0, 1.0, (packed.z & 4u) != 0u);
+    }
     let anchor = vec2<f32>(a_pos_offset.xy) + select(vec2<f32>(0.0), pose_xy, has_pose);
     let label_elevation = ground_elev * alignment.w + height_offset;
     let elevation = label_elevation + select(0.0, pose_rise, has_pose) * alignment.w;

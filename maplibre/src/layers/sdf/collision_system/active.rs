@@ -123,7 +123,7 @@ impl super::CollisionSystem {
         if env.moving_this_frame
             && !env.fade_zero
             && !urgent_zoom_out
-            && env.earlier_stage_spent > Duration::from_micros(2_000)
+            && env.earlier_stage_spent > Duration::from_micros(1_100)
         {
             self.active_epoch = Some(epoch);
             let depth_fading = sync_and_prune(

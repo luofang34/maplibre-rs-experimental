@@ -11,6 +11,7 @@ pub(in crate::layers::sdf::collision_system) struct ConstantFeatureStyles {
     text: Option<[[f32; 4]; 3]>,
     icon: Option<[[f32; 4]; 3]>,
     icon_text_fit: Option<bool>,
+    icon_alignment_data_driven: bool,
 }
 
 fn is_part_feature_constant(paint: &crate::style::layer::SymbolPaint, prefix: &str) -> bool {
@@ -80,8 +81,21 @@ impl ConstantFeatureStyles {
             text,
             icon,
             icon_text_fit,
+            icon_alignment_data_driven: crate::sdf::paint::has_data_driven_icon_alignment(paint),
         }
     }
+}
+
+fn feature_icon_alignment_override(
+    paint: &crate::style::layer::SymbolPaint,
+    properties: &crate::style::expression::FeatureProperties,
+    zoom: f64,
+    constant: ConstantFeatureStyles,
+) -> Option<(bool, bool)> {
+    constant.icon_alignment_data_driven.then(|| {
+        let align = crate::sdf::paint::icon_alignment_for_feature(paint, properties, zoom);
+        (align[0] > 0.5, align[1] > 0.5)
+    })
 }
 
 pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
@@ -138,8 +152,9 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
         .anchor_sets
         .get(anchor)
         .and_then(|set| feature.text_sets.get(usize::from(*set)));
+    let icon_align_override = feature_icon_alignment_override(paint, properties, zoom, constant);
     for index in feature.indices.clone().step_by(6) {
-        let Some(&v_idx) = layer.buffer.indices.get(index) else {
+        let Some(v_idx) = layer.buffer.symbol_quad_first_vertex(index) else {
             continue;
         };
         let v_idx = v_idx as usize;
@@ -178,6 +193,11 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
                     params: style[2],
                 },
             );
+            if is_icon {
+                if let Some((map_pitch, map_rotation)) = icon_align_override {
+                    quad.set_icon_alignment_override(map_pitch, map_rotation);
+                }
+            }
         }
     }
     if let (Some(line), Some(poses)) = (&feature.line, poses) {
@@ -209,10 +229,13 @@ fn write_glyph_poses_with_anchor(
     poses: &[GlyphPose],
     metadata: &mut [SDFShaderFeatureMetadata],
 ) {
-    let buffer = &*layer.buffer;
+    let buffer = &layer.buffer;
     for (glyph, pose) in poses.iter().enumerate() {
         let first = line.first_glyph_index + glyph * 6;
-        let Some(vertex_index) = buffer.indices.get(first).map(|index| *index as usize) else {
+        let Some(vertex_index) = buffer
+            .symbol_quad_first_vertex(first)
+            .map(|index| index as usize)
+        else {
             continue;
         };
         let Some(entry) = metadata.get_mut(vertex_index / 4) else {

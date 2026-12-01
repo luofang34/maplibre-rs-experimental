@@ -65,7 +65,6 @@ pub(crate) struct CacheBudget {
 
 struct BeforeUploadState {
     host_frame: u64,
-    arrival_epoch: u64,
     tiles_len: usize,
     drawn_set: FxHashSet<WorldTileCoords>,
     in_use: FxHashSet<WorldTileCoords>,
@@ -129,14 +128,15 @@ fn run_eviction(
         (single, drawn)
     };
     in_use.extend(extra_in_use.iter().copied());
-    if cancel_unwanted {
-        drop_cancelled(world, &in_use, queue);
-    }
+    let dropped_cancelled = cancel_unwanted && drop_cancelled(world, &in_use, queue);
     let evicted = evict_stale_tiles(world, &in_use, drawn);
     if !evicted.is_empty() {
         tracing::debug!(count = evicted.len(), "evicted tiles that left the view");
         ancestors::bump_arrival_epochs(world);
         gpu::drop_gpu_data_with_queue(world, &evicted, queue);
+    }
+    if dropped_cancelled || !evicted.is_empty() {
+        gpu::retain_symbol_textures(world, style);
     }
     gpu::reclaim_pool_pages(world, queue);
     (in_use, drawn)
@@ -162,14 +162,12 @@ pub(crate) fn evict_before_upload(
     );
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
     if host_frame > 0 {
-        let arrival_epoch = crate::vector::arrival_epoch(world);
         let tiles_len = world.tiles.len();
         world
             .resources
             .get_or_init_mut::<TileRetention>()
             .before_upload = Some(BeforeUploadState {
             host_frame,
-            arrival_epoch,
             tiles_len,
             drawn_set,
             in_use,
@@ -192,7 +190,6 @@ pub fn retention_system(
         return Ok(());
     }
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
-    let arrival_epoch = crate::vector::arrival_epoch(world);
     let tiles_len = world.tiles.len();
     let reused = world
         .resources
@@ -201,7 +198,6 @@ pub fn retention_system(
         .filter(|prev| {
             host_frame > 0
                 && prev.host_frame == host_frame
-                && prev.arrival_epoch == arrival_epoch
                 && prev.tiles_len == tiles_len
                 && prev.drawn_set == drawn_tiles(world)
         });
@@ -209,6 +205,7 @@ pub fn retention_system(
         let dropped_gpu = drop_cancelled(world, &prev.in_use, Some(&renderer.queue));
         if dropped_gpu {
             gpu::reclaim_pool_pages(world, Some(&renderer.queue));
+            gpu::retain_symbol_textures(world, style);
         }
         (prev.in_use, prev.drawn)
     } else {
@@ -418,7 +415,9 @@ pub(crate) fn evict_beyond<S: BuildHasher>(
     }
     let mut kept = candidates.len();
     let mut kept_bytes: usize = candidates.iter().map(|(_, _, bytes)| bytes).sum();
-    if kept <= budget.tiles && kept_bytes <= budget.bytes {
+    let bytes_limit =
+        policy::effective_bytes_budget(budget.bytes, kept_bytes, vector_pool, symbol_pool);
+    if kept <= budget.tiles && kept_bytes <= bytes_limit {
         return Vec::new();
     }
     candidates.sort_by_key(|&(used, coords, _)| {
@@ -426,7 +425,7 @@ pub(crate) fn evict_beyond<S: BuildHasher>(
     });
     let mut evicted = Vec::new();
     for (_, coords, bytes) in candidates {
-        if kept <= budget.tiles && kept_bytes <= budget.bytes {
+        if kept <= budget.tiles && kept_bytes <= bytes_limit {
             break;
         }
         kept -= 1;

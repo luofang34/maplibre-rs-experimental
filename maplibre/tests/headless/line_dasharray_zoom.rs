@@ -316,12 +316,16 @@ fn read_brightest_row_red(map: &HeadlessMap) -> Result<Vec<u8>, Box<dyn Error>> 
     let best_y = (0..HEIGHT as usize)
         .max_by_key(|&y| {
             (96..416)
-                .map(|x| usize::from(full[(y * WIDTH as usize + x) * 4]))
+                .map(|x| usize::from(full.get((y * WIDTH as usize + x) * 4).copied().unwrap_or(0)))
                 .sum::<usize>()
         })
         .unwrap_or(HEIGHT as usize / 2);
     Ok((0..WIDTH as usize)
-        .map(|x| full[(best_y * WIDTH as usize + x) * 4])
+        .map(|x| {
+            full.get((best_y * WIDTH as usize + x) * 4)
+                .copied()
+                .unwrap_or(0)
+        })
         .collect())
 }
 

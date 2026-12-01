@@ -180,15 +180,15 @@ fn upload_single_symbol_layer(
 fn symbol_upload_bytes(
     buffer: &OverAlignedVertexBuffer<crate::render::shaders::ShaderSymbolVertex, u32>,
 ) -> usize {
-    let index_stride = if buffer.vertices.len() <= 65_536 {
+    let index_stride = if buffer.vertex_count() <= 65_536 {
         size_of::<u16>()
     } else {
         size_of::<u32>()
     };
-    buffer.vertices.len()
+    buffer.vertex_count()
         * (size_of::<crate::render::shaders::ShaderSymbolVertex>()
             + size_of::<SDFShaderFeatureMetadata>())
-        + buffer.indices.len() * index_stride
+        + buffer.symbol_index_count() * index_stride
 }
 
 fn prepare_committed_atlas(

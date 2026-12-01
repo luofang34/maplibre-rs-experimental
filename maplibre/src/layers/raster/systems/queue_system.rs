@@ -34,7 +34,7 @@ pub fn queue_system(
         return Ok(());
     }
     let style_zoom = view_state.style_zoom().value();
-    let now = instant::Instant::now();
+    let now = crate::render::frame_input::frame_time(world);
     let mut animating_fade = false;
     if let Some(fade) = world.resources.get_mut::<RasterCrossFade>() {
         animating_fade = fade.advance(now);

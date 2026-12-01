@@ -1,120 +1,22 @@
 //! Layer-group fast path resolving vector pipelines, projection and slab bindings once per layer.
 
 use super::{
-    draw_vector_tile_runs, extrusion_pass, line_mode_for_entry, overlaps, resolve_circle_pipeline,
+    group_state::{valid_entry, VectorGroupResources, VectorGroupState},
+    line_mode_for_entry, overlaps, resolve_circle_pipeline, resolve_extrusion_elevation,
     resolve_extrusion_pipeline, resolve_line_dashes, resolve_line_pipeline,
     resolve_pattern_resources, resolve_terrain_active, resolve_terrain_resources,
-    resolve_vector_pipeline, resolve_vector_pool, select_extrusion_pipeline, LineMode,
+    resolve_vector_pipeline, resolve_vector_pool, LineMode,
 };
 use crate::{
     render::{
         pass_refs::PassFrameRefs,
         projection::ProjectionGpuResources,
         render_phase::{LayerDrawKind, LayerItem, ProjectionBinding},
-        resource::SlabBindCache,
-        tile_view_pattern::WgpuTileViewPattern,
         tracked_pass::TrackedRenderPass,
     },
     tcs::world::World,
-    vector::{resource::IndexEntry, LinePipeline, VectorBufferPool},
+    vector::LinePipeline,
 };
-
-struct VectorGroupResources<'w> {
-    world: &'w World,
-    projection_resources: &'w ProjectionGpuResources,
-    buffer_pool: &'w VectorBufferPool,
-    tile_view_pattern: &'w WgpuTileViewPattern,
-    whole: bool,
-}
-
-#[derive(Default)]
-struct VectorGroupState {
-    last_pipeline: Option<*const wgpu::RenderPipeline>,
-    last_proj: Option<ProjectionBinding>,
-    last_stencil: Option<u32>,
-    slabs: SlabBindCache,
-}
-
-impl VectorGroupState {
-    fn reset(&mut self) {
-        *self = Self::default();
-    }
-
-    #[inline]
-    fn bind_pipeline_and_proj<'w>(
-        &mut self,
-        pass: &mut TrackedRenderPass<'w>,
-        pipeline: &'w wgpu::RenderPipeline,
-        proj: ProjectionBinding,
-        proj_res: &'w ProjectionGpuResources,
-    ) {
-        let same_pipeline = self
-            .last_pipeline
-            .is_some_and(|prev| std::ptr::eq(prev, pipeline));
-        if !same_pipeline {
-            pass.set_pipeline(pipeline);
-            self.last_pipeline = Some(pipeline);
-        }
-        if self.last_proj != Some(proj) {
-            pass.set_bind_group(0, proj_res.bind_group_for(proj), &[]);
-            self.last_proj = Some(proj);
-        }
-    }
-
-    fn draw_entry<'w>(
-        &mut self,
-        res: &VectorGroupResources<'w>,
-        item: &LayerItem,
-        entry: &'w IndexEntry,
-        pass: &mut TrackedRenderPass<'w>,
-        (feature_slot, runs): (Option<u32>, bool),
-    ) -> bool {
-        let Some(tvp_range) = item.source_shape.buffer_range() else {
-            return false;
-        };
-        let reference = u32::from(item.source_shape.stencil_reference());
-        if self.last_stencil != Some(reference) {
-            pass.set_stencil_reference(reference);
-            self.last_stencil = Some(reference);
-        }
-        let (first, base_vertex) = res.buffer_pool.bind_layer_cached(
-            pass,
-            entry,
-            (feature_slot, res.whole),
-            &mut self.slabs,
-        );
-        pass.set_vertex_buffer(1, res.tile_view_pattern.buffer().slice(tvp_range));
-        pass.set_vertex_buffer(
-            2,
-            res.buffer_pool
-                .metadata_for(entry)
-                .slice(entry.layer_metadata_buffer_range()),
-        );
-        draw_vector_tile_runs(
-            res.world,
-            res.buffer_pool,
-            res.whole,
-            item,
-            entry,
-            pass,
-            (first, base_vertex, 0..1),
-            runs,
-        );
-        true
-    }
-}
-
-#[inline]
-fn valid_entry<'w>(pool: &'w VectorBufferPool, item: &LayerItem) -> Option<&'w IndexEntry> {
-    let entry = pool
-        .as_ref()
-        .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)?;
-    if entry.indices_buffer_range().is_empty() {
-        tracing::error!("Tried to draw a vector tile without any vertices");
-        return None;
-    }
-    Some(entry)
-}
 
 fn draw_fill_group<'w>(
     res: &VectorGroupResources<'w>,
@@ -296,75 +198,6 @@ fn draw_line_group<'w>(
     }
 }
 
-fn draw_extrusion_subchunk<'w>(
-    res: &VectorGroupResources<'w>,
-    pipeline: &'w crate::vector::ExtrusionPipeline,
-    patterns: Option<&'w crate::vector::pattern::PatternResources>,
-    sub: &[LayerItem],
-    forced_kind: Option<LayerDrawKind>,
-    state: &mut VectorGroupState,
-    pass: &mut TrackedRenderPass<'w>,
-) {
-    let Some(first) = sub.first() else {
-        return;
-    };
-    let kind = forced_kind.unwrap_or(first.draw_kind);
-    let pass_kind = match kind {
-        LayerDrawKind::ExtrusionDepth => extrusion_pass::DEPTH,
-        LayerDrawKind::ExtrusionColor => extrusion_pass::COLOR,
-        LayerDrawKind::ExtrusionPatternColor => extrusion_pass::PATTERN,
-        LayerDrawKind::ExtrusionTranslucentBack => extrusion_pass::TRANSLUCENT_BACK,
-        LayerDrawKind::ExtrusionTranslucentFront => extrusion_pass::TRANSLUCENT_FRONT,
-        _ => {
-            for item in sub {
-                item.draw_function.draw(pass, res.world, item);
-                state.reset();
-            }
-            return;
-        }
-    };
-    let is_pattern = pass_kind == extrusion_pass::PATTERN;
-    if is_pattern {
-        let Some(patterns) = patterns else {
-            return;
-        };
-        match patterns.binding(first.style_layer) {
-            Some(binding) => pass.set_bind_group(1, binding, &[]),
-            None if patterns.is_per_feature(first.style_layer) => {}
-            None => return,
-        }
-    }
-    for item in sub {
-        let Some(mode) =
-            pipeline.for_globe(res.projection_resources.is_globe_active(item.projection))
-        else {
-            continue;
-        };
-        let Some(entry) = valid_entry(res.buffer_pool, item) else {
-            continue;
-        };
-        let Some(selected) = select_extrusion_pipeline(mode, pass_kind, entry) else {
-            continue;
-        };
-        let has_feature_slot =
-            pass_kind != extrusion_pass::DEPTH && (is_pattern || !entry.is_compact_extrusion());
-        let feature_slot = has_feature_slot.then_some(3);
-        state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, (feature_slot, is_pattern));
-    }
-}
-
-fn is_extrusion_kind(kind: LayerDrawKind) -> bool {
-    matches!(
-        kind,
-        LayerDrawKind::ExtrusionDepth
-            | LayerDrawKind::ExtrusionColor
-            | LayerDrawKind::ExtrusionPatternColor
-            | LayerDrawKind::ExtrusionTranslucentBack
-            | LayerDrawKind::ExtrusionTranslucentFront
-    )
-}
-
 /// Batches a contiguous vector style-layer group, resolving frame refs and pipelines once per layer.
 pub(crate) fn try_draw_vector_group<'w>(
     world: &'w World,
@@ -376,7 +209,9 @@ pub(crate) fn try_draw_vector_group<'w>(
     };
     if first.draw_kind == LayerDrawKind::Raster
         || (first.draw_kind == LayerDrawKind::Other
-            && !group.iter().any(|item| is_extrusion_kind(item.draw_kind)))
+            && !group
+                .iter()
+                .any(|item| super::extrusion::is_extrusion_kind(item.draw_kind)))
     {
         return false;
     }
@@ -427,7 +262,7 @@ fn dispatch_extrusion_group<'w>(
     state: &mut VectorGroupState,
     pass: &mut TrackedRenderPass<'w>,
 ) -> bool {
-    let (pipeline, patterns) = {
+    let (pipeline, patterns, elevations) = {
         let refs = pass.as_ref().as_ref();
         let Some(pipeline) = resolve_extrusion_pipeline(refs, res.world) else {
             return false;
@@ -438,13 +273,35 @@ fn dispatch_extrusion_group<'w>(
                 .any(|i| i.draw_kind == LayerDrawKind::ExtrusionPatternColor))
         .then(|| resolve_pattern_resources(refs, res.world))
         .flatten();
-        (pipeline, patterns)
+        let elevations = (draw_kind == LayerDrawKind::ExtrusionElevationColor
+            || group
+                .iter()
+                .any(|i| i.draw_kind == LayerDrawKind::ExtrusionElevationColor))
+        .then(|| resolve_extrusion_elevation(refs, res.world))
+        .flatten();
+        (pipeline, patterns, elevations)
     };
     if forced_kind.is_some() {
-        draw_extrusion_subchunk(res, pipeline, patterns, group, forced_kind, state, pass);
+        super::extrusion::draw_extrusion_subchunk(
+            res,
+            pipeline,
+            (patterns, elevations),
+            group,
+            forced_kind,
+            state,
+            pass,
+        );
     } else {
         for sub in group.chunk_by(|a, b| a.draw_kind == b.draw_kind) {
-            draw_extrusion_subchunk(res, pipeline, patterns, sub, None, state, pass);
+            super::extrusion::draw_extrusion_subchunk(
+                res,
+                pipeline,
+                (patterns, elevations),
+                sub,
+                None,
+                state,
+                pass,
+            );
         }
     }
     true

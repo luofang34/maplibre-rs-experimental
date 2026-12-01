@@ -6,11 +6,28 @@ use std::sync::Arc;
 use super::{AtlasEntry, SymbolAtlas};
 
 impl SymbolAtlas {
-    pub(in crate::layers::sdf::assets) fn new_empty(width: u32) -> Self {
+    pub(in crate::layers::sdf::assets) fn new_alpha_empty(width: u32) -> Self {
         Self {
             size: [width, 1],
+            alpha_only: true,
             ..Default::default()
         }
+    }
+
+    fn upgrade_to_rgba8(&mut self) {
+        if !self.alpha_only {
+            return;
+        }
+        let mut rgba = Vec::with_capacity(self.pixels.len().saturating_mul(4));
+        for &a in &self.pixels {
+            if a == 0 {
+                rgba.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                rgba.extend_from_slice(&[a, a, a, 255]);
+            }
+        }
+        self.pixels = rgba;
+        self.alpha_only = false;
     }
 
     pub(in crate::layers::sdf::assets) fn widen_to_1024(&mut self) {
@@ -18,10 +35,11 @@ impl SymbolAtlas {
         if old_w >= 1024 {
             return;
         }
+        let bpp = self.bytes_per_pixel();
         let new_w = 1024_u32;
-        let mut widened = vec![0_u8; (new_w * old_h * 4) as usize];
-        let old_row_bytes = (old_w * 4) as usize;
-        let new_row_bytes = (new_w * 4) as usize;
+        let mut widened = vec![0_u8; (new_w * old_h) as usize * bpp];
+        let old_row_bytes = old_w as usize * bpp;
+        let new_row_bytes = new_w as usize * bpp;
         for row in 0..old_h as usize {
             let src = row * old_row_bytes;
             let dst = row * new_row_bytes;
@@ -42,7 +60,7 @@ impl SymbolAtlas {
         max_overalloc: usize,
     ) {
         let atlas_width = self.size[0];
-        let needed = (atlas_height * atlas_width * 4) as usize;
+        let needed = (atlas_height * atlas_width) as usize * self.bytes_per_pixel();
         if needed > self.pixels.capacity() {
             let target = needed
                 .saturating_mul(2)
@@ -60,6 +78,7 @@ impl SymbolAtlas {
         atlas_width: u32,
         pixels: &[u8],
     ) -> bool {
+        self.upgrade_to_rgba8();
         let row_bytes = (width * 4) as usize;
         for row in 0..height {
             let start = (((y + row) * atlas_width + x) * 4) as usize;
@@ -81,12 +100,27 @@ impl SymbolAtlas {
         atlas_width: u32,
         alpha: &[u8],
     ) -> bool {
-        let row_bytes = (width * 4) as usize;
+        let w = width as usize;
+        if self.alpha_only {
+            for row in 0..height {
+                let start = ((y + row) * atlas_width + x) as usize;
+                let src_start = row as usize * w;
+                let (Some(src), Some(dst)) = (
+                    alpha.get(src_start..src_start + w),
+                    self.pixels.get_mut(start..start + w),
+                ) else {
+                    return false;
+                };
+                dst.copy_from_slice(src);
+            }
+            return true;
+        }
+        let row_bytes = w * 4;
         for row in 0..height {
             let start = (((y + row) * atlas_width + x) * 4) as usize;
-            let src_start = (row * width) as usize;
+            let src_start = row as usize * w;
             let (Some(src), Some(dst)) = (
-                alpha.get(src_start..src_start + width as usize),
+                alpha.get(src_start..src_start + w),
                 self.pixels.get_mut(start..start + row_bytes),
             ) else {
                 return false;
@@ -106,6 +140,7 @@ impl SymbolAtlas {
         [sx, sy]: [u32; 2],
         premul: bool,
     ) -> bool {
+        self.upgrade_to_rgba8();
         let img_stride = (image.width() * 4) as usize;
         let raw = image.as_raw();
         let row_bytes = (width * 4) as usize;
@@ -202,19 +237,20 @@ impl SymbolAtlas {
         single_row: bool,
     ) {
         self.size[1] = self.size[1].max(1);
+        let bpp = self.bytes_per_pixel();
         if single_row {
             let trimmed_w = cursor_x.max(4).next_multiple_of(4).min(self.size[0]);
             if trimmed_w < self.size[0] {
                 let old_w = self.size[0] as usize;
                 let h = self.size[1] as usize;
                 let new_w = trimmed_w as usize;
-                let mut compact = vec![0_u8; new_w * h * 4];
+                let mut compact = vec![0_u8; new_w * h * bpp];
                 for row in 0..h {
-                    let src = row * old_w * 4;
-                    let dst = row * new_w * 4;
+                    let src = row * old_w * bpp;
+                    let dst = row * new_w * bpp;
                     if let (Some(slice), Some(dst_slice)) = (
-                        self.pixels.get(src..src + new_w * 4),
-                        compact.get_mut(dst..dst + new_w * 4),
+                        self.pixels.get(src..src + new_w * bpp),
+                        compact.get_mut(dst..dst + new_w * bpp),
                     ) {
                         dst_slice.copy_from_slice(slice);
                     }
@@ -224,8 +260,8 @@ impl SymbolAtlas {
             }
         }
         self.pixels
-            .resize((self.size[0] * self.size[1] * 4) as usize, 0);
-        if self.pixels.capacity().saturating_sub(self.pixels.len()) > 256 * 1024 {
+            .resize((self.size[0] * self.size[1]) as usize * bpp, 0);
+        if self.pixels.capacity().saturating_sub(self.pixels.len()) > 64 * 1024 {
             self.pixels.shrink_to_fit();
         }
         #[cfg(not(test))]

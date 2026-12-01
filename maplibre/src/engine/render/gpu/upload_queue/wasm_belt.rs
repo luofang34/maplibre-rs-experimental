@@ -9,7 +9,7 @@ use super::{
 };
 
 const MIN_STAGING_BUFFER_CAPACITY: u64 = 64 * 1024;
-const QUIET_FRAMES_BEFORE_SHRINK: u8 = 4;
+const QUIET_FRAMES_BEFORE_SHRINK: u8 = 2;
 const RING_SLOTS: usize = 3;
 
 #[derive(Debug, Default)]

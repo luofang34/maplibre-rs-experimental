@@ -15,8 +15,10 @@ use crate::style::{
     hillshade::{ColorReliefPaint, HillshadePaint},
 };
 
+mod blend;
 pub(crate) mod classify;
 mod datum;
+mod extrusion_elevation;
 mod fill_outline;
 mod paint;
 mod paint_from_value;
@@ -24,6 +26,7 @@ mod referenced_keys;
 mod serialization;
 mod symbol_serde;
 pub(crate) mod uniform_paint;
+pub use blend::LayerBlend;
 pub use datum::{ElevationDatum, ExtrusionPart};
 pub use paint::{
     BackgroundPaint, CustomPaint, FillExtrusionPaint, FillPaint, LinePaint, RasterPaint,
@@ -76,7 +79,7 @@ impl LayerPaint {
     pub fn opacity(&self) -> Option<StyleProperty<f32>> {
         match self {
             LayerPaint::Fill(paint) => paint.fill_opacity.clone(),
-            LayerPaint::FillExtrusion(paint) if paint.fill_extrusion_translucent == Some(true) => {
+            LayerPaint::FillExtrusion(paint) if paint.has_per_feature_opacity() => {
                 paint.fill_extrusion_opacity.clone()
             }
             LayerPaint::Line(paint) => paint.line_opacity.clone(),
@@ -133,6 +136,16 @@ impl LayerPaint {
         };
         let color = property.as_ref()?.evaluate_at_zoom(zoom)?;
         Some(color.into())
+    }
+
+    /// W3C blend mode used to composite the entire layer onto the backdrop.
+    pub fn layer_blend(&self) -> LayerBlend {
+        match self {
+            Self::Fill(paint) => paint.fill_layer_blend,
+            Self::Line(paint) => paint.line_layer_blend,
+            Self::Raster(paint) => paint.raster_layer_blend,
+            _ => LayerBlend::Normal,
+        }
     }
 }
 
@@ -194,6 +207,14 @@ pub struct StyleLayer {
 }
 
 impl StyleLayer {
+    /// Returns `true` when this layer draws in non-normal layer blend mode.
+    #[inline]
+    pub fn layer_blend(&self) -> LayerBlend {
+        self.paint
+            .as_ref()
+            .map_or(LayerBlend::Normal, LayerPaint::layer_blend)
+    }
+
     /// Interned 32-bit [`StyleLayerId`](crate::style::StyleLayerId) for zero-allocation phase items
     /// and GPU lookup tables.
     #[inline]

@@ -35,8 +35,8 @@ const NATIVE_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 2 << 20;
 const WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = 2560 << 10;
 const WASM_POST_BOOT_UPLOADS_PER_FRAME: usize = 2;
 const WASM_POST_BOOT_GEOMETRY_UPLOAD_BYTES: usize = 1 << 20;
-const WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (1_500, 1_800, 4_000);
-const WASM_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (600, 750, 1_000);
+const WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (1_000, 1_800, 4_000);
+const WASM_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (400, 750, 1_000);
 
 /// Tiles whose geometry is uploaded in one frame; the rest wait for the next, so a burst of
 /// arrivals does not stage a hundred tiles' geometry at once.

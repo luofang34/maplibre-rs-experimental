@@ -41,6 +41,7 @@ struct LayerFrame<'a> {
     in_zoom_range: bool,
     glyphs_stay_upright: bool,
     has_data_driven_sizes: bool,
+    has_data_driven_icon_alignment: bool,
     has_terrain_or_height: bool,
     has_icon_text_fit: bool,
     constant_rules: Option<rules::PlacementRules>,
@@ -186,6 +187,7 @@ impl LayerFrame<'_> {
             && relevance > 0.0
             && (feature.line.is_some()
                 || self.uniforms.is_any_map_aligned()
+                || self.has_data_driven_icon_alignment
                 || anchor_clip.is_some_and(|clip| {
                     if clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w {
                         return false;
@@ -418,6 +420,7 @@ impl LayerFrame<'_> {
                     visible[1].then_some(rectangles[1]).flatten(),
                 ],
                 glyph_boxes: if visible[0] { glyph_boxes } else { Vec::new() },
+                ground,
             });
         }
         let mut ramps = ramps.map(|ramp| ramp.scale(relevance));

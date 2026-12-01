@@ -218,7 +218,7 @@ impl ActiveEpoch {
                     pinned_allocations.push(alloc_id);
                     live_refs.push(layer);
                 }
-                (Some(layer), None) if layer.buffer.indices.is_empty() => {}
+                (Some(layer), None) if !layer.buffer.has_symbol_indices() => {}
                 (None, None) => {}
                 _ => {
                     self.saw_background_change = true;

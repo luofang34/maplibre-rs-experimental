@@ -127,3 +127,42 @@ async fn retention_does_not_reuse_stale_before_upload_in_use_after_drawn_tiles_c
     );
     assert!(!ctx.world.tiles.exists(old_coords));
 }
+
+#[test]
+fn tighten_bytes_for_gpu_cap_enforces_wasm_soft_cap() {
+    use super::super::policy::{tighten_bytes_for_gpu_cap, WASM_TOTAL_GPU_BUFFER_SOFT_CAP};
+
+    let budget = 24 << 20;
+    let kept = 20 << 20;
+    assert_eq!(
+        tighten_bytes_for_gpu_cap(budget, kept, WASM_TOTAL_GPU_BUFFER_SOFT_CAP, true),
+        budget
+    );
+    assert_eq!(
+        tighten_bytes_for_gpu_cap(
+            budget,
+            kept,
+            WASM_TOTAL_GPU_BUFFER_SOFT_CAP + (6 << 20),
+            true
+        ),
+        14 << 20
+    );
+    assert_eq!(
+        tighten_bytes_for_gpu_cap(
+            budget,
+            kept,
+            WASM_TOTAL_GPU_BUFFER_SOFT_CAP + (6 << 20),
+            false
+        ),
+        budget
+    );
+    assert_eq!(
+        tighten_bytes_for_gpu_cap(
+            usize::MAX,
+            kept,
+            WASM_TOTAL_GPU_BUFFER_SOFT_CAP + (6 << 20),
+            true
+        ),
+        usize::MAX
+    );
+}

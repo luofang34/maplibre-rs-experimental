@@ -87,8 +87,8 @@ impl SymbolUniforms {
                 number("icon-halo-blur", 0.0),
                 number("icon-opacity", 1.0),
             ],
-            text_layout: layout(paint, "text", zoom),
-            icon_layout: layout(paint, "icon", zoom),
+            text_layout: layout(paint, "text", &properties, zoom),
+            icon_layout: layout(paint, "icon", &properties, zoom),
             atlas: [size[0] as f32, size[1] as f32, 0.0, 0.0],
             placement: [
                 number("text-padding", 2.0),
@@ -122,7 +122,8 @@ impl SymbolUniforms {
         let icon_data_driven = paint
             .compiled_property::<f32>("icon-size")
             .is_some_and(|s| !s.is_feature_constant());
-        if !text_data_driven && !icon_data_driven {
+        let icon_align_data_driven = has_data_driven_icon_alignment(paint);
+        if !text_data_driven && !icon_data_driven && !icon_align_data_driven {
             return self;
         }
         if text_data_driven {
@@ -130,6 +131,9 @@ impl SymbolUniforms {
         }
         if icon_data_driven {
             self.icon[0] = feature_style(paint, "icon", properties, zoom)[2][0];
+        }
+        if icon_align_data_driven {
+            self.icon_layout = icon_alignment_for_feature(paint, properties, zoom);
         }
         self
     }
@@ -266,8 +270,33 @@ fn color(paint: &SymbolPaint, name: &str, zoom: f64, fallback: [f32; 4]) -> [f32
     color.to_array()
 }
 
-fn layout(paint: &SymbolPaint, prefix: &str, zoom: f64) -> [f32; 4] {
-    let read = |suffix: &str| paint.layout_enum(&format!("{prefix}-{suffix}"), zoom);
+pub(in crate::layers::sdf) fn has_data_driven_icon_alignment(paint: &SymbolPaint) -> bool {
+    paint
+        .compiled_property::<crate::style::layer::TextField>("icon-rotation-alignment")
+        .is_some_and(|prop| !prop.is_feature_constant())
+}
+
+pub(in crate::layers::sdf) fn icon_alignment_for_feature(
+    paint: &SymbolPaint,
+    properties: &FeatureProperties,
+    zoom: f64,
+) -> [f32; 4] {
+    layout(paint, "icon", properties, zoom)
+}
+
+fn layout(
+    paint: &SymbolPaint,
+    prefix: &str,
+    properties: &FeatureProperties,
+    zoom: f64,
+) -> [f32; 4] {
+    let read = |suffix: &str| {
+        if prefix == "icon" && suffix == "rotation-alignment" {
+            paint.text("icon-rotation-alignment", properties, zoom)
+        } else {
+            paint.layout_enum(&format!("{prefix}-{suffix}"), zoom)
+        }
+    };
     let rotation = read("rotation-alignment");
     let map_rotation = rotation.as_deref() == Some("map")
         || (rotation.as_deref().unwrap_or("auto") == "auto" && line_placed(paint, zoom));
@@ -335,5 +364,77 @@ mod tests {
         let [_, _, numbers] = feature_style(&data_paint, "text", &props, 5.0);
         assert_eq!(numbers[0], 16.0);
         assert_eq!(numbers[3], 1.0);
+    }
+
+    #[test]
+    fn icon_rotation_alignment_supports_zoom_and_data_driven_expressions() {
+        let data_paint: SymbolPaint = serde_json::from_value(serde_json::json!({
+            "symbol-placement": "point",
+            "icon-rotation-alignment": ["match", ["get", "mode"], "road", "map", "viewport"],
+            "icon-pitch-alignment": "auto"
+        }))
+        .unwrap_or_default();
+        assert!(has_data_driven_icon_alignment(&data_paint));
+
+        let mut road_props = FeatureProperties::default();
+        road_props.insert(
+            "mode".to_string(),
+            crate::style::expression::Value::from("road"),
+        );
+        let road_uniforms = SymbolUniforms::new(&data_paint, 12.0, [1, 1]).with_feature_sizes(
+            &data_paint,
+            &road_props,
+            12.0,
+        );
+        assert_eq!(road_uniforms.icon_layout[0], 1.0);
+        assert_eq!(road_uniforms.icon_layout[1], 1.0);
+
+        let mut pin_props = FeatureProperties::default();
+        pin_props.insert(
+            "mode".to_string(),
+            crate::style::expression::Value::from("pin"),
+        );
+        let pin_uniforms = SymbolUniforms::new(&data_paint, 12.0, [1, 1]).with_feature_sizes(
+            &data_paint,
+            &pin_props,
+            12.0,
+        );
+        assert_eq!(pin_uniforms.icon_layout[0], 0.0);
+        assert_eq!(pin_uniforms.icon_layout[1], 0.0);
+
+        let zoom_paint: SymbolPaint = serde_json::from_value(serde_json::json!({
+            "symbol-placement": "point",
+            "icon-rotation-alignment": ["step", ["zoom"], "viewport", 12, "map"],
+            "icon-pitch-alignment": "auto"
+        }))
+        .unwrap_or_default();
+        assert!(!has_data_driven_icon_alignment(&zoom_paint));
+        assert_eq!(
+            SymbolUniforms::new(&zoom_paint, 10.0, [1, 1]).icon_layout[1],
+            0.0
+        );
+        assert_eq!(
+            SymbolUniforms::new(&zoom_paint, 13.0, [1, 1]).icon_layout[1],
+            1.0
+        );
+
+        let line_auto: SymbolPaint = serde_json::from_value(serde_json::json!({
+            "symbol-placement": "line",
+            "icon-rotation-alignment": ["match", ["get", "mode"], "flat", "viewport", "auto"],
+            "icon-pitch-alignment": "auto"
+        }))
+        .unwrap_or_default();
+        let auto_align =
+            icon_alignment_for_feature(&line_auto, &FeatureProperties::default(), 12.0);
+        assert_eq!(auto_align[0], 1.0);
+        assert_eq!(auto_align[1], 1.0);
+        let mut flat_props = FeatureProperties::default();
+        flat_props.insert(
+            "mode".to_string(),
+            crate::style::expression::Value::from("flat"),
+        );
+        let flat_align = icon_alignment_for_feature(&line_auto, &flat_props, 12.0);
+        assert_eq!(flat_align[0], 0.0);
+        assert_eq!(flat_align[1], 0.0);
     }
 }

@@ -191,7 +191,7 @@ pub(super) fn tile_culled_on_flat_mercator(
         Option<&TileProjector>,
     ),
     uniforms: &crate::sdf::paint::SymbolUniforms,
-    has_terrain_or_height: bool,
+    (has_terrain_or_height, has_data_driven_icon_alignment): (bool, bool),
     history: &super::super::temporal::PlacementHistory,
 ) -> bool {
     if layer.features.is_empty() {
@@ -224,7 +224,7 @@ pub(super) fn tile_culled_on_flat_mercator(
     let beyond_horizon = !crate::render::projection::fixed_symbol_scale(view_state)
         && min_w > 0.0
         && min_w > 5.001 * f64::from(projection.center_clip_w);
-    let map_aligned = uniforms.is_any_map_aligned();
+    let map_aligned = uniforms.is_any_map_aligned() || has_data_driven_icon_alignment;
     let offscreen = if !behind_camera && !beyond_horizon && !map_aligned && min_w > 0.0 {
         let w = view_state.width();
         let h = view_state.height();

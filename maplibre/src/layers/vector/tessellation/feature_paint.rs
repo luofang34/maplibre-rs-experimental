@@ -105,6 +105,12 @@ where
             color = [line_length, 0.0, 0.0, 1.0];
             self.line_length = 0.0;
         }
+        if self.premultiply_extrusion_rgb {
+            color[0] *= color[3];
+            color[1] *= color[3];
+            color[2] *= color[3];
+            color[3] = 1.0;
+        }
         if let Some((opacity, zoom)) = &self.feature_opacity {
             color[3] *= opacity
                 .evaluate_for(self.props(), *zoom)

@@ -85,6 +85,7 @@ fn placed(buckets: Vec<SymbolLayerData>) -> World {
                 feature,
                 rectangles: [Some([100.0, 100.0, 200.0, 140.0]), None],
                 glyph_boxes: Vec::new(),
+                ground: 0.0,
             });
         }
         let key = (bucket.coords.x, bucket.coords.y, u8::from(bucket.coords.z));
@@ -240,6 +241,7 @@ fn only_the_second_rectangle_of_a_symbol_can_be_the_one_hit() {
         feature: 0,
         rectangles: [None, Some([300.0, 300.0, 340.0, 320.0])],
         glyph_boxes: Vec::new(),
+        ground: 0.0,
     }]));
     let at = |point: [f64; 2]| {
         query_rendered_symbols_in(
@@ -330,6 +332,7 @@ fn a_line_label_is_hit_on_its_glyphs_and_not_in_the_gap_between_them() {
         // The box around the whole curved text spans the gap; only the glyphs count.
         rectangles: [Some([100.0, 100.0, 300.0, 200.0]), None],
         glyph_boxes: vec![[100.0, 100.0, 130.0, 130.0], [270.0, 170.0, 300.0, 200.0]],
+        ground: 0.0,
     }]));
     let at = |point: [f64; 2]| {
         query_rendered_symbols_in(

@@ -60,6 +60,15 @@ pub(super) fn drop_gpu_data_with_queue(
     }
 }
 
+pub(super) fn retain_symbol_textures(world: &mut World, style: &crate::style::Style) {
+    let World { resources, tiles } = world;
+    if let Some(Initialized(textures)) =
+        resources.get_mut::<Eventually<crate::sdf::textures::SymbolTextures>>()
+    {
+        textures.retain(tiles, style);
+    }
+}
+
 pub(super) fn reclaim_pool_pages(world: &mut World, queue: Option<&UploadQueue>) {
     let is_tight = world
         .resources

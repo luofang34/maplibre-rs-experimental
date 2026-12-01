@@ -24,6 +24,7 @@ pub(super) struct PreparedFlags {
     pub(super) needs_circle_dynamic_radius: bool,
     pub(super) needs_extrusion: bool,
     pub(super) needs_extrusion_opaque: bool,
+    pub(super) needs_extrusion_elevation: bool,
     pub(super) needs_extrusion_pattern: bool,
     pub(super) needs_extrusion_translucent: bool,
     pub(super) has_pattern_paint: bool,
@@ -69,6 +70,7 @@ pub(super) fn collect_prepared_flags(
         needs_circle_dynamic_radius: needs_circle && prepared.needs_circle_dynamic_radius,
         needs_extrusion,
         needs_extrusion_opaque: needs_extrusion && prepared.needs_extrusion_opaque,
+        needs_extrusion_elevation: needs_extrusion && prepared.needs_extrusion_elevation,
         needs_extrusion_pattern: needs_extrusion && prepared.needs_extrusion_pattern,
         needs_extrusion_translucent: needs_extrusion && prepared.needs_extrusion_translucent,
         has_pattern_paint: prepared.has_pattern_paint,
@@ -89,6 +91,7 @@ fn is_extrusion_complete(world: &World, flags: &PreparedFlags, uses_globe: bool)
                                 && mode.color.is_some()
                                 && mode.compact_depth.is_some()
                                 && mode.compact_color.is_some()))
+                            && (!flags.needs_extrusion_elevation || mode.elevation.is_some())
                             && (!flags.needs_extrusion_pattern || mode.pattern.is_some())
                             && (!flags.needs_extrusion_translucent
                                 || (mode.translucent_back.is_some()
@@ -145,6 +148,7 @@ pub(super) fn resolve_extrusion_needs(
         globe: uses_globe,
         standard_opaque: flags.needs_extrusion_opaque && has_standard,
         compact_opaque: flags.needs_extrusion_opaque && has_compact,
+        elevation: flags.needs_extrusion_opaque && flags.needs_extrusion_elevation && has_standard,
         pattern: flags.needs_extrusion_opaque && flags.needs_extrusion_pattern && has_standard,
         standard_translucent: flags.needs_extrusion_translucent && has_standard,
         compact_translucent: flags.needs_extrusion_translucent && has_compact,
@@ -160,6 +164,7 @@ fn check_extrusion_pipeline_needed(
 ) -> bool {
     let has_ext = extrusion_needs.standard_opaque
         || extrusion_needs.compact_opaque
+        || extrusion_needs.elevation
         || extrusion_needs.pattern
         || extrusion_needs.standard_translucent
         || extrusion_needs.compact_translucent;
@@ -175,6 +180,7 @@ fn check_extrusion_pipeline_needed(
                             || (mode.depth.is_some() && mode.color.is_some()))
                             && (!extrusion_needs.compact_opaque
                                 || (mode.compact_depth.is_some() && mode.compact_color.is_some()))
+                            && (!extrusion_needs.elevation || mode.elevation.is_some())
                             && (!extrusion_needs.pattern || mode.pattern.is_some())
                             && (!extrusion_needs.standard_translucent
                                 || (mode.translucent_back.is_some()

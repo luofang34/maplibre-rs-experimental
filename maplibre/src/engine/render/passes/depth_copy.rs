@@ -287,6 +287,7 @@ pub(crate) fn compute_needs_persistent_depth(
         Some(crate::projection::ProjectionType::VerticalPerspective)
     ) || style.layers.iter().any(|l| {
         l.type_ == "custom"
+            || !l.layer_blend().is_normal()
             || (pitch_tilted
                 && matches!(
                     l.type_.as_str(),

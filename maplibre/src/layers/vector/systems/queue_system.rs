@@ -18,9 +18,9 @@ use crate::{
     tcs::tiles::Tile,
     vector::{
         render_commands::{
-            DrawCircleTiles, DrawExtrusionColor, DrawExtrusionDepth, DrawExtrusionPatternColor,
-            DrawExtrusionStencilClear, DrawExtrusionTranslucentBack, DrawExtrusionTranslucentFront,
-            DrawLineTiles, DrawPatternTiles, DrawVectorTiles,
+            DrawCircleTiles, DrawExtrusionColor, DrawExtrusionDepth, DrawExtrusionElevationColor,
+            DrawExtrusionPatternColor, DrawExtrusionStencilClear, DrawExtrusionTranslucentBack,
+            DrawExtrusionTranslucentFront, DrawLineTiles, DrawPatternTiles, DrawVectorTiles,
         },
         VectorBufferPool,
     },
@@ -121,6 +121,7 @@ pub fn queue_system(
     let VectorQueueScratch {
         pattern_layers,
         missing_image_layers,
+        elevation_extrusion_layers,
         translucent_extrusion_layers,
         unclipped_3d_layers,
         zero_opacity_layers,
@@ -311,6 +312,11 @@ pub fn queue_system(
                                 (
                                     &DrawState::<LayerItem, DrawExtrusionPatternColor>::INSTANCE,
                                     LayerDrawKind::ExtrusionPatternColor,
+                                )
+                            } else if elevation_extrusion_layers.contains(&layer_id) {
+                                (
+                                    &DrawState::<LayerItem, DrawExtrusionElevationColor>::INSTANCE,
+                                    LayerDrawKind::ExtrusionElevationColor,
                                 )
                             } else {
                                 (

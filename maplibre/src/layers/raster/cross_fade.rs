@@ -4,6 +4,8 @@
 //! that tile, by the share of `raster-fade-duration` that has passed. For opaque tiles this is
 //! the new tile drawn whole with the departing ones over it at the share still to go.
 
+use std::time::Duration;
+
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::coords::WorldTileCoords;
@@ -24,8 +26,8 @@ pub struct DepartingTiles {
     pub tiles: HashSet<WorldTileCoords>,
     /// Opacity left to the departing tiles, from one when the fade starts to zero when it ends.
     pub opacity: f32,
-    /// When a live timed fade started; `None` for harness/manual fixed-opacity fades.
-    started_at: Option<instant::Instant>,
+    /// Held-clock timestamp when a live timed fade started; `None` for manual fixed-opacity fades.
+    started_at: Option<Duration>,
     /// Duration of a live timed fade in milliseconds.
     duration_ms: u32,
 }
@@ -50,7 +52,7 @@ impl RasterCrossFade {
         source: &str,
         tiles: HashSet<WorldTileCoords>,
         duration_ms: u32,
-        now: instant::Instant,
+        now: Duration,
     ) {
         if duration_ms == 0 || tiles.is_empty() {
             self.sources.remove(source);
@@ -69,7 +71,7 @@ impl RasterCrossFade {
 
     /// Advances all active live timed fades to `now`, dropping finished ones.
     /// Returns `true` while at least one timed fade is still in progress.
-    pub fn advance(&mut self, now: instant::Instant) -> bool {
+    pub fn advance(&mut self, now: Duration) -> bool {
         let mut active = false;
         self.sources.retain(|_, departing| {
             let Some(started) = departing.started_at else {
@@ -79,7 +81,7 @@ impl RasterCrossFade {
             if departing.duration_ms == 0 {
                 return false;
             }
-            let elapsed_ms = now.saturating_duration_since(started).as_secs_f32() * 1000.0;
+            let elapsed_ms = now.saturating_sub(started).as_secs_f32() * 1000.0;
             let remaining = (1.0 - elapsed_ms / departing.duration_ms as f32).clamp(0.0, 1.0);
             departing.opacity = remaining;
             if remaining > 0.0 {
@@ -99,7 +101,7 @@ impl RasterCrossFade {
         source: &str,
         current_tiles: &HashSet<WorldTileCoords>,
         duration_ms: u32,
-        now: instant::Instant,
+        now: Duration,
     ) {
         let is_manual = self
             .sources

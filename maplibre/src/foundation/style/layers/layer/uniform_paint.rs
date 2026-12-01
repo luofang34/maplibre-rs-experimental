@@ -90,7 +90,7 @@ pub(crate) fn uniform_color_with_transitions(
             if per_feature_pattern(layer_paint).is_some() {
                 return None;
             }
-            return if paint.fill_extrusion_translucent == Some(true) {
+            return if paint.has_per_feature_opacity() {
                 pattern_color(
                     paint.fill_extrusion_opacity.as_ref(),
                     zoom,
@@ -102,8 +102,9 @@ pub(crate) fn uniform_color_with_transitions(
                 Some([1.0, 1.0, 1.0, 1.0])
             };
         }
+        LayerPaint::FillExtrusion(paint) if paint.uses_elevation_color() => return None,
         LayerPaint::FillExtrusion(paint) => {
-            let (opacity, ov) = if paint.fill_extrusion_translucent == Some(true) {
+            let (opacity, ov) = if paint.has_per_feature_opacity() {
                 (
                     &paint.fill_extrusion_opacity,
                     op_override(
