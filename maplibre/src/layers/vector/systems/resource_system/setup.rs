@@ -163,6 +163,57 @@ impl PipelineSetup<'_> {
             )
     }
 
+    fn create_compact_fill(
+        &self,
+        name: &'static str,
+        globe: bool,
+        opaque: bool,
+        outlined: bool,
+    ) -> wgpu::RenderPipeline {
+        let shader = shaders::FillShader {
+            format: self.format,
+        };
+        let vertex = if outlined {
+            shader.describe_vertex_compact_outlined(globe)
+        } else {
+            shader.describe_vertex_compact(globe)
+        };
+        let pipeline = TilePipeline::new(
+            name.into(),
+            self.settings,
+            vertex,
+            if opaque {
+                shader.describe_fragment_opaque()
+            } else {
+                shader.describe_fragment()
+            },
+            crate::render::resource::TilePipelineOptions {
+                depth_stencil_enabled: true,
+                update_stencil: false,
+                debug_stencil: false,
+                wireframe: false,
+                multisampling: self.multisampling,
+                textured: false,
+            },
+        );
+        pipeline
+            .describe_render_pipeline()
+            .initialize_with_prefix_layouts(self.device, &[self.projection])
+    }
+
+    fn create_fill_variants(
+        &self,
+        names: (&'static str, &'static str, &'static str),
+        globe: bool,
+        opaque: bool,
+    ) -> crate::vector::FillVariantPipelines {
+        crate::vector::FillVariantPipelines {
+            standard: self.create_fill(names.0, globe, opaque),
+            compact: self.create_compact_fill(names.1, globe, opaque, false),
+            compact_outlined: self.create_compact_fill(names.2, globe, opaque, true),
+        }
+    }
+
     pub(super) fn initialize(
         &self,
         vector: &mut Eventually<VectorPipeline>,
@@ -190,20 +241,56 @@ impl PipelineSetup<'_> {
         }
         let vp = vector.initialize(VectorPipeline::default);
         if needs.flat_fill_opaque {
-            vp.flat_opaque
-                .get_or_insert_with(|| self.create_fill("vector_flat_opaque", false, true));
+            vp.flat_opaque.get_or_insert_with(|| {
+                self.create_fill_variants(
+                    (
+                        "vector_flat_opaque",
+                        "vector_flat_compact_opaque",
+                        "vector_flat_compact_outlined_opaque",
+                    ),
+                    false,
+                    true,
+                )
+            });
         }
         if needs.flat_fill_blended {
-            vp.flat_blended
-                .get_or_insert_with(|| self.create_fill("vector_flat_blended", false, false));
+            vp.flat_blended.get_or_insert_with(|| {
+                self.create_fill_variants(
+                    (
+                        "vector_flat_blended",
+                        "vector_flat_compact_blended",
+                        "vector_flat_compact_outlined_blended",
+                    ),
+                    false,
+                    false,
+                )
+            });
         }
         if needs.globe_fill_opaque {
-            vp.globe_opaque
-                .get_or_insert_with(|| self.create_fill("vector_globe_opaque", true, true));
+            vp.globe_opaque.get_or_insert_with(|| {
+                self.create_fill_variants(
+                    (
+                        "vector_globe_opaque",
+                        "vector_globe_compact_opaque",
+                        "vector_globe_compact_outlined_opaque",
+                    ),
+                    true,
+                    true,
+                )
+            });
         }
         if needs.globe_fill_blended {
-            vp.globe_blended
-                .get_or_insert_with(|| self.create_fill("vector_globe_blended", true, false));
+            vp.globe_blended.get_or_insert_with(|| {
+                self.create_fill_variants(
+                    (
+                        "vector_globe_blended",
+                        "vector_globe_compact_blended",
+                        "vector_globe_compact_outlined_blended",
+                    ),
+                    true,
+                    false,
+                )
+            });
         }
     }
 

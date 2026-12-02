@@ -13,7 +13,10 @@ use crate::{
     render::{
         eventually::Eventually,
         resource::{BufferPool, IndexDataType, OverAlignedVertexBuffer},
-        shaders::{EmptyLayerMetadata, SDFShaderFeatureMetadata, ShaderSymbolVertex},
+        shaders::{
+            EmptyLayerMetadata, GpuSymbolQuad, SDFShaderFeatureMetadata, ShaderSymbolVertex,
+            SymbolTileUniform,
+        },
     },
     schedule::{system::SystemContainer, RenderStageLabel, Schedule},
     tcs::{tiles::TileComponent, world::World},
@@ -64,6 +67,7 @@ pub(crate) struct SymbolModePipelines {
 pub(crate) struct SymbolPipeline {
     atlas_layout: wgpu::BindGroupLayout,
     depth_layout: wgpu::BindGroupLayout,
+    tile_layout: wgpu::BindGroupLayout,
     flat: Option<SymbolModePipelines>,
     globe: Option<SymbolModePipelines>,
 }
@@ -72,6 +76,29 @@ impl SymbolPipeline {
     #[cfg(all(test, feature = "headless"))]
     pub(crate) fn atlas_layout(&self) -> &wgpu::BindGroupLayout {
         &self.atlas_layout
+    }
+
+    pub(crate) fn tile_uniform_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+        vec![wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: std::num::NonZeroU64::new(
+                    std::mem::size_of::<SymbolTileUniform>() as u64,
+                ),
+            },
+            count: None,
+        }]
+    }
+
+    pub(crate) fn tile_uniform_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        crate::render::resource::create_bind_group_layout_cached(
+            device,
+            Some("symbol tile uniform layout"),
+            &Self::tile_uniform_layout_entries(),
+        )
     }
 
     fn new(device: &wgpu::Device) -> Self {
@@ -112,9 +139,11 @@ impl SymbolPipeline {
             Some("symbol anchor depth layout"),
             &depth::SymbolDepth::layout(),
         );
+        let tile_layout = Self::tile_uniform_layout(device);
         Self {
             atlas_layout,
             depth_layout,
+            tile_layout,
             flat: None,
             globe: None,
         }
@@ -151,11 +180,11 @@ pub(crate) fn symbol_pool_empty(world: &World) -> bool {
     }
 }
 
-/// GPU symbol geometry and paint, with collision opacity and sampled ground height per vertex.
+/// GPU symbol geometry and paint, with collision opacity and sampled ground height per quad.
 pub type SymbolBufferPool = BufferPool<
     crate::render::upload_queue::UploadQueue,
     wgpu::Buffer,
-    ShaderSymbolVertex,
+    GpuSymbolQuad,
     IndexDataType,
     EmptyLayerMetadata,
     SDFShaderFeatureMetadata,

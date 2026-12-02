@@ -270,12 +270,23 @@ where
     /// when `style_type` and layer paint flags support prepacking.
     pub(crate) fn maybe_enable_streaming_prepack(&mut self, style_type: &str) {
         if self.pattern_property.is_none() && !self.sort_key.is_keyed() {
-            let allow_compact = self.omit_feature_colors
+            let uniform_no_paint = self.omit_feature_colors
                 && self.feature_paint_retention
-                    == crate::vector::feature_paint::FeaturePaintRetention::None
-                && style_type == "fill-extrusion"
-                && self.extrusion.as_ref().is_some_and(|e| !e.has_pattern);
-            self.enable_streaming_prepack(style_type, allow_compact);
+                    == crate::vector::feature_paint::FeaturePaintRetention::None;
+            let compact_mode = if !uniform_no_paint {
+                crate::render::shaders::CompactVertexFormat::Standard
+            } else if style_type == "fill-extrusion"
+                && self.extrusion.as_ref().is_some_and(|e| !e.has_pattern)
+            {
+                crate::render::shaders::CompactVertexFormat::Extrusion
+            } else if style_type == "fill" && self.outline_property.is_none() {
+                crate::render::shaders::CompactVertexFormat::Fill
+            } else if style_type == "fill" {
+                crate::render::shaders::CompactVertexFormat::OutlinedFill
+            } else {
+                crate::render::shaders::CompactVertexFormat::Standard
+            };
+            self.enable_streaming_prepack(style_type, compact_mode);
         }
     }
 
@@ -283,10 +294,9 @@ where
     pub(crate) fn enable_streaming_prepack(
         &mut self,
         style_type: &str,
-        allow_compact_extrusion: bool,
+        compact_mode: crate::render::shaders::CompactVertexFormat,
     ) {
-        self.streaming_prepack =
-            prepack::StreamingPrepack::new(style_type, allow_compact_extrusion);
+        self.streaming_prepack = prepack::StreamingPrepack::new(style_type, compact_mode);
     }
 
     #[inline]

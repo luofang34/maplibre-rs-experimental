@@ -253,10 +253,9 @@ async fn projection_aware_tile_pipelines_compile() {
                 .push(crate::raster::paint::layout());
         }
         if glyph {
-            descriptor
-                .layout
-                .get_or_insert_with(Vec::new)
-                .push(crate::sdf::depth::SymbolDepth::layout());
+            let groups = descriptor.layout.get_or_insert_with(Vec::new);
+            groups.push(crate::sdf::depth::SymbolDepth::layout());
+            groups.push(crate::sdf::SymbolPipeline::tile_uniform_layout_entries());
         }
         let layouts = match name {
             "test line" => vec![projection.as_ref(), &dashes.layout],

@@ -19,7 +19,7 @@ use crate::{
         eventually::Eventually,
         resource::OverAlignedVertexBuffer,
         settings::BufferPoolSizes,
-        shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex, SymbolPlacementMetadata},
+        shaders::{SDFShaderFeatureMetadata, SymbolPlacementMetadata},
         upload_queue::UploadQueue,
         view_state::ViewState,
     },
@@ -74,14 +74,11 @@ fn upsert_test_bucket(
     quads: usize,
     replace: bool,
 ) -> u64 {
-    let vertices = vec![ShaderSymbolVertex::zeroed(); quads * 4];
-    let indices: Vec<u32> = (0..quads as u32)
-        .flat_map(|q| {
-            let b = q * 4;
-            [b, b + 1, b + 2, b + 2, b + 1, b + 3]
-        })
-        .collect();
-    let geometry = OverAlignedVertexBuffer::from_iters(vertices, indices, (quads * 6) as u32);
+    let geometry = OverAlignedVertexBuffer::from_vecs(
+        vec![crate::render::shaders::GpuSymbolQuad::zeroed(); quads],
+        Vec::new(),
+        quads as u32,
+    );
     let meta = vec![SDFShaderFeatureMetadata::zeroed(); quads];
     let layer_id = style_layer.layer_id();
     if replace {

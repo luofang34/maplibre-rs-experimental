@@ -69,6 +69,72 @@ fn encode_fill_words(position: [f32; 2], normal: [f32; 2]) -> [u32; 4] {
 }
 
 #[inline]
+fn exact_i16_coord(value: f32) -> Option<i16> {
+    if value.is_finite() && (-32768.0..=32767.0).contains(&value) {
+        let rounded = value as i16;
+        if f32::from(rounded) == value {
+            return Some(rounded);
+        }
+    }
+    None
+}
+
+#[inline]
+pub(super) fn is_compact_fill_fields(position: [f32; 2], normal: [f32; 2]) -> bool {
+    normal[0] == 0.0
+        && normal[1] == 0.0
+        && exact_i16_coord(position[0]).is_some()
+        && exact_i16_coord(position[1]).is_some()
+}
+
+#[inline]
+pub(super) fn encode_compact_fill_word(position: [f32; 2]) -> u32 {
+    let x = position[0].clamp(-32768.0, 32767.0) as i16;
+    let y = position[1].clamp(-32768.0, 32767.0) as i16;
+    bytemuck::cast([x, y])
+}
+
+#[inline]
+pub(super) fn unpack_compact_fill_words(word: u32) -> [u32; 4] {
+    let [x, y]: [i16; 2] = bytemuck::cast(word);
+    [f32::from(x).to_bits(), f32::from(y).to_bits(), 0, 0]
+}
+
+#[inline]
+pub(super) fn is_compact_outlined_fill_fields(position: [f32; 2], normal: [f32; 2]) -> bool {
+    exact_i16_coord(position[0]).is_some()
+        && exact_i16_coord(position[1]).is_some()
+        && normal[0].is_finite()
+        && normal[1].is_finite()
+        && normal[0].abs() <= 15.999
+        && normal[1].abs() <= 15.999
+}
+
+#[inline]
+pub(super) fn encode_compact_outlined_fill_word_pair(
+    position: [f32; 2],
+    normal: [f32; 2],
+) -> [u32; 2] {
+    let w0 = encode_compact_fill_word(position);
+    let nx = (normal[0] * 2048.0).round().clamp(-32768.0, 32767.0) as i16;
+    let ny = (normal[1] * 2048.0).round().clamp(-32768.0, 32767.0) as i16;
+    let w1: u32 = bytemuck::cast([nx, ny]);
+    [w0, w1]
+}
+
+#[inline]
+pub(super) fn unpack_compact_outlined_fill_words([w0, w1]: [u32; 2]) -> [u32; 4] {
+    let [x, y]: [i16; 2] = bytemuck::cast(w0);
+    let [nx, ny]: [i16; 2] = bytemuck::cast(w1);
+    [
+        f32::from(x).to_bits(),
+        f32::from(y).to_bits(),
+        (f32::from(nx) / 2048.0).to_bits(),
+        (f32::from(ny) / 2048.0).to_bits(),
+    ]
+}
+
+#[inline]
 fn quantize_line_distance_u24(distance: f32) -> u32 {
     let dist_i24 = (distance * 8.0).round().clamp(-8_388_608.0, 8_388_607.0) as i32;
     (dist_i24 as u32) & 0x00ff_ffff

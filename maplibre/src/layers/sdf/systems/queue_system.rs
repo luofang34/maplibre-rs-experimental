@@ -4,7 +4,6 @@ use crate::{
     render::{
         eventually::{Eventually, Eventually::Initialized},
         render_phase::{DrawState, RenderPhase, TranslucentItem},
-        shaders::ShaderTileMetadata,
         tile_view_pattern::ShapeDrawData,
     },
     schedule::system::{SystemError, SystemResult},
@@ -53,7 +52,7 @@ pub fn queue_system(
     )>() else {
         return Err(SystemError::Dependencies);
     };
-    let stride = size_of::<ShaderTileMetadata>() as u64;
+    let stride = u64::from(covering.slot_stride);
     let SymbolCovering {
         tiles,
         held_tiles,
@@ -122,7 +121,7 @@ mod tests {
             render_phase::{RenderPhase, TranslucentItem},
             resource::{BackingBufferDescriptor, OverAlignedVertexBuffer},
             settings::BufferPoolSizes,
-            shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
+            shaders::SDFShaderFeatureMetadata,
             tile_view_pattern::{ViewTileSources, WgpuTileViewPattern},
             view_state::ViewState,
         },
@@ -141,12 +140,12 @@ mod tests {
             &renderer.device,
             BufferPoolSizes::default_symbols(),
         );
-        let geometry = OverAlignedVertexBuffer::from_iters(
-            [ShaderSymbolVertex::zeroed(); 4],
-            [0_u32, 1, 2, 2, 1, 3],
-            6,
+        let geometry = OverAlignedVertexBuffer::from_vecs(
+            vec![crate::render::shaders::GpuSymbolQuad::zeroed(); 1],
+            Vec::new(),
+            1,
         );
-        let meta = [SDFShaderFeatureMetadata::zeroed(); 4];
+        let meta = [SDFShaderFeatureMetadata::zeroed(); 1];
         for layer in &style.layers {
             pool.allocate_layer_geometry(
                 &renderer.queue,

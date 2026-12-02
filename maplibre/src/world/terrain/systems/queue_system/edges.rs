@@ -218,15 +218,19 @@ impl EdgeCache {
         }
         if self.packed_edges.len() <= max_rows {
             for ((_, tile, _), uniform) in sources.iter().zip(uniforms.iter_mut()) {
-                uniform.edge_index[0] = self.row_index.get(tile).copied().unwrap_or(0);
+                uniform.edge_index[0] = self.row_index.get(tile).copied().unwrap_or(u32::MAX);
             }
             return (self.generation, None);
         }
-        let mut edges = Vec::with_capacity(sources.len());
+        let mut edges = Vec::with_capacity(sources.len().min(max_rows));
         for (index, ((_, tile, _), uniform)) in sources.iter().zip(uniforms.iter_mut()).enumerate()
         {
-            uniform.edge_index[0] = index as u32;
-            edges.push(self.samples.get(tile).map(|e| **e).unwrap_or_default());
+            if index < max_rows {
+                uniform.edge_index[0] = index as u32;
+                edges.push(self.samples.get(tile).map(|e| **e).unwrap_or_default());
+            } else {
+                uniform.edge_index[0] = u32::MAX;
+            }
         }
         (0, Some(edges))
     }
@@ -254,13 +258,13 @@ impl EdgeCache {
         edges
     }
 
-    fn compact_rows(&mut self) {
+    fn compact_rows(&mut self, sigs: &Signature) {
         let samples = &self.samples;
         self.row_index.clear();
         self.free_rows.clear();
         self.packed_edges.clear();
         self.dirty_rows.clear();
-        for (tile, _) in &self.sig_scratch {
+        for (tile, _) in sigs {
             if self.row_index.contains_key(tile) {
                 continue;
             }
@@ -362,7 +366,7 @@ impl EdgeCache {
         self.evict_stale_rows(&after);
         self.write_affected_rows(&affected, &selection, &dems);
         if self.packed_edges.len() > max_rows && after.len() <= max_rows {
-            self.compact_rows();
+            self.compact_rows(&sigs);
         }
         drop(after);
         self.rebuilt = affected.len();

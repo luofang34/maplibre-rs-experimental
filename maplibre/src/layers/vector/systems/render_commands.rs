@@ -164,7 +164,11 @@ impl RenderCommand<LayerItem> for SetVectorTilePipeline {
         let opaque = entry.is_some_and(crate::vector::resource::IndexEntry::is_opaque_color);
         let uniform =
             entry.is_some_and(crate::vector::resource::IndexEntry::is_uniform_feature_metadata);
-        let Some(selected) = pipeline.select(globe, opaque, uniform) else {
+        let compact = entry.map_or(
+            crate::render::shaders::CompactVertexFormat::Standard,
+            crate::vector::resource::IndexEntry::compact_format,
+        );
+        let Some(selected) = pipeline.select(globe, opaque, uniform, compact) else {
             return RenderCommandResult::Failure;
         };
 
@@ -256,7 +260,11 @@ fn bind_vector_tile_buffers<'w>(
 ) -> Option<(u32, i32, std::ops::Range<u32>)> {
     let source_shape = &item.source_shape;
     pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
-    let (first, base_vertex) = buffer_pool.bind_layer(pass, entry, (Some(3), whole));
+    let (first, base_vertex) = buffer_pool.bind_layer(
+        pass,
+        entry,
+        ((!entry.compact_format().is_compact()).then_some(3), whole),
+    );
     let tile_view_pattern_buffer = source_shape.buffer_range()?;
     pass.set_vertex_buffer(
         1,

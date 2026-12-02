@@ -94,6 +94,105 @@ impl ShaderSymbolVertex {
     }
 }
 
+/// Packed 40-byte per-quad GPU instance record for instanced symbol rendering.
+///
+/// Replaces four 24-byte [`ShaderSymbolVertex`] records (`96` B) plus six indices (`12` B) with
+/// one 40-byte instance record (`-63%` geometry VRAM) paired 1:1 with a single 32-byte
+/// [`SDFShaderFeatureMetadata`](super::formats::SDFShaderFeatureMetadata).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
+pub struct GpuSymbolQuad {
+    /// `[anchor_x, anchor_y, c0_x, c0_y]` (tile anchor and corner 0 offset in `1/32` px).
+    pub a_anchor_c0: [i16; 4],
+    /// `[c1_x, c1_y, c2_x, c2_y]` (corner 1 and corner 2 offsets in `1/32` px).
+    pub a_c1_c2: [i16; 4],
+    /// `[u0, v0, u1, v1]` (atlas texel rectangle).
+    pub a_uv_rect: [u16; 4],
+    /// `[c3_x_i16 | (c3_y_i16 << 16), px_off_x_i16 | (px_off_y_i16 << 16)]`.
+    pub a_c3_px_off: [i32; 2],
+    /// `[kind_rad_u16 | (angle_u16 << 16), height_f32_bits]`.
+    pub a_meta_height: [u32; 2],
+}
+
+impl GpuSymbolQuad {
+    /// Packs four corner [`ShaderSymbolVertex`] records of one symbol quad into a 40-byte GPU record.
+    #[inline]
+    pub fn from_quad(verts: &[ShaderSymbolVertex; 4]) -> Self {
+        let [v0, v1, v2, v3] = *verts;
+        let c3_packed: i32 = bytemuck::cast([v3.a_pos_offset[2], v3.a_pos_offset[3]]);
+        let meta = u32::from(v0.a_data[2]) | (u32::from(v0.a_data[3]) << 16);
+        Self {
+            a_anchor_c0: [
+                v0.a_pos_offset[0],
+                v0.a_pos_offset[1],
+                v0.a_pos_offset[2],
+                v0.a_pos_offset[3],
+            ],
+            a_c1_c2: [
+                v1.a_pos_offset[2],
+                v1.a_pos_offset[3],
+                v2.a_pos_offset[2],
+                v2.a_pos_offset[3],
+            ],
+            a_uv_rect: [v0.a_data[0], v0.a_data[1], v2.a_data[0], v2.a_data[1]],
+            a_c3_px_off: [c3_packed, v0.a_pixel_and_height[0]],
+            a_meta_height: [meta, v0.a_pixel_and_height[1] as u32],
+        }
+    }
+
+    /// Converts a CPU symbol vertex buffer (4 vertices per quad) into an indexless per-quad
+    /// GPU buffer where `usable_indices` holds the quad instance count.
+    pub fn pack_buffer(
+        src: &super::OverAlignedVertexBuffer<ShaderSymbolVertex, u32>,
+    ) -> super::OverAlignedVertexBuffer<Self, u32> {
+        let mut quads = Vec::new();
+        Self::pack_into(src, &mut quads);
+        let quad_count = u32::try_from(quads.len()).unwrap_or(u32::MAX);
+        super::OverAlignedVertexBuffer::from_vecs(quads, Vec::new(), quad_count)
+    }
+
+    /// Packs a CPU symbol vertex buffer (4 vertices per quad) into a reusable `out` buffer.
+    pub fn pack_into(
+        src: &super::OverAlignedVertexBuffer<ShaderSymbolVertex, u32>,
+        out: &mut Vec<Self>,
+    ) {
+        let (chunks, _) = src.buffer.vertices.as_chunks::<4>();
+        out.clear();
+        out.reserve(chunks.len());
+        out.extend(chunks.iter().map(Self::from_quad));
+    }
+}
+
+/// Per-tile uniform payload (`96` bytes) bound with a dynamic offset at `@group(3) @binding(0)`
+/// for instanced symbol draws.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct SymbolTileUniform {
+    /// Tile-to-clip transform matrix (`4x4` column-major `f32`).
+    pub transform: [[f32; 4]; 4],
+    /// Tile mercator origin and scale for globe surface projection.
+    pub tile_mercator_coords: [f32; 4],
+    /// `[viewport_width, viewport_height, zoom_factor, 0.0]`.
+    pub viewport_and_zoom: [f32; 4],
+}
+
+/// Returns `true` when `indices[..usable]` is canonical quad indexing `[0,1,2,0,2,3, 4,5,6,4,6,7, ...]`.
+pub fn is_canonical_symbol_quad_indices(indices: &[u32], usable: usize) -> bool {
+    if usable == 0 || !usable.is_multiple_of(6) {
+        return false;
+    }
+    let Some(slice) = indices.get(..usable) else {
+        return false;
+    };
+    for (q, chunk) in slice.as_chunks::<6>().0.iter().enumerate() {
+        let v = (q * 4) as u32;
+        if *chunk != [v, v + 1, v + 2, v, v + 2, v + 3] {
+            return false;
+        }
+    }
+    true
+}
+
 #[inline]
 fn clamp_sym_i16(v: i32) -> i16 {
     v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16

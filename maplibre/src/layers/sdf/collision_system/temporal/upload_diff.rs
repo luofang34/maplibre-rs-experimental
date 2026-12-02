@@ -1,9 +1,8 @@
-//! Dirty sub-range diffing and coalesced GPU uploads for `SDFShaderFeatureMetadata`.
+//! Dirty sub-range diffing and coalesced GPU uploads for per-quad `SDFShaderFeatureMetadata`.
 //!
 //! Newly allocated symbol buckets are zero-initialized in GPU memory (`SDFShaderFeatureMetadata::default()`).
-//! During a `PlacementEpoch`, most symbols in a tile either stay clean or remain hidden, so
-//! diffing per-vertex metadata and uploading only coalesced dirty runs eliminates ~90% of
-//! `queue.writeBuffer` bandwidth compared to rewriting entire bucket allocations.
+//! Each quad owns one 32-byte `SDFShaderFeatureMetadata` record stepped per instance, so dirty runs
+//! upload directly from `next[start..end]` without 4× CPU expansion.
 
 use bytemuck::Pod;
 
@@ -13,7 +12,7 @@ use crate::render::{
 };
 
 /// Clean quads tolerated between two dirty runs before splitting into two `writeBuffer` calls.
-/// `8 * 4 * 80 B = 2,560 B`, balancing fewer WebGPU IPC calls against minimal clean-byte over-upload.
+/// `8 * 32 B = 256 B`, balancing fewer WebGPU IPC calls against minimal clean-byte over-upload.
 const MAX_CLEAN_GAP_QUADS: usize = 8;
 
 /// Maximum quads retained in a recycled per-bucket scratch vector.
@@ -23,15 +22,14 @@ const MAX_RECYCLE_QUADS: usize = if cfg!(target_arch = "wasm32") {
     16_384
 };
 
-/// Maximum quads expanded or zeroed per chunk upload (`1024 * 4 * 80 B = 320 KiB` scratch cap).
-const MAX_UPLOAD_QUADS_PER_CHUNK: usize = 1024;
+/// Maximum quads zeroed per chunk upload (`4096 * 32 B = 128 KiB` scratch cap).
+const MAX_ZERO_QUADS_PER_CHUNK: usize = 4_096;
 
-/// Reusable pool of per-bucket per-quad `SDFShaderFeatureMetadata` vectors and bounded upload
-/// staging slices so placement epochs do not churn multi-hundred-kilobyte heap allocations.
+/// Reusable pool of per-bucket per-quad `SDFShaderFeatureMetadata` vectors and bounded zero-fill
+/// staging slice so placement epochs do not churn heap allocations.
 #[derive(Default)]
 pub(in crate::layers::sdf::collision_system) struct MetadataScratchPool {
     free: Vec<Vec<SDFShaderFeatureMetadata>>,
-    expand: Vec<SDFShaderFeatureMetadata>,
     zeros: Vec<SDFShaderFeatureMetadata>,
 }
 
@@ -60,23 +58,11 @@ impl MetadataScratchPool {
     pub(in crate::layers::sdf::collision_system) fn shrink_transient(&mut self) {
         #[cfg(target_arch = "wasm32")]
         {
-            if self.expand.capacity() > 512 {
-                self.expand = Vec::new();
-            }
             if self.zeros.capacity() > 512 {
                 self.zeros = Vec::new();
             }
             self.free.retain(|buf| buf.capacity() <= 2_048);
         }
-    }
-
-    fn expand_quads(&mut self, quads: &[SDFShaderFeatureMetadata]) -> &[SDFShaderFeatureMetadata] {
-        self.expand.clear();
-        self.expand.reserve(quads.len() * 4);
-        for &quad in quads {
-            self.expand.extend_from_slice(&[quad; 4]);
-        }
-        &self.expand
     }
 
     fn zero_slice(&mut self, len: usize) -> &[SDFShaderFeatureMetadata] {
@@ -96,7 +82,7 @@ pub(in crate::layers::sdf) struct CachedBucketMetadata {
     pub has_target_visible: bool,
     /// Latest `start_time_ms` among quads with `start_opacity > 0.0`, or `-1.0` when none.
     pub latest_fade_start_ms: f32,
-    /// One entry per 4-vertex quad; empty when all GPU vertices are default-zeroed.
+    /// One entry per quad; empty when all GPU records are default-zeroed.
     pub quads: Vec<SDFShaderFeatureMetadata>,
 }
 
@@ -110,7 +96,7 @@ impl CachedBucketMetadata {
         }
     }
 
-    /// Whether any vertex in this bucket evaluates to non-zero opacity at `now_ms`.
+    /// Whether any quad in this bucket evaluates to non-zero opacity at `now_ms`.
     pub(in crate::layers::sdf::collision_system) fn is_active_at(
         &self,
         now_ms: f32,
@@ -124,7 +110,7 @@ impl CachedBucketMetadata {
 }
 
 /// Diffs `next` against `prev` (treating a fresh `allocation_id` as all-zero in GPU memory) and
-/// writes only coalesced dirty vertex ranges to `pool`.
+/// writes only coalesced dirty quad ranges to `pool`.
 #[cfg(test)]
 pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket<
     Q: Queue<B>,
@@ -161,7 +147,7 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
     let allocation_id = entry.allocation_id();
     let stride = size_of::<SDFShaderFeatureMetadata>() as u64;
     let range = entry.feature_metadata_buffer_range();
-    let allocated_quads = (((range.end - range.start) / stride) as usize) / 4;
+    let allocated_quads = ((range.end - range.start) / stride) as usize;
     if allocated_quads == 0 {
         scratch.recycle(next);
         return CachedBucketMetadata::empty(allocation_id);
@@ -197,7 +183,7 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
             .is_some_and(|quad| bytemuck::bytes_of(old) != bytemuck::bytes_of(quad))
     }) {
         if let Some(slice) = next.get(start..end) {
-            write_quad_chunks(pool, queue, entry, slice, start, scratch);
+            pool.update_feature_metadata_range(queue, entry, start, slice);
         }
     }
     if prev_slice.len() > limit {
@@ -232,9 +218,9 @@ fn zero_dirty_quads<Q: Queue<B>, B, V: crate::render::shaders::PoolVertex, I: Po
     }) {
         let mut cursor = rel_start;
         while cursor < rel_end {
-            let chunk_end = (cursor + MAX_UPLOAD_QUADS_PER_CHUNK).min(rel_end);
-            let zeros = scratch.zero_slice((chunk_end - cursor) * 4);
-            pool.update_feature_metadata_range(queue, entry, (base + cursor) * 4, zeros);
+            let chunk_end = (cursor + MAX_ZERO_QUADS_PER_CHUNK).min(rel_end);
+            let zeros = scratch.zero_slice(chunk_end - cursor);
+            pool.update_feature_metadata_range(queue, entry, base + cursor, zeros);
             cursor = chunk_end;
         }
     }
@@ -254,25 +240,6 @@ fn summarize_bucket_fade(next: &[SDFShaderFeatureMetadata]) -> (bool, f32) {
     (has_target_visible, latest_fade_start_ms)
 }
 
-fn write_quad_chunks<Q: Queue<B>, B, V: crate::render::shaders::PoolVertex, I: Pod, TM: Pod>(
-    pool: &BufferPool<Q, B, V, I, TM, SDFShaderFeatureMetadata>,
-    queue: &Q,
-    entry: &IndexEntry,
-    quads: &[SDFShaderFeatureMetadata],
-    quad_offset: usize,
-    scratch: &mut MetadataScratchPool,
-) {
-    for (chunk_idx, chunk) in quads.chunks(MAX_UPLOAD_QUADS_PER_CHUNK).enumerate() {
-        let expanded = scratch.expand_quads(chunk);
-        pool.update_feature_metadata_range(
-            queue,
-            entry,
-            (quad_offset + chunk_idx * MAX_UPLOAD_QUADS_PER_CHUNK) * 4,
-            expanded,
-        );
-    }
-}
-
 /// Settles all cached fade metadata at `start_time_ms = 0.0` in both CPU cache and GPU buffers
 /// when `PlacementHistory::rebase_clock_if_idle` resets the fade clock.
 pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
@@ -288,7 +255,6 @@ pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
         (crate::coords::WorldTileCoords, crate::style::StyleLayerId),
         CachedBucketMetadata,
     >,
-    scratch: &mut MetadataScratchPool,
 ) {
     for ((coords, layer_id), cached) in uploaded.iter_mut() {
         cached.latest_fade_start_ms = if cached.has_target_visible { 0.0 } else { -1.0 };
@@ -310,10 +276,10 @@ pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
         }
         let stride = size_of::<SDFShaderFeatureMetadata>() as u64;
         let range = entry.feature_metadata_buffer_range();
-        let allocated_quads = (((range.end - range.start) / stride) as usize) / 4;
+        let allocated_quads = ((range.end - range.start) / stride) as usize;
         let limit = cached.quads.len().min(allocated_quads);
         if let Some(slice) = cached.quads.get(..limit).filter(|s| !s.is_empty()) {
-            write_quad_chunks(pool, queue, entry, slice, 0, scratch);
+            pool.update_feature_metadata_range(queue, entry, 0, slice);
         }
     }
 }
@@ -352,7 +318,7 @@ mod tests {
         coords::{WorldTileCoords, ZoomLevel},
         render::{
             resource::{BackingBufferDescriptor, BufferPool, OverAlignedVertexBuffer},
-            shaders::{ShaderLayerMetadata, ShaderSymbolVertex},
+            shaders::{GpuSymbolQuad, ShaderLayerMetadata},
         },
         style::layer::StyleLayer,
     };
@@ -369,12 +335,12 @@ mod tests {
     }
 
     fn test_pool_with_bucket(
-        vertex_count: usize,
+        quad_count: usize,
     ) -> (
         BufferPool<
             RecordingQueue,
             u32,
-            ShaderSymbolVertex,
+            GpuSymbolQuad,
             u32,
             ShaderLayerMetadata,
             SDFShaderFeatureMetadata,
@@ -394,10 +360,11 @@ mod tests {
             y: 0,
             z: ZoomLevel::from(10),
         };
-        let mut buffer = OverAlignedVertexBuffer::empty();
-        buffer.buffer.vertices = vec![ShaderSymbolVertex::default(); vertex_count];
-        buffer.buffer.indices = vec![0, 1, 2, 0, 2, 3];
-        buffer.usable_indices = 6;
+        let buffer = OverAlignedVertexBuffer::from_vecs(
+            vec![GpuSymbolQuad::default(); quad_count],
+            Vec::new(),
+            quad_count as u32,
+        );
         let style_layer = StyleLayer {
             id: "labels".into(),
             type_: "symbol".into(),
@@ -411,7 +378,7 @@ mod tests {
                 geometry: &buffer,
                 layer_metadata: ShaderLayerMetadata::new(0.0, 0.0, [0.0; 2]),
                 uniform_feature: SDFShaderFeatureMetadata::default(),
-                records: vertex_count,
+                records: quad_count,
             },
             |_| false,
         )
@@ -422,46 +389,40 @@ mod tests {
 
     #[test]
     fn initial_sparse_placement_uploads_only_placed_quad_subrange() {
-        let (pool, queue, coords) = test_pool_with_bucket(200);
+        let (pool, queue, coords) = test_pool_with_bucket(50);
         let layers = pool.index().get_layers(coords).expect("layers");
         let entry = layers.front().expect("entry");
         let stride = size_of::<SDFShaderFeatureMetadata>();
 
-        // Only 1 quad (quad 25 => vertices 100..104) is placed out of 50 quads (200 vertices).
+        // Only 1 quad (quad 25) is placed out of 50 quads.
         let mut next = vec![SDFShaderFeatureMetadata::default(); 50];
         if let Some(q) = next.get_mut(25) {
             q.set_target_opacity(1.0);
         }
         let cached = diff_and_upload_bucket(&pool, &queue, entry, None, next.clone());
-        assert_eq!(
-            *queue.writes.borrow(),
-            vec![((100 * stride) as u64, 4 * stride)]
-        );
+        assert_eq!(*queue.writes.borrow(), vec![((25 * stride) as u64, stride)]);
 
         // Identical follow-up epoch issues 0 writes.
         queue.writes.borrow_mut().clear();
         let cached = diff_and_upload_bucket(&pool, &queue, entry, Some(&cached), next.clone());
         assert!(queue.writes.borrow().is_empty());
 
-        // Hiding that single quad zeroes only those 4 vertices.
+        // Hiding that single quad zeroes only that 1 record.
         let cached = diff_and_upload_bucket(&pool, &queue, entry, Some(&cached), Vec::new());
-        assert_eq!(
-            *queue.writes.borrow(),
-            vec![((100 * stride) as u64, 4 * stride)]
-        );
+        assert_eq!(*queue.writes.borrow(), vec![((25 * stride) as u64, stride)]);
         assert!(cached.quads.is_empty());
     }
 
     #[test]
     fn nearby_dirty_quads_coalesce_while_distant_quads_split() {
-        let (pool, queue, coords) = test_pool_with_bucket(200);
+        let (pool, queue, coords) = test_pool_with_bucket(50);
         let layers = pool.index().get_layers(coords).expect("layers");
         let entry = layers.front().expect("entry");
         let stride = size_of::<SDFShaderFeatureMetadata>();
 
         let mut next = vec![SDFShaderFeatureMetadata::default(); 50];
-        // Quads 2 (8..12) and 5 (20..24) are separated by 2 clean quads (<= 8) -> coalesced!
-        // Quad 30 (120..124) is 24 clean quads away (> 8) -> separate sub-range!
+        // Quads 2 and 5 are separated by 2 clean quads (<= 8) -> coalesced (quads 2..6 = 4 quads).
+        // Quad 30 is 24 clean quads away (> 8) -> separate sub-range (quad 30..31 = 1 quad).
         for idx in [2, 5, 30] {
             if let Some(q) = next.get_mut(idx) {
                 q.set_target_opacity(1.0);
@@ -471,8 +432,8 @@ mod tests {
         assert_eq!(
             *queue.writes.borrow(),
             vec![
-                ((8 * stride) as u64, 16 * stride),
-                ((120 * stride) as u64, 4 * stride),
+                ((2 * stride) as u64, 4 * stride),
+                ((30 * stride) as u64, stride),
             ]
         );
     }

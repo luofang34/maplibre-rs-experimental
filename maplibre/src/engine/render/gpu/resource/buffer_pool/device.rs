@@ -212,6 +212,72 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         }
         (first, 0)
     }
+
+    /// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
+    /// indexless instanced draws, returning `first_instance` (`entry.first_vertex` when `whole`,
+    /// `0` otherwise so WebGL2 never requires non-zero `first_instance`).
+    pub fn bind_instanced_layer_cached<P: BufferBindPass>(
+        &self,
+        pass: &mut P,
+        entry: &IndexEntry,
+        (fm_slot, whole): (u32, bool),
+        cache: &mut SlabBindCache,
+    ) -> u32 {
+        let v_slab = self.vertex_slab_of(entry.vertex_page);
+        if whole && entry.has_paired_fm() {
+            if cache.whole_vtx != Some(entry.vertex_page) {
+                cache.whole_vtx = Some(entry.vertex_page);
+                pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
+            }
+            let (fm_buf, fm_key) = match &v_slab.paired_fm {
+                Some(fm) => (&fm.inner, (entry.vertex_page, true)),
+                None => (
+                    &self.feature_slab_of(entry.feature_page).buffer.inner,
+                    (entry.feature_page, false),
+                ),
+            };
+            if cache.whole_fm != Some(fm_key) {
+                cache.whole_fm = Some(fm_key);
+                pass.set_vertex_buffer(fm_slot, fm_buf.slice(..));
+            }
+            return entry.first_vertex;
+        }
+        cache.whole_vtx = None;
+        cache.whole_fm = None;
+        pass.set_vertex_buffer(
+            0,
+            v_slab.vertices.inner.slice(entry.vertices_buffer_range()),
+        );
+        pass.set_vertex_buffer(
+            fm_slot,
+            self.feature_metadata_for(entry)
+                .slice(entry.feature_metadata_buffer_range()),
+        );
+        0
+    }
+
+    /// Binds a sub-range of instanced elements (`quad_range`) for WebGL2 (`!whole`) draws.
+    pub fn bind_instanced_slice<P: BufferBindPass>(
+        &self,
+        pass: &mut P,
+        entry: &IndexEntry,
+        fm_slot: u32,
+        quad_range: std::ops::Range<u32>,
+    ) {
+        let v_stride = size_of::<V::Gpu>() as u64;
+        let fm_stride = size_of::<FM>() as u64;
+        let v_start = entry.buffer_vertices.start + u64::from(quad_range.start) * v_stride;
+        let v_end = entry.buffer_vertices.start + u64::from(quad_range.end) * v_stride;
+        let fm_start =
+            entry.buffer_feature_metadata.start + u64::from(quad_range.start) * fm_stride;
+        let fm_end = entry.buffer_feature_metadata.start + u64::from(quad_range.end) * fm_stride;
+        let v_slab = self.vertex_slab_of(entry.vertex_page);
+        pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(v_start..v_end));
+        pass.set_vertex_buffer(
+            fm_slot,
+            self.feature_metadata_for(entry).slice(fm_start..fm_end),
+        );
+    }
 }
 
 impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> HasTile

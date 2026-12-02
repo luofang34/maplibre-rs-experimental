@@ -7,9 +7,22 @@
 use bytemuck::Pod as PodTrait;
 use bytemuck_derive::{Pod, Zeroable};
 
-use super::{formats::ShaderVertex, symbol_vertex::ShaderSymbolVertex};
+use super::{formats::ShaderVertex, symbol_vertex::GpuSymbolQuad};
 
+mod compact;
 mod pack;
+
+pub use compact::{
+    can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,
+    unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
+    unpack_compact_outlined_fill_vertices,
+};
+pub(crate) use compact::{
+    encode_compact_extrusion_words, encode_compact_fill_word, encode_compact_outlined_fill_words,
+    is_compact_extrusion_vertex, is_compact_fill_vertex, is_compact_outlined_fill_vertex,
+    try_repack_encoded_fill_outlined, unpack_compact_extrusion_word, unpack_compact_fill_word,
+    unpack_compact_outlined_fill_word,
+};
 
 /// Compact 16-byte GPU vertex record stored in [`VectorBufferPool`](crate::vector::VectorBufferPool).
 /// Vertex encoding family matching WGSL vertex buffer decoding for vector geometry pipelines.
@@ -47,6 +60,72 @@ impl GpuVertexKind {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
 pub struct GpuShaderVertex(pub [u32; 4]);
+
+/// Compact vertex packing mode stored inside 16-byte [`GpuShaderVertex`] slab words.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CompactVertexFormat {
+    /// Standard 16-byte [`GpuShaderVertex`] records (1 vertex per word).
+    #[default]
+    Standard,
+    /// Two 8-byte compact `fill-extrusion` vertices per 16-byte word.
+    Extrusion,
+    /// Four 4-byte `[i16; 2]` compact `fill` vertices per 16-byte word.
+    Fill,
+    /// Two 8-byte `[i16; 4]` compact outlined `fill` vertices (position + Q11 normal) per word.
+    OutlinedFill,
+}
+
+impl CompactVertexFormat {
+    /// Byte stride of one logical vertex in this format.
+    #[inline]
+    pub const fn stride_bytes(self) -> usize {
+        match self {
+            Self::Standard => 16,
+            Self::Extrusion | Self::OutlinedFill => 8,
+            Self::Fill => 4,
+        }
+    }
+
+    /// Number of logical vertices packed into one 16-byte [`GpuShaderVertex`] word.
+    #[inline]
+    pub const fn verts_per_word(self) -> usize {
+        match self {
+            Self::Standard => 1,
+            Self::Extrusion | Self::OutlinedFill => 2,
+            Self::Fill => 4,
+        }
+    }
+
+    /// Number of 16-byte [`GpuShaderVertex`] words needed for `logical_vertices`.
+    #[inline]
+    pub const fn word_count(self, logical_vertices: usize) -> usize {
+        logical_vertices.div_ceil(self.verts_per_word())
+    }
+
+    /// Returns `true` when this format uses any sub-16-byte compact packing.
+    #[inline]
+    pub const fn is_compact(self) -> bool {
+        !matches!(self, Self::Standard)
+    }
+
+    /// Returns `true` when this format is 8-byte compact extrusion.
+    #[inline]
+    pub const fn is_extrusion(self) -> bool {
+        matches!(self, Self::Extrusion)
+    }
+
+    /// Returns `true` when this format is 4-byte compact fill.
+    #[inline]
+    pub const fn is_fill(self) -> bool {
+        matches!(self, Self::Fill)
+    }
+
+    /// Returns `true` when this format is 8-byte compact outlined fill.
+    #[inline]
+    pub const fn is_outlined_fill(self) -> bool {
+        matches!(self, Self::OutlinedFill)
+    }
+}
 
 /// Zero-byte layer metadata marker for pools (such as [`SymbolBufferPool`](crate::sdf::SymbolBufferPool))
 /// that carry per-layer uniforms via bind groups rather than a Slot 2 vertex buffer.
@@ -93,6 +172,42 @@ pub trait PoolVertex: PodTrait {
         None
     }
 
+    /// Returns `true` when `src` fits losslessly in the compact 4-byte `[i16; 2]` fill format.
+    #[inline]
+    fn can_encode_compact_fill(layer_type: &str, src: &[Self]) -> bool {
+        let _ = (layer_type, src);
+        false
+    }
+
+    /// Packs `src` into four 4-byte compact fill vertices per `Self::Gpu` word when eligible.
+    #[inline]
+    fn try_encode_compact_fill<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<Self::Gpu>,
+    ) -> Option<&'a [Self::Gpu]> {
+        let _ = (layer_type, src, scratch);
+        None
+    }
+
+    /// Returns `true` when `src` fits in the compact 8-byte `[i16; 4]` outlined fill format.
+    #[inline]
+    fn can_encode_compact_outlined_fill(layer_type: &str, src: &[Self]) -> bool {
+        let _ = (layer_type, src);
+        false
+    }
+
+    /// Packs `src` into two 8-byte compact outlined fill vertices per `Self::Gpu` word.
+    #[inline]
+    fn try_encode_compact_outlined_fill<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<Self::Gpu>,
+    ) -> Option<&'a [Self::Gpu]> {
+        let _ = (layer_type, src, scratch);
+        None
+    }
+
     /// Returns `src` in `Self::Gpu` form, either by zero-copy slice borrow or by packing into `scratch`.
     fn encode_vertices<'a>(
         layer_type: &str,
@@ -101,7 +216,7 @@ pub trait PoolVertex: PodTrait {
     ) -> &'a [Self::Gpu];
 }
 
-impl PoolVertex for ShaderSymbolVertex {
+impl PoolVertex for GpuSymbolQuad {
     type Gpu = Self;
 
     #[inline]
@@ -161,6 +276,42 @@ impl PoolVertex for ShaderVertex {
         Self::encode_compact_into(src, scratch);
         Some(scratch.as_slice())
     }
+
+    #[inline]
+    fn can_encode_compact_fill(layer_type: &str, src: &[Self]) -> bool {
+        layer_type == "fill" && Self::can_encode_compact_fill_slice(src)
+    }
+
+    #[inline]
+    fn try_encode_compact_fill<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<GpuShaderVertex>,
+    ) -> Option<&'a [GpuShaderVertex]> {
+        if layer_type != "fill" || !Self::can_encode_compact_fill_slice(src) {
+            return None;
+        }
+        Self::encode_compact_fill_into(src, scratch);
+        Some(scratch.as_slice())
+    }
+
+    #[inline]
+    fn can_encode_compact_outlined_fill(layer_type: &str, src: &[Self]) -> bool {
+        layer_type == "fill" && Self::can_encode_compact_outlined_fill_slice(src)
+    }
+
+    #[inline]
+    fn try_encode_compact_outlined_fill<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<GpuShaderVertex>,
+    ) -> Option<&'a [GpuShaderVertex]> {
+        if layer_type != "fill" || !Self::can_encode_compact_outlined_fill_slice(src) {
+            return None;
+        }
+        Self::encode_compact_outlined_fill_into(src, scratch);
+        Some(scratch.as_slice())
+    }
 }
 
 impl ShaderVertex {
@@ -218,50 +369,59 @@ impl ShaderVertex {
             out.push(GpuShaderVertex([a[0], a[1], b[0], b[1]]));
         }
     }
-}
 
-/// Returns `true` when `v` fits in the compact 8-byte `fill-extrusion` vertex format.
-#[inline]
-pub(crate) fn is_compact_extrusion_vertex(v: &ShaderVertex) -> bool {
-    v.is_compact_vertex()
-}
+    #[inline]
+    fn is_compact_fill_vertex(&self) -> bool {
+        pack::is_compact_fill_fields(self.position, self.normal)
+    }
 
-/// Returns `true` when every vertex in `src` fits in the compact 8-byte `fill-extrusion`
-/// vertex format (base in `0..=511.5` m, height in `0..=1023.5` m, zero `edge_distance`,
-/// default ground-datum `0`, and zero zoom-interpolated `rise`).
-#[inline]
-pub fn can_encode_compact_extrusion(src: &[ShaderVertex]) -> bool {
-    ShaderVertex::can_encode_compact_slice(src)
-}
+    #[inline]
+    fn can_encode_compact_fill_slice(src: &[Self]) -> bool {
+        !src.is_empty() && src.iter().all(Self::is_compact_fill_vertex)
+    }
 
-#[inline]
-pub(crate) fn encode_compact_extrusion_words(v: &ShaderVertex) -> [u32; 2] {
-    v.encode_compact_words()
-}
+    #[inline]
+    fn encode_compact_fill_word(&self) -> u32 {
+        pack::encode_compact_fill_word(self.position)
+    }
 
-/// Expands a single 8-byte compact extrusion record into a standard 16-byte [`GpuShaderVertex`].
-#[inline]
-pub(crate) fn unpack_compact_extrusion_word(compact: [u32; 2]) -> GpuShaderVertex {
-    GpuShaderVertex(pack::unpack_compact_extrusion_words(compact))
-}
-
-/// Expands `logical_count` compact 8-byte extrusion vertices back into standard 16-byte
-/// [`GpuShaderVertex`] records for fallback non-compact pipelines.
-pub fn unpack_compact_extrusion_vertices(
-    packed: &[GpuShaderVertex],
-    logical_count: usize,
-    out: &mut Vec<GpuShaderVertex>,
-) {
-    out.clear();
-    out.reserve(logical_count);
-    let mut emitted = 0_usize;
-    for word in packed {
-        for half in [[word.0[0], word.0[1]], [word.0[2], word.0[3]]] {
-            if emitted >= logical_count {
-                return;
+    fn encode_compact_fill_into(src: &[Self], out: &mut Vec<GpuShaderVertex>) {
+        out.clear();
+        out.reserve(src.len().div_ceil(4));
+        for chunk in src.chunks(4) {
+            let mut words = [0_u32; 4];
+            for (dst, vertex) in words.iter_mut().zip(chunk.iter()) {
+                *dst = vertex.encode_compact_fill_word();
             }
-            out.push(unpack_compact_extrusion_word(half));
-            emitted += 1;
+            out.push(GpuShaderVertex(words));
+        }
+    }
+
+    #[inline]
+    fn is_compact_outlined_fill_vertex(&self) -> bool {
+        pack::is_compact_outlined_fill_fields(self.position, self.normal)
+    }
+
+    #[inline]
+    fn can_encode_compact_outlined_fill_slice(src: &[Self]) -> bool {
+        !src.is_empty() && src.iter().all(Self::is_compact_outlined_fill_vertex)
+    }
+
+    #[inline]
+    fn encode_compact_outlined_fill_words(&self) -> [u32; 2] {
+        pack::encode_compact_outlined_fill_word_pair(self.position, self.normal)
+    }
+
+    fn encode_compact_outlined_fill_into(src: &[Self], out: &mut Vec<GpuShaderVertex>) {
+        out.clear();
+        out.reserve(src.len().div_ceil(2));
+        for chunk in src.chunks(2) {
+            let [first, rest @ ..] = chunk else { continue };
+            let a = first.encode_compact_outlined_fill_words();
+            let b = rest
+                .first()
+                .map_or([0, 0], Self::encode_compact_outlined_fill_words);
+            out.push(GpuShaderVertex([a[0], a[1], b[0], b[1]]));
         }
     }
 }

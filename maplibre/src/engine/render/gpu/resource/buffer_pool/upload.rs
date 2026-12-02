@@ -17,7 +17,7 @@ struct PreparedGeometryPlan<'a> {
     vertices: u64,
     prepacked_verts: Option<(
         &'a [crate::render::resource::vertex_buffer::gpu_vertex::GpuShaderVertex],
-        bool,
+        crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat,
     )>,
     dual_fm: bool,
     req: SlabRequest,
@@ -185,7 +185,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             shared_geometry_key: None,
             evaluated_zoom: None,
             u16_chunks: plan.u16_chunk_ranges.clone(),
-            compact_extrusion: false,
+            compact_format:
+                crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat::Standard,
             opaque_color: false,
         };
         Ok((entry, allocation_id))

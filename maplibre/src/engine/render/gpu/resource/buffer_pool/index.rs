@@ -44,8 +44,9 @@ pub struct IndexEntry {
     pub(super) evaluated_zoom: Option<f32>,
     // Sub-ranges `(vertex_offset, local_index_range)` when > 65,536 vertices pack into `u16` indices.
     pub(super) u16_chunks: Option<super::u16_chunks::U16Chunks>,
-    // True when `buffer_vertices` stores 8-byte compact extrusion records instead of 16-byte vertices.
-    pub(super) compact_extrusion: bool,
+    // Compact vertex packing mode stored in `buffer_vertices`.
+    pub(super) compact_format:
+        crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat,
     // True when all vertices of a solid-color fill draw with alpha == 1.0 (`blend: None` eligible).
     pub(super) opaque_color: bool,
 }
@@ -60,7 +61,21 @@ impl IndexEntry {
     /// Whether this entry stores 8-byte compact extrusion vertices (slot 0 stride `8`, no slot 3).
     #[inline]
     pub fn is_compact_extrusion(&self) -> bool {
-        self.compact_extrusion
+        self.compact_format.is_extrusion()
+    }
+
+    /// Whether this entry stores 4-byte `[i16; 2]` compact fill vertices (slot 0 stride `4`, no slot 3).
+    #[inline]
+    pub fn is_compact_fill(&self) -> bool {
+        self.compact_format.is_fill()
+    }
+
+    /// Compact vertex packing mode stored in `buffer_vertices`.
+    #[inline]
+    pub fn compact_format(
+        &self,
+    ) -> crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat {
+        self.compact_format
     }
 
     /// Whether this entry stores one `VertexStepMode::Instance` feature metadata record (or zero

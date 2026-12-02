@@ -120,6 +120,7 @@ pub(super) fn reorder(
         })
         .collect();
     order.sort_by_key(|&(_, height, grp)| (height, std::cmp::Reverse(grp)));
+    let mut vertices = Vec::with_capacity(buffer.vertices.len());
     let mut indices = Vec::with_capacity(buffer.indices.len());
     for (index, _, _) in order {
         let Some(feature) = features.get_mut(index) else {
@@ -129,13 +130,17 @@ pub(super) fn reorder(
             continue;
         };
         let start = indices.len();
-        indices.extend_from_slice(slice);
-        let (old, shift) = (
-            feature.indices.start,
-            start as isize - feature.indices.start as isize,
-        );
+        for chunk in slice.as_chunks::<6>().0 {
+            let v0 = chunk[0] as usize;
+            if let Some(quad) = buffer.vertices.get(v0..v0 + 4) {
+                let base = vertices.len() as u32;
+                vertices.extend_from_slice(quad);
+                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+        }
+        let shift = start as isize - feature.indices.start as isize;
         let moved = |at: usize| (at as isize + shift) as usize;
-        feature.indices = start..start + (feature.indices.end - old);
+        feature.indices = start..indices.len();
         for set in &mut feature.text_sets {
             *set = moved(set.start)..moved(set.end);
         }
@@ -146,7 +151,10 @@ pub(super) fn reorder(
             line.first_glyph_index = moved(line.first_glyph_index);
         }
     }
-    buffer.indices = indices;
+    if vertices.len() == buffer.vertices.len() && indices.len() == buffer.indices.len() {
+        buffer.vertices = vertices;
+        buffer.indices = indices;
+    }
 }
 
 /// Worker-side configuration applied to a [`super::TextTessellator`] before streaming features.
@@ -203,11 +211,25 @@ impl super::TextTessellator {
             super::prune::prune_symbol_features(&mut self.features, style, promote_prop);
         }
         self.quad_buffer.vertices.shrink_to_fit();
-        self.quad_buffer.indices.shrink_to_fit();
         self.features.shrink_to_fit();
-        let has_geometry = !self.quad_buffer.indices.is_empty();
+        let usable = self.quad_buffer.indices.len() as u32;
+        let has_geometry = usable > 0;
+        let buffer = if has_geometry
+            && crate::render::resource::vertex_buffer::is_canonical_symbol_quad_indices(
+                &self.quad_buffer.indices,
+                usable as usize,
+            ) {
+            crate::render::resource::vertex_buffer::OverAlignedVertexBuffer::from_vecs(
+                self.quad_buffer.vertices,
+                Vec::new(),
+                usable,
+            )
+        } else {
+            self.quad_buffer.indices.shrink_to_fit();
+            self.quad_buffer.into()
+        };
         TextTessellationOutput {
-            buffer: self.quad_buffer.into(),
+            buffer,
             features: self.features,
             has_geometry,
         }

@@ -1,9 +1,10 @@
 //! Labels that may overlap are drawn in the order GL JS sorts them for the current bearing.
 //!
-//! Tessellation orders a layer's index buffer by unrotated height. GL JS sorts the labels again
-//! by their height on the rotated screen whenever the bearing changes, so the lower of two
-//! overlapping labels covers the other however the map is turned; the index buffer of each such
-//! layer is rewritten here when the bearing it was sorted for changes.
+//! Tessellation orders a layer's quad buffer by unrotated height. When the bearing changes,
+//! [`DrawSort`] records coalesced quad instance runs in [`SymbolDrawRuns`] so overlapping labels
+//! draw from top to bottom on the rotated screen without rewriting GPU buffers.
+
+use std::ops::Range;
 
 use rustc_hash::FxHashMap as HashMap;
 
@@ -18,8 +19,34 @@ use crate::{
 };
 
 /// Discrete angular steps around `2π` (`96` steps = `3.75°` per bucket, hitting `0°`, `45°`,
-/// `90°`, `180°`, and `270°` exactly while suppressing sub-degree orbit index-buffer rewrites).
+/// `90°`, `180°`, and `270°` exactly while suppressing sub-degree orbit re-sorts).
 const BEARING_BUCKETS: u16 = 96;
+
+type DrawRunsKey = (WorldTileCoords, crate::style::StyleLayerId);
+type DrawRunsEntry = (u64, Vec<Range<u32>>);
+type PendingDrawRunUpdate = (DrawRunsKey, u64, Option<Vec<Range<u32>>>);
+
+/// Coalesced per-bucket quad draw runs for bearing-sorted overlapping symbol layers.
+#[derive(Default)]
+pub(crate) struct SymbolDrawRuns {
+    runs: HashMap<DrawRunsKey, DrawRunsEntry>,
+}
+
+impl SymbolDrawRuns {
+    /// Returns custom quad draw runs when `entry` was bearing-sorted to a non-canonical order.
+    #[inline]
+    pub(crate) fn get(
+        &self,
+        coords: WorldTileCoords,
+        layer_id: crate::style::StyleLayerId,
+        allocation_id: u64,
+    ) -> Option<&[Range<u32>]> {
+        self.runs
+            .get(&(coords, layer_id))
+            .filter(|(alloc, _)| *alloc == allocation_id)
+            .map(|(_, runs)| runs.as_slice())
+    }
+}
 
 fn bearing_bucket(bearing: f64) -> u16 {
     if !bearing.is_finite() {
@@ -34,10 +61,12 @@ fn bucket_angle_rad(bucket: u16) -> f64 {
     (f64::from(bucket) / f64::from(BEARING_BUCKETS)) * std::f64::consts::TAU
 }
 
-/// The quantized bearing bucket each layer's indices were last sorted for, by tile and allocation.
+/// The quantized bearing bucket each layer's quad runs were last sorted for, by tile and allocation.
 #[derive(Default)]
 pub(in crate::layers::sdf::collision_system) struct DrawSort {
-    sorted: HashMap<(WorldTileCoords, crate::style::StyleLayerId), (u64, u16)>,
+    sorted: HashMap<DrawRunsKey, (u64, u16)>,
+    pending_updates: Vec<PendingDrawRunUpdate>,
+    pruned_coords: bool,
 }
 
 impl DrawSort {
@@ -84,13 +113,11 @@ impl DrawSort {
         false
     }
 
-    /// Rewrites the indices of the `layers` that sort by height and were sorted for another
-    /// bearing bucket; an upload that has not been sorted yet holds the unrotated (`0`) order.
-    /// Returns `true` when `budget` stopped work early with more buckets still needing sorting.
+    /// Computes rotated quad draw runs for `layers` whose bearing bucket changed.
+    /// Call [`Self::flush_runs`] once immutable borrows of `world` end to publish them.
     pub(in crate::layers::sdf::collision_system) fn follow_bearing(
         &mut self,
         world: &crate::tcs::world::World,
-        queue: &crate::render::upload_queue::UploadQueue,
         (bearing, zoom): (f64, f64),
         layers: &[(u32, &SymbolLayerData, &SymbolPaint)],
         budget: Option<(std::time::Duration, usize)>,
@@ -102,9 +129,12 @@ impl DrawSort {
         let sort_bearing = bucket_angle_rad(bucket);
         let started = instant::Instant::now();
         let mut sorted_this_call = 0_usize;
-        // Uploads that left the pool take their entries with them.
+        let before = self.sorted.len();
         self.sorted
             .retain(|(coords, _), _| pool.as_ref().get_layers(*coords).is_some());
+        if self.sorted.len() != before {
+            self.pruned_coords = true;
+        }
         for (_, layer, paint) in layers {
             if !sorts_by_height(paint, zoom) {
                 continue;
@@ -131,46 +161,76 @@ impl DrawSort {
                         return true;
                     }
                 }
-                if let Some(indices) = indices_in_order(layer, sort_bearing) {
-                    pool.update_indices(queue, entry, &indices);
-                }
+                let runs = quad_runs_in_order(layer, sort_bearing);
+                self.pending_updates
+                    .push((key, entry.allocation_id(), runs));
                 sorted_this_call += 1;
             }
             self.sorted.insert(key, (entry.allocation_id(), bucket));
         }
         false
     }
+
+    /// Publishes staged bearing-sorted quad runs into `world.resources`.
+    pub(in crate::layers::sdf::collision_system) fn flush_runs(
+        &mut self,
+        world: &mut crate::tcs::world::World,
+    ) {
+        if self.pending_updates.is_empty() && !self.pruned_coords {
+            return;
+        }
+        let draw_runs = world.resources.get_or_init_mut::<SymbolDrawRuns>();
+        if self.pruned_coords {
+            draw_runs
+                .runs
+                .retain(|key, _| self.sorted.contains_key(key));
+            self.pruned_coords = false;
+        }
+        for (key, alloc_id, runs) in self.pending_updates.drain(..) {
+            if let Some(runs) = runs {
+                draw_runs.runs.insert(key, (alloc_id, runs));
+            } else {
+                draw_runs.runs.remove(&key);
+            }
+        }
+    }
 }
 
-/// The layer's indices with each label's run in drawn order; `None` when the runs do not
-/// cover the buffer as tessellation leaves them.
-fn indices_in_order(layer: &SymbolLayerData, bearing: f64) -> Option<Vec<u32>> {
+/// Coalesced quad instance ranges in rotated draw order, or `None` when canonical (`0..total_quads`).
+fn quad_runs_in_order(layer: &SymbolLayerData, bearing: f64) -> Option<Vec<Range<u32>>> {
     let total = layer.buffer.symbol_index_count();
     let covered: usize = layer
         .features
         .iter()
         .map(|feature| feature.indices.len())
         .sum();
-    if covered != total {
+    if covered != total || total == 0 || !total.is_multiple_of(6) {
         return None;
     }
-    let source = &layer.buffer.indices;
-    let mut indices = Vec::with_capacity(total);
+    let total_quads = u32::try_from(total / 6).ok()?;
+    let mut runs: Vec<Range<u32>> = Vec::new();
     for index in drawn_order(&layer.features, bearing) {
         let feature = layer.features.get(index)?;
-        if !source.is_empty() {
-            indices.extend_from_slice(source.get(feature.indices.clone())?);
-        } else {
-            if !feature.indices.len().is_multiple_of(6) {
-                return None;
-            }
-            for q_idx in feature.indices.clone().step_by(6) {
-                let v = layer.buffer.symbol_quad_first_vertex(q_idx)?;
-                indices.extend_from_slice(&[v, v + 1, v + 2, v, v + 2, v + 3]);
+        if !feature.indices.len().is_multiple_of(6) {
+            return None;
+        }
+        for q_idx in feature.indices.clone().step_by(6) {
+            let v = layer.buffer.symbol_quad_first_vertex(q_idx)?;
+            let quad = v / 4;
+            if let Some(last) = runs.last_mut()
+                && last.end == quad
+            {
+                last.end = quad + 1;
+            } else {
+                runs.push(quad..quad + 1);
             }
         }
     }
-    Some(indices)
+    if runs.len() == 1 && runs.first() == Some(&(0..total_quads)) {
+        None
+    } else {
+        Some(runs)
+    }
 }
 
 #[cfg(test)]

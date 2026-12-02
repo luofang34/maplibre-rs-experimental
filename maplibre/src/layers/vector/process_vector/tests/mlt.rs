@@ -317,11 +317,12 @@ fn columnar_mlt_matches_mvt_for_points_lines_holed_polygons_and_symbols() {
         assert_eq!(mvt_out.3, mlt_out.3, "feature_colors match for {id}");
     }
 
-    assert!(!mvt_sym.buffer.buffer.indices.is_empty());
+    assert!(mvt_sym.buffer.usable_indices > 0);
     assert_eq!(
         bytemuck::cast_slice::<_, u8>(&mvt_sym.buffer.buffer.vertices),
         bytemuck::cast_slice::<_, u8>(&mlt_sym.buffer.buffer.vertices)
     );
+    assert_eq!(mvt_sym.buffer.usable_indices, mlt_sym.buffer.usable_indices);
     assert_eq!(mvt_sym.buffer.buffer.indices, mlt_sym.buffer.buffer.indices);
     assert_eq!(mvt_sym.features.len(), mlt_sym.features.len());
 

@@ -173,20 +173,23 @@ impl super::CollisionSystem {
             {
                 let layers =
                     signatures::visible_layers(&ctx.world, &ctx.style, env.zoom, &self.seen);
-                if self
-                    .draw_sort
-                    .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
-                {
-                    self.draw_sort.follow_bearing(
-                        &ctx.world,
-                        &ctx.renderer.queue,
-                        (bearing, env.zoom),
-                        &layers,
-                        sort_budget,
-                    )
-                } else {
-                    false
-                }
+                let pending =
+                    if self
+                        .draw_sort
+                        .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
+                    {
+                        self.draw_sort.follow_bearing(
+                            &ctx.world,
+                            (bearing, env.zoom),
+                            &layers,
+                            sort_budget,
+                        )
+                    } else {
+                        false
+                    };
+                drop(layers);
+                self.draw_sort.flush_runs(&mut ctx.world);
+                pending
             } else {
                 false
             };
@@ -266,13 +269,8 @@ impl super::CollisionSystem {
         );
         if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
             let vis = signatures::visible_layers(&ctx.world, &ctx.style, params.zoom, &self.seen);
-            self.draw_sort.follow_bearing(
-                &ctx.world,
-                &ctx.renderer.queue,
-                (bearing, params.zoom),
-                &vis,
-                None,
-            );
+            self.draw_sort
+                .follow_bearing(&ctx.world, (bearing, params.zoom), &vis, None);
             *params.sort_pending = false;
         }
         layers.sort_by_key(|(index, layer, _, _)| {
@@ -335,6 +333,7 @@ impl super::CollisionSystem {
             );
             (epoch, has_symbols)
         };
+        self.draw_sort.flush_runs(&mut ctx.world);
         let held_tiles = ctx
             .world
             .resources

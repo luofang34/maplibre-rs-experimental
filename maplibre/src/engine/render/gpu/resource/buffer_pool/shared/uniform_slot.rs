@@ -1,5 +1,7 @@
 use super::{UniformLayerUpload, *};
-use crate::render::resource::buffer_pool::page::SharedVertexAlloc;
+use crate::render::resource::{
+    buffer_pool::page::SharedVertexAlloc, vertex_buffer::gpu_vertex::CompactVertexFormat,
+};
 
 pub(super) struct SharedUniformTarget<'a, V> {
     pub fallback_vertices: Option<&'a [V]>,
@@ -13,16 +15,16 @@ pub(super) struct ResolvedVertexSource<'a, V> {
     pub source_vertices: &'a [V],
     pub prepacked_verts: Option<(
         &'a [crate::render::resource::vertex_buffer::gpu_vertex::GpuShaderVertex],
-        bool,
+        CompactVertexFormat,
     )>,
     pub vertices: u64,
-    pub compact_prepacked: bool,
+    pub prepacked_compact: CompactVertexFormat,
 }
 
 pub(super) struct UniformSlabPlan {
     pub strides: ElementStrides,
     pub family: u8,
-    pub use_compact_extrusion: bool,
+    pub compact_format: CompactVertexFormat,
     pub slab_vertex_words: u64,
     pub fm_records: usize,
     pub fm_bytes: u64,
@@ -47,6 +49,49 @@ struct ExistingSharedSlotReq<'a> {
     shared_info: &'a SharedVertexAlloc,
     shared_key: Option<u64>,
     plan: &'a UniformSlabPlan,
+}
+
+fn select_compact_format<V: PoolVertex>(
+    uniform_fm: bool,
+    needs_feature_slot: bool,
+    strides: ElementStrides,
+    style_layer: &StyleLayer,
+    source: &ResolvedVertexSource<'_, V>,
+) -> CompactVertexFormat {
+    let eligible = uniform_fm
+        && !needs_feature_slot
+        && strides.vertex == 16
+        && source.existing_shared.is_none()
+        && source.shared_key.is_none();
+    if !eligible {
+        return CompactVertexFormat::Standard;
+    }
+    if style_layer.type_ == "fill-extrusion"
+        && (source.prepacked_compact.is_extrusion()
+            || (source.prepacked_verts.is_none()
+                && V::can_encode_compact_extrusion(&style_layer.type_, source.source_vertices)))
+    {
+        return CompactVertexFormat::Extrusion;
+    }
+    let has_fill_pattern = matches!(
+        style_layer.paint.as_ref(),
+        Some(crate::style::layer::LayerPaint::Fill(f)) if f.fill_pattern.is_some()
+    );
+    if style_layer.type_ == "fill" && !has_fill_pattern {
+        if source.prepacked_compact.is_fill()
+            || (source.prepacked_verts.is_none()
+                && V::can_encode_compact_fill(&style_layer.type_, source.source_vertices))
+        {
+            return CompactVertexFormat::Fill;
+        }
+        if source.prepacked_compact.is_outlined_fill()
+            || (source.prepacked_verts.is_none()
+                && V::can_encode_compact_outlined_fill(&style_layer.type_, source.source_vertices))
+        {
+            return CompactVertexFormat::OutlinedFill;
+        }
+    }
+    CompactVertexFormat::Standard
 }
 
 fn compute_fm_layout(
@@ -144,7 +189,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             source_vertices,
             prepacked_verts,
             vertices,
-            compact_prepacked: prepacked_info.is_some_and(|(_, _, cmp)| cmp),
+            prepacked_compact: prepacked_info
+                .map_or(CompactVertexFormat::Standard, |(_, _, fmt)| fmt),
         })
     }
 
@@ -157,27 +203,19 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     ) -> Result<UniformSlabPlan, AllocationError> {
         let uniform_fm = self.decoupled_feature_metadata;
         let strides = ElementStrides::of::<V::Gpu, I, TM, FM>();
-        let use_compact_extrusion = uniform_fm
-            && !needs_feature_slot
-            && strides.vertex == 16
-            && source.existing_shared.is_none()
-            && source.shared_key.is_none()
-            && upload.style_layer.type_ == "fill-extrusion"
-            && (source.compact_prepacked
-                || (source.prepacked_verts.is_none()
-                    && V::can_encode_compact_extrusion(
-                        &upload.style_layer.type_,
-                        source.source_vertices,
-                    )));
-        let slab_vertex_words = if use_compact_extrusion {
-            source.vertices.div_ceil(2)
-        } else {
-            source.vertices
-        };
-        let family = if use_compact_extrusion {
-            4
-        } else {
-            source.family
+        let compact_format = select_compact_format(
+            uniform_fm,
+            needs_feature_slot,
+            strides,
+            &upload.style_layer,
+            source,
+        );
+        let slab_vertex_words = compact_format.word_count(source.vertices as usize) as u64;
+        let family = match compact_format {
+            CompactVertexFormat::Extrusion => 4,
+            CompactVertexFormat::Fill => 5,
+            CompactVertexFormat::OutlinedFill => 6,
+            CompactVertexFormat::Standard => source.family,
         };
         let records_u64 = upload.records as u64;
         if !self.decoupled_feature_metadata && records_u64 > source.vertices {
@@ -204,7 +242,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         Ok(UniformSlabPlan {
             strides,
             family,
-            use_compact_extrusion,
+            compact_format,
             slab_vertex_words,
             fm_records,
             fm_bytes,
@@ -328,8 +366,8 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             &mut protect,
         )?;
         let idx_stride = plan.strides.active_index_stride(alloc.index_u16);
-        let first_vert_stride = if plan.use_compact_extrusion {
-            8
+        let first_vert_stride = if plan.compact_format.is_compact() {
+            plan.compact_format.stride_bytes() as u64
         } else {
             plan.strides.vertex
         };

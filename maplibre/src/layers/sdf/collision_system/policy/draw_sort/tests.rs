@@ -31,33 +31,33 @@ fn label(at: [f32; 2], indices: std::ops::Range<usize>) -> Feature {
 
 #[test]
 fn a_turned_map_draws_its_labels_by_their_rotated_height() {
-    // Three labels of three indices each: low left, high left, low right.
+    // Three labels of one quad (6 indices) each: low left, high left, low right.
     let layer = SymbolLayerData {
         atlas: None,
         coords: WorldTileCoords::default(),
         source_layer: "places".into(),
         style_layer_id: "labels".into(),
         buffer: OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-            Vec::new(),
-            (0..9).collect::<Vec<u32>>(),
-            0,
+            vec![ShaderSymbolVertex::default(); 12],
+            vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11],
+            18,
         ),
         features: vec![
-            label([0.0, 100.0], 0..3),
-            label([0.0, 0.0], 3..6),
-            label([100.0, 100.0], 6..9),
+            label([0.0, 100.0], 0..6),
+            label([0.0, 0.0], 6..12),
+            label([100.0, 100.0], 12..18),
         ],
     };
-    let unturned = indices_in_order(&layer, 0.0).expect("indices");
+    let unturned = quad_runs_in_order(&layer, 0.0).expect("non-canonical quad runs");
     assert_eq!(
         unturned,
-        [3, 4, 5, 6, 7, 8, 0, 1, 2],
-        "the highest first, the later of two level labels before the earlier"
+        vec![1..3, 0..1],
+        "the highest first, the later of two level labels before the earlier (coalesced 1..3)"
     );
-    let turned = indices_in_order(&layer, std::f64::consts::FRAC_PI_2).expect("indices");
+    let turned = quad_runs_in_order(&layer, std::f64::consts::FRAC_PI_2).expect("quad runs");
     assert_eq!(
         turned,
-        [6, 7, 8, 3, 4, 5, 0, 1, 2],
+        vec![2..3, 1..2, 0..1],
         "a quarter turn draws by the tile's x axis, right to left"
     );
 }
@@ -84,7 +84,9 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
         coords::ZoomLevel,
         headless::create_headless_renderer,
         render::{
-            eventually::Eventually, settings::BufferPoolSizes, shaders::SDFShaderFeatureMetadata,
+            eventually::Eventually,
+            settings::BufferPoolSizes,
+            shaders::{GpuSymbolQuad, SDFShaderFeatureMetadata},
         },
         sdf::SymbolBufferPool,
         style::layer::{LayerPaint, StyleLayer},
@@ -131,17 +133,18 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
                 z: ZoomLevel::new(10),
             };
             let buffer = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-                vec![ShaderSymbolVertex::default(); 6],
-                vec![0, 1, 2, 3, 4, 5],
-                6,
+                vec![ShaderSymbolVertex::default(); 8],
+                vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+                12,
             );
+            let packed = GpuSymbolQuad::pack_buffer(&buffer);
             pool.allocate_layer_geometry(
                 &renderer.queue,
                 coords,
                 style_layer.clone(),
-                &buffer,
+                &packed,
                 crate::render::shaders::EmptyLayerMetadata([0; 0]),
-                &[SDFShaderFeatureMetadata::default(); 6],
+                &[SDFShaderFeatureMetadata::default(); 2],
             )
             .expect("allocate");
             SymbolLayerData {
@@ -150,7 +153,7 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
                 source_layer: "places".into(),
                 style_layer_id: "labels".into(),
                 buffer,
-                features: vec![label([0.0, 100.0], 0..3), label([0.0, 0.0], 3..6)],
+                features: vec![label([0.0, 100.0], 0..6), label([0.0, 0.0], 6..12)],
             }
         })
         .collect();
@@ -164,12 +167,13 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
 
     let budget = Some((Duration::from_secs(1), 2));
     assert!(sort.needs_bearing_sort(&world, target, &layers));
-    assert!(sort.follow_bearing(&world, &renderer.queue, target, &layers, budget));
+    assert!(sort.follow_bearing(&world, target, &layers, budget));
     assert!(sort.needs_bearing_sort(&world, target, &layers));
-    assert!(sort.follow_bearing(&world, &renderer.queue, target, &layers, budget));
+    assert!(sort.follow_bearing(&world, target, &layers, budget));
     assert!(sort.needs_bearing_sort(&world, target, &layers));
-    assert!(!sort.follow_bearing(&world, &renderer.queue, target, &layers, budget));
+    assert!(!sort.follow_bearing(&world, target, &layers, budget));
     assert!(!sort.needs_bearing_sort(&world, target, &layers));
+    sort.flush_runs(&mut world);
 }
 
 #[test]
@@ -207,6 +211,9 @@ fn released_canonical_and_reordered_symbol_indices_preserve_metadata_and_draw_so
         buffer: reordered,
         features: vec![label([0.0, 100.0], 0..6), label([0.0, 0.0], 6..12)],
     };
-    let sorted = indices_in_order(&layer, 0.0).expect("reconstructed draw order");
-    assert_eq!(sorted, vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    assert_eq!(
+        quad_runs_in_order(&layer, 0.0),
+        None,
+        "reordered quads sort back to canonical 0..2"
+    );
 }

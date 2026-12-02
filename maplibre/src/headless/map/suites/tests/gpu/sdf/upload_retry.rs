@@ -155,6 +155,7 @@ fn upload(context: &mut MapContext, zoom: f32) -> Result<(), &'static str> {
             zoom,
         ),
         &mut FrameUploads::default(),
+        &mut Vec::new(),
     );
     Ok(())
 }
@@ -198,13 +199,13 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
 ) -> Result<(), &'static str> {
     let mut context = context().await;
     let old = atlas(80);
-    replacements::accept_symbols(&mut context.world, layer(3, old.clone(), "old"));
+    replacements::accept_symbols(&mut context.world, layer(4, old.clone(), "old"));
     upload(&mut context, 0.0)?;
     let old_allocation = allocation(&context)?;
     let old_group = binding(&context)?.group.clone();
     assert!(!binding(&context)?.separate_halo);
     let new = atlas(200);
-    replacements::accept_symbols(&mut context.world, layer(257, new.clone(), "new"));
+    replacements::accept_symbols(&mut context.world, layer(260, new.clone(), "new"));
     upload(&mut context, 4.0)?;
     assert_eq!(
         allocation(&context)?,
@@ -235,7 +236,7 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
             .ok_or("missing old atlas")?,
         &old
     ));
-    replacements::accept_symbols(&mut context.world, layer(3, new.clone(), "new"));
+    replacements::accept_symbols(&mut context.world, layer(4, new.clone(), "new"));
     upload(&mut context, 4.0)?;
     assert_ne!(allocation(&context)?, old_allocation);
     assert_ne!(

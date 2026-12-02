@@ -35,7 +35,10 @@ pub use tile_mask::{FlatTileMaskShader, TileMaskShader};
 pub(crate) use crate::render::resource::vertex_buffer::{
     formats::attribute,
     gpu_vertex::{
-        encode_compact_extrusion_words, is_compact_extrusion_vertex, unpack_compact_extrusion_word,
+        encode_compact_extrusion_words, encode_compact_fill_word,
+        encode_compact_outlined_fill_words, is_compact_extrusion_vertex, is_compact_fill_vertex,
+        is_compact_outlined_fill_vertex, try_repack_encoded_fill_outlined,
+        unpack_compact_extrusion_word, unpack_compact_fill_word, unpack_compact_outlined_fill_word,
         GpuVertexKind,
     },
 };
@@ -46,10 +49,12 @@ pub use crate::render::resource::vertex_buffer::{
         Vec4f32, POSED_GLYPH, WHOLE_TILE,
     },
     gpu_vertex::{
-        can_encode_compact_extrusion, unpack_compact_extrusion_vertices, EmptyLayerMetadata,
+        can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,
+        unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
+        unpack_compact_outlined_fill_vertices, CompactVertexFormat, EmptyLayerMetadata,
         GpuShaderVertex, PoolVertex,
     },
-    symbol_vertex::ShaderSymbolVertex,
+    symbol_vertex::{GpuSymbolQuad, ShaderSymbolVertex, SymbolTileUniform},
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
 

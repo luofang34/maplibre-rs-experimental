@@ -292,3 +292,84 @@ fn assign_indices_keeps_generation_across_source_reorders_and_bumps_on_dem_chang
     let (gen3, _) = cache.assign_indices(&sources_ab, &mut uniforms, &tiles, 64);
     assert_ne!(gen3, gen1, "replacing a DEM bumps generation");
 }
+
+#[test]
+fn compact_rows_repacks_surviving_tiles_when_packed_edges_exceeds_max_rows() {
+    use bytemuck::Zeroable;
+
+    let max_rows = 4;
+    let mut tiles = Tiles::default();
+    let batch_a: Vec<WorldTileCoords> = (0..6).map(|x| tile(x, 2, 4)).collect();
+    for (idx, &t) in batch_a.iter().enumerate() {
+        load(&mut tiles, t, (idx as u16 + 1) * 500);
+    }
+    let sources_a: Vec<_> = batch_a.iter().map(|&t| (Some(t), t, None)).collect();
+    let mut uniforms_a = vec![TerrainTileUniforms::zeroed(); sources_a.len()];
+    let mut cache = EdgeCache::default();
+
+    // First frame exceeds max_rows (6 > 4), growing packed_edges to 6 rows.
+    let (gen_overflow, fallback) =
+        cache.assign_indices(&sources_a, &mut uniforms_a, &tiles, max_rows);
+    assert_eq!(gen_overflow, 0);
+    assert_eq!(fallback.as_ref().map(Vec::len), Some(max_rows));
+    assert!(cache.packed_edges().len() > max_rows);
+
+    // Next frame shrinks active tiles to 3 (<= max_rows), triggering compact_rows().
+    let surviving = [batch_a[2], batch_a[4], batch_a[5]];
+    let sources_b: Vec<_> = surviving.iter().map(|&t| (Some(t), t, None)).collect();
+    let mut uniforms_b = vec![TerrainTileUniforms::zeroed(); sources_b.len()];
+    let (gen_compacted, fallback_b) =
+        cache.assign_indices(&sources_b, &mut uniforms_b, &tiles, max_rows);
+    assert_ne!(gen_compacted, 0);
+    assert!(fallback_b.is_none());
+    assert_eq!(cache.packed_edges().len(), surviving.len());
+    assert_eq!(cache.dirty_rows.len(), surviving.len());
+
+    let expected_heights = [1500.0_f32, 2500.0, 3000.0];
+    let mut seen_rows = std::collections::HashSet::new();
+    for (idx, (&exp_h, uniform)) in expected_heights.iter().zip(uniforms_b.iter()).enumerate() {
+        let row = uniform.edge_index[0] as usize;
+        assert!(row < surviving.len(), "tile {idx} got invalid row {row}");
+        assert!(seen_rows.insert(row), "duplicate row {row}");
+        let sample = cache.packed_edges()[row].samples[N / 2][0];
+        assert!(
+            (sample - exp_h).abs() < 100.0,
+            "tile {idx} row {row} sample {sample} expected ~{exp_h}"
+        );
+    }
+}
+
+#[test]
+fn local_tile_x_clamps_west_edge_rounding_and_preserves_antimeridian_and_z0() {
+    let scale = sample::scale_of(12);
+    assert_eq!(sample::local_tile_x(-1e-16 / scale, 0.0, scale), 0.0);
+    assert_eq!(sample::local_tile_x((1.0 + 1e-16) / scale, 0.0, scale), 1.0);
+    assert_eq!(sample::local_tile_x(0.0, scale - 1.0, scale), 1.0);
+    assert_eq!(sample::local_tile_x(1.0, 0.0, scale), 0.0);
+    assert_eq!(sample::local_tile_x(0.0, 0.0, 1.0), 0.0);
+    assert_eq!(sample::local_tile_x(1.0, 0.0, 1.0), 1.0);
+}
+
+#[test]
+fn assign_indices_marks_overflow_tiles_beyond_max_rows_as_unstitched() {
+    use bytemuck::Zeroable;
+
+    let max_rows = 3;
+    let mut tiles = Tiles::default();
+    let all: Vec<WorldTileCoords> = (0..5).map(|x| tile(x, 1, 4)).collect();
+    for &t in &all {
+        load(&mut tiles, t, 1200);
+    }
+    let sources: Vec<_> = all.iter().map(|&t| (Some(t), t, None)).collect();
+    let mut uniforms = vec![TerrainTileUniforms::zeroed(); sources.len()];
+    let mut cache = EdgeCache::default();
+
+    let (generation, fallback) = cache.assign_indices(&sources, &mut uniforms, &tiles, max_rows);
+    assert_eq!(generation, 0);
+    assert_eq!(fallback.as_ref().map(Vec::len), Some(max_rows));
+    assert_eq!(uniforms[0].edge_index[0], 0);
+    assert_eq!(uniforms[1].edge_index[0], 1);
+    assert_eq!(uniforms[2].edge_index[0], 2);
+    assert_eq!(uniforms[3].edge_index[0], u32::MAX);
+    assert_eq!(uniforms[4].edge_index[0], u32::MAX);
+}

@@ -13,7 +13,7 @@ use crate::{
         render_phase::{DrawState, RenderPhase, TranslucentItem},
         resource::OverAlignedVertexBuffer,
         settings::BufferPoolSizes,
-        shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
+        shaders::SDFShaderFeatureMetadata,
         tile_view_pattern::ShapeDrawData,
     },
     sdf::{covering::SymbolCovering, SymbolBufferPool},
@@ -77,12 +77,12 @@ async fn prune_inactive_symbol_draws_keeps_held_tiles_until_overlapping_primary_
     }))
     .expect("style layer");
     let city_id = StyleLayerId::intern("label_city");
-    let geometry = OverAlignedVertexBuffer::from_iters(
-        [ShaderSymbolVertex::zeroed(); 4],
-        [0_u32, 1, 2, 2, 1, 3],
-        6,
+    let geometry = OverAlignedVertexBuffer::from_vecs(
+        vec![crate::render::shaders::GpuSymbolQuad::zeroed(); 1],
+        Vec::new(),
+        1,
     );
-    let meta = [SDFShaderFeatureMetadata::zeroed(); 4];
+    let meta = [SDFShaderFeatureMetadata::zeroed(); 1];
     for tile in [z12, z10] {
         pool.allocate_layer_geometry(
             &renderer.queue,

@@ -172,21 +172,12 @@ fn prepack_buffer(
     let parts = buffer.into_raw_parts();
     let logical_count = parts.vertices.len();
     let mut packed = Vec::new();
-    let compact_extrusion = uniform_paint
-        && parts.shared_geometry_key.is_none()
-        && <ShaderVertex as crate::render::shaders::PoolVertex>::try_encode_compact_extrusion(
-            style_type,
-            &parts.vertices,
-            &mut packed,
-        )
-        .is_some();
-    if !compact_extrusion {
-        <ShaderVertex as crate::render::shaders::PoolVertex>::encode_vertices(
-            style_type,
-            &parts.vertices,
-            &mut packed,
-        );
-    }
+    let compact_format = crate::render::shaders::encode_prepacked_vertices(
+        style_type,
+        uniform_paint && parts.shared_geometry_key.is_none(),
+        &parts.vertices,
+        &mut packed,
+    );
     let shared_key = parts.shared_geometry_key;
     let usable = parts.usable_indices;
     let raw_indices = parts.indices;
@@ -213,7 +204,7 @@ fn prepack_buffer(
             vertices: packed,
             indices_u16,
             indices_u32,
-            compact_extrusion,
+            compact_format,
             logical_vertex_count,
         })
         .with_shared_geometry_key(shared_key)

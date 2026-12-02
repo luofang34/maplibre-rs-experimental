@@ -4,14 +4,13 @@ use rustc_hash::FxHashSet as HashSet;
 use crate::{
     coords::WorldTileCoords,
     io::tile_sources::TileKind,
-    projection::renderer_data::tile_mercator_coordinates,
     render::{
         eventually::{Eventually, Eventually::Initialized},
-        shaders::ShaderTileMetadata,
+        shaders::SymbolTileUniform,
         tile_view_pattern::{HasTile, WgpuTileViewPattern},
         view_state::ViewState,
     },
-    sdf::{SymbolBufferPool, SymbolLayersDataComponent},
+    sdf::{SymbolBufferPool, SymbolLayersDataComponent, SymbolPipeline},
     style::Style,
     tcs::world::World,
 };
@@ -54,9 +53,11 @@ pub(crate) struct SymbolCovering {
     pub tiles: Vec<WorldTileCoords>,
     pub held_tiles: Vec<WorldTileCoords>,
     pub buffer: wgpu::Buffer,
+    pub bind_group: wgpu::BindGroup,
+    pub slot_stride: u32,
     selection_key: Option<SelectionKey>,
     last_upload_view: Option<CoveringViewKey>,
-    metadata_scratch: Vec<ShaderTileMetadata>,
+    uniform_bytes_scratch: Vec<u8>,
     last_uploaded_bytes: Vec<u8>,
     pub(in crate::layers::sdf) tiles_version: u64,
     pub(in crate::layers::sdf) phase_key: Option<(u64, u64, u64, u64, u64, u64)>,
@@ -132,11 +133,13 @@ pub(in crate::layers::sdf) fn upload_tiles(world: &World) -> Vec<WorldTileCoords
 
 pub(crate) mod held;
 mod select;
+mod uniforms;
 mod visible;
 pub(crate) use held::PlacedSymbolTiles;
 #[cfg(test)]
 pub(in crate::layers::sdf) use select::select;
 use select::select_with_status;
+use uniforms::{pack_tile_uniforms, uniform_slot_stride};
 use visible::{compute_visible_symbols, sync_visible_symbols, visible_key_matches};
 
 fn ready(
@@ -340,23 +343,23 @@ fn refresh_reused_covering(
         tiles,
         held_tiles,
         buffer,
+        slot_stride,
         last_upload_view,
-        metadata_scratch,
+        uniform_bytes_scratch,
         last_uploaded_bytes,
         ..
     } = covering;
-    metadata_scratch.clear();
-    metadata_scratch.extend(
-        tiles
-            .iter()
-            .chain(held_tiles.iter())
-            .map(|coords| metadata(*coords, view, &gpu_vp)),
+    pack_tile_uniforms(
+        tiles.iter().chain(held_tiles.iter()).copied(),
+        view,
+        &gpu_vp,
+        *slot_stride as usize,
+        uniform_bytes_scratch,
     );
-    let bytes = bytemuck::cast_slice(metadata_scratch.as_slice());
-    if !bytes.is_empty() && last_uploaded_bytes.as_slice() != bytes {
-        queue.write_buffer(buffer, 0, bytes);
+    if !uniform_bytes_scratch.is_empty() && last_uploaded_bytes != uniform_bytes_scratch {
+        queue.write_buffer(buffer, 0, uniform_bytes_scratch);
         last_uploaded_bytes.clear();
-        last_uploaded_bytes.extend_from_slice(bytes);
+        last_uploaded_bytes.extend_from_slice(uniform_bytes_scratch);
     }
     *last_upload_view = Some(view_key);
 }
@@ -372,27 +375,27 @@ fn upload_covering_tiles(
 ) {
     let gpu_vp = frame_gpu_view_projection(world, style, view);
     let pure_globe = is_pure_globe(style, view);
-    let mut entries = world
-        .resources
-        .get_mut::<SymbolCovering>()
-        .map(|c| std::mem::take(&mut c.metadata_scratch))
-        .unwrap_or_default();
-    entries.clear();
-    entries.extend(
-        tiles
-            .iter()
-            .chain(held_tiles.iter())
-            .map(|coords| metadata(*coords, view, &gpu_vp)),
-    );
-    let required = (std::mem::size_of_val(entries.as_slice()) as u64).max(256);
-    ensure_covering_buffer(world, device, queue, required);
+    let slot_stride = uniform_slot_stride(device);
+    let tile_count = tiles.len() + held_tiles.len();
+    let required = ((tile_count as u64) * u64::from(slot_stride)).max(u64::from(slot_stride));
+    ensure_covering_buffer(world, device, queue, required, slot_stride);
     let view_key = CoveringViewKey::of(view, (!pure_globe).then_some(&gpu_vp));
     if let Some(covering) = world.resources.get_mut::<SymbolCovering>() {
-        let bytes = bytemuck::cast_slice(&entries);
-        if !bytes.is_empty() && covering.last_uploaded_bytes.as_slice() != bytes {
-            queue.write_buffer(&covering.buffer, 0, bytes);
+        pack_tile_uniforms(
+            tiles.iter().chain(held_tiles.iter()).copied(),
+            view,
+            &gpu_vp,
+            covering.slot_stride as usize,
+            &mut covering.uniform_bytes_scratch,
+        );
+        if !covering.uniform_bytes_scratch.is_empty()
+            && covering.last_uploaded_bytes != covering.uniform_bytes_scratch
+        {
+            queue.write_buffer(&covering.buffer, 0, &covering.uniform_bytes_scratch);
             covering.last_uploaded_bytes.clear();
-            covering.last_uploaded_bytes.extend_from_slice(bytes);
+            covering
+                .last_uploaded_bytes
+                .extend_from_slice(&covering.uniform_bytes_scratch);
         }
         if covering.tiles != tiles || covering.held_tiles != held_tiles {
             covering.tiles = tiles;
@@ -402,7 +405,6 @@ fn upload_covering_tiles(
         }
         covering.selection_key = selection_key;
         covering.last_upload_view = Some(view_key);
-        covering.metadata_scratch = entries;
     }
 }
 
@@ -411,6 +413,7 @@ fn ensure_covering_buffer(
     device: &wgpu::Device,
     queue: &crate::render::upload_queue::UploadQueue,
     required: u64,
+    slot_stride: u32,
 ) {
     if world
         .resources
@@ -435,18 +438,33 @@ fn ensure_covering_buffer(
             },
         );
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("symbol tile transforms"),
+        label: Some("symbol tile uniforms"),
         size: required.next_power_of_two(),
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
+    });
+    let layout = SymbolPipeline::tile_uniform_layout(device);
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("symbol tile uniform bind group"),
+        layout: &layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &buffer,
+                offset: 0,
+                size: std::num::NonZeroU64::new(size_of::<SymbolTileUniform>() as u64),
+            }),
+        }],
     });
     world.resources.insert(SymbolCovering {
         tiles: Vec::new(),
         held_tiles: Vec::new(),
         buffer,
+        bind_group,
+        slot_stride,
         selection_key: None,
         last_upload_view: None,
-        metadata_scratch: Vec::new(),
+        uniform_bytes_scratch: Vec::new(),
         last_uploaded_bytes: Vec::new(),
         tiles_version: prev_tiles_ver,
         phase_key: None,
@@ -455,33 +473,6 @@ fn ensure_covering_buffer(
         visible_hash: prev_vis_hash,
         visible_ids: prev_vis_ids,
     });
-}
-
-fn metadata(
-    coords: WorldTileCoords,
-    view: &ViewState,
-    gpu_vp: &crate::render::camera::ViewProjection,
-) -> ShaderTileMetadata {
-    let zoom = view.zoom();
-    let zoom_factor = view.style_zoom().scale_to_zoom_level(coords.z) as f32;
-    ShaderTileMetadata {
-        transform: gpu_vp
-            .to_model_view_projection(coords.transform_for_zoom(zoom))
-            .downcast()
-            .into(),
-        zoom_factor,
-        viewport_width: view.width() as f32,
-        viewport_height: view.height() as f32,
-        tile_mercator_coords: tile_mercator_coordinates(
-            coords.into_tile(crate::style::source::TileAddressingScheme::XYZ),
-        )
-        .into(),
-        line_width_scale: 1.0,
-        line_units_per_pixel: 8.0 * zoom_factor,
-        clip_antimeridian: u32::from(u8::from(coords.z) == 0),
-        clip_region: crate::render::shaders::WHOLE_TILE,
-        _pad: [0; 2],
-    }
 }
 
 #[cfg(test)]

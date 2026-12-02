@@ -23,6 +23,7 @@ mod active;
 mod controller;
 mod layer_pass;
 mod policy;
+pub(crate) use policy::SymbolDrawRuns;
 mod sliced;
 mod temporal;
 pub(in crate::layers::sdf) use temporal::upload_diff;
@@ -144,20 +145,18 @@ impl CollisionSystem {
         let layers = visible_layers(&ctx.world, &ctx.style, zoom, &self.seen);
         let pre_sort_budget = (!caller_immediate && self.controller.last_dt_non_zero())
             .then_some((std::time::Duration::from_micros(400), 3));
-        if self
+        let pending = if self
             .draw_sort
             .needs_bearing_sort(&ctx.world, (bearing, zoom), &layers)
         {
-            self.draw_sort.follow_bearing(
-                &ctx.world,
-                &ctx.renderer.queue,
-                (bearing, zoom),
-                &layers,
-                pre_sort_budget,
-            )
+            self.draw_sort
+                .follow_bearing(&ctx.world, (bearing, zoom), &layers, pre_sort_budget)
         } else {
             false
-        }
+        };
+        drop(layers);
+        self.draw_sort.flush_runs(&mut ctx.world);
+        pending
     }
 
     fn run_skipped_or_deferred(
@@ -377,7 +376,6 @@ impl CollisionSystem {
                     pool,
                     &ctx.renderer.queue,
                     &mut self.uploaded,
-                    &mut self.scratch,
                 );
             }
         }

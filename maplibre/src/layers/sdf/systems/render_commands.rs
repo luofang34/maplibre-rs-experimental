@@ -11,7 +11,10 @@ use crate::{
         resource::{IndexEntry, SlabBindCache},
         tracked_pass::TrackedRenderPass,
     },
-    sdf::{textures::SymbolTextures, SymbolBufferPool, SymbolModePipelines, SymbolPipeline},
+    sdf::{
+        collision_system::SymbolDrawRuns, textures::SymbolTextures, SymbolBufferPool,
+        SymbolModePipelines, SymbolPipeline,
+    },
     tcs::world::World,
 };
 
@@ -22,6 +25,7 @@ struct SymbolPassResources<'w> {
     pool: &'w SymbolBufferPool,
     covering: &'w crate::sdf::covering::SymbolCovering,
     textures: &'w SymbolTextures,
+    draw_runs: Option<&'w SymbolDrawRuns>,
 }
 
 fn resolve_symbol_resources<'w>(
@@ -56,6 +60,7 @@ fn resolve_symbol_resources<'w>(
         || world.resources.get::<SymbolTextures>(),
     )?;
     let mode = symbol_pipeline.for_globe(projection.is_globe_active(ProjectionBinding::View))?;
+    let draw_runs = world.resources.get::<SymbolDrawRuns>();
     Some(SymbolPassResources {
         mode,
         projection,
@@ -63,39 +68,52 @@ fn resolve_symbol_resources<'w>(
         pool,
         covering,
         textures,
+        draw_runs,
     })
 }
 
-fn resolve_symbol_instances<'w>(
-    pass: &mut TrackedRenderPass<'w>,
-    covering: &'w crate::sdf::covering::SymbolCovering,
-    item: &TranslucentItem,
-    whole: bool,
-) -> Option<std::ops::Range<u32>> {
-    if whole {
-        let tile_instance = item.source_shape.instance_index()?;
-        pass.set_vertex_buffer(1, covering.buffer.slice(..));
-        Some(tile_instance..tile_instance + 1)
-    } else {
-        let range = item.source_shape.buffer_range()?;
-        pass.set_vertex_buffer(1, covering.buffer.slice(range));
-        Some(0..1)
-    }
+#[inline]
+fn tile_dynamic_offset(item: &TranslucentItem) -> Option<u32> {
+    let range = item.source_shape.buffer_range()?;
+    u32::try_from(range.start).ok()
 }
 
-fn resolve_grouped_symbol_instances<'w>(
-    pass: &mut TrackedRenderPass<'w>,
-    covering: &'w crate::sdf::covering::SymbolCovering,
+fn draw_entry_quads<'w>(
+    res: &SymbolPassResources<'w>,
     item: &TranslucentItem,
+    entry: &'w IndexEntry,
+    pass: &mut TrackedRenderPass<'w>,
     whole: bool,
-) -> Option<std::ops::Range<u32>> {
-    if whole {
-        let tile_instance = item.source_shape.instance_index()?;
-        Some(tile_instance..tile_instance + 1)
+    slabs: &mut SlabBindCache,
+) {
+    let quad_count = entry.indices_range().len() as u32;
+    if quad_count == 0 {
+        return;
+    }
+    let runs = res
+        .draw_runs
+        .and_then(|r| r.get(item.tile.coords, item.style_layer, entry.allocation_id()));
+    if let Some(runs) = runs {
+        if whole {
+            let first = res
+                .pool
+                .bind_instanced_layer_cached(pass, entry, (1, true), slabs);
+            for run in runs {
+                pass.draw(0..6, first + run.start..first + run.end);
+            }
+        } else {
+            slabs.reset();
+            for run in runs {
+                res.pool
+                    .bind_instanced_slice(pass, entry, 1, run.start..run.end);
+                pass.draw(0..6, 0..run.end - run.start);
+            }
+        }
     } else {
-        let range = item.source_shape.buffer_range()?;
-        pass.set_vertex_buffer(1, covering.buffer.slice(range));
-        Some(0..1)
+        let first = res
+            .pool
+            .bind_instanced_layer_cached(pass, entry, (1, whole), slabs);
+        pass.draw(0..6, first..first + quad_count);
     }
 }
 
@@ -103,6 +121,7 @@ struct DeferredSymbolFill<'a, 'w> {
     item: &'a TranslucentItem,
     entry: &'w IndexEntry,
     bind_group: &'w wgpu::BindGroup,
+    tile_offset: u32,
 }
 
 fn draw_symbol_halo_pass<'a, 'w>(
@@ -128,8 +147,8 @@ fn draw_symbol_halo_pass<'a, 'w>(
         else {
             continue;
         };
-        if entry.indices_buffer_range().is_empty() {
-            tracing::error!("Tried to draw a vector tile without any vertices");
+        if entry.vertices_buffer_range().is_empty() || entry.indices_range().is_empty() {
+            tracing::error!("Tried to draw a symbol tile without any quads");
             continue;
         }
         let pipeline = if binding.separate_halo {
@@ -146,8 +165,7 @@ fn draw_symbol_halo_pass<'a, 'w>(
             };
             combined
         };
-        let Some(instances) = resolve_grouped_symbol_instances(pass, res.covering, item, whole)
-        else {
+        let Some(tile_offset) = tile_dynamic_offset(item) else {
             continue;
         };
         if binding.separate_halo {
@@ -155,6 +173,7 @@ fn draw_symbol_halo_pass<'a, 'w>(
                 item,
                 entry,
                 bind_group: &binding.group,
+                tile_offset,
             });
         }
         if !last_pipeline.is_some_and(|prev| std::ptr::eq(prev, pipeline)) {
@@ -162,14 +181,8 @@ fn draw_symbol_halo_pass<'a, 'w>(
             last_pipeline = Some(pipeline);
         }
         pass.set_bind_group(1, &binding.group, &[]);
-        let (first_idx, base_vertex) =
-            res.pool
-                .bind_layer_cached(pass, entry, (Some(2), whole), slabs);
-        pass.draw_indexed(
-            first_idx..first_idx + entry.indices_range().len() as u32,
-            base_vertex,
-            instances,
-        );
+        pass.set_bind_group(3, &res.covering.bind_group, &[tile_offset]);
+        draw_entry_quads(res, item, entry, pass, whole, slabs);
     }
 }
 
@@ -185,20 +198,9 @@ fn draw_symbol_fill_pass<'w>(
     };
     pass.set_pipeline(fill);
     for entry_fill in deferred {
-        let Some(instances) =
-            resolve_grouped_symbol_instances(pass, res.covering, entry_fill.item, whole)
-        else {
-            continue;
-        };
         pass.set_bind_group(1, entry_fill.bind_group, &[]);
-        let (first_idx, base_vertex) =
-            res.pool
-                .bind_layer_cached(pass, entry_fill.entry, (Some(2), whole), slabs);
-        pass.draw_indexed(
-            first_idx..first_idx + entry_fill.entry.indices_range().len() as u32,
-            base_vertex,
-            instances,
-        );
+        pass.set_bind_group(3, &res.covering.bind_group, &[entry_fill.tile_offset]);
+        draw_entry_quads(res, entry_fill.item, entry_fill.entry, pass, whole, slabs);
     }
 }
 
@@ -224,9 +226,6 @@ pub(crate) fn try_draw_symbol_group<'w>(
         &[],
     );
     res.depth.bind(pass, 2);
-    if whole {
-        pass.set_vertex_buffer(1, res.covering.buffer.slice(..));
-    }
     let mut slabs = SlabBindCache::default();
     let mut deferred = SmallVec::new();
     draw_symbol_halo_pass(&res, items, pass, whole, &mut slabs, &mut deferred);
@@ -236,33 +235,8 @@ pub(crate) fn try_draw_symbol_group<'w>(
     true
 }
 
-fn draw_indices<'w>(
-    pass: &mut TrackedRenderPass<'w>,
-    pipeline: &'w SymbolModePipelines,
-    (indices, base_vertex, instances): (std::ops::Range<u32>, i32, std::ops::Range<u32>),
-    separate_halo: bool,
-) -> RenderCommandResult {
-    if separate_halo {
-        let (Some(halo), Some(fill)) = (&pipeline.halo, &pipeline.fill) else {
-            return RenderCommandResult::Failure;
-        };
-        // All halos must precede fills so an adjacent glyph cannot cover a finished stroke.
-        pass.set_pipeline(halo);
-        pass.draw_indexed(indices.clone(), base_vertex, instances.clone());
-        pass.set_pipeline(fill);
-        pass.draw_indexed(indices, base_vertex, instances);
-    } else {
-        let Some(combined) = &pipeline.combined else {
-            return RenderCommandResult::Failure;
-        };
-        pass.set_pipeline(combined);
-        pass.draw_indexed(indices, base_vertex, instances);
-    }
-    RenderCommandResult::Success
-}
-
-/// Fused symbol render command binding projection, depth, atlas texture, and drawing indices in
-/// one resource query.
+/// Fused symbol render command binding projection, depth, atlas texture, tile uniform and drawing
+/// instanced quads in one resource query.
 pub struct DrawSymbols;
 
 impl RenderCommand<TranslucentItem> for DrawSymbols {
@@ -287,14 +261,14 @@ impl RenderCommand<TranslucentItem> for DrawSymbols {
         else {
             return RenderCommandResult::Failure;
         };
-        if entry.indices_buffer_range().is_empty() {
-            tracing::error!("Tried to draw a vector tile without any vertices");
+        if entry.vertices_buffer_range().is_empty() || entry.indices_range().is_empty() {
+            tracing::error!("Tried to draw a symbol tile without any quads");
             return RenderCommandResult::Failure;
         }
-        let whole = pass.base_vertex(world);
-        let Some(instances) = resolve_symbol_instances(pass, res.covering, item, whole) else {
+        let Some(tile_offset) = tile_dynamic_offset(item) else {
             return RenderCommandResult::Failure;
         };
+        let whole = pass.base_vertex(world);
         pass.set_bind_group(
             0,
             res.projection.bind_group_for(ProjectionBinding::View),
@@ -302,16 +276,23 @@ impl RenderCommand<TranslucentItem> for DrawSymbols {
         );
         pass.set_bind_group(1, &binding.group, &[]);
         res.depth.bind(pass, 2);
-        let (first, base_vertex) = res.pool.bind_layer(pass, entry, (Some(2), whole));
-        draw_indices(
-            pass,
-            res.mode,
-            (
-                first..first + entry.indices_range().len() as u32,
-                base_vertex,
-                instances,
-            ),
-            binding.separate_halo,
-        )
+        pass.set_bind_group(3, &res.covering.bind_group, &[tile_offset]);
+        let mut slabs = SlabBindCache::default();
+        if binding.separate_halo {
+            let (Some(halo), Some(fill)) = (&res.mode.halo, &res.mode.fill) else {
+                return RenderCommandResult::Failure;
+            };
+            pass.set_pipeline(halo);
+            draw_entry_quads(&res, item, entry, pass, whole, &mut slabs);
+            pass.set_pipeline(fill);
+            draw_entry_quads(&res, item, entry, pass, whole, &mut slabs);
+        } else {
+            let Some(combined) = &res.mode.combined else {
+                return RenderCommandResult::Failure;
+            };
+            pass.set_pipeline(combined);
+            draw_entry_quads(&res, item, entry, pass, whole, &mut slabs);
+        }
+        RenderCommandResult::Success
     }
 }

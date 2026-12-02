@@ -392,7 +392,7 @@ fn inspect_extrusion_bucket(
         return;
     }
     if let Some(pre) = bucket.buffer.prepacked_slices() {
-        if pre.compact_extrusion {
+        if pre.compact_format.is_extrusion() {
             *needs_compact = true;
             if terrain_needed
                 || prepared.needs_extrusion_elevation

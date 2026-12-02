@@ -8,18 +8,35 @@ impl SymbolCovering {
         held_tiles: Vec<WorldTileCoords>,
         visible_ids: Vec<crate::style::StyleLayerId>,
     ) -> Self {
+        let slot_stride = uniform_slot_stride(device);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test covering"),
+            size: u64::from(slot_stride),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = SymbolPipeline::tile_uniform_layout(device);
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("test covering bind group"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(size_of::<SymbolTileUniform>() as u64),
+                }),
+            }],
+        });
         Self {
             tiles,
             held_tiles,
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("test covering"),
-                size: 256,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            buffer,
+            bind_group,
+            slot_stride,
             selection_key: None,
             last_upload_view: None,
-            metadata_scratch: Vec::new(),
+            uniform_bytes_scratch: Vec::new(),
             last_uploaded_bytes: Vec::new(),
             tiles_version: 1,
             phase_key: None,
@@ -182,10 +199,7 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
 
     use crate::{
         coords::ZoomLevel,
-        render::{
-            resource::OverAlignedVertexBuffer,
-            shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
-        },
+        render::{resource::OverAlignedVertexBuffer, shaders::SDFShaderFeatureMetadata},
         style::StyleLayerId,
     };
 
@@ -207,12 +221,12 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
     }))
     .expect("style layer");
     let city_id = StyleLayerId::intern("label_city");
-    let geometry = OverAlignedVertexBuffer::from_iters(
-        [ShaderSymbolVertex::zeroed(); 4],
-        [0_u32, 1, 2, 2, 1, 3],
-        6,
+    let geometry = OverAlignedVertexBuffer::from_vecs(
+        vec![crate::render::shaders::GpuSymbolQuad::zeroed(); 1],
+        Vec::new(),
+        1,
     );
-    let meta = [SDFShaderFeatureMetadata::zeroed(); 4];
+    let meta = [SDFShaderFeatureMetadata::zeroed(); 1];
     for tile in [z12, z11, z10] {
         pool.allocate_layer_geometry(
             &renderer.queue,

@@ -3,8 +3,8 @@
 use super::*;
 use crate::render::{
     shaders::{
-        EmptyLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex, ShaderLayerMetadata,
-        ShaderSymbolVertex,
+        EmptyLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex, GpuSymbolQuad,
+        ShaderLayerMetadata,
     },
     ShaderVertex,
 };
@@ -106,11 +106,7 @@ async fn symbol_pool_with_empty_layer_metadata_allocates_zero_layer_and_standalo
         .expect("renderer");
     let mut sym_pool = SymbolBufferPool::from_device(&renderer.device);
     let coords = WorldTileCoords::from((0, 0, 10_u8.into()));
-    let geom = OverAlignedVertexBuffer::from_iters(
-        [ShaderSymbolVertex::default(); 8],
-        [0_u32, 1, 2, 0, 2, 3],
-        6,
-    );
+    let geom = OverAlignedVertexBuffer::from_vecs(vec![GpuSymbolQuad::default(); 2], Vec::new(), 2);
     sym_pool
         .replace_layer_geometry_unless(
             &renderer.queue,
@@ -126,8 +122,53 @@ async fn symbol_pool_with_empty_layer_metadata_allocates_zero_layer_and_standalo
         .expect("symbol upload");
 
     let entry = &sym_pool.index().get_layers(coords).expect("sym")[0];
-    assert!(entry.is_u16_indices());
+    assert!(entry.indices_buffer_range().is_empty());
     assert!(sym_pool.layer_slabs.is_empty());
     assert!(sym_pool.feature_slabs.is_empty());
+    assert!(sym_pool.index_u16_slabs.is_empty());
     assert!(sym_pool.index_native_slabs.is_empty());
+}
+
+#[tokio::test]
+async fn gpu_pool_packs_uniform_fill_into_4_byte_compact_vertices_with_zero_feature_slab() {
+    use crate::{headless::create_headless_renderer, vector::VectorBufferPool};
+
+    let (_, renderer) = create_headless_renderer(32, 32, None)
+        .await
+        .expect("renderer");
+    let mut pool = VectorBufferPool::from_device(&renderer.device)
+        .with_decoupled_feature_metadata()
+        .with_shared_layer_metadata();
+
+    let coords = WorldTileCoords::from((0, 0, 10_u8.into()));
+    let geom = OverAlignedVertexBuffer::from_iters(
+        vec![ShaderVertex::new([128.0, -32768.0], [0.0, 0.0]); 100],
+        [0_u32, 1, 2],
+        3,
+    );
+    let mut fill_layer = style_layer("water");
+    fill_layer.type_ = "fill".into();
+    pool.replace_layer_geometry_layer_uniform_shared_unless(
+        &renderer.queue,
+        coords,
+        UniformLayerUpload {
+            style_layer: std::sync::Arc::new(fill_layer),
+            geometry: &geom,
+            layer_metadata: ShaderLayerMetadata::new(0.0, 1.0, [0.0; 2]),
+            uniform_feature: FillShaderFeatureMetadata::default(),
+            records: 100,
+        },
+        None,
+        |_| false,
+    )
+    .expect("compact fill upload");
+
+    let entry = &pool.index().get_layers(coords).expect("water")[0];
+    assert!(entry.is_compact_fill());
+    assert_eq!(
+        (entry.vertices_buffer_range().end - entry.vertices_buffer_range().start) as usize,
+        100 * 4
+    );
+    assert!(entry.feature_metadata_buffer_range().is_empty());
+    assert!(pool.feature_slabs.is_empty());
 }

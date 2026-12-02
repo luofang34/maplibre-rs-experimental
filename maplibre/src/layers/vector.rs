@@ -64,25 +64,53 @@ pub mod tessellation;
 pub(crate) mod transferables;
 pub(crate) use crate::style::layer::uniform_paint;
 
+/// Fill pipeline variants for one projection/opacity mode (`standard`, 4B `compact`, 8B `outlined`).
+pub(crate) struct FillVariantPipelines {
+    pub(crate) standard: crate::render::resource::FeaturePipelinePair,
+    pub(crate) compact: wgpu::RenderPipeline,
+    pub(crate) compact_outlined: wgpu::RenderPipeline,
+}
+
+impl FillVariantPipelines {
+    #[inline]
+    fn select(
+        &self,
+        uniform: bool,
+        compact: crate::render::shaders::CompactVertexFormat,
+    ) -> &wgpu::RenderPipeline {
+        match compact {
+            crate::render::shaders::CompactVertexFormat::Fill => &self.compact,
+            crate::render::shaders::CompactVertexFormat::OutlinedFill => &self.compact_outlined,
+            _ => self.standard.select(uniform),
+        }
+    }
+}
+
 /// Polygon fill pipelines separated by projection mode (flat/globe) and opacity (`blend: None`).
 #[derive(Default)]
 pub(crate) struct VectorPipeline {
-    flat_opaque: Option<crate::render::resource::FeaturePipelinePair>,
-    flat_blended: Option<crate::render::resource::FeaturePipelinePair>,
-    globe_opaque: Option<crate::render::resource::FeaturePipelinePair>,
-    globe_blended: Option<crate::render::resource::FeaturePipelinePair>,
+    flat_opaque: Option<FillVariantPipelines>,
+    flat_blended: Option<FillVariantPipelines>,
+    globe_opaque: Option<FillVariantPipelines>,
+    globe_blended: Option<FillVariantPipelines>,
 }
 
 impl VectorPipeline {
     #[inline]
-    fn select(&self, globe: bool, opaque: bool, uniform: bool) -> Option<&wgpu::RenderPipeline> {
-        let pair = match (globe, opaque) {
+    fn select(
+        &self,
+        globe: bool,
+        opaque: bool,
+        uniform: bool,
+        compact: crate::render::shaders::CompactVertexFormat,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let mode = match (globe, opaque) {
             (false, true) => self.flat_opaque.as_ref().or(self.flat_blended.as_ref()),
             (false, false) => self.flat_blended.as_ref(),
             (true, true) => self.globe_opaque.as_ref().or(self.globe_blended.as_ref()),
             (true, false) => self.globe_blended.as_ref(),
         }?;
-        Some(pair.select(uniform))
+        Some(mode.select(uniform, compact))
     }
 }
 

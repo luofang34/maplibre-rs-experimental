@@ -82,7 +82,15 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         let parts = buffer.into_raw_parts();
         let usable_indices = parts.usable_indices;
         let raw_vertices = parts.vertices;
-        let raw_indices = parts.indices;
+        let raw_indices =
+            if maplibre::render::resource::vertex_buffer::is_canonical_symbol_quad_indices(
+                &parts.indices,
+                usable_indices as usize,
+            ) {
+                Vec::new()
+            } else {
+                parts.indices
+            };
         let vert_bytes = raw_vertices.len() * std::mem::size_of::<ShaderSymbolVertex>();
         let idx_bytes = raw_indices.len() * 4;
         let layer_bytes = layer_data.name.as_bytes();

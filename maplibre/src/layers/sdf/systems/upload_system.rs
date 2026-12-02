@@ -145,6 +145,7 @@ struct SdfUploadCache {
     last_deferred: bool,
     last_needs_atlas_settle: bool,
     last_needs_refetch: bool,
+    quad_scratch: Vec<crate::render::shaders::GpuSymbolQuad>,
 }
 
 impl SdfUploadCache {
@@ -257,41 +258,54 @@ pub fn upload_system(
     let visible = covering::upload_tiles(world);
     let arrival_epoch = crate::tcs::tile_epochs::vector_arrival_epoch(world);
     world.resources.get_or_init_mut::<FrameUploads>();
-    let Some((
-        Initialized(symbol_buffer_pool),
-        textures,
-        Initialized(pipeline),
-        budget,
-        symbol_style,
-    )) = world.resources.query_mut::<(
-        &mut Eventually<SymbolBufferPool>,
-        &mut SymbolTextures,
-        &Eventually<SymbolPipeline>,
-        &mut FrameUploads,
-        &SymbolStyleIndex,
-    )>()
-    else {
-        return Err(SystemError::Dependencies);
+    let mut quad_scratch = world
+        .resources
+        .get_mut::<SdfUploadCache>()
+        .map(|c| std::mem::take(&mut c.quad_scratch))
+        .unwrap_or_default();
+    let ((deferred, needs_refetch, needs_atlas_settle), post_pool) = {
+        let Some((
+            Initialized(symbol_buffer_pool),
+            textures,
+            Initialized(pipeline),
+            budget,
+            symbol_style,
+        )) = world.resources.query_mut::<(
+            &mut Eventually<SymbolBufferPool>,
+            &mut SymbolTextures,
+            &Eventually<SymbolPipeline>,
+            &mut FrameUploads,
+            &SymbolStyleIndex,
+        )>()
+        else {
+            return Err(SystemError::Dependencies);
+        };
+
+        textures.retain_if_needed(&world.tiles, style, arrival_epoch);
+
+        let result = upload_symbol_layer(
+            symbol_buffer_pool,
+            textures,
+            &TextureContext {
+                device,
+                queue,
+                atlas_layout: &pipeline.atlas_layout,
+            },
+            &mut world.tiles,
+            (style, symbol_style, &visible, zoom),
+            budget,
+            &mut quad_scratch,
+        );
+        let post_pool = (
+            symbol_buffer_pool.revision(),
+            symbol_buffer_pool.eviction_generation(),
+        );
+        (result, post_pool)
     };
-
-    textures.retain_if_needed(&world.tiles, style, arrival_epoch);
-
-    let (deferred, needs_refetch, needs_atlas_settle) = upload_symbol_layer(
-        symbol_buffer_pool,
-        textures,
-        &TextureContext {
-            device,
-            queue,
-            atlas_layout: &pipeline.atlas_layout,
-        },
-        &mut world.tiles,
-        (style, symbol_style, &visible, zoom),
-        budget,
-    );
-    let post_pool = (
-        symbol_buffer_pool.revision(),
-        symbol_buffer_pool.eviction_generation(),
-    );
+    #[cfg(target_arch = "wasm32")]
+    if quad_scratch.capacity() > 1_024 {
+        quad_scratch = Vec::new();
+    }
     world
         .resources
         .insert(SdfUploadPending(deferred || needs_atlas_settle));
@@ -303,6 +317,7 @@ pub fn upload_system(
         last_deferred: deferred,
         last_needs_atlas_settle: needs_atlas_settle,
         last_needs_refetch: needs_refetch,
+        quad_scratch,
     });
     if deferred || needs_atlas_settle {
         crate::render::frame_signals::keep_animating(world);
@@ -359,25 +374,40 @@ fn upload_geometry(
     style_layer: &StyleLayer,
     buffer: &OverAlignedVertexBuffer<crate::render::shaders::ShaderSymbolVertex, u32>,
     visible_set: &rustc_hash::FxHashSet<crate::coords::WorldTileCoords>,
+    quad_scratch: &mut Vec<crate::render::shaders::GpuSymbolQuad>,
 ) -> bool {
-    if buffer.indices.is_empty() {
+    if !buffer.has_symbol_indices() {
         symbol_buffer_pool.remove_layer(coords, &style_layer.id);
         return true;
     }
+    crate::render::shaders::GpuSymbolQuad::pack_into(buffer, quad_scratch);
+    let quad_count = quad_scratch.len();
+    if quad_count == 0 {
+        symbol_buffer_pool.remove_layer(coords, &style_layer.id);
+        return true;
+    }
+    let packed = OverAlignedVertexBuffer::from_vecs(
+        std::mem::take(quad_scratch),
+        Vec::new(),
+        u32::try_from(quad_count).unwrap_or(u32::MAX),
+    );
     // Collision placement supplies elevation before a new label can become visible.
     tracing::debug!(%coords, "allocating symbol geometry");
-    if let Err(error) = symbol_buffer_pool.replace_layer_geometry_uniform_unless(
+    let result = symbol_buffer_pool.replace_layer_geometry_uniform_unless(
         gpu.queue,
         coords,
         UniformLayerUpload {
             style_layer: style_layer.clone().into(),
-            geometry: buffer,
+            geometry: &packed,
             layer_metadata: EmptyLayerMetadata([0; 0]),
             uniform_feature: SDFShaderFeatureMetadata::default(),
-            records: buffer.vertices.len(),
+            records: quad_count,
         },
         |candidate| visible_set.contains(&candidate),
-    ) {
+    );
+    *quad_scratch = packed.into_raw_parts().vertices;
+    quad_scratch.clear();
+    if let Err(error) = result {
         tracing::error!(%coords, %error, "tile geometry upload failed");
         return false;
     }

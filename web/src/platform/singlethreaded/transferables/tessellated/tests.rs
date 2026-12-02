@@ -362,3 +362,59 @@ fn prepacked_wire_round_trips_u16_odd_even_and_u32_dense_fallback() {
     assert!(dense_bucket.buffer.indices.is_empty());
     let _: GpuShaderVertex = pre_dense.vertices[0];
 }
+
+#[wasm_bindgen_test]
+fn prepacked_wire_roundtrips_compact_fill_with_poles_and_u16_indices() {
+    use maplibre::render::shaders::{
+        unpack_compact_fill_vertices, CompactVertexFormat, PoolVertex,
+    };
+
+    let coords = WorldTileCoords {
+        x: 0,
+        y: 0,
+        z: ZoomLevel::new(2),
+    };
+    let verts = vec![
+        ShaderVertex::new([-32768.0, 32767.0], [0.0, 0.0]),
+        ShaderVertex::new([0.0, 4096.0], [0.0, 0.0]),
+        ShaderVertex::new([32767.0, -32768.0], [0.0, 0.0]),
+        ShaderVertex::new([256.0, 512.0], [0.0, 0.0]),
+        ShaderVertex::new([1024.0, -128.0], [0.0, 0.0]),
+    ];
+    let mut expected = Vec::new();
+    <ShaderVertex as PoolVertex>::encode_vertices("fill", &verts, &mut expected);
+    let buf = OverAlignedVertexBuffer::from_iters(verts, [0_u32, 1, 2, 2, 3, 4], 6);
+    let msg = <FlatBufferTransferable as LayerTessellated>::build_from_with_paint_typed(
+        TessellatedLayerPayload {
+            coords,
+            buffer: buf,
+            feature_indices: Vec::new(),
+            feature_colors: Vec::new(),
+            feature_sort_keys: Vec::new(),
+            layer_data: Layer {
+                version: 2,
+                name: "water".into(),
+                ..Default::default()
+            },
+            style_layer_id: "water-fill".into(),
+            entries: Vec::new(),
+        },
+        "fill",
+        true,
+    );
+    let bucket = msg.to_bucket();
+    let pre = bucket
+        .buffer
+        .prepacked_gpu()
+        .expect("compact fill prepacked");
+    assert_eq!(pre.compact_format, CompactVertexFormat::Fill);
+    assert_eq!(pre.logical_vertex_count, 5);
+    assert_eq!(pre.vertices.len(), 2);
+    assert_eq!(
+        pre.indices_u16.as_deref(),
+        Some(&[0_u16, 1, 2, 2, 3, 4][..])
+    );
+    let mut unpacked = Vec::new();
+    unpack_compact_fill_vertices(&pre.vertices, 5, &mut unpacked);
+    assert_eq!(unpacked, expected);
+}

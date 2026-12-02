@@ -5,16 +5,17 @@ use std::any::TypeId;
 
 use super::*;
 use crate::render::resource::vertex_buffer::gpu_vertex::{
-    unpack_compact_extrusion_vertices, GpuShaderVertex,
+    unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
+    unpack_compact_outlined_fill_vertices, CompactVertexFormat, GpuShaderVertex,
 };
 
 impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V, I, TM, FM> {
-    /// Returns `(prepacked_words, logical_vertex_count, compact_extrusion)` when `V::Gpu` matches
+    /// Returns `(prepacked_words, logical_vertex_count, compact_format)` when `V::Gpu` matches
     /// [`GpuShaderVertex`].
     #[inline]
     pub(super) fn prepacked_info(
         geometry: &OverAlignedVertexBuffer<V, I>,
-    ) -> Option<(&[GpuShaderVertex], usize, bool)> {
+    ) -> Option<(&[GpuShaderVertex], usize, CompactVertexFormat)> {
         if TypeId::of::<V::Gpu>() != TypeId::of::<GpuShaderVertex>() {
             return None;
         }
@@ -22,7 +23,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         (!prepacked.vertices.is_empty()).then_some((
             prepacked.vertices,
             prepacked.logical_len,
-            prepacked.compact_extrusion,
+            prepacked.compact_format,
         ))
     }
 
@@ -71,12 +72,12 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         &mut self,
         queue: &Q,
         entry: &IndexEntry,
-        prepacked_verts: Option<(&[GpuShaderVertex], bool)>,
+        prepacked_verts: Option<(&[GpuShaderVertex], CompactVertexFormat)>,
         logical_vertices: usize,
         source_vertices: &[V],
     ) {
-        if let Some((pre, is_compact)) = prepacked_verts {
-            if is_compact == entry.compact_extrusion {
+        if let Some((pre, pre_format)) = prepacked_verts {
+            if pre_format == entry.compact_format {
                 queue.write_buffer(
                     &self.vertex_slab_of(entry.vertex_page).vertices.inner,
                     entry.buffer_vertices.start,
@@ -84,9 +85,20 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                 );
                 return;
             }
-            if is_compact && !entry.compact_extrusion {
+            if pre_format.is_compact() && !entry.compact_format.is_compact() {
                 let mut unpacked = Vec::new();
-                unpack_compact_extrusion_vertices(pre, logical_vertices, &mut unpacked);
+                match pre_format {
+                    CompactVertexFormat::Extrusion => {
+                        unpack_compact_extrusion_vertices(pre, logical_vertices, &mut unpacked);
+                    }
+                    CompactVertexFormat::Fill => {
+                        unpack_compact_fill_vertices(pre, logical_vertices, &mut unpacked);
+                    }
+                    CompactVertexFormat::OutlinedFill => {
+                        unpack_compact_outlined_fill_vertices(pre, logical_vertices, &mut unpacked);
+                    }
+                    CompactVertexFormat::Standard => {}
+                }
                 queue.write_buffer(
                     &self.vertex_slab_of(entry.vertex_page).vertices.inner,
                     entry.buffer_vertices.start,
@@ -96,27 +108,12 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             }
         }
         let mut scratch = std::mem::take(&mut self.vertex_scratch);
-        let bytes_to_write: &[u8] = if entry.compact_extrusion {
-            if let Some(compact) = V::try_encode_compact_extrusion(
-                &entry.style_layer.type_,
-                source_vertices,
-                &mut scratch,
-            ) {
-                bytemuck::cast_slice(compact)
-            } else {
-                bytemuck::cast_slice(V::encode_vertices(
-                    &entry.style_layer.type_,
-                    source_vertices,
-                    &mut scratch,
-                ))
-            }
-        } else {
-            bytemuck::cast_slice(V::encode_vertices(
-                &entry.style_layer.type_,
-                source_vertices,
-                &mut scratch,
-            ))
-        };
+        let bytes_to_write = encode_vertices_for_format(
+            entry.compact_format,
+            &entry.style_layer.type_,
+            source_vertices,
+            &mut scratch,
+        );
         queue.write_buffer(
             &self.vertex_slab_of(entry.vertex_page).vertices.inner,
             entry.buffer_vertices.start,
@@ -313,6 +310,30 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             count -= n;
         }
     }
+}
+
+fn encode_vertices_for_format<'a, V: PoolVertex>(
+    compact_format: CompactVertexFormat,
+    layer_type: &str,
+    source_vertices: &'a [V],
+    scratch: &'a mut Vec<V::Gpu>,
+) -> &'a [u8] {
+    if compact_format.is_extrusion()
+        && V::try_encode_compact_extrusion(layer_type, source_vertices, scratch).is_some()
+    {
+        return bytemuck::cast_slice(scratch.as_slice());
+    }
+    if compact_format.is_fill()
+        && V::try_encode_compact_fill(layer_type, source_vertices, scratch).is_some()
+    {
+        return bytemuck::cast_slice(scratch.as_slice());
+    }
+    if compact_format.is_outlined_fill()
+        && V::try_encode_compact_outlined_fill(layer_type, source_vertices, scratch).is_some()
+    {
+        return bytemuck::cast_slice(scratch.as_slice());
+    }
+    bytemuck::cast_slice(V::encode_vertices(layer_type, source_vertices, scratch))
 }
 
 /// An element index as the 32 bits a draw call takes; a slab beyond them is not drawable.

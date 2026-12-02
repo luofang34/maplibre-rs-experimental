@@ -124,12 +124,27 @@ fn stages() -> Vec<Stage> {
         stages.push((name, fragment.source.to_owned(), fragment.entry_point));
     }
     let fill_shader = FillShader { format };
-    let flat_fill_v = fill_shader.describe_vertex_for_globe(false);
-    stages.push((
-        "fill flat",
-        flat_fill_v.source.to_owned(),
-        flat_fill_v.entry_point,
-    ));
+    for (name, vertex) in [
+        ("fill flat", fill_shader.describe_vertex_for_globe(false)),
+        (
+            "fill compact flat",
+            fill_shader.describe_vertex_compact(false),
+        ),
+        (
+            "fill compact globe",
+            fill_shader.describe_vertex_compact(true),
+        ),
+        (
+            "fill compact outlined flat",
+            fill_shader.describe_vertex_compact_outlined(false),
+        ),
+        (
+            "fill compact outlined globe",
+            fill_shader.describe_vertex_compact_outlined(true),
+        ),
+    ] {
+        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+    }
     let opaque_fill_f = fill_shader.describe_fragment_opaque();
     stages.push((
         "fill opaque",

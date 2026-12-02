@@ -185,7 +185,8 @@ fn headless_processing_keeps_the_symbol_bucket_of_a_label_layer() {
         12,
         "four vertices per glyph of V12"
     );
-    assert_eq!(symbols.buffer.buffer.indices.len(), 18);
+    assert_eq!(symbols.buffer.usable_indices, 18);
+    assert!(symbols.buffer.buffer.indices.is_empty());
     assert_eq!(
         label_texts(&layers),
         [("label".to_string(), vec!["V12".to_string()])]

@@ -143,7 +143,7 @@ impl GlobeTileMeshCache {
     }
 
     pub(crate) fn evict_stale(&mut self, max_age: u64) {
-        if self.meshes.len() > 16 {
+        if self.meshes.len() > 64 {
             let epoch = self.epoch;
             self.meshes.retain(|key, entry| {
                 key.granularity == 1 || epoch.saturating_sub(entry.last_used) <= max_age

@@ -180,6 +180,7 @@ pub fn resource_system(
                 projection.as_ref(),
                 &symbol_pipeline.atlas_layout,
                 &symbol_pipeline.depth_layout,
+                &symbol_pipeline.tile_layout,
             ];
             let combined = compile_combined
                 .then(|| descriptor.initialize_with_prefix_layouts(&renderer.device, &prefix));

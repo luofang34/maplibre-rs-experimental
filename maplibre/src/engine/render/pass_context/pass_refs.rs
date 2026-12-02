@@ -34,7 +34,7 @@ pub(crate) type VectorPoolRef = crate::render::resource::BufferPool<
 pub(crate) type SymbolPoolRef = crate::render::resource::BufferPool<
     crate::render::upload_queue::UploadQueue,
     wgpu::Buffer,
-    crate::render::shaders::ShaderSymbolVertex,
+    crate::render::shaders::GpuSymbolQuad,
     crate::render::resource::IndexDataType,
     crate::render::shaders::EmptyLayerMetadata,
     crate::render::shaders::SDFShaderFeatureMetadata,

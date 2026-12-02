@@ -9,6 +9,19 @@ pub(super) fn scale_of(z: u8) -> f64 {
     }
 }
 
+#[inline]
+pub(super) fn local_tile_x(point_x: f64, tile_x: f64, scale: f64) -> f64 {
+    let mut dx = point_x * scale - tile_x;
+    if scale > 1.0 {
+        if dx < -0.5 * scale {
+            dx += scale;
+        } else if dx > 0.5 * scale {
+            dx -= scale;
+        }
+    }
+    dx.clamp(0.0, 1.0)
+}
+
 pub(super) struct Sources {
     pub(super) tiles: FastTileMap<Option<WorldTileCoords>>,
     zooms: Vec<u8>,
@@ -67,9 +80,7 @@ impl<'a> ResolvedDem<'a> {
 
     #[inline]
     fn sample(self, point: [f64; 2]) -> f64 {
-        let x = (point[0] * self.scale - f64::from(self.coords.x))
-            .rem_euclid(self.scale)
-            .min(1.0);
+        let x = local_tile_x(point[0], f64::from(self.coords.x), self.scale);
         let y = (point[1] * self.scale - f64::from(self.coords.y)).clamp(0.0, 1.0);
         self.dem.elevation_at_tile_coords(x * EXTENT, y * EXTENT)
     }
@@ -223,10 +234,7 @@ fn fill_horizontal_side(
 
     for (i, slot) in result.samples.iter_mut().enumerate().skip(1) {
         let px = (tx + i as f64 / N as f64) / tile_scale;
-        let x = (px * grid.owner_scale - grid.owner_x)
-            .rem_euclid(grid.owner_scale)
-            .min(1.0)
-            * N as f64;
+        let x = local_tile_x(px, grid.owner_x, grid.owner_scale) * N as f64;
         let gx0 = x.floor();
         let fx = x.fract();
         let gx0_i = gx0 as i32;
@@ -268,10 +276,7 @@ fn fill_vertical_side(
     dems: &Dems,
 ) {
     let grid = SideOwnerGrid::new(side_owner, sources, dems);
-    let x = (px * grid.owner_scale - grid.owner_x)
-        .rem_euclid(grid.owner_scale)
-        .min(1.0)
-        * N as f64;
+    let x = local_tile_x(px, grid.owner_x, grid.owner_scale) * N as f64;
     let gx_pair = (x.floor(), x.ceil());
     let fx = x.fract();
     let single_col = fx == 0.0;
@@ -371,10 +376,7 @@ pub(super) fn shared_height(
 ) -> f64 {
     let tile = owner(point, fallback, sources);
     let scale = scale_of(u8::from(tile.z));
-    let x = (point[0] * scale - f64::from(tile.x))
-        .rem_euclid(scale)
-        .min(1.0)
-        * N as f64;
+    let x = local_tile_x(point[0], f64::from(tile.x), scale) * N as f64;
     let y = (point[1] * scale - f64::from(tile.y)).clamp(0.0, 1.0) * N as f64;
     let sample = |gx: f64, gy: f64| {
         // Corners can touch an even coarser mesh. The common owner provides the
@@ -417,9 +419,7 @@ fn sample_source(point: [f64; 2], source: Option<WorldTileCoords>, dems: &Dems) 
         return 0.0;
     };
     let scale = scale_of(u8::from(source.z));
-    let x = (point[0] * scale - f64::from(source.x))
-        .rem_euclid(scale)
-        .min(1.0);
+    let x = local_tile_x(point[0], f64::from(source.x), scale);
     let y = (point[1] * scale - f64::from(source.y)).clamp(0.0, 1.0);
     dem.elevation_at_tile_coords(x * EXTENT, y * EXTENT)
 }

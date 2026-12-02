@@ -16,15 +16,15 @@ pub type IndexDataType = u32;
 /// Worker pre-packed GPU geometry ready for zero-conversion buffer upload.
 #[derive(Clone, Debug)]
 pub struct PrepackedGpuGeometry {
-    /// Pre-packed 16-byte GPU vertices (or packed 8-byte compact extrusion pairs when
-    /// [`Self::compact_extrusion`] is set) matching [`gpu_vertex::GpuShaderVertex`].
+    /// Pre-packed 16-byte GPU vertices (or compact extrusion/fill words when
+    /// [`Self::compact_format`] is non-standard) matching [`gpu_vertex::GpuShaderVertex`].
     pub vertices: Vec<gpu_vertex::GpuShaderVertex>,
     /// Optional pre-narrowed `u16` indices when all vertices fit in 16 bits.
     pub indices_u16: Option<Vec<u16>>,
     /// Optional pre-packed `u32` indices when vertices exceed 16-bit addressing.
     pub indices_u32: Option<Vec<u32>>,
-    /// True when [`Self::vertices`] stores two 8-byte compact extrusion vertices per word.
-    pub compact_extrusion: bool,
+    /// Compact vertex packing mode stored inside [`Self::vertices`].
+    pub compact_format: gpu_vertex::CompactVertexFormat,
     /// Logical vertex count referenced by indices (equals `vertices.len()` unless compact).
     pub logical_vertex_count: u32,
 }
@@ -63,14 +63,14 @@ impl PrepackedGpuGeometry {
 /// Read-only slices into pre-packed GPU geometry attached to an [`OverAlignedVertexBuffer`].
 #[derive(Clone, Copy)]
 pub struct PrepackedSlices<'a> {
-    /// Pre-packed 16-byte GPU vertices (or compact extrusion pairs).
+    /// Pre-packed 16-byte GPU vertices (or compact extrusion/fill words).
     pub vertices: &'a [gpu_vertex::GpuShaderVertex],
     /// Optional pre-narrowed `u16` indices.
     pub indices_u16: Option<&'a [u16]>,
     /// Optional pre-packed `u32` indices.
     pub indices_u32: Option<&'a [u32]>,
-    /// Whether [`Self::vertices`] stores two compact extrusion vertices per word.
-    pub compact_extrusion: bool,
+    /// Compact vertex packing mode stored inside [`Self::vertices`].
+    pub compact_format: gpu_vertex::CompactVertexFormat,
     /// Logical vertex count referenced by indices.
     pub logical_len: usize,
 }
@@ -193,7 +193,7 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             vertices: &pre.vertices,
             indices_u16: pre.indices_u16.as_deref(),
             indices_u32: pre.indices_u32.as_deref(),
-            compact_extrusion: pre.compact_extrusion,
+            compact_format: pre.compact_format,
             logical_len: pre.logical_len(),
         })
     }
@@ -438,6 +438,8 @@ fn logical_count_capped(len: usize) -> u32 {
 fn icon_bits_storage_bytes(bits_cap: usize) -> usize {
     bits_cap * std::mem::size_of::<u64>()
 }
+
+pub use symbol_vertex::is_canonical_symbol_quad_indices;
 
 fn compact_symbol_quad_indices(indices: &[u32]) -> Option<Option<Vec<u32>>> {
     let mut canonical = true;

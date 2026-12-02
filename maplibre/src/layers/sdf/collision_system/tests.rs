@@ -269,11 +269,8 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
         coords::{LatLon, WorldCoords, Zoom},
         headless::create_headless_renderer,
         render::{
-            eventually::Eventually,
-            resource::OverAlignedVertexBuffer,
-            settings::BufferPoolSizes,
-            shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
-            view_state::ViewState,
+            eventually::Eventually, resource::OverAlignedVertexBuffer, settings::BufferPoolSizes,
+            shaders::SDFShaderFeatureMetadata, view_state::ViewState,
         },
         sdf::SymbolBufferPool,
         style::{layer::StyleLayer, Style, StyleLayerId},
@@ -300,10 +297,10 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
         type_: "symbol".to_owned(),
         ..StyleLayer::default()
     };
-    let geometry = OverAlignedVertexBuffer::from_iters(
-        [ShaderSymbolVertex::zeroed(); 4],
-        [0_u32, 1, 2, 2, 1, 3],
-        6,
+    let geometry = OverAlignedVertexBuffer::from_vecs(
+        vec![crate::render::shaders::GpuSymbolQuad::zeroed(); 1],
+        Vec::new(),
+        1,
     );
     for coords in [coords_a, coords_b] {
         pool.allocate_layer_geometry(
@@ -312,7 +309,7 @@ async fn sliced_epoch_commits_all_pending_uploads_atomically_in_one_frame() {
             style_layer.clone(),
             &geometry,
             bytemuck::Zeroable::zeroed(),
-            &[SDFShaderFeatureMetadata::zeroed(); 4],
+            &[SDFShaderFeatureMetadata::zeroed(); 1],
         )
         .expect("symbol bucket fits");
     }

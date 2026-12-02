@@ -200,7 +200,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             shared_geometry_key: source.shared_key,
             evaluated_zoom: None,
             u16_chunks: plan.u16_chunk_ranges.clone(),
-            compact_extrusion: plan.use_compact_extrusion,
+            compact_format: plan.compact_format,
             opaque_color: false,
         };
         self.write_uniform_slot_buffers(

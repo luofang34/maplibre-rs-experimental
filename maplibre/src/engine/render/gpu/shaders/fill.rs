@@ -79,6 +79,58 @@ impl FillShader {
         }
     }
 
+    /// Returns the compact 4-byte `[i16; 2]` vertex descriptor for uniform-color fills without
+    /// per-vertex normals or feature metadata slot 3.
+    pub fn describe_vertex_compact(&self, globe: bool) -> VertexState {
+        self.describe_vertex_compact_mode(globe, false)
+    }
+
+    /// Returns the compact 8-byte `[i16; 4]` vertex descriptor for uniform-color antialiased fills
+    /// carrying `[x, y]` and Q11 `[nx, ny]` normals without feature metadata slot 3.
+    pub fn describe_vertex_compact_outlined(&self, globe: bool) -> VertexState {
+        self.describe_vertex_compact_mode(globe, true)
+    }
+
+    fn describe_vertex_compact_mode(&self, globe: bool, outlined: bool) -> VertexState {
+        let source = if globe {
+            concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill.vertex.wgsl"
+                ))
+            )
+        } else {
+            include_str!(concat!(
+                env!("OUT_DIR"),
+                "/wgsl/engine/render/gpu/shaders/fill_flat.vertex.wgsl"
+            ))
+        };
+        let tile_layout = if globe {
+            ShaderTileMetadata::basic_layout()
+        } else if outlined {
+            fill_flat_tile_layout()
+        } else {
+            ShaderTileMetadata::instance_layout(ShaderTileMetadata::transform_attributes().to_vec())
+        };
+        let (entry_point, vertex_layout) = if outlined {
+            (
+                "main_compact_outlined",
+                fill_compact_outlined_vertex_layout(),
+            )
+        } else {
+            ("main_compact", fill_compact_vertex_layout())
+        };
+        VertexState {
+            source,
+            entry_point,
+            buffers: vec![vertex_layout, tile_layout, fill_compact_layer_layout()],
+        }
+    }
+
     /// Returns the opaque fragment state (`blend: None`) for fills whose alpha is `1.0`, enabling
     /// Apple Silicon TBDR hardware hidden-surface removal.
     pub fn describe_fragment_opaque(&self) -> FragmentState {
@@ -103,6 +155,41 @@ fn fill_vertex_layout() -> VertexBufferLayout {
                 wgpu::VertexFormat::Float32x2.size(),
                 wgpu::VertexFormat::Float32x2,
                 1,
+            ),
+        ],
+    }
+}
+
+fn fill_compact_vertex_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: 4,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: vec![attribute(0, wgpu::VertexFormat::Sint16x2, 0)],
+    }
+}
+
+fn fill_compact_outlined_vertex_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: 8,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: vec![attribute(0, wgpu::VertexFormat::Sint16x4, 0)],
+    }
+}
+
+fn fill_compact_layer_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<super::ShaderLayerMetadata>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: vec![
+            attribute(
+                2 * wgpu::VertexFormat::Float32.size(),
+                wgpu::VertexFormat::Float32x2,
+                15,
+            ),
+            attribute(
+                std::mem::offset_of!(super::ShaderLayerMetadata, uniform_color) as u64,
+                wgpu::VertexFormat::Float32x4,
+                8,
             ),
         ],
     }

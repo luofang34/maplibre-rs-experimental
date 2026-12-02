@@ -30,15 +30,23 @@ fn draw_fill_group<'w>(
             continue;
         };
         let globe = res.projection_resources.is_globe_active(item.projection);
+        let compact = entry.compact_format();
         let Some(selected) = pipeline.select(
             globe,
             entry.is_opaque_color(),
             entry.is_uniform_feature_metadata(),
+            compact,
         ) else {
             continue;
         };
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, (Some(3), false));
+        let _ = state.draw_entry(
+            res,
+            item,
+            entry,
+            pass,
+            ((!compact.is_compact()).then_some(3), false),
+        );
     }
 }
 

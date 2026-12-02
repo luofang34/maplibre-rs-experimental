@@ -27,6 +27,7 @@ struct SymbolLayerUploadCtx<'a> {
     symbol_style: &'a SymbolStyleIndex,
     visible_set: &'a rustc_hash::FxHashSet<crate::coords::WorldTileCoords>,
     budget: &'a mut FrameUploads,
+    quad_scratch: &'a mut Vec<crate::render::shaders::GpuSymbolQuad>,
     atlas_zoom: f32,
     exact_zoom_q32: i32,
     target_zoom_q32: i32,
@@ -157,6 +158,7 @@ fn upload_single_symbol_layer(
             style_layer,
             buffer,
             ctx.visible_set,
+            ctx.quad_scratch,
         ) {
             *tile_incomplete = true;
             if replacement.is_some() {
@@ -180,15 +182,10 @@ fn upload_single_symbol_layer(
 fn symbol_upload_bytes(
     buffer: &OverAlignedVertexBuffer<crate::render::shaders::ShaderSymbolVertex, u32>,
 ) -> usize {
-    let index_stride = if buffer.vertex_count() <= 65_536 {
-        size_of::<u16>()
-    } else {
-        size_of::<u32>()
-    };
-    buffer.vertex_count()
-        * (size_of::<crate::render::shaders::ShaderSymbolVertex>()
+    let quad_count = buffer.vertex_count() / 4;
+    quad_count
+        * (size_of::<crate::render::shaders::GpuSymbolQuad>()
             + size_of::<SDFShaderFeatureMetadata>())
-        + buffer.symbol_index_count() * index_stride
 }
 
 fn prepare_committed_atlas(
@@ -247,6 +244,7 @@ pub(crate) fn upload_symbol_layer(
         f32,
     ),
     budget: &mut FrameUploads,
+    quad_scratch: &mut Vec<crate::render::shaders::GpuSymbolQuad>,
 ) -> (bool, bool, bool) {
     let stamp = (style.revision(), symbol_buffer_pool.eviction_generation());
     let moving = symbol_style.has_zoom_dependent_uniforms && budget.is_moving();
@@ -276,6 +274,7 @@ pub(crate) fn upload_symbol_layer(
         symbol_style,
         visible_set: &visible_set,
         budget,
+        quad_scratch,
         atlas_zoom,
         exact_zoom_q32,
         target_zoom_q32,
