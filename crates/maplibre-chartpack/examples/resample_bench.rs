@@ -7,7 +7,7 @@ use maplibre_chartpack::{
     projection::{ChartProjection, Ellipsoid, LambertConformalConic},
     pyramid::{write_chart, Plane},
     reader::PackReader,
-    resample::{plan, render, DecodedTiles, OutputTile},
+    resample::{DecodedTiles, OutputTile},
     writer::PackWriter,
 };
 
@@ -98,7 +98,7 @@ fn main() -> BenchResult<()> {
                 y: y0 + dy,
                 size: 512,
             };
-            let plans = plan(&reader.metadata, &tile);
+            let plans = reader.plan(&tile);
             for p in &plans {
                 for key in p.tiles() {
                     if let std::collections::hash_map::Entry::Vacant(slot) = tiles.entry(key) {
@@ -113,14 +113,14 @@ fn main() -> BenchResult<()> {
     let mut covered = 0;
     for _ in 0..5 {
         for (tile, plans) in &jobs {
-            covered += usize::from(render(&reader.metadata, tile, plans, &tiles).is_some());
+            covered += usize::from(reader.render(tile, plans, &tiles).is_some());
         }
     }
     let per = start.elapsed().as_secs_f64() / (5 * jobs.len()) as f64;
     println!("render 512px tile: {:.2} ms ({covered} covered)", per * 1e3);
     let start = Instant::now();
     for (tile, _) in &jobs {
-        std::hint::black_box(plan(&reader.metadata, tile));
+        std::hint::black_box(reader.plan(tile));
     }
     println!(
         "plan: {:.3} ms",

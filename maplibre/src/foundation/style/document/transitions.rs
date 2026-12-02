@@ -15,6 +15,7 @@ use crate::style::{
 };
 
 mod interpolate;
+pub mod paint;
 pub(crate) use interpolate::default_paint_json;
 pub use interpolate::{interpolate_paint_value, is_transitionable_property};
 

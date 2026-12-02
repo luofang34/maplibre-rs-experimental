@@ -14,32 +14,32 @@ use crate::{
     style::layer::LayerPaint,
 };
 
-pub(super) type VisibleLayer<'a> = (
+pub(in crate::layers::sdf::collision_system) type VisibleLayer<'a> = (
     u32,
     &'a crate::sdf::SymbolLayerData,
     &'a crate::style::layer::SymbolPaint,
 );
 
-pub(super) type EpochLayer<'a> = (
+pub(in crate::layers::sdf::collision_system) type EpochLayer<'a> = (
     u32,
     &'a crate::sdf::SymbolLayerData,
     &'a crate::style::layer::SymbolPaint,
     bool,
 );
 
-pub(super) struct EpochGroup {
-    pub(super) style_layer_id: String,
-    pub(super) layer_id: crate::style::StyleLayerId,
-    pub(super) style_layer_idx: Option<usize>,
-    pub(super) zoom_limits: [f64; 2],
-    pub(super) in_zoom_range: bool,
-    pub(super) is_leader: bool,
-    pub(super) leader_of: Option<String>,
-    pub(super) coords: Vec<WorldTileCoords>,
-    pub(super) pinned_allocations: Vec<u64>,
+pub(in crate::layers::sdf::collision_system) struct EpochGroup {
+    pub(in crate::layers::sdf::collision_system) style_layer_id: String,
+    pub(in crate::layers::sdf::collision_system) layer_id: crate::style::StyleLayerId,
+    pub(in crate::layers::sdf::collision_system) style_layer_idx: Option<usize>,
+    pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
+    pub(in crate::layers::sdf::collision_system) in_zoom_range: bool,
+    pub(in crate::layers::sdf::collision_system) is_leader: bool,
+    pub(in crate::layers::sdf::collision_system) leader_of: Option<String>,
+    pub(in crate::layers::sdf::collision_system) coords: Vec<WorldTileCoords>,
+    pub(in crate::layers::sdf::collision_system) pinned_allocations: Vec<u64>,
 }
 
-pub(super) fn build_epoch_groups(
+pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
     style: &crate::style::Style,
     layers: Vec<EpochLayer<'_>>,
 ) -> Vec<EpochGroup> {
@@ -61,7 +61,7 @@ pub(super) fn build_epoch_groups(
             )),
         }
     }
-    let leaders = style.cached_symbol_leaders(super::layer_pass::family::leaders);
+    let leaders = style.cached_symbol_leaders(super::super::layer_pass::family::leaders);
     let layer_by_id = style.cached_layer_index_by_id();
     let present: FxHashSet<String> = raw_groups.iter().map(|(_, id, _, _)| id.clone()).collect();
     raw_groups
@@ -99,7 +99,7 @@ pub(super) fn build_epoch_groups(
 }
 
 #[derive(Default)]
-pub(super) struct SignatureCache {
+pub(in crate::layers::sdf::collision_system) struct SignatureCache {
     style_rev: Option<u64>,
     symbol_layer_indices: Vec<usize>,
     vis_band: Option<(u64, f64, f64, u64)>,
@@ -207,7 +207,7 @@ impl SignatureCache {
         )
     }
 
-    pub(super) fn resolve_content_sig(
+    pub(in crate::layers::sdf::collision_system) fn resolve_content_sig(
         &mut self,
         world: &crate::tcs::world::World,
         style: &crate::style::Style,
@@ -226,15 +226,15 @@ impl SignatureCache {
     }
 }
 
-pub(super) fn epoch_layers<'a>(
+pub(in crate::layers::sdf::collision_system) fn epoch_layers<'a>(
     world: &'a crate::tcs::world::World,
     style: &'a crate::style::Style,
     zoom: f64,
     seen: &FxHashSet<WorldTileCoords>,
-    history: &super::temporal::PlacementHistory,
+    history: &super::super::temporal::PlacementHistory,
     uploaded: &rustc_hash::FxHashMap<
         (WorldTileCoords, crate::style::StyleLayerId),
-        super::upload_diff::CachedBucketMetadata,
+        super::super::upload_diff::CachedBucketMetadata,
     >,
     allow_fade_out: bool,
 ) -> Vec<EpochLayer<'a>> {
@@ -278,7 +278,7 @@ pub(super) fn epoch_layers<'a>(
     layers
 }
 
-pub(super) fn visible_layers<'a>(
+pub(in crate::layers::sdf::collision_system) fn visible_layers<'a>(
     world: &'a crate::tcs::world::World,
     style: &'a crate::style::Style,
     zoom: f64,
@@ -309,7 +309,7 @@ pub(super) fn visible_layers<'a>(
     layers
 }
 
-pub(super) fn content_signature_for_seen(
+pub(in crate::layers::sdf::collision_system) fn content_signature_for_seen(
     world: &crate::tcs::world::World,
     style: &crate::style::Style,
     zoom: f64,
@@ -375,7 +375,9 @@ fn hash_layer_entry(
     h.finish()
 }
 
-pub(super) fn terrain_signature(world: &crate::tcs::world::World) -> u64 {
+pub(in crate::layers::sdf::collision_system) fn terrain_signature(
+    world: &crate::tcs::world::World,
+) -> u64 {
     let Some(coverage) = world
         .resources
         .get::<crate::terrain::coverage::TerrainCoverageIndex>()
@@ -395,7 +397,7 @@ pub(super) fn terrain_signature(world: &crate::tcs::world::World) -> u64 {
 }
 
 /// Populates an existing collision grid with the host's screen-space obstacles, reusing backing storage.
-pub(super) fn populate_obstructed_grid(
+pub(in crate::layers::sdf::collision_system) fn populate_obstructed_grid(
     grid: &mut CollisionGrid,
     width: f64,
     height: f64,
@@ -410,7 +412,7 @@ pub(super) fn populate_obstructed_grid(
 /// The collision grid of a `width` by `height` view, holding the host's obstacles before any
 /// label, so labels are placed around them.
 #[cfg(test)]
-pub(super) fn obstructed_grid(
+pub(in crate::layers::sdf::collision_system) fn obstructed_grid(
     width: f64,
     height: f64,
     obstacles: Option<&crate::sdf::obstacles::LabelObstacles>,
@@ -422,7 +424,7 @@ pub(super) fn obstructed_grid(
 
 /// Returns `true` when the main pass or a custom graph node writes non-zero scene depth that
 /// symbol anchors must test against via `symbol_depth.copy`.
-pub(super) fn has_symbol_depth_occluders(
+pub(in crate::layers::sdf::collision_system) fn has_symbol_depth_occluders(
     world: &crate::tcs::world::World,
     render_graph: &crate::render::graph::RenderGraph,
     pitch: f64,

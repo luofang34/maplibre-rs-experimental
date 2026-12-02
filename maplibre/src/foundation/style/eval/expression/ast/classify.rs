@@ -101,10 +101,30 @@ impl Expression {
 
     /// Whether any sub-expression reads `["elevation"]`.
     pub fn uses_elevation(&self) -> bool {
-        fn without_elevation(expr: &Expression) -> bool {
-            !expr.uses_elevation()
+        if matches!(self, Self::Global(Global::Elevation)) {
+            return true;
         }
-        matches!(self, Self::Global(Global::Elevation)) || !self.children_all(without_elevation)
+        let mut found = false;
+        self.for_each_child(&mut |child| {
+            if !found && child.uses_elevation() {
+                found = true;
+            }
+        });
+        found
+    }
+
+    /// Whether the expression is a continuous zoom `interpolate` expression rather than constant or stepped.
+    pub fn is_continuous_zoom_interpolate(&self) -> bool {
+        match self {
+            Self::Interpolate { input, .. } => {
+                matches!(**input, Self::Global(Global::Zoom))
+            }
+            Self::Let { body, .. } => body.is_continuous_zoom_interpolate(),
+            Self::Coalesce { operands, .. } => {
+                operands.iter().any(Self::is_continuous_zoom_interpolate)
+            }
+            _ => false,
+        }
     }
 
     fn children_all(&self, predicate: fn(&Expression) -> bool) -> bool {

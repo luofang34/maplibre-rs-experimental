@@ -210,6 +210,13 @@ impl HasTile for VectorTilesDone {
             && !content::has_evicted_cpu_released_vector_layers(coords, world)
     }
 
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        world
+            .tiles
+            .query::<&VectorLayerBucketComponent>(coords)
+            .is_some_and(|buckets| !buckets.done)
+    }
+
     fn nearest_ancestor_candidate(
         &self,
         coords: WorldTileCoords,

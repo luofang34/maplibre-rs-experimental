@@ -39,7 +39,6 @@ pub(crate) use systems::{
 pub(crate) use upload_system::replacements::sync_arriving_symbol_bucket;
 pub(crate) use upload_system::replacements::{
     begin_symbols, discard_pending_symbols, has_evicted_symbol_geometry, purge_symbol_layers,
-    SymbolLayerReplacements,
 };
 pub use upload_system::wire::{
     DefaultSymbolLayerTessellated, SymbolLayerTessellated, SymbolTransferables,
@@ -378,5 +377,19 @@ pub struct SymbolLayersDataComponent {
 }
 
 impl TileComponent for SymbolLayersDataComponent {}
+
+/// Whether symbol upload or atlas settling is still pending for the current frame.
+#[derive(Default)]
+pub(crate) struct SdfUploadPending(pub bool);
+
+/// Staged symbol buckets awaiting GPU upload before replacing committed symbol layers on a tile.
+#[derive(Default)]
+pub(crate) struct SymbolLayerReplacements {
+    pub symbols: Vec<SymbolLayerData>,
+    pub keep_symbols: bool,
+    pub revision: u64,
+}
+
+impl TileComponent for SymbolLayerReplacements {}
 
 pub mod query;

@@ -2,9 +2,10 @@
 
 use std::collections::VecDeque;
 
+pub(in crate::layers::sdf::collision_system) mod signatures;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{signatures, temporal, upload_diff};
+use super::{temporal, upload_diff};
 use crate::{
     coords::WorldTileCoords,
     render::{
@@ -91,7 +92,7 @@ fn sync_active_symbol_layers(
     else {
         return;
     };
-    synced.sync_from_uploaded(pool, uploaded);
+    synced.sync_from_uploaded(pool, uploaded, |cached| cached.allocation_id);
 }
 
 fn collect_held_draw_policy(

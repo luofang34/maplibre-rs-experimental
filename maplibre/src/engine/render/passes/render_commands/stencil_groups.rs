@@ -309,3 +309,19 @@ pub(crate) fn apply_layer_masks<'p, 's: 'p>(
         MaskGroup::Unmasked | MaskGroup::Custom => {}
     }
 }
+
+pub(crate) fn main_pass_ref_domains(world: &World, inline_translucent_work: bool) -> Option<u8> {
+    let layers = world
+        .resources
+        .get::<RenderPhase<LayerItem>>()
+        .map_or(&[][..], AsRef::as_ref);
+    if layers.is_empty() && !inline_translucent_work {
+        return None;
+    }
+    let initial = if inline_translucent_work {
+        PassFrameRefs::DOMAIN_SDF | PassFrameRefs::DOMAIN_TERRAIN
+    } else {
+        PassFrameRefs::DOMAIN_EMPTY
+    };
+    Some(layer_items_ref_domains(layers, initial))
+}

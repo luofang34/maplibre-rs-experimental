@@ -104,12 +104,15 @@ fn zoom_out_combines_partial_ready_children_with_ready_ancestor() {
 #[tokio::test]
 async fn ready_rejects_in_flight_vector_tiles_and_staged_replacements() {
     use crate::{
-        coords::ZoomLevel, sdf::SymbolLayerReplacements, tcs::world::World,
-        vector::VectorLayerBucketComponent,
+        coords::ZoomLevel, io::tile_sources::TileKind, render::tile_view_pattern::ViewTileSources,
+        sdf::SymbolLayerReplacements, tcs::world::World, vector::VectorLayerBucketComponent,
     };
 
     let coords = WorldTileCoords::from((1051, 673, ZoomLevel::new(11)));
     let mut world = World::default();
+    let mut sources = ViewTileSources::default();
+    sources.add::<crate::vector::VectorTilesDone>(TileKind::Vector);
+    world.resources.insert(sources);
     let (_, renderer) = crate::headless::create_headless_renderer(64, 64, None)
         .await
         .expect("renderer");
@@ -179,7 +182,6 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
 
     use crate::{
         coords::ZoomLevel,
-        layers::sdf::collision_system::upload_diff::CachedBucketMetadata,
         render::{
             resource::OverAlignedVertexBuffer,
             shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex},
@@ -224,19 +226,10 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
     }
 
     let z12_alloc = pool.as_ref().get_layers(z12).expect("z12")[0].allocation_id();
-    let mut uploaded: FxHashMap<(WorldTileCoords, StyleLayerId), CachedBucketMetadata> =
-        FxHashMap::default();
-    uploaded.insert(
-        (z12, city_id),
-        CachedBucketMetadata {
-            allocation_id: z12_alloc,
-            has_target_visible: true,
-            latest_fade_start_ms: -1.0,
-            quads: Vec::new(),
-        },
-    );
+    let mut uploaded: FxHashMap<(WorldTileCoords, StyleLayerId), u64> = FxHashMap::default();
+    uploaded.insert((z12, city_id), z12_alloc);
     let mut placed = PlacedSymbolTiles::default();
-    placed.sync_from_uploaded(&pool, &uploaded);
+    placed.sync_from_uploaded(&pool, &uploaded, |&id| id);
 
     let held_1 = held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z11], &[z12]);
     assert_eq!(held_1, vec![z12]);
@@ -246,16 +239,8 @@ async fn select_held_tiles_bridges_multi_zoom_transitions_until_primary_commits(
     assert_eq!(held_2, vec![z12]);
 
     let z10_alloc = pool.as_ref().get_layers(z10).expect("z10")[0].allocation_id();
-    uploaded.insert(
-        (z10, city_id),
-        CachedBucketMetadata {
-            allocation_id: z10_alloc,
-            has_target_visible: true,
-            latest_fade_start_ms: -1.0,
-            quads: Vec::new(),
-        },
-    );
-    placed.sync_from_uploaded(&pool, &uploaded);
+    uploaded.insert((z10, city_id), z10_alloc);
+    placed.sync_from_uploaded(&pool, &uploaded, |&id| id);
     let held_3 =
         held::select_held_tiles(Some(&pool), &[city_id], Some(&placed), &[z10], &[z10, z12]);
     assert!(held_3.is_empty());

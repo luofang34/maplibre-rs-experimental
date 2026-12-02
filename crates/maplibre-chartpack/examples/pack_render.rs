@@ -11,7 +11,7 @@ use std::{
 
 use maplibre_chartpack::{
     reader::PackReader,
-    resample::{plan, render, DecodedTiles, OutputTile},
+    resample::{DecodedTiles, OutputTile},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 y: y0 + ty,
                 size,
             };
-            let plans = plan(&reader.metadata, &tile);
+            let plans = reader.plan(&tile);
             let start = Instant::now();
             for p in &plans {
                 for key in p.tiles() {
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             decode_s += start.elapsed().as_secs_f64();
             let start = Instant::now();
-            let rgba = render(&reader.metadata, &tile, &plans, &cache);
+            let rgba = reader.render(&tile, &plans, &cache);
             render_s += start.elapsed().as_secs_f64();
             rendered += 1;
             let Some(rgba) = rgba else { continue };

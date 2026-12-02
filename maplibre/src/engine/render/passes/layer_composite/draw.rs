@@ -12,9 +12,12 @@ use super::{
 use crate::{
     render::{
         graph::{LayerPassHooks, RenderContext},
-        render_commands::stencil_groups::{
-            draw_group, resolve_pass_layer_state, same_layer, AboveSymbols, PassLayerState,
-            StencilState,
+        render_commands::{
+            stencil_groups::{
+                draw_group, main_pass_ref_domains, resolve_pass_layer_state, same_layer,
+                AboveSymbols, PassLayerState, StencilState,
+            },
+            translucent_draw::{draw_contents_inline, has_work as translucent_has_work},
         },
         render_phase::{LayerItem, RenderPhase},
         Eventually::Initialized,
@@ -58,23 +61,21 @@ pub(crate) fn run_main_pass_with_blends(
         .resources
         .get::<RenderPhase<LayerItem>>()
         .map_or(&[][..], AsRef::as_ref);
-    let inline_translucent =
-        render_context.inline_translucent_pass && super::super::translucent_pass::has_work(world);
+    let inline_translucent = render_context.inline_translucent_pass && translucent_has_work(world);
     let layer_state = resolve_pass_layer_state(world);
     let drawn_end = all
         .len()
         .saturating_sub(layer_state.above.as_ref().map_or(0, |a| a.items.len()));
     let drawn_items = all.get(..drawn_end).unwrap_or(all);
     let above_items = layer_state.above.as_ref().map_or(&[][..], |a| a.items);
-    let uses_frame_copy = frame_needs_backdrop_copy(composite, drawn_items)
-        || (frame_needs_backdrop_copy(composite, above_items)
-            && (render_context.inline_translucent_pass
-                || !render_context.between_main_and_translucent_has_work));
-    let Some(backing) = (if uses_frame_copy {
-        targets.frame_copy.as_ref().map(|c| c.frame_color.deref())
-    } else {
-        Some(render_target.deref())
-    }) else {
+    let Some((backing, uses_frame_copy)) = resolve_main_backing(
+        render_context,
+        composite,
+        targets,
+        render_target.deref(),
+        drawn_items,
+        above_items,
+    ) else {
         return;
     };
     let ctx = CompositePassCtx {
@@ -84,7 +85,7 @@ pub(crate) fn run_main_pass_with_blends(
         pipelines,
         targets,
         composite,
-        domains: super::super::main_pass::main_pass_ref_domains(world, inline_translucent),
+        domains: main_pass_ref_domains(world, inline_translucent),
     };
     let stencil_state = run_main_segments(
         &mut render_context.command_encoder,
@@ -238,7 +239,27 @@ fn flush_main_segment<'w>(
         *flush.ground_pending = false;
     }
     if let Some(inline_state) = flush.inline_translucent.take() {
-        super::super::translucent_pass::draw_contents_inline(&mut pass, world, inline_state);
+        draw_contents_inline(&mut pass, world, inline_state);
     }
     pass.finish(world);
+}
+
+fn resolve_main_backing<'a>(
+    render_context: &RenderContext,
+    composite: &LayerCompositeResources,
+    targets: &'a super::gpu::LayerCompositeTargets,
+    render_target: &'a wgpu::TextureView,
+    drawn_items: &[LayerItem],
+    above_items: &[LayerItem],
+) -> Option<(&'a wgpu::TextureView, bool)> {
+    let uses_frame_copy = frame_needs_backdrop_copy(composite, drawn_items)
+        || (frame_needs_backdrop_copy(composite, above_items)
+            && (render_context.inline_translucent_pass
+                || !render_context.between_main_and_translucent_has_work));
+    let backing = if uses_frame_copy {
+        targets.frame_copy.as_ref().map(|c| c.frame_color.deref())
+    } else {
+        Some(render_target)
+    }?;
+    Some((backing, uses_frame_copy))
 }

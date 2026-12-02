@@ -23,14 +23,12 @@ mod active;
 mod controller;
 mod layer_pass;
 mod policy;
-mod signatures;
 mod sliced;
 mod temporal;
-pub(in crate::layers::sdf) mod upload_diff;
+pub(in crate::layers::sdf) use temporal::upload_diff;
 mod upload_flush;
+use upload_flush::signatures;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod proptests;
 #[cfg(test)]
 mod tests;
 

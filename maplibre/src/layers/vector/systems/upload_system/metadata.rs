@@ -5,9 +5,11 @@ use crate::{
     style::{
         circle::{CirclePitchAlignment, CirclePitchScale},
         layer::{LayerPaint, StyleLayer},
-        paint_transitions::{PaintTransitionState, TrackedPaintProp},
+        paint_transitions::{
+            uniform_color_with_transitions, PaintTransitionState, TrackedPaintProp,
+        },
     },
-    vector::uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
+    vector::uniform_paint::uses_layer_metadata_uniform_color,
 };
 
 pub(super) fn metadata_for_layer(

@@ -1,5 +1,6 @@
 //! Pending symbol-layer replacements, arrival property sync, and GPU eviction checks.
 
+pub(crate) use crate::sdf::SymbolLayerReplacements;
 use crate::{
     coords::WorldTileCoords,
     render::eventually::Eventually,
@@ -11,22 +12,8 @@ use crate::{
         },
         Style,
     },
-    tcs::{
-        property_interner::TilePropertyInterner,
-        tiles::{TileComponent, Tiles},
-        world::World,
-    },
+    tcs::{property_interner::TilePropertyInterner, tiles::Tiles, world::World},
 };
-
-/// Staged symbol buckets awaiting GPU upload before replacing committed symbol layers on a tile.
-#[derive(Default)]
-pub(crate) struct SymbolLayerReplacements {
-    pub symbols: Vec<SymbolLayerData>,
-    pub keep_symbols: bool,
-    pub revision: u64,
-}
-
-impl TileComponent for SymbolLayerReplacements {}
 
 #[derive(Default)]
 struct SymbolContentClock(u64);

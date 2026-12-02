@@ -63,7 +63,7 @@ pub(crate) fn run_translucent_pass_with_blends(
         (true, Some(copy)) => copy.frame_color.deref(),
         _ => render_target.deref(),
     };
-    super::super::translucent_pass::copy_symbol_depth_if_needed(
+    crate::render::render_commands::translucent_draw::copy_symbol_depth_if_needed(
         render_context,
         depth_texture.as_ref(),
         world,

@@ -2,7 +2,7 @@
 
 use super::{FrameLodHistory, RasterCoverings};
 use crate::{
-    coords::{WorldTileCoords, ZoomLevel, TILE_SIZE},
+    coords::{WorldTileCoords, TILE_SIZE},
     io::tile_sources::{raster_source_layer_indices, RasterSourceId, RASTER_LAYER_TYPES},
     render::{
         error::ProjectionStateError,
@@ -83,30 +83,6 @@ fn covering_tiles_for_source(
     Ok(tiles)
 }
 
-/// Orders `tiles` from nearest to the camera center outward so stalled request budgets fill
-/// central viewport tiles before edge quadrants.
-pub(crate) fn sort_tiles_center_out(tiles: &mut [WorldTileCoords], view_state: &ViewState) {
-    if tiles.len() <= 1 {
-        return;
-    }
-    let scale_z0 = view_state.zoom().scale_to_zoom_level(ZoomLevel::new(0)) / TILE_SIZE;
-    let pos = view_state.camera().position();
-    let cam_x = (pos.x * scale_z0).rem_euclid(1.0);
-    let cam_y = pos.y * scale_z0;
-    tiles.sort_by(|a, b| {
-        let dist = |c: WorldTileCoords| {
-            let inv_n = 1.0_f64 / f64::from(1_u32 << u8::from(c.z).min(24));
-            let tx = (f64::from(c.x) + 0.5) * inv_n;
-            let ty = (f64::from(c.y) + 0.5) * inv_n;
-            let raw_dx = (tx - cam_x).rem_euclid(1.0);
-            let dx = raw_dx.min(1.0 - raw_dx);
-            let dy = ty - cam_y;
-            dx * dx + dy * dy
-        };
-        dist(*a).total_cmp(&dist(*b))
-    });
-}
-
 fn raster_covering_request(zoom: f64, source: Option<&Source>) -> CoveringRequest {
     let (tile_size, minzoom, maxzoom) = match source {
         Some(Source::Raster(source)) => (
@@ -122,31 +98,4 @@ fn raster_covering_request(zoom: f64, source: Option<&Source>) -> CoveringReques
         _ => (TILE_SIZE, None, None),
     };
     CoveringRequest::raster_source(zoom, tile_size, minzoom, maxzoom)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sort_tiles_center_out;
-    use crate::{
-        coords::{LatLon, WorldCoords, WorldTileCoords, Zoom, ZoomLevel},
-        render::view_state::ViewState,
-        window::PhysicalSize,
-    };
-
-    #[test]
-    fn sort_tiles_center_out_orders_camera_tile_first() {
-        let zoom = Zoom::new(3.0);
-        let center_tile = WorldTileCoords::from((5, 3, ZoomLevel::new(3)));
-        let edge_tile = WorldTileCoords::from((7, 1, ZoomLevel::new(3)));
-        let view_state = ViewState::new(
-            PhysicalSize::new(512, 512).expect("valid"),
-            WorldCoords::from_lat_lon(LatLon::new(44.0, 88.0), zoom),
-            zoom,
-            cgmath::Deg(0.0),
-            cgmath::Deg(45.0),
-        );
-        let mut tiles = vec![edge_tile, center_tile];
-        sort_tiles_center_out(&mut tiles, &view_state);
-        assert_eq!(tiles[0], center_tile);
-    }
 }

@@ -354,3 +354,47 @@ fn try_draw_vector_group_inner<'w>(
     };
     ok || forced_kind.is_none()
 }
+
+/// Fused command binding the extrusion pipeline and drawing the extruded bucket in one query and
+/// entry lookup.
+pub struct DrawExtrusion<const PASS: u8, const RUNS: bool = false>;
+impl<const PASS: u8, const RUNS: bool> crate::render::render_phase::RenderCommand<LayerItem>
+    for DrawExtrusion<PASS, RUNS>
+{
+    fn render<'w>(
+        world: &'w World,
+        item: &LayerItem,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> crate::render::render_phase::RenderCommandResult {
+        use super::extrusion_pass;
+        let kind = match PASS {
+            extrusion_pass::DEPTH => LayerDrawKind::ExtrusionDepth,
+            extrusion_pass::COLOR => LayerDrawKind::ExtrusionColor,
+            extrusion_pass::ELEVATION => LayerDrawKind::ExtrusionElevationColor,
+            extrusion_pass::PATTERN => LayerDrawKind::ExtrusionPatternColor,
+            extrusion_pass::TRANSLUCENT_BACK => LayerDrawKind::ExtrusionTranslucentBack,
+            extrusion_pass::TRANSLUCENT_FRONT => LayerDrawKind::ExtrusionTranslucentFront,
+            _ => return crate::render::render_phase::RenderCommandResult::Failure,
+        };
+        let _ = RUNS;
+        if try_draw_vector_group_with_kind(world, std::slice::from_ref(item), pass, kind) {
+            crate::render::render_phase::RenderCommandResult::Success
+        } else {
+            crate::render::render_phase::RenderCommandResult::Failure
+        }
+    }
+}
+
+/// Draws an extruded bucket into depth only.
+pub type DrawExtrusionDepth = DrawExtrusion<{ super::extrusion_pass::DEPTH }>;
+/// Draws an extruded bucket where its depth pass left the nearest surface, once per pixel.
+pub type DrawExtrusionColor = DrawExtrusion<{ super::extrusion_pass::COLOR }>;
+/// Draws an extruded bucket shaded with per-fragment `["elevation"]` stops, once per pixel.
+pub type DrawExtrusionElevationColor = DrawExtrusion<{ super::extrusion_pass::ELEVATION }>;
+/// Draws an extruded bucket from an image, once per pixel.
+pub type DrawExtrusionPatternColor = DrawExtrusion<{ super::extrusion_pass::PATTERN }, true>;
+/// Draws the back-facing shell of a translucent 3D volume bucket.
+pub type DrawExtrusionTranslucentBack = DrawExtrusion<{ super::extrusion_pass::TRANSLUCENT_BACK }>;
+/// Draws the front-facing shell of a translucent 3D volume bucket.
+pub type DrawExtrusionTranslucentFront =
+    DrawExtrusion<{ super::extrusion_pass::TRANSLUCENT_FRONT }>;

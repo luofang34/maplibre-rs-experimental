@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(crate) mod stencil_groups;
+pub(crate) mod translucent_draw;
 
 /// Binds the stencil pipeline and the phase item's view or flat projection uniform.
 pub struct SetMaskPipeline;
@@ -56,7 +57,7 @@ impl RenderCommand<TileMaskItem> for DrawMask {
 }
 
 impl DrawMask {
-    pub(crate) fn render_prepared<'w>(
+    fn render_prepared<'w>(
         world: &'w World,
         tile_view_pattern: &'w WgpuTileViewPattern,
         tile_mesh_cache: &'w GlobeTileMeshCache,
@@ -99,7 +100,7 @@ impl DrawMask {
         RenderCommandResult::Success
     }
 
-    pub(crate) fn render_with_reference<'w>(
+    fn render_with_reference<'w>(
         world: &'w World,
         item: &TileMaskItem,
         pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,

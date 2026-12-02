@@ -264,3 +264,43 @@ pub(crate) fn layer_paint_varies_by_feature(paint: &LayerPaint) -> bool {
         _ => false,
     }
 }
+
+/// Returns `true` when `layer` is a 2D `fill` base layer whose `maxzoom` hands off directly to a
+/// visible `fill-extrusion` layer in `layers` on the same `(source, source_layer)`.
+pub(crate) fn is_extrusion_handoff_base(layer: &StyleLayer, layers: &[StyleLayer]) -> bool {
+    if layer.is_hidden() || !matches!(layer.paint, Some(LayerPaint::Fill(_))) {
+        return false;
+    }
+    let Some(maxzoom) = layer.maxzoom else {
+        return false;
+    };
+    layers.iter().any(|other| {
+        !other.is_hidden()
+            && matches!(other.paint, Some(LayerPaint::FillExtrusion(_)))
+            && other.source == layer.source
+            && other.source_layer == layer.source_layer
+            && other
+                .minzoom
+                .is_some_and(|min| (maxzoom - min).abs() < 1e-6)
+    })
+}
+
+/// Variant of [`StyleLayer::needed_for_tile`] that retains paired 2D `fill` handoff layers at their
+/// `maxzoom` tile zoom so `2D -> 3D` extrusion fades keep solid building footprints underneath.
+pub(crate) fn needed_for_tile_with_layers(
+    layer: &StyleLayer,
+    layers: &[StyleLayer],
+    terrain: bool,
+    coords: crate::coords::WorldTileCoords,
+    overscaled_zoom: u8,
+) -> bool {
+    if layer.needed_for_tile(terrain, coords, overscaled_zoom) {
+        return true;
+    }
+    let tile_z = f64::from(u8::from(coords.z));
+    is_extrusion_handoff_base(layer, layers)
+        && layer
+            .minzoom
+            .is_none_or(|min| min <= 0.0 || tile_z >= min.floor())
+        && layer.maxzoom.is_some_and(|max| tile_z <= max)
+}

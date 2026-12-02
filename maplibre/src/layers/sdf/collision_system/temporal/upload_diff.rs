@@ -29,7 +29,7 @@ const MAX_UPLOAD_QUADS_PER_CHUNK: usize = 1024;
 /// Reusable pool of per-bucket per-quad `SDFShaderFeatureMetadata` vectors and bounded upload
 /// staging slices so placement epochs do not churn multi-hundred-kilobyte heap allocations.
 #[derive(Default)]
-pub(super) struct MetadataScratchPool {
+pub(in crate::layers::sdf::collision_system) struct MetadataScratchPool {
     free: Vec<Vec<SDFShaderFeatureMetadata>>,
     expand: Vec<SDFShaderFeatureMetadata>,
     zeros: Vec<SDFShaderFeatureMetadata>,
@@ -37,14 +37,19 @@ pub(super) struct MetadataScratchPool {
 
 impl MetadataScratchPool {
     /// Pops a cleared per-quad `Vec<SDFShaderFeatureMetadata>` with retained capacity when available.
-    pub(super) fn acquire(&mut self) -> Vec<SDFShaderFeatureMetadata> {
+    pub(in crate::layers::sdf::collision_system) fn acquire(
+        &mut self,
+    ) -> Vec<SDFShaderFeatureMetadata> {
         let mut buf = self.free.pop().unwrap_or_default();
         buf.clear();
         buf
     }
 
     /// Returns a per-quad `Vec<SDFShaderFeatureMetadata>` to the pool if capacity is bounded.
-    pub(super) fn recycle(&mut self, mut buf: Vec<SDFShaderFeatureMetadata>) {
+    pub(in crate::layers::sdf::collision_system) fn recycle(
+        &mut self,
+        mut buf: Vec<SDFShaderFeatureMetadata>,
+    ) {
         if buf.capacity() > 0 && buf.capacity() <= MAX_RECYCLE_QUADS && self.free.len() < 2 {
             buf.clear();
             self.free.push(buf);
@@ -52,7 +57,7 @@ impl MetadataScratchPool {
     }
 
     /// Drops oversized transient upload staging buffers on `wasm32` after an epoch completes.
-    pub(super) fn shrink_transient(&mut self) {
+    pub(in crate::layers::sdf::collision_system) fn shrink_transient(&mut self) {
         #[cfg(target_arch = "wasm32")]
         {
             if self.expand.capacity() > 512 {
@@ -106,7 +111,11 @@ impl CachedBucketMetadata {
     }
 
     /// Whether any vertex in this bucket evaluates to non-zero opacity at `now_ms`.
-    pub(super) fn is_active_at(&self, now_ms: f32, fade_duration_ms: f32) -> bool {
+    pub(in crate::layers::sdf::collision_system) fn is_active_at(
+        &self,
+        now_ms: f32,
+        fade_duration_ms: f32,
+    ) -> bool {
         self.has_target_visible
             || (fade_duration_ms > 0.0
                 && self.latest_fade_start_ms >= 0.0
@@ -117,7 +126,7 @@ impl CachedBucketMetadata {
 /// Diffs `next` against `prev` (treating a fresh `allocation_id` as all-zero in GPU memory) and
 /// writes only coalesced dirty vertex ranges to `pool`.
 #[cfg(test)]
-pub(super) fn diff_and_upload_bucket<
+pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket<
     Q: Queue<B>,
     B,
     V: crate::render::shaders::PoolVertex,
@@ -135,7 +144,7 @@ pub(super) fn diff_and_upload_bucket<
 }
 
 /// Diffs `next` against `prev` and recycles unused `SDFShaderFeatureMetadata` buffers into `scratch`.
-pub(super) fn diff_and_upload_bucket_with_scratch<
+pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scratch<
     Q: Queue<B>,
     B,
     V: crate::render::shaders::PoolVertex,
@@ -266,7 +275,7 @@ fn write_quad_chunks<Q: Queue<B>, B, V: crate::render::shaders::PoolVertex, I: P
 
 /// Settles all cached fade metadata at `start_time_ms = 0.0` in both CPU cache and GPU buffers
 /// when `PlacementHistory::rebase_clock_if_idle` resets the fade clock.
-pub(super) fn rebase_uploaded_metadata<
+pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
     Q: Queue<B>,
     B,
     V: crate::render::shaders::PoolVertex,

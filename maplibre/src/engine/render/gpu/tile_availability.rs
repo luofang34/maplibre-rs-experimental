@@ -18,6 +18,12 @@ pub trait HasTile {
     /// Whether this tile has the resources required by the provider to render.
     fn has_tile(&self, coords: WorldTileCoords, world: &World) -> bool;
 
+    /// Whether a tile is currently in flight (spawned or being built) rather than idle/absent.
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        let _ = (coords, world);
+        false
+    }
+
     /// Checks one raster source; providers without source-specific state apply their ordinary constraint.
     fn has_source_tile(
         &self,
@@ -204,6 +210,9 @@ impl<A: HasTile> HasTile for &A {
     ) -> bool {
         A::has_source_tile(*self, source, coords, world)
     }
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        A::is_in_flight(*self, coords, world)
+    }
     fn nearest_ancestor_candidate(
         &self,
         coords: WorldTileCoords,
@@ -241,6 +250,9 @@ impl<A: HasTile> HasTile for &A {
 impl<A: HasTile> HasTile for (A,) {
     fn has_tile(&self, coords: WorldTileCoords, world: &World) -> bool {
         self.0.has_tile(coords, world)
+    }
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        self.0.is_in_flight(coords, world)
     }
     fn has_source_tile(
         &self,
@@ -289,6 +301,9 @@ impl<A: HasTile> HasTile for (A,) {
 impl<A: HasTile, B: HasTile> HasTile for (A, B) {
     fn has_tile(&self, coords: WorldTileCoords, world: &World) -> bool {
         self.0.has_tile(coords, world) && self.1.has_tile(coords, world)
+    }
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        self.0.is_in_flight(coords, world) || self.1.is_in_flight(coords, world)
     }
     fn has_source_tile(
         &self,
@@ -351,6 +366,11 @@ impl<A: HasTile, B: HasTile, C: HasTile> HasTile for (A, B, C) {
         self.0.has_tile(coords, world)
             && self.1.has_tile(coords, world)
             && self.2.has_tile(coords, world)
+    }
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        self.0.is_in_flight(coords, world)
+            || self.1.is_in_flight(coords, world)
+            || self.2.is_in_flight(coords, world)
     }
     fn has_source_tile(
         &self,
@@ -439,6 +459,13 @@ where
     fn has_tile(&self, coords: WorldTileCoords, world: &World) -> bool {
         match self {
             Eventually::Initialized(value) => value.has_tile(coords, world),
+            Eventually::Uninitialized => false,
+        }
+    }
+
+    fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {
+        match self {
+            Eventually::Initialized(value) => value.is_in_flight(coords, world),
             Eventually::Uninitialized => false,
         }
     }

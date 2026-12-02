@@ -1,9 +1,6 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use crate::{
-    coords::WorldTileCoords, layers::sdf::collision_system::upload_diff::CachedBucketMetadata,
-    sdf::SymbolBufferPool, style::StyleLayerId,
-};
+use crate::{coords::WorldTileCoords, sdf::SymbolBufferPool, style::StyleLayerId};
 
 const MAX_HELD_ZOOM_DELTA: usize = 4;
 
@@ -25,10 +22,11 @@ impl PlacedSymbolTiles {
         self.placed.contains(&coords)
     }
 
-    pub(in crate::layers::sdf) fn sync_from_uploaded(
+    pub(in crate::layers::sdf) fn sync_from_uploaded<V>(
         &mut self,
         pool: &SymbolBufferPool,
-        uploaded: &HashMap<(WorldTileCoords, StyleLayerId), CachedBucketMetadata>,
+        uploaded: &HashMap<(WorldTileCoords, StyleLayerId), V>,
+        mut allocation_id: impl FnMut(&V) -> u64,
     ) {
         let mut next = HashSet::default();
         let pool_index = pool.as_ref();
@@ -40,7 +38,7 @@ impl PlacedSymbolTiles {
                 entries.iter().any(|entry| {
                     uploaded
                         .get(&(coords, entry.style_layer_id))
-                        .is_some_and(|cached| cached.allocation_id == entry.allocation_id())
+                        .is_some_and(|cached| allocation_id(cached) == entry.allocation_id())
                 })
             }) {
                 next.insert(coords);

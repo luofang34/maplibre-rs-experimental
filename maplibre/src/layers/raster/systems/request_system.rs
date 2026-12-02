@@ -128,7 +128,7 @@ fn resolve_regions(
         .iter()
         .map(|(source, tiles)| {
             let mut ordered = tiles.clone();
-            crate::render::eye_covering::sort_tiles_center_out(&mut ordered, view_state);
+            crate::render::projection::sort_tiles_center_out(&mut ordered, view_state);
             (source.clone(), ordered)
         })
         .collect();

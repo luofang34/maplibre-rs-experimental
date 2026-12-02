@@ -463,3 +463,5 @@ fn depth_occlusion_bypass_ramps_smoothly_and_settles_while_immediate_snaps() {
 mod bucket_identity;
 #[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
 mod bucket_identity_epoch;
+#[cfg(not(target_arch = "wasm32"))]
+mod proptests;

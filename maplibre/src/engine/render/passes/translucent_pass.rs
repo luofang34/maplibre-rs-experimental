@@ -5,7 +5,9 @@ use wgpu::StoreOp;
 use crate::{
     render::{
         graph::{Node, RenderContext},
-        render_phase::{RenderPhase, TranslucentItem},
+        render_commands::translucent_draw::{
+            copy_symbol_depth_if_needed, draw_contents_inline, has_work,
+        },
         Eventually::Initialized,
         RenderResources,
     },
@@ -17,147 +19,6 @@ pub struct TranslucentPassNode {}
 impl TranslucentPassNode {
     pub fn new() -> Self {
         Self {}
-    }
-}
-
-pub(crate) fn has_work(world: &World) -> bool {
-    if world
-        .resources
-        .get::<RenderPhase<TranslucentItem>>()
-        .is_some_and(|items| items.size() > 0)
-    {
-        return true;
-    }
-    world
-        .resources
-        .get::<crate::render::PassDrawHooks>()
-        .is_some_and(|hooks| {
-            hooks.has_active_work(crate::render::PassHookPoint::TranslucentPassBegin, world)
-                || hooks.has_active_work(crate::render::PassHookPoint::TranslucentPassEnd, world)
-        })
-}
-
-fn run_translucent_hooks<'w>(
-    render_pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
-    world: &'w World,
-    point: crate::render::PassHookPoint,
-) {
-    if let Some(hooks) = world.resources.get::<crate::render::PassDrawHooks>() {
-        for hook in hooks.hooks(point) {
-            if hook.has_work(world) {
-                hook.draw(render_pass, world);
-            }
-        }
-    }
-}
-
-fn draw_translucent_phase_items<'w>(
-    render_pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
-    world: &'w World,
-    mask_items: &'w RenderPhase<TranslucentItem>,
-    layer_state: crate::render::render_commands::stencil_groups::PassLayerState<'w>,
-) {
-    log::trace!(
-        "RenderPhase<TranslucentItem>::size() = {}",
-        mask_items.size()
-    );
-    let masks = layer_state.masks;
-    let unique_stencils = layer_state.unique_stencils;
-    let above = layer_state.above;
-    let mut stencil_state = above.as_ref().map_or(
-        crate::render::render_commands::stencil_groups::StencilState::Cleared,
-        |above| above.stencil_state,
-    );
-    let mut groups = above
-        .as_ref()
-        .map_or(&[][..], |above| above.items)
-        .chunk_by(crate::render::render_commands::stencil_groups::same_layer)
-        .peekable();
-    let symbol_hooks = world
-        .resources
-        .get::<crate::render::graph::SymbolPassHooks>()
-        .copied();
-    let layer_hooks = world
-        .resources
-        .get::<crate::render::graph::LayerPassHooks>()
-        .copied();
-    let all_translucent = mask_items.into_iter().as_slice();
-    for chunk in all_translucent.chunk_by(|a, b| {
-        a.index == b.index
-            && a.style_layer == b.style_layer
-            && a.entry_slot != crate::render::render_phase::UNSET_ENTRY_SLOT
-            && b.entry_slot != crate::render::render_phase::UNSET_ENTRY_SLOT
-    }) {
-        let Some(first_item) = chunk.first() else {
-            continue;
-        };
-        while let Some(group) = groups.next_if(|group| {
-            group
-                .first()
-                .is_some_and(|first| first.index < first_item.index)
-        }) {
-            crate::render::render_commands::stencil_groups::draw_group(
-                render_pass,
-                world,
-                layer_hooks,
-                (masks, unique_stencils),
-                &mut stencil_state,
-                group,
-            );
-        }
-        if !symbol_hooks.is_some_and(|hooks| (hooks.try_draw_group)(world, chunk, render_pass)) {
-            for item in chunk {
-                item.draw_function.draw(render_pass, world, item);
-            }
-        }
-    }
-    for group in groups {
-        crate::render::render_commands::stencil_groups::draw_group(
-            render_pass,
-            world,
-            layer_hooks,
-            (masks, unique_stencils),
-            &mut stencil_state,
-            group,
-        );
-    }
-}
-
-pub(crate) fn draw_contents_inline<'w>(
-    render_pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
-    world: &'w World,
-    layer_state: crate::render::render_commands::stencil_groups::PassLayerState<'w>,
-) {
-    run_translucent_hooks(
-        render_pass,
-        world,
-        crate::render::PassHookPoint::TranslucentPassBegin,
-    );
-
-    if let Some(mask_items) = world.resources.get::<RenderPhase<TranslucentItem>>() {
-        draw_translucent_phase_items(render_pass, world, mask_items, layer_state);
-    }
-
-    run_translucent_hooks(
-        render_pass,
-        world,
-        crate::render::PassHookPoint::TranslucentPassEnd,
-    );
-}
-
-pub(super) fn copy_symbol_depth_if_needed(
-    render_context: &mut RenderContext,
-    depth_texture: &wgpu::Texture,
-    world: &World,
-) {
-    if !crate::render::graph::needs_symbol_depth_copy(world) {
-        return;
-    }
-    if let Some(hooks) = world
-        .resources
-        .get::<crate::render::graph::SymbolPassHooks>()
-    {
-        (hooks.copy_depth)(render_context, depth_texture, world);
     }
 }
 

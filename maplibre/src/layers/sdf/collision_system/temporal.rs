@@ -3,6 +3,7 @@ use std::time::Duration;
 
 pub(in crate::layers::sdf::collision_system) mod repeat_spacing;
 mod state;
+pub(in crate::layers::sdf) mod upload_diff;
 
 use rustc_hash::FxHashMap;
 use state::{feature_hash, tile_scale, State};

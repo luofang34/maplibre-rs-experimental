@@ -30,8 +30,7 @@ pub enum ReadError {
 /// An open pack: header, metadata and index in memory, tiles read on demand.
 pub struct PackReader<R: Read + Seek> {
     source: R,
-    /// Parsed metadata.
-    pub metadata: PackMetadata,
+    metadata: PackMetadata,
     index: Vec<u8>,
 }
 
@@ -58,6 +57,27 @@ impl<R: Read + Seek> PackReader<R> {
             metadata: PackMetadata::parse(json)?,
             index: index.to_vec(),
         })
+    }
+
+    /// Parsed metadata describing the charts and tile levels inside the pack.
+    #[inline]
+    pub fn metadata(&self) -> &PackMetadata {
+        &self.metadata
+    }
+
+    /// Computes resampling plans covering `tile` from charts stored in this pack.
+    pub fn plan(&self, tile: &crate::resample::OutputTile) -> Vec<crate::resample::ChartPlan> {
+        crate::resample::plan(&self.metadata, tile)
+    }
+
+    /// Renders `tile` from decoded source tiles according to `plans`.
+    pub fn render(
+        &self,
+        tile: &crate::resample::OutputTile,
+        plans: &[crate::resample::ChartPlan],
+        tiles: &crate::resample::DecodedTiles,
+    ) -> Option<Vec<u8>> {
+        crate::resample::render(&self.metadata, tile, plans, tiles)
     }
 
     /// Index entry of `key`.

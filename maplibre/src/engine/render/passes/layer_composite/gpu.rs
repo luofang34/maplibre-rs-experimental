@@ -39,7 +39,7 @@ pub(crate) struct LayerCompositePipelines {
     screen: wgpu::RenderPipeline,
     plus_lighter: wgpu::RenderPipeline,
     shader_blend: wgpu::RenderPipeline,
-    pub(crate) blit_to_target: wgpu::RenderPipeline,
+    blit_to_target: wgpu::RenderPipeline,
 }
 
 pub(crate) struct FrameCopyTargets {
@@ -128,6 +128,48 @@ impl LayerCompositePipelines {
             _ => &self.shader_blend,
         }
     }
+
+    #[inline]
+    pub(super) fn draw_blit(
+        &self,
+        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'_>,
+        bind_group: &wgpu::BindGroup,
+    ) {
+        pass.set_pipeline(&self.blit_to_target);
+        pass.set_bind_group(0, bind_group, &[0]);
+        pass.draw(0..3, 0..1);
+    }
+
+    pub(super) fn create_bind_group(
+        &self,
+        device: &wgpu::Device,
+        layer_view: &wgpu::TextureView,
+        backdrop_view: &wgpu::TextureView,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(layer_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(backdrop_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.mode_buffer,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(size_of::<CompositeUniform>() as u64),
+                    }),
+                },
+            ],
+        })
+    }
 }
 
 impl LayerCompositeTargets {
@@ -167,9 +209,8 @@ impl LayerCompositeTargets {
         let backdrop_view = frame_copy
             .as_ref()
             .map_or(&*layer_color, |copy| &*copy.backdrop_color);
-        let composite_bind_group = create_composite_bind_group(
+        let composite_bind_group = pipelines.create_bind_group(
             device,
-            pipelines,
             &layer_color,
             backdrop_view,
             "layer composite bind group",
@@ -215,9 +256,8 @@ fn create_frame_copy_targets(
         msaa_one,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
-    let blit_bind_group = create_composite_bind_group(
+    let blit_bind_group = pipelines.create_bind_group(
         device,
-        pipelines,
         &frame_color,
         &frame_color,
         "layer composite blit bind group",
@@ -314,37 +354,6 @@ fn create_composite_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupL
                     ),
                 },
                 count: None,
-            },
-        ],
-    })
-}
-
-fn create_composite_bind_group(
-    device: &wgpu::Device,
-    pipelines: &LayerCompositePipelines,
-    layer_view: &wgpu::TextureView,
-    backdrop_view: &wgpu::TextureView,
-    label: &str,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout: &pipelines.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(layer_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(backdrop_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &pipelines.mode_buffer,
-                    offset: 0,
-                    size: std::num::NonZeroU64::new(size_of::<CompositeUniform>() as u64),
-                }),
             },
         ],
     })
