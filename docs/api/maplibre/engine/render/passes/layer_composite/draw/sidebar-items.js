@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["flush_main_segment","run_main_pass_with_blends","run_main_segments"],"struct":["SegmentFlush"]};
+window.SIDEBAR_ITEMS = {"fn":["flush_main_segment","resolve_main_backing","run_main_pass_with_blends","run_main_segments"],"struct":["SegmentFlush"]};

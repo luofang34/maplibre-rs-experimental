@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["attribution","default_style","diff","from_value","mutation","paint_transitions","state","transitions","validation"]};
+window.SIDEBAR_ITEMS = {"mod":["attribution","default_style","diff","from_value","mutation","state","transitions","validation"]};

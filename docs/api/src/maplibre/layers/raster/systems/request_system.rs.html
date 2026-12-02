@@ -128,7 +128,7 @@
 <a href=#128 id=128 data-nosnippet>128</a>        .iter()
 <a href=#129 id=129 data-nosnippet>129</a>        .map(|(source, tiles)| {
 <a href=#130 id=130 data-nosnippet>130</a>            <span class="kw">let </span><span class="kw-2">mut </span>ordered = tiles.clone();
-<a href=#131 id=131 data-nosnippet>131</a>            <span class="kw">crate</span>::render::eye_covering::sort_tiles_center_out(<span class="kw-2">&amp;mut </span>ordered, view_state);
+<a href=#131 id=131 data-nosnippet>131</a>            <span class="kw">crate</span>::render::projection::sort_tiles_center_out(<span class="kw-2">&amp;mut </span>ordered, view_state);
 <a href=#132 id=132 data-nosnippet>132</a>            (source.clone(), ordered)
 <a href=#133 id=133 data-nosnippet>133</a>        })
 <a href=#134 id=134 data-nosnippet>134</a>        .collect();

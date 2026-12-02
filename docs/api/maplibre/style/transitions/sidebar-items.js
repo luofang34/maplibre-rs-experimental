@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["interpolate_paint_value","is_transitionable_property"],"struct":["ActiveTransition","ActiveTransitions","TransitionSpec"]};
+window.SIDEBAR_ITEMS = {"fn":["interpolate_paint_value","is_transitionable_property"],"mod":["paint"],"struct":["ActiveTransition","ActiveTransitions","TransitionSpec"]};

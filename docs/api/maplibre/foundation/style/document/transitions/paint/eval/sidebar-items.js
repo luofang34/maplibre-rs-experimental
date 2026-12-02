@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PaintDomain","TrackedPaintProp"],"fn":["eval_prop_info","eval_scalar","eval_symbol","resolve_spec","uniform_color_with_transitions"]};

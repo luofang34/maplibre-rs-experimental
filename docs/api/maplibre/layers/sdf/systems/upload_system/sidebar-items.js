@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["atlas_zoom_target","paint_has_zoom_dependent_uniforms","pending_layer_data","prepare_atlas","upload_geometry","upload_system"],"mod":["layer_upload","replacements","wire"],"struct":["SdfUploadCache","SdfUploadKey","SdfUploadPending","SymbolStyleIndex"]};
+window.SIDEBAR_ITEMS = {"fn":["atlas_zoom_target","paint_has_zoom_dependent_uniforms","pending_layer_data","prepare_atlas","upload_geometry","upload_system"],"mod":["layer_upload","replacements","wire"],"struct":["SdfUploadCache","SdfUploadKey","SymbolStyleIndex"]};

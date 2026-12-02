@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["stencil_groups"],"struct":["DrawMask","SetMaskPipeline"],"type":["DrawMasks"]};
+window.SIDEBAR_ITEMS = {"mod":["stencil_groups","translucent_draw"],"struct":["DrawMask","SetMaskPipeline"],"type":["DrawMasks"]};

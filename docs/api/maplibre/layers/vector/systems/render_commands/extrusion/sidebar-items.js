@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["draw_extrusion_subchunk","is_extrusion_kind","select_extrusion_pipeline"],"struct":["DrawExtrusion","DrawExtrusionStencilClear","SetExtrusionPipeline"],"type":["DrawExtrusionColor","DrawExtrusionDepth","DrawExtrusionElevationColor","DrawExtrusionPatternColor","DrawExtrusionTranslucentBack","DrawExtrusionTranslucentFront"]};
+window.SIDEBAR_ITEMS = {"fn":["draw_extrusion_subchunk","is_extrusion_kind","select_extrusion_pipeline"],"struct":["DrawExtrusionStencilClear","SetExtrusionPipeline"]};

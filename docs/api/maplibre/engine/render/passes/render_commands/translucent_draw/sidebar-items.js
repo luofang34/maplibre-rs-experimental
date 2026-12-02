@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["copy_symbol_depth_if_needed","draw_contents_inline","draw_groups_before","draw_translucent_chunk","draw_translucent_phase_items","has_work","run_translucent_hooks","same_translucent_chunk"],"type":["LayerGroups"]};

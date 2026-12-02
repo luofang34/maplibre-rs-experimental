@@ -354,4 +354,48 @@
 <a href=#354 id=354 data-nosnippet>354</a>    };
 <a href=#355 id=355 data-nosnippet>355</a>    ok || forced_kind.is_none()
 <a href=#356 id=356 data-nosnippet>356</a>}
+<a href=#357 id=357 data-nosnippet>357</a>
+<a href=#358 id=358 data-nosnippet>358</a><span class="doccomment">/// Fused command binding the extrusion pipeline and drawing the extruded bucket in one query and
+<a href=#359 id=359 data-nosnippet>359</a>/// entry lookup.
+<a href=#360 id=360 data-nosnippet>360</a></span><span class="kw">pub struct </span>DrawExtrusion&lt;<span class="kw">const </span>PASS: u8, <span class="kw">const </span>RUNS: bool = <span class="bool-val">false</span>&gt;;
+<a href=#361 id=361 data-nosnippet>361</a><span class="kw">impl</span>&lt;<span class="kw">const </span>PASS: u8, <span class="kw">const </span>RUNS: bool&gt; <span class="kw">crate</span>::render::render_phase::RenderCommand&lt;LayerItem&gt;
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">for </span>DrawExtrusion&lt;PASS, RUNS&gt;
+<a href=#363 id=363 data-nosnippet>363</a>{
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">fn </span>render&lt;<span class="lifetime">'w</span>&gt;(
+<a href=#365 id=365 data-nosnippet>365</a>        world: <span class="kw-2">&amp;</span><span class="lifetime">'w </span>World,
+<a href=#366 id=366 data-nosnippet>366</a>        item: <span class="kw-2">&amp;</span>LayerItem,
+<a href=#367 id=367 data-nosnippet>367</a>        pass: <span class="kw-2">&amp;mut </span>TrackedRenderPass&lt;<span class="lifetime">'w</span>&gt;,
+<a href=#368 id=368 data-nosnippet>368</a>    ) -&gt; <span class="kw">crate</span>::render::render_phase::RenderCommandResult {
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">use </span><span class="kw">super</span>::extrusion_pass;
+<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">let </span>kind = <span class="kw">match </span>PASS {
+<a href=#371 id=371 data-nosnippet>371</a>            extrusion_pass::DEPTH =&gt; LayerDrawKind::ExtrusionDepth,
+<a href=#372 id=372 data-nosnippet>372</a>            extrusion_pass::COLOR =&gt; LayerDrawKind::ExtrusionColor,
+<a href=#373 id=373 data-nosnippet>373</a>            extrusion_pass::ELEVATION =&gt; LayerDrawKind::ExtrusionElevationColor,
+<a href=#374 id=374 data-nosnippet>374</a>            extrusion_pass::PATTERN =&gt; LayerDrawKind::ExtrusionPatternColor,
+<a href=#375 id=375 data-nosnippet>375</a>            extrusion_pass::TRANSLUCENT_BACK =&gt; LayerDrawKind::ExtrusionTranslucentBack,
+<a href=#376 id=376 data-nosnippet>376</a>            extrusion_pass::TRANSLUCENT_FRONT =&gt; LayerDrawKind::ExtrusionTranslucentFront,
+<a href=#377 id=377 data-nosnippet>377</a>            <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="kw">crate</span>::render::render_phase::RenderCommandResult::Failure,
+<a href=#378 id=378 data-nosnippet>378</a>        };
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let _ </span>= RUNS;
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">if </span>try_draw_vector_group_with_kind(world, std::slice::from_ref(item), pass, kind) {
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="kw">crate</span>::render::render_phase::RenderCommandResult::Success
+<a href=#382 id=382 data-nosnippet>382</a>        } <span class="kw">else </span>{
+<a href=#383 id=383 data-nosnippet>383</a>            <span class="kw">crate</span>::render::render_phase::RenderCommandResult::Failure
+<a href=#384 id=384 data-nosnippet>384</a>        }
+<a href=#385 id=385 data-nosnippet>385</a>    }
+<a href=#386 id=386 data-nosnippet>386</a>}
+<a href=#387 id=387 data-nosnippet>387</a>
+<a href=#388 id=388 data-nosnippet>388</a><span class="doccomment">/// Draws an extruded bucket into depth only.
+<a href=#389 id=389 data-nosnippet>389</a></span><span class="kw">pub type </span>DrawExtrusionDepth = DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::DEPTH }&gt;;
+<a href=#390 id=390 data-nosnippet>390</a><span class="doccomment">/// Draws an extruded bucket where its depth pass left the nearest surface, once per pixel.
+<a href=#391 id=391 data-nosnippet>391</a></span><span class="kw">pub type </span>DrawExtrusionColor = DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::COLOR }&gt;;
+<a href=#392 id=392 data-nosnippet>392</a><span class="doccomment">/// Draws an extruded bucket shaded with per-fragment `["elevation"]` stops, once per pixel.
+<a href=#393 id=393 data-nosnippet>393</a></span><span class="kw">pub type </span>DrawExtrusionElevationColor = DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::ELEVATION }&gt;;
+<a href=#394 id=394 data-nosnippet>394</a><span class="doccomment">/// Draws an extruded bucket from an image, once per pixel.
+<a href=#395 id=395 data-nosnippet>395</a></span><span class="kw">pub type </span>DrawExtrusionPatternColor = DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::PATTERN }, <span class="bool-val">true</span>&gt;;
+<a href=#396 id=396 data-nosnippet>396</a><span class="doccomment">/// Draws the back-facing shell of a translucent 3D volume bucket.
+<a href=#397 id=397 data-nosnippet>397</a></span><span class="kw">pub type </span>DrawExtrusionTranslucentBack = DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::TRANSLUCENT_BACK }&gt;;
+<a href=#398 id=398 data-nosnippet>398</a><span class="doccomment">/// Draws the front-facing shell of a translucent 3D volume bucket.
+<a href=#399 id=399 data-nosnippet>399</a></span><span class="kw">pub type </span>DrawExtrusionTranslucentFront =
+<a href=#400 id=400 data-nosnippet>400</a>    DrawExtrusion&lt;{ <span class="kw">super</span>::extrusion_pass::TRANSLUCENT_FRONT }&gt;;
 </code></pre></div></section></main></body></html>

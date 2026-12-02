@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["merge_change"],"mod":["interpolate"]};
+window.SIDEBAR_ITEMS = {"fn":["merge_change"],"mod":["interpolate","paint"]};

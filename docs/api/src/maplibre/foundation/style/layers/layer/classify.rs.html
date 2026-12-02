@@ -264,4 +264,44 @@
 <a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
 <a href=#265 id=265 data-nosnippet>265</a>    }
 <a href=#266 id=266 data-nosnippet>266</a>}
+<a href=#267 id=267 data-nosnippet>267</a>
+<a href=#268 id=268 data-nosnippet>268</a><span class="doccomment">/// Returns `true` when `layer` is a 2D `fill` base layer whose `maxzoom` hands off directly to a
+<a href=#269 id=269 data-nosnippet>269</a>/// visible `fill-extrusion` layer in `layers` on the same `(source, source_layer)`.
+<a href=#270 id=270 data-nosnippet>270</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_extrusion_handoff_base(layer: <span class="kw-2">&amp;</span>StyleLayer, layers: <span class="kw-2">&amp;</span>[StyleLayer]) -&gt; bool {
+<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">if </span>layer.is_hidden() || !<span class="macro">matches!</span>(layer.paint, <span class="prelude-val">Some</span>(LayerPaint::Fill(<span class="kw">_</span>))) {
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#273 id=273 data-nosnippet>273</a>    }
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(maxzoom) = layer.maxzoom <span class="kw">else </span>{
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#276 id=276 data-nosnippet>276</a>    };
+<a href=#277 id=277 data-nosnippet>277</a>    layers.iter().any(|other| {
+<a href=#278 id=278 data-nosnippet>278</a>        !other.is_hidden()
+<a href=#279 id=279 data-nosnippet>279</a>            &amp;&amp; <span class="macro">matches!</span>(other.paint, <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(<span class="kw">_</span>)))
+<a href=#280 id=280 data-nosnippet>280</a>            &amp;&amp; other.source == layer.source
+<a href=#281 id=281 data-nosnippet>281</a>            &amp;&amp; other.source_layer == layer.source_layer
+<a href=#282 id=282 data-nosnippet>282</a>            &amp;&amp; other
+<a href=#283 id=283 data-nosnippet>283</a>                .minzoom
+<a href=#284 id=284 data-nosnippet>284</a>                .is_some_and(|min| (maxzoom - min).abs() &lt; <span class="number">1e-6</span>)
+<a href=#285 id=285 data-nosnippet>285</a>    })
+<a href=#286 id=286 data-nosnippet>286</a>}
+<a href=#287 id=287 data-nosnippet>287</a>
+<a href=#288 id=288 data-nosnippet>288</a><span class="doccomment">/// Variant of [`StyleLayer::needed_for_tile`] that retains paired 2D `fill` handoff layers at their
+<a href=#289 id=289 data-nosnippet>289</a>/// `maxzoom` tile zoom so `2D -&gt; 3D` extrusion fades keep solid building footprints underneath.
+<a href=#290 id=290 data-nosnippet>290</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>needed_for_tile_with_layers(
+<a href=#291 id=291 data-nosnippet>291</a>    layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#292 id=292 data-nosnippet>292</a>    layers: <span class="kw-2">&amp;</span>[StyleLayer],
+<a href=#293 id=293 data-nosnippet>293</a>    terrain: bool,
+<a href=#294 id=294 data-nosnippet>294</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#295 id=295 data-nosnippet>295</a>    overscaled_zoom: u8,
+<a href=#296 id=296 data-nosnippet>296</a>) -&gt; bool {
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">if </span>layer.needed_for_tile(terrain, coords, overscaled_zoom) {
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#299 id=299 data-nosnippet>299</a>    }
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span>tile_z = f64::from(u8::from(coords.z));
+<a href=#301 id=301 data-nosnippet>301</a>    is_extrusion_handoff_base(layer, layers)
+<a href=#302 id=302 data-nosnippet>302</a>        &amp;&amp; layer
+<a href=#303 id=303 data-nosnippet>303</a>            .minzoom
+<a href=#304 id=304 data-nosnippet>304</a>            .is_none_or(|min| min &lt;= <span class="number">0.0 </span>|| tile_z &gt;= min.floor())
+<a href=#305 id=305 data-nosnippet>305</a>        &amp;&amp; layer.maxzoom.is_some_and(|max| tile_z &lt;= max)
+<a href=#306 id=306 data-nosnippet>306</a>}
 </code></pre></div></section></main></body></html>
