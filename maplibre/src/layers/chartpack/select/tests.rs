@@ -94,3 +94,55 @@ fn ipad_framebuffer_gets_the_matching_level_within_budget() {
         }
     }
 }
+
+fn chart_with_bounds(id: &str, bounds_deg: [f64; 4]) -> ChartMeta {
+    let mut c = new_york();
+    let mid_lon = 0.5 * (bounds_deg[0] + bounds_deg[2]);
+    let mid_lat = 0.5 * (bounds_deg[1] + bounds_deg[3]);
+    c.id = id.into();
+    c.name = id.into();
+    c.bounds_deg = bounds_deg;
+    c.projection = ChartProjection::LambertConformalConic2Sp(LambertConformalConic {
+        lat0_deg: mid_lat,
+        lon0_deg: mid_lon,
+        lat1_deg: mid_lat - 1.0,
+        lat2_deg: mid_lat + 1.0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::GRS80,
+    });
+    c
+}
+
+#[test]
+fn globe_overview_selects_small_sheet_and_caps_multi_sheet_total() {
+    let ipad = [2752u32, 2064u32];
+    let mut charts = Vec::with_capacity(60);
+    for idx in 0..59 {
+        let col = f64::from(idx % 10);
+        let row = f64::from(idx / 10);
+        let west = -125.0 + col * 5.0;
+        let south = 25.0 + row * 4.0;
+        charts.push(chart_with_bounds(
+            &format!("sheet-{idx}"),
+            [west, south, west + 5.0, south + 4.0],
+        ));
+    }
+    // Small Pacific sheet far from the CONUS view centre.
+    charts.push(chart_with_bounds("honolulu", [-158.6, 21.1, -157.4, 21.8]));
+
+    let meta = pack(charts);
+    let view = ViewEstimate::new((35.2, -90.0), (22_000.0, 6_371_008.8), ipad, (0.0, 0.0));
+    let keys = visible_tiles(&meta, &view);
+
+    assert!(
+        keys.len() <= MAX_TOTAL_VISIBLE_TILES,
+        "multi-sheet globe selection exceeded cap: {} > {}",
+        keys.len(),
+        MAX_TOTAL_VISIBLE_TILES
+    );
+    assert!(
+        keys.iter().any(|k| k.chart == 59),
+        "small Hawaiian sheet inside wide globe view must not be skipped"
+    );
+}

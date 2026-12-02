@@ -94,7 +94,11 @@ impl WorkQueue {
         let mut state = crate::util::sync::lock_unpoisoned(&self.state);
         let todo: VecDeque<TileKey> = keys
             .into_iter()
-            .filter(|k| !state.in_flight.contains(k))
+            .filter(|k| {
+                !state.in_flight.contains(k)
+                    && !state.delivered.contains(k)
+                    && !state.failed.contains(k)
+            })
             .collect();
         state.todo = todo;
         self.changed.notify_all();
@@ -325,5 +329,50 @@ fn spawn_worker(
         });
     if let Err(error) = spawned {
         tracing::error!(%error, "cannot start chart tile worker");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_queue_replace_skips_in_flight_delivered_and_failed() {
+        let queue = WorkQueue::default();
+        let k_inflight = TileKey {
+            chart: 0,
+            level: 0,
+            col: 0,
+            row: 0,
+        };
+        let k_delivered = TileKey {
+            chart: 0,
+            level: 0,
+            col: 1,
+            row: 0,
+        };
+        let k_failed = TileKey {
+            chart: 0,
+            level: 0,
+            col: 2,
+            row: 0,
+        };
+        let k_fresh = TileKey {
+            chart: 0,
+            level: 0,
+            col: 3,
+            row: 0,
+        };
+
+        queue.replace(vec![k_inflight, k_delivered, k_failed]);
+        assert_eq!(queue.next(), Some(k_inflight));
+        assert_eq!(queue.next(), Some(k_delivered));
+        queue.done(k_delivered, true);
+        assert_eq!(queue.next(), Some(k_failed));
+        queue.done(k_failed, false);
+
+        // Re-requesting all four must only enqueue k_fresh.
+        queue.replace(vec![k_inflight, k_delivered, k_failed, k_fresh]);
+        assert_eq!(queue.next(), Some(k_fresh));
     }
 }

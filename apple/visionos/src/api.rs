@@ -11,7 +11,8 @@ use std::{
 
 use cgmath::{Deg, Matrix4};
 pub use chartpack::{
-    maplibre_visionos_add_chartpack_layer, maplibre_visionos_set_chartpack_opacity,
+    maplibre_visionos_add_chartpack_layer, maplibre_visionos_chartpack_pending,
+    maplibre_visionos_set_chartpack_opacity,
 };
 use diagnostics::init_logging;
 pub use frame::{
@@ -114,6 +115,24 @@ pub unsafe extern "C" fn maplibre_visionos_set_available_memory(
     let map = unsafe { &mut *map };
     map.map
         .set_available_memory((available_bytes > 0).then_some(available_bytes));
+}
+
+/// Whether the map still needs another render frame (camera moved, dirty state, tiles or
+/// terrain drapes loading, provided images pending, or any GPU chart-pack layer decoding).
+///
+/// # Safety
+///
+/// `map` must be a live map created by this library, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maplibre_visionos_needs_redraw(map: *const MaplibreVisionOSMap) -> bool {
+    if map.is_null() {
+        return false;
+    }
+    // SAFETY: the caller upholds the map contract documented above.
+    let map = unsafe { &*map };
+    map.map.needs_redraw()
+        || map.map.pending_drapes() > 0
+        || map.chart_layers.values().any(|c| c.pending() > 0)
 }
 
 /// Writes a line of the host's into the renderer's log, so a host's frame and memory

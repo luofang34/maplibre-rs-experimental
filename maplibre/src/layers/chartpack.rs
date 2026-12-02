@@ -32,9 +32,10 @@ use self::{
     select::ViewEstimate,
 };
 
-/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles, so 128 MiB
-/// in all), enough for two charts that both fill a turned view pitched to the horizon.
-const RESIDENT_TILES: usize = 512;
+/// Stored tiles kept on the GPU; each is one byte per pixel (256 KiB for 512² tiles, so 192 MiB
+/// ceiling), enough for a full 57-sheet chart set or two fine sheets pitched to the horizon plus
+/// stand-in ancestors without eviction thrash.
+const RESIDENT_TILES: usize = 768;
 /// Decoded tiles uploaded per frame: 6 MiB of one-byte texels, bounding a frame's upload cost.
 const UPLOADS_PER_FRAME: usize = 24;
 /// Coarser levels searched for a stand-in while a tile loads.
@@ -153,8 +154,13 @@ impl ChartpackLayer {
         if self.tiles.len() <= RESIDENT_TILES {
             return;
         }
-        let mut by_age: Vec<(u64, TileKey)> =
-            self.tiles.iter().map(|(k, t)| (t.last_used, *k)).collect();
+        let clock = self.clock;
+        let mut by_age: Vec<(u64, TileKey)> = self
+            .tiles
+            .iter()
+            .filter(|(_, t)| t.last_used < clock)
+            .map(|(k, t)| (t.last_used, *k))
+            .collect();
         by_age.sort_unstable();
         let excess = self.tiles.len() - RESIDENT_TILES;
         for (_, key) in by_age.into_iter().take(excess) {

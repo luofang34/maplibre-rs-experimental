@@ -88,17 +88,50 @@ fn tile_budget(chart: &ChartMeta, view: &ViewEstimate) -> usize {
     (4.0 * tiles(view.flat_reach)).ceil() as usize
 }
 
-/// Ground size in metres of one full-resolution chart pixel at the view centre: the geometric
-/// mean of its east–west and north–south extent, which differ where a grid is not conformal
-/// (an equirectangular sheet away from its standard parallel).
+/// Maximum total chart tiles selected across every sheet in one frame so multi-sheet
+/// zoomed-out views remain well below [`super::RESIDENT_TILES`] and never thrash the cache.
+const MAX_TOTAL_VISIBLE_TILES: usize = 384;
+
+/// Clamps `(lat, lon)` to the nearest point inside `chart.bounds_deg`, unwrapping longitude by
+/// `±360°` so distant projections are measured at the sheet itself rather than at `view.centre`.
+fn nearest_chart_point(chart: &ChartMeta, (lat, lon): (f64, f64)) -> (f64, f64) {
+    let [cw, cs, ce, cn] = chart.bounds_deg;
+    let best_lon = [-360.0, 0.0, 360.0]
+        .into_iter()
+        .map(|shift| lon + shift)
+        .min_by(|a, b| {
+            let da = if *a < cw {
+                cw - *a
+            } else if *a > ce {
+                *a - ce
+            } else {
+                0.0
+            };
+            let db = if *b < cw {
+                cw - *b
+            } else if *b > ce {
+                *b - ce
+            } else {
+                0.0
+            };
+            da.total_cmp(&db)
+        })
+        .unwrap_or(lon)
+        .clamp(cw, ce);
+    let best_lat = lat.clamp(cs, cn).clamp(-89.9, 89.9);
+    (best_lat, best_lon)
+}
+
+/// Ground size in metres of one full-resolution chart pixel at the point on `chart` closest to
+/// the view centre: the geometric mean of its east–west and north–south extent, which differ where
+/// a grid is not conformal (an equirectangular sheet away from its standard parallel).
 fn ground_pixel_m(chart: &ChartMeta, view: &ViewEstimate) -> f64 {
-    let (lat, lon) = view.centre;
+    let (lat, lon) = nearest_chart_point(chart, view.centre);
     let step_deg = (1_000.0 / view.radius_m).to_degrees();
     let pixel = |lon: f64, lat: f64| {
         let (x, y) = chart.projection.forward(lon, lat);
         [x / chart.pixel_size_m[0], y / chart.pixel_size_m[1]]
     };
-    let lat = lat.clamp(-89.9, 89.9);
     let here = pixel(lon, lat);
     let north = pixel(lon, lat + step_deg);
     let east = pixel(lon + step_deg / lat.to_radians().cos().max(1e-6), lat);
@@ -118,19 +151,40 @@ pub(super) fn level_for(chart: &ChartMeta, view: &ViewEstimate) -> u8 {
 /// Inclusive `[col0, row0, col1, row1]` of tiles at `level` under the view, if any.
 fn tile_range(chart: &ChartMeta, level: u8, view: &ViewEstimate) -> Option<[u32; 4]> {
     let meta = chart.levels.get(usize::from(level))?;
-    let [w, s, e, n] = view.bounds;
+    let [vw, vs, ve, vn] = view.bounds;
+    let [cw, cs, ce, cn] = chart.bounds_deg;
+    let s = vs.max(cs);
+    let n = vn.min(cn);
+    if s > n {
+        return None;
+    }
     let scale = f64::from(1u32 << level) * chart.pixel_size_m[0].abs();
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for j in 0..LATTICE {
-        for i in 0..LATTICE {
-            let lon = w + (e - w) * i as f64 / (LATTICE - 1) as f64;
-            let lat = s + (n - s) * j as f64 / (LATTICE - 1) as f64;
-            let (x, y) = chart.projection.forward(lon, lat);
-            let px = (x - chart.origin_m[0]) / scale;
-            let py = (y - chart.origin_m[1]) / (scale * chart.pixel_size_m[1].signum());
-            lo = [lo[0].min(px), lo[1].min(py)];
-            hi = [hi[0].max(px), hi[1].max(py)];
+    let mut touched = false;
+    for shift in [-360.0, 0.0, 360.0] {
+        if cw + shift > ve || vw > ce + shift {
+            continue;
         }
+        let w = (vw - shift).max(cw);
+        let e = (ve - shift).min(ce);
+        if w > e {
+            continue;
+        }
+        touched = true;
+        for j in 0..LATTICE {
+            for i in 0..LATTICE {
+                let lon = w + (e - w) * i as f64 / (LATTICE - 1) as f64;
+                let lat = s + (n - s) * j as f64 / (LATTICE - 1) as f64;
+                let (x, y) = chart.projection.forward(lon, lat);
+                let px = (x - chart.origin_m[0]) / scale;
+                let py = (y - chart.origin_m[1]) / (scale * chart.pixel_size_m[1].signum());
+                lo = [lo[0].min(px), lo[1].min(py)];
+                hi = [hi[0].max(px), hi[1].max(py)];
+            }
+        }
+    }
+    if !touched {
+        return None;
     }
     let t = f64::from(chart.tile_size);
     let first = |v: f64, count: u32| {
@@ -198,9 +252,28 @@ fn detail_split(
     keys
 }
 
+fn chosen_for_level(
+    chart: &ChartMeta,
+    chart_index: u32,
+    level: u8,
+    view: &ViewEstimate,
+) -> Vec<TileKey> {
+    let Some(range) = tile_range(chart, level, view) else {
+        return Vec::new();
+    };
+    detail_split(chart, chart_index, level, range, view)
+}
+
 /// Stored tiles to draw, per chart in drawing order.
 pub(super) fn visible_tiles(meta: &PackMetadata, view: &ViewEstimate) -> Vec<TileKey> {
-    let mut keys = Vec::new();
+    struct ChartChoice<'a> {
+        chart_index: u32,
+        chart: &'a ChartMeta,
+        level: u8,
+        tiles: Vec<TileKey>,
+    }
+
+    let mut per_chart: Vec<ChartChoice<'_>> = Vec::new();
     for (index, chart) in meta.charts.iter().enumerate() {
         let Ok(chart_index) = u32::try_from(index) else {
             continue;
@@ -209,17 +282,47 @@ pub(super) fn visible_tiles(meta: &PackMetadata, view: &ViewEstimate) -> Vec<Til
             continue;
         }
         let mut level = level_for(chart, view);
+        let budget = tile_budget(chart, view);
+        let mut tiles = Vec::new();
         while let Some(range) = tile_range(chart, level, view) {
             let chosen = detail_split(chart, chart_index, level, range, view);
-            if chosen.len() > tile_budget(chart, view)
-                && usize::from(level) + 1 < chart.levels.len()
-            {
-                level += 1;
+            if chosen.len() > budget && usize::from(level) + 1 < chart.levels.len() {
+                level = level.saturating_add(1);
                 continue;
             }
-            keys.extend(chosen);
+            tiles = chosen;
             break;
         }
+        if !tiles.is_empty() {
+            per_chart.push(ChartChoice {
+                chart_index,
+                chart,
+                level,
+                tiles,
+            });
+        }
+    }
+
+    let mut total: usize = per_chart.iter().map(|c| c.tiles.len()).sum();
+    while total > MAX_TOTAL_VISIBLE_TILES {
+        let Some(widest) = per_chart
+            .iter_mut()
+            .filter(|c| usize::from(c.level) + 1 < c.chart.levels.len())
+            .max_by_key(|c| (c.tiles.len(), std::cmp::Reverse(c.level)))
+        else {
+            break;
+        };
+        let old_len = widest.tiles.len();
+        widest.level = widest.level.saturating_add(1);
+        widest.tiles = chosen_for_level(widest.chart, widest.chart_index, widest.level, view);
+        total = total
+            .saturating_sub(old_len)
+            .saturating_add(widest.tiles.len());
+    }
+
+    let mut keys = Vec::with_capacity(total);
+    for choice in per_chart {
+        keys.extend(choice.tiles);
     }
     keys
 }

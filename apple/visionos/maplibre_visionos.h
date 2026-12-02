@@ -157,6 +157,10 @@ bool maplibre_visionos_add_chartpack_layer(MaplibreVisionOSMap *map, const char 
 // while non-zero. 0 for an unknown layer.
 uint32_t maplibre_visionos_chartpack_pending(const MaplibreVisionOSMap *map, const char *layer_id);
 
+// Whether the map still needs another render frame (dirty state, moving camera, loading tiles,
+// pending terrain drapes, awaited images, or chart-pack decoding). Returns false when settled.
+bool maplibre_visionos_needs_redraw(const MaplibreVisionOSMap *map);
+
 // Sets the opacity (0.0..1.0) of a layer added by maplibre_visionos_add_chartpack_layer.
 bool maplibre_visionos_set_chartpack_opacity(MaplibreVisionOSMap *map, const char *layer_id,
                                              float opacity);

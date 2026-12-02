@@ -19,6 +19,13 @@ pub(crate) struct Controls {
     progress: Arc<maplibre::chartpack::LoadProgress>,
 }
 
+impl Controls {
+    /// Tiles the last frame wanted that are still loading from a coarser stand-in.
+    pub(crate) fn pending(&self) -> u32 {
+        self.progress.pending()
+    }
+}
+
 /// Draws the chart packs at `paths` (`count` entries) as one chart set in the style layer
 /// `layer_id`, which the style must declare as `{"id": layer_id, "type": "custom"}` at the depth
 /// the charts belong. Charts draw in the order given.
