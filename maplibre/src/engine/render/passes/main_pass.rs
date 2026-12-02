@@ -45,7 +45,8 @@ impl Node for MainPassNode {
         let Initialized(depth_texture) = &state.depth_texture else {
             return;
         };
-        let translucent_has_work = super::translucent_pass::has_work(world);
+        let translucent_has_work =
+            crate::render::render_commands::translucent_draw::has_work(world);
         let inline_translucent = render_context.inline_translucent_pass;
         let translucent_runs_separately = !inline_translucent && translucent_has_work;
         let downstream_loads_attachments =
@@ -88,16 +89,19 @@ impl Node for MainPassNode {
                 occlusion_query_set: None,
             });
         let mut pass = crate::render::tracked_pass::TrackedRenderPass::new(pass);
-        if let Some(domains) =
-            main_pass_ref_domains(world, inline_translucent && translucent_has_work)
-        {
+        if let Some(domains) = crate::render::render_commands::stencil_groups::main_pass_ref_domains(
+            world,
+            inline_translucent && translucent_has_work,
+        ) {
             pass = pass.with_frame_refs(crate::render::pass_refs::PassFrameRefs::from_world_for(
                 world, domains,
             ));
         }
         let inline_ctx = draw_layers(&mut pass, world);
         if inline_translucent && translucent_has_work {
-            super::translucent_pass::draw_contents_inline(&mut pass, world, inline_ctx);
+            crate::render::render_commands::translucent_draw::draw_contents_inline(
+                &mut pass, world, inline_ctx,
+            );
         }
         pass.finish(world);
     }
@@ -195,23 +199,6 @@ fn try_run_blended_main_pass(
         composite,
     );
     true
-}
-
-pub(super) fn main_pass_ref_domains(world: &World, inline_translucent_work: bool) -> Option<u8> {
-    use crate::render::pass_refs::PassFrameRefs;
-    let layers = world
-        .resources
-        .get::<RenderPhase<LayerItem>>()
-        .map_or(&[][..], AsRef::as_ref);
-    if layers.is_empty() && !inline_translucent_work {
-        return None;
-    }
-    let initial = if inline_translucent_work {
-        PassFrameRefs::DOMAIN_SDF | PassFrameRefs::DOMAIN_TERRAIN
-    } else {
-        PassFrameRefs::DOMAIN_EMPTY
-    };
-    Some(crate::render::render_commands::stencil_groups::layer_items_ref_domains(layers, initial))
 }
 
 fn color_attachment<'a>(

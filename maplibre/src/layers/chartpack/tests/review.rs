@@ -251,7 +251,7 @@ fn unreadable_tiles_do_not_stay_pending() {
         std::fs::File::open(&path).unwrap(),
     ))
     .unwrap();
-    let chart = reader.metadata.charts.first().unwrap();
+    let chart = reader.metadata().charts.first().unwrap();
     let level = chart.levels.first().unwrap();
     let (start, end) = (0..level.rows)
         .flat_map(|row| (0..level.cols).map(move |col| (col, row)))

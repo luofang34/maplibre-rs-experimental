@@ -137,7 +137,13 @@ fn collect_worker_groups(
                 return None;
             }
             group.layers.retain(|layer| {
-                layer.needed_for_tile_in_style(style, has_terrain, coords, overscaled_zoom)
+                crate::style::layer::classify::needed_for_tile_with_layers(
+                    layer,
+                    &style.layers,
+                    has_terrain,
+                    coords,
+                    overscaled_zoom,
+                )
             });
             (!group.layers.is_empty()).then_some(group)
         })

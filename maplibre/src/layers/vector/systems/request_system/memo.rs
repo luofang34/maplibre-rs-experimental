@@ -226,7 +226,7 @@ pub(super) fn resolve_view_tiles(
                 } else {
                     region.iter().collect()
                 };
-                crate::render::eye_covering::sort_tiles_center_out(&mut tiles, view_state);
+                crate::render::projection::sort_tiles_center_out(&mut tiles, view_state);
                 (Arc::from(tiles), u8::from(visible_level))
             },
         );

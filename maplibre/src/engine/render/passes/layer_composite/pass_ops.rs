@@ -232,9 +232,7 @@ pub(super) fn blit_frame_to_target(
         occlusion_query_set: None,
     });
     let mut pass = TrackedRenderPass::new(raw);
-    pass.set_pipeline(&pipelines.blit_to_target);
-    pass.set_bind_group(0, &copy.blit_bind_group, &[0]);
-    pass.draw(0..3, 0..1);
+    pipelines.draw_blit(&mut pass, &copy.blit_bind_group);
     pass.finish(world);
 }
 

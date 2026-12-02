@@ -8,7 +8,7 @@ use crate::{
     render::{
         eventually::{Eventually, Eventually::Initialized},
         shaders::ShaderTileMetadata,
-        tile_view_pattern::WgpuTileViewPattern,
+        tile_view_pattern::{HasTile, WgpuTileViewPattern},
         view_state::ViewState,
     },
     sdf::{SymbolBufferPool, SymbolLayersDataComponent},
@@ -156,9 +156,13 @@ fn ready(
         .is_some_and(|rep| rep.keep_symbols);
     if !keep_symbols
         && world
-            .tiles
-            .query::<&crate::vector::VectorLayerBucketComponent>(coords)
-            .is_some_and(|vector| !vector.done)
+            .resources
+            .get::<crate::render::tile_view_pattern::ViewTileSources>()
+            .is_some_and(|sources| {
+                sources
+                    .of_kind(TileKind::Vector)
+                    .is_in_flight(coords, world)
+            })
     {
         return false;
     }

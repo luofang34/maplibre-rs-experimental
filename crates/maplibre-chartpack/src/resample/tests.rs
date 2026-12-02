@@ -88,7 +88,7 @@ fn pack(sources: Vec<Source>) -> PackReader<Cursor<Vec<u8>>> {
 }
 
 fn render_tile(reader: &mut PackReader<Cursor<Vec<u8>>>, tile: OutputTile) -> Option<Vec<u8>> {
-    let meta = reader.metadata.clone();
+    let meta = reader.metadata().clone();
     let plans = plan(&meta, &tile);
     let mut tiles = DecodedTiles::new();
     for p in &plans {
@@ -167,7 +167,7 @@ fn stored_tiles_round_trip_exactly() {
         };
         assert_eq!(&reader.tile(key).unwrap()[..], &expected[..]);
     }
-    assert!(reader.metadata.charts[0].levels.len() >= 3);
+    assert!(reader.metadata().charts[0].levels.len() >= 3);
 }
 
 #[test]

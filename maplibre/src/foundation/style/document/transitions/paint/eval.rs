@@ -2,9 +2,7 @@
 
 use crate::style::{
     layer::{LayerPaint, StyleLayer},
-    property::{
-        expr_is_continuous_zoom_interpolate, CompiledProperty, StyleProperty, TransitionSpec,
-    },
+    property::{CompiledProperty, StyleProperty, TransitionSpec},
     Style,
 };
 
@@ -115,7 +113,11 @@ fn eval_scalar(
         return None;
     }
     let out = if clamp01 { val.clamp(0.0, 1.0) } else { val };
-    Some((out, prop.is_continuous_zoom_interpolate()))
+    Some((
+        out,
+        prop.expression()
+            .is_some_and(crate::style::expression::Expression::is_continuous_zoom_interpolate),
+    ))
 }
 
 fn eval_symbol(
@@ -133,7 +135,7 @@ fn eval_symbol(
             if !val.is_finite() {
                 return None;
             }
-            let cont = expr_is_continuous_zoom_interpolate(curve.expression());
+            let cont = curve.expression().is_continuous_zoom_interpolate();
             Some((val.clamp(0.0, 1.0), cont))
         }
         CompiledProperty::DataDriven(_) | CompiledProperty::Composite(_) => None,
@@ -192,4 +194,22 @@ pub(super) fn eval_prop_info(
         }
         _ => None,
     }
+}
+
+/// Evaluates the uniform RGBA color for `layer` at `zoom`, applying active [`super::PaintTransitionState`]
+/// opacity overrides when present.
+pub(crate) fn uniform_color_with_transitions(
+    layer: &StyleLayer,
+    zoom: f64,
+    transitions: Option<&super::PaintTransitionState>,
+) -> Option<[f32; 4]> {
+    let prop = match layer.paint.as_ref() {
+        Some(LayerPaint::Fill(_)) => TrackedPaintProp::FillOpacity,
+        Some(LayerPaint::Line(_)) => TrackedPaintProp::LineOpacity,
+        Some(LayerPaint::FillExtrusion(_)) => TrackedPaintProp::FillExtrusionOpacity,
+        Some(LayerPaint::Circle(_)) => TrackedPaintProp::CircleOpacity,
+        _ => return crate::style::layer::uniform_paint::uniform_color(layer, zoom),
+    };
+    let override_opacity = transitions.and_then(|t| t.get(layer.layer_id(), prop));
+    crate::style::layer::uniform_paint::uniform_color_with_opacity(layer, zoom, override_opacity)
 }

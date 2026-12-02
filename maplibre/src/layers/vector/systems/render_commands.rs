@@ -21,6 +21,10 @@ mod pattern;
 pub use extrusion::*;
 pub(crate) use group::try_draw_vector_group;
 use group::try_draw_vector_group_with_kind;
+pub use group::{
+    DrawExtrusion, DrawExtrusionColor, DrawExtrusionDepth, DrawExtrusionElevationColor,
+    DrawExtrusionPatternColor, DrawExtrusionTranslucentBack, DrawExtrusionTranslucentFront,
+};
 pub use line::*;
 pub use pattern::*;
 

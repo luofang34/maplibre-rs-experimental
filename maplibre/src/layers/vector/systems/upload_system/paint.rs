@@ -18,13 +18,13 @@ use crate::{
     render::shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
     style::{
         layer::{LayerPaint, StyleLayer},
-        paint_transitions::PaintTransitionState,
+        paint_transitions::{uniform_color_with_transitions, PaintTransitionState},
     },
     tcs::tiles::Tiles,
     vector::{
         feature_paint::{evaluate_bucket_colors, TileFeaturePaintComponent},
         resource::PatternRuns,
-        uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
+        uniform_paint::uses_layer_metadata_uniform_color,
         VectorBufferPool, VectorLayerBucket, VectorLayerBucketComponent,
     },
 };

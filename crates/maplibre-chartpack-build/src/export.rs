@@ -180,7 +180,7 @@ fn render_one(
     cache: &mut DecodedTiles,
     tile: OutputTile,
 ) -> Result<Option<Vec<u8>>, ExportError> {
-    let meta = reader.metadata.clone();
+    let meta = reader.metadata().clone();
     let plans = plan(&meta, &tile);
     for p in &plans {
         for key in p.tiles() {
@@ -216,7 +216,7 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
     let options = parse(std::env::args().skip(1))?;
     let mut reader = PackReader::open(BufReader::new(File::open(&options.pack)?))?;
-    let meta = reader.metadata.clone();
+    let meta = reader.metadata().clone();
     let bbox = options.bbox.unwrap_or(meta.bounds_deg);
     let mut tiles = Vec::new();
     for z in options.zooms.0..=options.zooms.1 {

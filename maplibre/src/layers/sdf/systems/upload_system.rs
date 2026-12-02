@@ -124,8 +124,7 @@ impl SymbolStyleIndex {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct SdfUploadPending(pub bool);
+pub(crate) use crate::sdf::SdfUploadPending;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SdfUploadKey {

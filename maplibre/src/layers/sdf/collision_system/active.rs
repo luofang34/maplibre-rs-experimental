@@ -441,6 +441,6 @@ pub(super) fn can_finish_initial_boot(world: &crate::tcs::world::World, in_fligh
         && !crate::sdf::provided::awaiting(world)
         && !world
             .resources
-            .get::<crate::sdf::upload_system::SdfUploadPending>()
+            .get::<crate::sdf::SdfUploadPending>()
             .is_some_and(|p| p.0)
 }

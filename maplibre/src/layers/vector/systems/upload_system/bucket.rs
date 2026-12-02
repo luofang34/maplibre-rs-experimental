@@ -15,13 +15,15 @@ use crate::{
         upload_queue::UploadQueue,
         ShaderVertex,
     },
-    style::{layer::StyleLayer, paint_transitions::PaintTransitionState, Style},
+    style::{
+        layer::StyleLayer,
+        paint_transitions::{uniform_color_with_transitions, PaintTransitionState},
+        Style,
+    },
     vector::{
-        feature_paint::BucketFeatureEntry,
-        structures::SpatialBuffer,
-        uniform_paint::{uniform_color_with_transitions, uses_layer_metadata_uniform_color},
-        AllocationError, AvailableVectorLayerBucket, LayerGeometryUpload, UniformLayerUpload,
-        VectorBufferPool,
+        feature_paint::BucketFeatureEntry, structures::SpatialBuffer,
+        uniform_paint::uses_layer_metadata_uniform_color, AllocationError,
+        AvailableVectorLayerBucket, LayerGeometryUpload, UniformLayerUpload, VectorBufferPool,
     },
 };
 

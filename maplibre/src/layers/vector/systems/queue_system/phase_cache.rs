@@ -69,7 +69,8 @@ impl CompiledLayerRule {
             && layer.layer_blend().is_normal()
             && crate::vector::structures::kind(layer).is_none();
         let is_heatmap = layer.type_ == "heatmap";
-        let is_extrusion_handoff_base = layer.is_extrusion_handoff_base(style);
+        let is_extrusion_handoff_base =
+            crate::style::layer::classify::is_extrusion_handoff_base(layer, &style.layers);
         let raw_pattern = match &layer.paint {
             Some(LayerPaint::Fill(fill)) => fill.fill_pattern.as_ref(),
             Some(LayerPaint::Line(line)) => line.line_pattern.as_ref(),

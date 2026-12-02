@@ -293,46 +293,6 @@ impl StyleLayer {
         self.is_visible_at_tile_zoom(overscaled_zoom.max(u8::from(coords.z)))
     }
 
-    /// Returns `true` when `self` is a 2D `fill` base layer whose `maxzoom` hands off directly to a
-    /// visible `fill-extrusion` layer `other` on the same `(source, source_layer)`.
-    pub(crate) fn is_extrusion_handoff_base(&self, style: &crate::style::Style) -> bool {
-        if self.is_hidden() || !matches!(self.paint, Some(LayerPaint::Fill(_))) {
-            return false;
-        }
-        let Some(maxzoom) = self.maxzoom else {
-            return false;
-        };
-        style.layers.iter().any(|other| {
-            !other.is_hidden()
-                && matches!(other.paint, Some(LayerPaint::FillExtrusion(_)))
-                && other.source == self.source
-                && other.source_layer == self.source_layer
-                && other
-                    .minzoom
-                    .is_some_and(|min| (maxzoom - min).abs() < 1e-6)
-        })
-    }
-
-    /// Variant of [`Self::needed_for_tile`] that retains paired 2D `fill` handoff layers at their
-    /// `maxzoom` tile zoom so `2D -> 3D` extrusion fades keep solid building footprints underneath.
-    pub(crate) fn needed_for_tile_in_style(
-        &self,
-        style: &crate::style::Style,
-        terrain: bool,
-        coords: crate::coords::WorldTileCoords,
-        overscaled_zoom: u8,
-    ) -> bool {
-        if self.needed_for_tile(terrain, coords, overscaled_zoom) {
-            return true;
-        }
-        let tile_z = f64::from(u8::from(coords.z));
-        self.is_extrusion_handoff_base(style)
-            && self
-                .minzoom
-                .is_none_or(|min| min <= 0.0 || tile_z >= min.floor())
-            && self.maxzoom.is_some_and(|max| tile_z <= max)
-    }
-
     /// Whether both layers carry identical typed, transition and unrecognized paint properties.
     pub(crate) fn same_paint(&self, other: &Self) -> bool {
         serde_json::to_value(&self.paint).ok() == serde_json::to_value(&other.paint).ok()

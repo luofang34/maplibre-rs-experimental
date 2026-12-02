@@ -22,7 +22,6 @@ mod lod_snapshot;
 mod raster;
 pub(crate) use lod_snapshot::snapshot_lod_history;
 pub use raster::raster_source_regions;
-pub(crate) use raster::sort_tiles_center_out;
 
 pub use crate::render::frame_signals::EyeInFrame;
 pub(crate) use crate::render::projection::FrameLodHistory;

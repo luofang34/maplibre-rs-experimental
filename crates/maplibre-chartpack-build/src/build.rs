@@ -426,7 +426,7 @@ fn verify(out: &Path, digests: &[Vec<u64>]) -> Result<()> {
     };
     let file = File::open(out).map_err(BuildError::io("opening", out))?;
     let mut reader = PackReader::open(BufReader::new(file)).map_err(read_error)?;
-    let charts = reader.metadata.charts.clone();
+    let charts = reader.metadata().charts.clone();
     let mut checked = 0usize;
     for (c, (chart, expected)) in charts.iter().zip(digests).enumerate() {
         let level = chart
