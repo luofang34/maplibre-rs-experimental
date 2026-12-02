@@ -212,30 +212,96 @@
 <a href=#212 id=212 data-nosnippet>212</a>        }
 <a href=#213 id=213 data-nosnippet>213</a>        (first, <span class="number">0</span>)
 <a href=#214 id=214 data-nosnippet>214</a>    }
-<a href=#215 id=215 data-nosnippet>215</a>}
-<a href=#216 id=216 data-nosnippet>216</a>
-<a href=#217 id=217 data-nosnippet>217</a><span class="kw">impl</span>&lt;Q: Queue&lt;B&gt;, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod&gt; HasTile
-<a href=#218 id=218 data-nosnippet>218</a>    <span class="kw">for </span>BufferPool&lt;Q, B, V, I, TM, FM&gt;
-<a href=#219 id=219 data-nosnippet>219</a>{
-<a href=#220 id=220 data-nosnippet>220</a>    <span class="kw">fn </span>has_tile(<span class="kw-2">&amp;</span><span class="self">self</span>, coords: WorldTileCoords, _world: <span class="kw-2">&amp;</span>World) -&gt; bool {
-<a href=#221 id=221 data-nosnippet>221</a>        <span class="self">self</span>.as_ref().get_layers(coords).is_some()
-<a href=#222 id=222 data-nosnippet>222</a>    }
-<a href=#223 id=223 data-nosnippet>223</a>
-<a href=#224 id=224 data-nosnippet>224</a>    <span class="kw">fn </span>nearest_ancestor_candidate(
-<a href=#225 id=225 data-nosnippet>225</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#226 id=226 data-nosnippet>226</a>        coords: WorldTileCoords,
-<a href=#227 id=227 data-nosnippet>227</a>        _world: <span class="kw-2">&amp;</span>World,
-<a href=#228 id=228 data-nosnippet>228</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;WorldTileCoords&gt; {
-<a href=#229 id=229 data-nosnippet>229</a>        <span class="self">self</span>.as_ref().nearest_ancestor_coords(coords)
-<a href=#230 id=230 data-nosnippet>230</a>    }
-<a href=#231 id=231 data-nosnippet>231</a>
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">fn </span>has_descendant_candidates(
-<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#234 id=234 data-nosnippet>234</a>        coords: WorldTileCoords,
-<a href=#235 id=235 data-nosnippet>235</a>        max_depth: usize,
-<a href=#236 id=236 data-nosnippet>236</a>        _world: <span class="kw-2">&amp;</span>World,
-<a href=#237 id=237 data-nosnippet>237</a>    ) -&gt; bool {
-<a href=#238 id=238 data-nosnippet>238</a>        <span class="self">self</span>.as_ref().has_descendants(coords, max_depth)
-<a href=#239 id=239 data-nosnippet>239</a>    }
-<a href=#240 id=240 data-nosnippet>240</a>}
+<a href=#215 id=215 data-nosnippet>215</a>
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="doccomment">/// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
+<a href=#217 id=217 data-nosnippet>217</a>    /// indexless instanced draws, returning `first_instance` (`entry.first_vertex` when `whole`,
+<a href=#218 id=218 data-nosnippet>218</a>    /// `0` otherwise so WebGL2 never requires non-zero `first_instance`).
+<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">pub fn </span>bind_instanced_layer_cached&lt;P: BufferBindPass&gt;(
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#221 id=221 data-nosnippet>221</a>        pass: <span class="kw-2">&amp;mut </span>P,
+<a href=#222 id=222 data-nosnippet>222</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
+<a href=#223 id=223 data-nosnippet>223</a>        (fm_slot, whole): (u32, bool),
+<a href=#224 id=224 data-nosnippet>224</a>        cache: <span class="kw-2">&amp;mut </span>SlabBindCache,
+<a href=#225 id=225 data-nosnippet>225</a>    ) -&gt; u32 {
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="kw">let </span>v_slab = <span class="self">self</span>.vertex_slab_of(entry.vertex_page);
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">if </span>whole &amp;&amp; entry.has_paired_fm() {
+<a href=#228 id=228 data-nosnippet>228</a>            <span class="kw">if </span>cache.whole_vtx != <span class="prelude-val">Some</span>(entry.vertex_page) {
+<a href=#229 id=229 data-nosnippet>229</a>                cache.whole_vtx = <span class="prelude-val">Some</span>(entry.vertex_page);
+<a href=#230 id=230 data-nosnippet>230</a>                pass.set_vertex_buffer(<span class="number">0</span>, v_slab.vertices.inner.slice(..));
+<a href=#231 id=231 data-nosnippet>231</a>            }
+<a href=#232 id=232 data-nosnippet>232</a>            <span class="kw">let </span>(fm_buf, fm_key) = <span class="kw">match </span><span class="kw-2">&amp;</span>v_slab.paired_fm {
+<a href=#233 id=233 data-nosnippet>233</a>                <span class="prelude-val">Some</span>(fm) =&gt; (<span class="kw-2">&amp;</span>fm.inner, (entry.vertex_page, <span class="bool-val">true</span>)),
+<a href=#234 id=234 data-nosnippet>234</a>                <span class="prelude-val">None </span>=&gt; (
+<a href=#235 id=235 data-nosnippet>235</a>                    <span class="kw-2">&amp;</span><span class="self">self</span>.feature_slab_of(entry.feature_page).buffer.inner,
+<a href=#236 id=236 data-nosnippet>236</a>                    (entry.feature_page, <span class="bool-val">false</span>),
+<a href=#237 id=237 data-nosnippet>237</a>                ),
+<a href=#238 id=238 data-nosnippet>238</a>            };
+<a href=#239 id=239 data-nosnippet>239</a>            <span class="kw">if </span>cache.whole_fm != <span class="prelude-val">Some</span>(fm_key) {
+<a href=#240 id=240 data-nosnippet>240</a>                cache.whole_fm = <span class="prelude-val">Some</span>(fm_key);
+<a href=#241 id=241 data-nosnippet>241</a>                pass.set_vertex_buffer(fm_slot, fm_buf.slice(..));
+<a href=#242 id=242 data-nosnippet>242</a>            }
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="kw">return </span>entry.first_vertex;
+<a href=#244 id=244 data-nosnippet>244</a>        }
+<a href=#245 id=245 data-nosnippet>245</a>        cache.whole_vtx = <span class="prelude-val">None</span>;
+<a href=#246 id=246 data-nosnippet>246</a>        cache.whole_fm = <span class="prelude-val">None</span>;
+<a href=#247 id=247 data-nosnippet>247</a>        pass.set_vertex_buffer(
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="number">0</span>,
+<a href=#249 id=249 data-nosnippet>249</a>            v_slab.vertices.inner.slice(entry.vertices_buffer_range()),
+<a href=#250 id=250 data-nosnippet>250</a>        );
+<a href=#251 id=251 data-nosnippet>251</a>        pass.set_vertex_buffer(
+<a href=#252 id=252 data-nosnippet>252</a>            fm_slot,
+<a href=#253 id=253 data-nosnippet>253</a>            <span class="self">self</span>.feature_metadata_for(entry)
+<a href=#254 id=254 data-nosnippet>254</a>                .slice(entry.feature_metadata_buffer_range()),
+<a href=#255 id=255 data-nosnippet>255</a>        );
+<a href=#256 id=256 data-nosnippet>256</a>        <span class="number">0
+<a href=#257 id=257 data-nosnippet>257</a>    </span>}
+<a href=#258 id=258 data-nosnippet>258</a>
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="doccomment">/// Binds a sub-range of instanced elements (`quad_range`) for WebGL2 (`!whole`) draws.
+<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">pub fn </span>bind_instanced_slice&lt;P: BufferBindPass&gt;(
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#262 id=262 data-nosnippet>262</a>        pass: <span class="kw-2">&amp;mut </span>P,
+<a href=#263 id=263 data-nosnippet>263</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
+<a href=#264 id=264 data-nosnippet>264</a>        fm_slot: u32,
+<a href=#265 id=265 data-nosnippet>265</a>        quad_range: std::ops::Range&lt;u32&gt;,
+<a href=#266 id=266 data-nosnippet>266</a>    ) {
+<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">let </span>v_stride = size_of::&lt;V::Gpu&gt;() <span class="kw">as </span>u64;
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw">let </span>fm_stride = size_of::&lt;FM&gt;() <span class="kw">as </span>u64;
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span>v_start = entry.buffer_vertices.start + u64::from(quad_range.start) * v_stride;
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">let </span>v_end = entry.buffer_vertices.start + u64::from(quad_range.end) * v_stride;
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">let </span>fm_start =
+<a href=#272 id=272 data-nosnippet>272</a>            entry.buffer_feature_metadata.start + u64::from(quad_range.start) * fm_stride;
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">let </span>fm_end = entry.buffer_feature_metadata.start + u64::from(quad_range.end) * fm_stride;
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>v_slab = <span class="self">self</span>.vertex_slab_of(entry.vertex_page);
+<a href=#275 id=275 data-nosnippet>275</a>        pass.set_vertex_buffer(<span class="number">0</span>, v_slab.vertices.inner.slice(v_start..v_end));
+<a href=#276 id=276 data-nosnippet>276</a>        pass.set_vertex_buffer(
+<a href=#277 id=277 data-nosnippet>277</a>            fm_slot,
+<a href=#278 id=278 data-nosnippet>278</a>            <span class="self">self</span>.feature_metadata_for(entry).slice(fm_start..fm_end),
+<a href=#279 id=279 data-nosnippet>279</a>        );
+<a href=#280 id=280 data-nosnippet>280</a>    }
+<a href=#281 id=281 data-nosnippet>281</a>}
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a><span class="kw">impl</span>&lt;Q: Queue&lt;B&gt;, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod&gt; HasTile
+<a href=#284 id=284 data-nosnippet>284</a>    <span class="kw">for </span>BufferPool&lt;Q, B, V, I, TM, FM&gt;
+<a href=#285 id=285 data-nosnippet>285</a>{
+<a href=#286 id=286 data-nosnippet>286</a>    <span class="kw">fn </span>has_tile(<span class="kw-2">&amp;</span><span class="self">self</span>, coords: WorldTileCoords, _world: <span class="kw-2">&amp;</span>World) -&gt; bool {
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="self">self</span>.as_ref().get_layers(coords).is_some()
+<a href=#288 id=288 data-nosnippet>288</a>    }
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">fn </span>nearest_ancestor_candidate(
+<a href=#291 id=291 data-nosnippet>291</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#292 id=292 data-nosnippet>292</a>        coords: WorldTileCoords,
+<a href=#293 id=293 data-nosnippet>293</a>        _world: <span class="kw-2">&amp;</span>World,
+<a href=#294 id=294 data-nosnippet>294</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;WorldTileCoords&gt; {
+<a href=#295 id=295 data-nosnippet>295</a>        <span class="self">self</span>.as_ref().nearest_ancestor_coords(coords)
+<a href=#296 id=296 data-nosnippet>296</a>    }
+<a href=#297 id=297 data-nosnippet>297</a>
+<a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">fn </span>has_descendant_candidates(
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#300 id=300 data-nosnippet>300</a>        coords: WorldTileCoords,
+<a href=#301 id=301 data-nosnippet>301</a>        max_depth: usize,
+<a href=#302 id=302 data-nosnippet>302</a>        _world: <span class="kw-2">&amp;</span>World,
+<a href=#303 id=303 data-nosnippet>303</a>    ) -&gt; bool {
+<a href=#304 id=304 data-nosnippet>304</a>        <span class="self">self</span>.as_ref().has_descendants(coords, max_depth)
+<a href=#305 id=305 data-nosnippet>305</a>    }
+<a href=#306 id=306 data-nosnippet>306</a>}
 </code></pre></div></section></main></body></html>

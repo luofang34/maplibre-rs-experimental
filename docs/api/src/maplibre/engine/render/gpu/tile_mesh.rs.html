@@ -143,7 +143,7 @@
 <a href=#143 id=143 data-nosnippet>143</a>    }
 <a href=#144 id=144 data-nosnippet>144</a>
 <a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>evict_stale(<span class="kw-2">&amp;mut </span><span class="self">self</span>, max_age: u64) {
-<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">if </span><span class="self">self</span>.meshes.len() &gt; <span class="number">16 </span>{
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">if </span><span class="self">self</span>.meshes.len() &gt; <span class="number">64 </span>{
 <a href=#147 id=147 data-nosnippet>147</a>            <span class="kw">let </span>epoch = <span class="self">self</span>.epoch;
 <a href=#148 id=148 data-nosnippet>148</a>            <span class="self">self</span>.meshes.retain(|key, entry| {
 <a href=#149 id=149 data-nosnippet>149</a>                key.granularity == <span class="number">1 </span>|| epoch.saturating_sub(entry.last_used) &lt;= max_age

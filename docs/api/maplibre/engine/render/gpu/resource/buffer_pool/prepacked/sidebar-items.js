@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["element_index"]};
+window.SIDEBAR_ITEMS = {"fn":["element_index","encode_vertices_for_format"]};

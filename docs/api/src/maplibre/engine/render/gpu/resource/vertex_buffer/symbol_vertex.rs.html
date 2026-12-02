@@ -94,39 +94,138 @@
 <a href=#94 id=94 data-nosnippet>94</a>    }
 <a href=#95 id=95 data-nosnippet>95</a>}
 <a href=#96 id=96 data-nosnippet>96</a>
-<a href=#97 id=97 data-nosnippet>97</a><span class="attr">#[inline]
-<a href=#98 id=98 data-nosnippet>98</a></span><span class="kw">fn </span>clamp_sym_i16(v: i32) -&gt; i16 {
-<a href=#99 id=99 data-nosnippet>99</a>    v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) <span class="kw">as </span>i16
-<a href=#100 id=100 data-nosnippet>100</a>}
-<a href=#101 id=101 data-nosnippet>101</a>
-<a href=#102 id=102 data-nosnippet>102</a><span class="attr">#[inline]
-<a href=#103 id=103 data-nosnippet>103</a></span><span class="kw">fn </span>clamp_sym_u16(v: u32) -&gt; u16 {
-<a href=#104 id=104 data-nosnippet>104</a>    v.min(u32::from(u16::MAX)) <span class="kw">as </span>u16
-<a href=#105 id=105 data-nosnippet>105</a>}
-<a href=#106 id=106 data-nosnippet>106</a>
-<a href=#107 id=107 data-nosnippet>107</a><span class="attr">#[inline]
-<a href=#108 id=108 data-nosnippet>108</a></span><span class="kw">fn </span>encode_sym_angle_u16(angle: f32) -&gt; u16 {
-<a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">if </span>angle.is_finite() {
-<a href=#110 id=110 data-nosnippet>110</a>        ((angle.rem_euclid(TAU) * (<span class="number">65536.0 </span>/ TAU)).round() <span class="kw">as </span>u32 &amp; <span class="number">0xffff</span>) <span class="kw">as </span>u16
-<a href=#111 id=111 data-nosnippet>111</a>    } <span class="kw">else </span>{
-<a href=#112 id=112 data-nosnippet>112</a>        <span class="number">0
-<a href=#113 id=113 data-nosnippet>113</a>    </span>}
-<a href=#114 id=114 data-nosnippet>114</a>}
-<a href=#115 id=115 data-nosnippet>115</a>
-<a href=#116 id=116 data-nosnippet>116</a><span class="attr">#[inline]
-<a href=#117 id=117 data-nosnippet>117</a></span><span class="kw">fn </span>quantize_sym_radius_q4(radius: f64) -&gt; u16 {
-<a href=#118 id=118 data-nosnippet>118</a>    (radius * <span class="number">16.0</span>).round().clamp(<span class="number">0.0</span>, <span class="number">16383.0</span>) <span class="kw">as </span>u16
-<a href=#119 id=119 data-nosnippet>119</a>}
-<a href=#120 id=120 data-nosnippet>120</a>
-<a href=#121 id=121 data-nosnippet>121</a><span class="attr">#[inline]
-<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">fn </span>pack_line_centre_in_word(current_word: i32, centre_q5: i32) -&gt; i32 {
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">let </span>cx = clamp_sym_i16(centre_q5) <span class="kw">as </span>u16 <span class="kw">as </span>u32;
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">let </span>cy = (current_word <span class="kw">as </span>u32) &amp; <span class="number">0xffff_0000</span>;
-<a href=#125 id=125 data-nosnippet>125</a>    (cx | cy) <span class="kw">as </span>i32
-<a href=#126 id=126 data-nosnippet>126</a>}
-<a href=#127 id=127 data-nosnippet>127</a>
-<a href=#128 id=128 data-nosnippet>128</a><span class="attr">#[inline]
-<a href=#129 id=129 data-nosnippet>129</a></span><span class="kw">fn </span>decode_sym_angle_rad(angle_u16: u16) -&gt; f32 {
-<a href=#130 id=130 data-nosnippet>130</a>    f32::from(angle_u16) * (TAU / <span class="number">65536.0</span>)
-<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Packed 40-byte per-quad GPU instance record for instanced symbol rendering.
+<a href=#98 id=98 data-nosnippet>98</a>///
+<a href=#99 id=99 data-nosnippet>99</a>/// Replaces four 24-byte [`ShaderSymbolVertex`] records (`96` B) plus six indices (`12` B) with
+<a href=#100 id=100 data-nosnippet>100</a>/// one 40-byte instance record (`-63%` geometry VRAM) paired 1:1 with a single 32-byte
+<a href=#101 id=101 data-nosnippet>101</a>/// [`SDFShaderFeatureMetadata`](super::formats::SDFShaderFeatureMetadata).
+<a href=#102 id=102 data-nosnippet>102</a></span><span class="attr">#[repr(C)]
+<a href=#103 id=103 data-nosnippet>103</a>#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
+<a href=#104 id=104 data-nosnippet>104</a></span><span class="kw">pub struct </span>GpuSymbolQuad {
+<a href=#105 id=105 data-nosnippet>105</a>    <span class="doccomment">/// `[anchor_x, anchor_y, c0_x, c0_y]` (tile anchor and corner 0 offset in `1/32` px).
+<a href=#106 id=106 data-nosnippet>106</a>    </span><span class="kw">pub </span>a_anchor_c0: [i16; <span class="number">4</span>],
+<a href=#107 id=107 data-nosnippet>107</a>    <span class="doccomment">/// `[c1_x, c1_y, c2_x, c2_y]` (corner 1 and corner 2 offsets in `1/32` px).
+<a href=#108 id=108 data-nosnippet>108</a>    </span><span class="kw">pub </span>a_c1_c2: [i16; <span class="number">4</span>],
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// `[u0, v0, u1, v1]` (atlas texel rectangle).
+<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">pub </span>a_uv_rect: [u16; <span class="number">4</span>],
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// `[c3_x_i16 | (c3_y_i16 &lt;&lt; 16), px_off_x_i16 | (px_off_y_i16 &lt;&lt; 16)]`.
+<a href=#112 id=112 data-nosnippet>112</a>    </span><span class="kw">pub </span>a_c3_px_off: [i32; <span class="number">2</span>],
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// `[kind_rad_u16 | (angle_u16 &lt;&lt; 16), height_f32_bits]`.
+<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub </span>a_meta_height: [u32; <span class="number">2</span>],
+<a href=#115 id=115 data-nosnippet>115</a>}
+<a href=#116 id=116 data-nosnippet>116</a>
+<a href=#117 id=117 data-nosnippet>117</a><span class="kw">impl </span>GpuSymbolQuad {
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// Packs four corner [`ShaderSymbolVertex`] records of one symbol quad into a 40-byte GPU record.
+<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="attr">#[inline]
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub fn </span>from_quad(verts: <span class="kw-2">&amp;</span>[ShaderSymbolVertex; <span class="number">4</span>]) -&gt; <span class="self">Self </span>{
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">let </span>[v0, v1, v2, v3] = <span class="kw-2">*</span>verts;
+<a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">let </span>c3_packed: i32 = bytemuck::cast([v3.a_pos_offset[<span class="number">2</span>], v3.a_pos_offset[<span class="number">3</span>]]);
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>meta = u32::from(v0.a_data[<span class="number">2</span>]) | (u32::from(v0.a_data[<span class="number">3</span>]) &lt;&lt; <span class="number">16</span>);
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="self">Self </span>{
+<a href=#125 id=125 data-nosnippet>125</a>            a_anchor_c0: [
+<a href=#126 id=126 data-nosnippet>126</a>                v0.a_pos_offset[<span class="number">0</span>],
+<a href=#127 id=127 data-nosnippet>127</a>                v0.a_pos_offset[<span class="number">1</span>],
+<a href=#128 id=128 data-nosnippet>128</a>                v0.a_pos_offset[<span class="number">2</span>],
+<a href=#129 id=129 data-nosnippet>129</a>                v0.a_pos_offset[<span class="number">3</span>],
+<a href=#130 id=130 data-nosnippet>130</a>            ],
+<a href=#131 id=131 data-nosnippet>131</a>            a_c1_c2: [
+<a href=#132 id=132 data-nosnippet>132</a>                v1.a_pos_offset[<span class="number">2</span>],
+<a href=#133 id=133 data-nosnippet>133</a>                v1.a_pos_offset[<span class="number">3</span>],
+<a href=#134 id=134 data-nosnippet>134</a>                v2.a_pos_offset[<span class="number">2</span>],
+<a href=#135 id=135 data-nosnippet>135</a>                v2.a_pos_offset[<span class="number">3</span>],
+<a href=#136 id=136 data-nosnippet>136</a>            ],
+<a href=#137 id=137 data-nosnippet>137</a>            a_uv_rect: [v0.a_data[<span class="number">0</span>], v0.a_data[<span class="number">1</span>], v2.a_data[<span class="number">0</span>], v2.a_data[<span class="number">1</span>]],
+<a href=#138 id=138 data-nosnippet>138</a>            a_c3_px_off: [c3_packed, v0.a_pixel_and_height[<span class="number">0</span>]],
+<a href=#139 id=139 data-nosnippet>139</a>            a_meta_height: [meta, v0.a_pixel_and_height[<span class="number">1</span>] <span class="kw">as </span>u32],
+<a href=#140 id=140 data-nosnippet>140</a>        }
+<a href=#141 id=141 data-nosnippet>141</a>    }
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="doccomment">/// Converts a CPU symbol vertex buffer (4 vertices per quad) into an indexless per-quad
+<a href=#144 id=144 data-nosnippet>144</a>    /// GPU buffer where `usable_indices` holds the quad instance count.
+<a href=#145 id=145 data-nosnippet>145</a>    </span><span class="kw">pub fn </span>pack_buffer(
+<a href=#146 id=146 data-nosnippet>146</a>        src: <span class="kw-2">&amp;</span><span class="kw">super</span>::OverAlignedVertexBuffer&lt;ShaderSymbolVertex, u32&gt;,
+<a href=#147 id=147 data-nosnippet>147</a>    ) -&gt; <span class="kw">super</span>::OverAlignedVertexBuffer&lt;<span class="self">Self</span>, u32&gt; {
+<a href=#148 id=148 data-nosnippet>148</a>        <span class="kw">let </span><span class="kw-2">mut </span>quads = Vec::new();
+<a href=#149 id=149 data-nosnippet>149</a>        <span class="self">Self</span>::pack_into(src, <span class="kw-2">&amp;mut </span>quads);
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">let </span>quad_count = u32::try_from(quads.len()).unwrap_or(u32::MAX);
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="kw">super</span>::OverAlignedVertexBuffer::from_vecs(quads, Vec::new(), quad_count)
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// Packs a CPU symbol vertex buffer (4 vertices per quad) into a reusable `out` buffer.
+<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">pub fn </span>pack_into(
+<a href=#156 id=156 data-nosnippet>156</a>        src: <span class="kw-2">&amp;</span><span class="kw">super</span>::OverAlignedVertexBuffer&lt;ShaderSymbolVertex, u32&gt;,
+<a href=#157 id=157 data-nosnippet>157</a>        out: <span class="kw-2">&amp;mut </span>Vec&lt;<span class="self">Self</span>&gt;,
+<a href=#158 id=158 data-nosnippet>158</a>    ) {
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="kw">let </span>(chunks, <span class="kw">_</span>) = src.buffer.vertices.as_chunks::&lt;<span class="number">4</span>&gt;();
+<a href=#160 id=160 data-nosnippet>160</a>        out.clear();
+<a href=#161 id=161 data-nosnippet>161</a>        out.reserve(chunks.len());
+<a href=#162 id=162 data-nosnippet>162</a>        out.extend(chunks.iter().map(<span class="self">Self</span>::from_quad));
+<a href=#163 id=163 data-nosnippet>163</a>    }
+<a href=#164 id=164 data-nosnippet>164</a>}
+<a href=#165 id=165 data-nosnippet>165</a>
+<a href=#166 id=166 data-nosnippet>166</a><span class="doccomment">/// Per-tile uniform payload (`96` bytes) bound with a dynamic offset at `@group(3) @binding(0)`
+<a href=#167 id=167 data-nosnippet>167</a>/// for instanced symbol draws.
+<a href=#168 id=168 data-nosnippet>168</a></span><span class="attr">#[repr(C)]
+<a href=#169 id=169 data-nosnippet>169</a>#[derive(Copy, Clone, Debug, Default, PartialEq, Pod, Zeroable)]
+<a href=#170 id=170 data-nosnippet>170</a></span><span class="kw">pub struct </span>SymbolTileUniform {
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// Tile-to-clip transform matrix (`4x4` column-major `f32`).
+<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">pub </span>transform: [[f32; <span class="number">4</span>]; <span class="number">4</span>],
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// Tile mercator origin and scale for globe surface projection.
+<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">pub </span>tile_mercator_coords: [f32; <span class="number">4</span>],
+<a href=#175 id=175 data-nosnippet>175</a>    <span class="doccomment">/// `[viewport_width, viewport_height, zoom_factor, 0.0]`.
+<a href=#176 id=176 data-nosnippet>176</a>    </span><span class="kw">pub </span>viewport_and_zoom: [f32; <span class="number">4</span>],
+<a href=#177 id=177 data-nosnippet>177</a>}
+<a href=#178 id=178 data-nosnippet>178</a>
+<a href=#179 id=179 data-nosnippet>179</a><span class="doccomment">/// Returns `true` when `indices[..usable]` is canonical quad indexing `[0,1,2,0,2,3, 4,5,6,4,6,7, ...]`.
+<a href=#180 id=180 data-nosnippet>180</a></span><span class="kw">pub fn </span>is_canonical_symbol_quad_indices(indices: <span class="kw-2">&amp;</span>[u32], usable: usize) -&gt; bool {
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">if </span>usable == <span class="number">0 </span>|| !usable.is_multiple_of(<span class="number">6</span>) {
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#183 id=183 data-nosnippet>183</a>    }
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(slice) = indices.get(..usable) <span class="kw">else </span>{
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#186 id=186 data-nosnippet>186</a>    };
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">for </span>(q, chunk) <span class="kw">in </span>slice.as_chunks::&lt;<span class="number">6</span>&gt;().<span class="number">0</span>.iter().enumerate() {
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">let </span>v = (q * <span class="number">4</span>) <span class="kw">as </span>u32;
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">if </span><span class="kw-2">*</span>chunk != [v, v + <span class="number">1</span>, v + <span class="number">2</span>, v, v + <span class="number">2</span>, v + <span class="number">3</span>] {
+<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#191 id=191 data-nosnippet>191</a>        }
+<a href=#192 id=192 data-nosnippet>192</a>    }
+<a href=#193 id=193 data-nosnippet>193</a>    <span class="bool-val">true
+<a href=#194 id=194 data-nosnippet>194</a></span>}
+<a href=#195 id=195 data-nosnippet>195</a>
+<a href=#196 id=196 data-nosnippet>196</a><span class="attr">#[inline]
+<a href=#197 id=197 data-nosnippet>197</a></span><span class="kw">fn </span>clamp_sym_i16(v: i32) -&gt; i16 {
+<a href=#198 id=198 data-nosnippet>198</a>    v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) <span class="kw">as </span>i16
+<a href=#199 id=199 data-nosnippet>199</a>}
+<a href=#200 id=200 data-nosnippet>200</a>
+<a href=#201 id=201 data-nosnippet>201</a><span class="attr">#[inline]
+<a href=#202 id=202 data-nosnippet>202</a></span><span class="kw">fn </span>clamp_sym_u16(v: u32) -&gt; u16 {
+<a href=#203 id=203 data-nosnippet>203</a>    v.min(u32::from(u16::MAX)) <span class="kw">as </span>u16
+<a href=#204 id=204 data-nosnippet>204</a>}
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a><span class="attr">#[inline]
+<a href=#207 id=207 data-nosnippet>207</a></span><span class="kw">fn </span>encode_sym_angle_u16(angle: f32) -&gt; u16 {
+<a href=#208 id=208 data-nosnippet>208</a>    <span class="kw">if </span>angle.is_finite() {
+<a href=#209 id=209 data-nosnippet>209</a>        ((angle.rem_euclid(TAU) * (<span class="number">65536.0 </span>/ TAU)).round() <span class="kw">as </span>u32 &amp; <span class="number">0xffff</span>) <span class="kw">as </span>u16
+<a href=#210 id=210 data-nosnippet>210</a>    } <span class="kw">else </span>{
+<a href=#211 id=211 data-nosnippet>211</a>        <span class="number">0
+<a href=#212 id=212 data-nosnippet>212</a>    </span>}
+<a href=#213 id=213 data-nosnippet>213</a>}
+<a href=#214 id=214 data-nosnippet>214</a>
+<a href=#215 id=215 data-nosnippet>215</a><span class="attr">#[inline]
+<a href=#216 id=216 data-nosnippet>216</a></span><span class="kw">fn </span>quantize_sym_radius_q4(radius: f64) -&gt; u16 {
+<a href=#217 id=217 data-nosnippet>217</a>    (radius * <span class="number">16.0</span>).round().clamp(<span class="number">0.0</span>, <span class="number">16383.0</span>) <span class="kw">as </span>u16
+<a href=#218 id=218 data-nosnippet>218</a>}
+<a href=#219 id=219 data-nosnippet>219</a>
+<a href=#220 id=220 data-nosnippet>220</a><span class="attr">#[inline]
+<a href=#221 id=221 data-nosnippet>221</a></span><span class="kw">fn </span>pack_line_centre_in_word(current_word: i32, centre_q5: i32) -&gt; i32 {
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">let </span>cx = clamp_sym_i16(centre_q5) <span class="kw">as </span>u16 <span class="kw">as </span>u32;
+<a href=#223 id=223 data-nosnippet>223</a>    <span class="kw">let </span>cy = (current_word <span class="kw">as </span>u32) &amp; <span class="number">0xffff_0000</span>;
+<a href=#224 id=224 data-nosnippet>224</a>    (cx | cy) <span class="kw">as </span>i32
+<a href=#225 id=225 data-nosnippet>225</a>}
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a><span class="attr">#[inline]
+<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">fn </span>decode_sym_angle_rad(angle_u16: u16) -&gt; f32 {
+<a href=#229 id=229 data-nosnippet>229</a>    f32::from(angle_u16) * (TAU / <span class="number">65536.0</span>)
+<a href=#230 id=230 data-nosnippet>230</a>}
 </code></pre></div></section></main></body></html>

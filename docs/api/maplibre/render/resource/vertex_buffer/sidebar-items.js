@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["formats","gpu_vertex","symbol_vertex"],"struct":["OverAlignedVertexBuffer","PrepackedGpuGeometry","PrepackedSlices","RawVertexBufferParts"],"type":["IndexDataType"]};
+window.SIDEBAR_ITEMS = {"fn":["is_canonical_symbol_quad_indices"],"mod":["formats","gpu_vertex","symbol_vertex"],"struct":["OverAlignedVertexBuffer","PrepackedGpuGeometry","PrepackedSlices","RawVertexBufferParts"],"type":["IndexDataType"]};

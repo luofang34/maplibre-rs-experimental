@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["draw_indices","draw_symbol_fill_pass","draw_symbol_halo_pass","resolve_grouped_symbol_instances","resolve_symbol_instances","resolve_symbol_resources","try_draw_symbol_group"],"struct":["DeferredSymbolFill","DrawSymbols","SymbolPassResources"]};
+window.SIDEBAR_ITEMS = {"fn":["draw_entry_quads","draw_symbol_fill_pass","draw_symbol_halo_pass","resolve_symbol_resources","tile_dynamic_offset","try_draw_symbol_group"],"struct":["DeferredSymbolFill","DrawSymbols","SymbolPassResources"]};
