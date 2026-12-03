@@ -143,20 +143,26 @@ pub(crate) fn refresh_tiles(world: &mut World, kind: RequestKind, tiles: &[World
 
 /// Makes the next request for each of `tiles` due now, or once the one in flight lands.
 fn refresh_due(world: &mut World, kind: RequestKind, tiles: &[WorldTileCoords]) {
-    crate::io::frame_signals::mark_dirty(world);
     let now = now(world);
     let mut newly_scheduled = Vec::new();
+    let mut any_in_view = false;
     for coords in tiles {
         let out_of_view = world
             .resources
             .get::<index::RetryIndex>()
             .is_some_and(|idx| idx.is_out_of_view(kind, *coords));
+        if !out_of_view {
+            any_in_view = true;
+        }
         let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(*coords) else {
             continue;
         };
         if retries.slot_mut(kind).schedule_refresh(now, out_of_view) {
             newly_scheduled.push(*coords);
         }
+    }
+    if any_in_view {
+        crate::io::frame_signals::mark_dirty(world);
     }
     if !newly_scheduled.is_empty() {
         let idx = world.resources.get_or_init_mut::<index::RetryIndex>();
@@ -229,6 +235,14 @@ pub(crate) fn waiting(world: &World, coords: WorldTileCoords, kind: RequestKind)
         .tiles
         .query::<&TileRequestRetries>(coords)
         .is_some_and(|retries| retries.slot(kind).is_waiting())
+}
+
+#[cfg(feature = "geojson")]
+pub(crate) fn is_out_of_view(world: &World, kind: RequestKind, coords: WorldTileCoords) -> bool {
+    world
+        .resources
+        .get::<index::RetryIndex>()
+        .is_some_and(|idx| idx.is_out_of_view(kind, coords))
 }
 
 #[cfg(feature = "geojson")]
@@ -326,6 +340,30 @@ pub(crate) fn completed(world: &mut World, outcome: TileRequestOutcome) {
     );
 }
 
+/// Re-schedules a kept resident tile after its in-flight refresh was cancelled out of view so it
+/// quietly refreshes on re-entry without waking idle frames while off-screen.
+pub(crate) fn reschedule_cancelled_kept(
+    world: &mut World,
+    coords: WorldTileCoords,
+    kind: RequestKind,
+) {
+    let sentinel = next_attempt(world);
+    let now = now(world);
+    let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(coords) else {
+        return;
+    };
+    retries
+        .slot_mut(kind)
+        .reschedule_after_cancel(sentinel, now);
+    world
+        .resources
+        .get_or_init_mut::<index::RetryIndex>()
+        .mark_scheduled(kind, coords);
+    if kind == RequestKind::Vector {
+        mark_refresh_sources(world, coords, None);
+    }
+}
+
 /// Payloads from a finished attempt remain valid until a new attempt replaces its identity.
 pub(crate) fn accepts(
     world: &World,
@@ -347,7 +385,9 @@ mod rejection;
 mod state;
 
 use clock::{now, observed_now};
-pub(crate) use index::{cancel_unwanted, queue_cancelled, stop_cancelled, want};
+#[cfg(test)]
+pub(crate) use index::cancel_unwanted;
+pub(crate) use index::{cancel_unwanted_with_kinds, queue_cancelled, stop_cancelled, want};
 pub(crate) use rejection::{backing_off, rejected};
 
 #[cfg(test)]

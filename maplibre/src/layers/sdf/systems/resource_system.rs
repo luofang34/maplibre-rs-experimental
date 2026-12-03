@@ -15,7 +15,7 @@ use crate::{
 struct SdfHaloStyleCache {
     layers_rev: Option<u64>,
     symbol_layer_indices: Vec<usize>,
-    key: Option<(u64, u64, bool, bool, bool)>,
+    key: Option<(u64, u64, bool, bool, bool, bool)>,
     needs_combined: bool,
     needs_separate: bool,
 }
@@ -40,7 +40,7 @@ fn tiles_have_symbols(world: &crate::tcs::world::World) -> bool {
 fn resolve_halo_requirements(
     world: &mut crate::tcs::world::World,
     style: &crate::style::Style,
-    style_zoom: f64,
+    (style_zoom, pitch_rad): (f64, f64),
     uses_globe: bool,
 ) -> (bool, bool) {
     let (tex_combined, tex_separate) = world
@@ -50,11 +50,13 @@ fn resolve_halo_requirements(
             (false, false),
             crate::sdf::textures::SymbolTextures::separate_halo_flags,
         );
+    let pitched = pitch_rad > 0.175;
     let rev = style.revision();
     let key = (
         rev,
         style_zoom.to_bits(),
         uses_globe,
+        pitched,
         tex_combined,
         tex_separate,
     );
@@ -76,7 +78,7 @@ fn resolve_halo_requirements(
         let Some(layer) = style.layers.get(idx) else {
             continue;
         };
-        if !layer.is_visible_at(style_zoom) {
+        if !layer.symbol_visible_at(style_zoom, pitch_rad) {
             continue;
         }
         if let Some(crate::style::layer::LayerPaint::Symbol(paint)) = &layer.paint {
@@ -124,7 +126,12 @@ pub fn resource_system(
         }
     }
     let (needs_combined, needs_separate) = if has_symbol_layers {
-        resolve_halo_requirements(world, style, style_zoom, uses_globe)
+        resolve_halo_requirements(
+            world,
+            style,
+            (style_zoom, view_state.camera().get_pitch().0),
+            uses_globe,
+        )
     } else {
         (false, false)
     };

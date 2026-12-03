@@ -280,6 +280,36 @@ impl StyleLayer {
         }
     }
 
+    /// Whether this layer carries `"maplibre-rs:perspective-density": true`, widening foreground
+    /// visibility on pitched perspective views.
+    pub fn is_perspective_density(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .and_then(|meta| meta.get("maplibre-rs:perspective-density"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// Returns whether the symbol layer is eligible at `(zoom, pitch_rad)`: on pitched views
+    /// (`> 10°`), `perspective-density` layers admit up to `1.6` zoom levels before `minzoom` so
+    /// close foreground symbols promote smoothly via per-feature perspective scaling, and keep
+    /// up to `3.0` zoom levels past `maxzoom` for distant horizon fallback layers.
+    pub fn symbol_visible_at(&self, zoom: f64, pitch_rad: f64) -> bool {
+        if self.is_visible_at(zoom) {
+            return true;
+        }
+        if self.is_hidden() || !self.is_perspective_density() || pitch_rad <= 0.175 {
+            return false;
+        }
+        const PERSPECTIVE_FOREGROUND_HEADROOM: f64 = 1.6;
+        const PERSPECTIVE_BACKGROUND_HEADROOM: f64 = 3.0;
+        self.minzoom.is_none_or(|minzoom| {
+            minzoom <= 0.0 || zoom + PERSPECTIVE_FOREGROUND_HEADROOM >= minzoom
+        }) && self
+            .maxzoom
+            .is_none_or(|maxzoom| zoom - PERSPECTIVE_BACKGROUND_HEADROOM < maxzoom)
+    }
+
     /// Whether a vector worker request for `coords` at `overscaled_zoom` needs to build this layer.
     pub(crate) fn needed_for_tile(
         &self,
@@ -290,7 +320,14 @@ impl StyleLayer {
         if terrain && u8::from(coords.z) == 0 {
             return !self.is_hidden() && self.maxzoom.is_none_or(|maxzoom| 0.0 < maxzoom.ceil());
         }
-        self.is_visible_at_tile_zoom(overscaled_zoom.max(u8::from(coords.z)))
+        let tile_z = overscaled_zoom.max(u8::from(coords.z));
+        if self.is_visible_at_tile_zoom(tile_z) {
+            return true;
+        }
+        self.type_ == "symbol"
+            && self.is_perspective_density()
+            && (self.is_visible_at_tile_zoom(tile_z.saturating_add(2))
+                || self.is_visible_at_tile_zoom(tile_z.saturating_sub(3)))
     }
 
     /// Whether both layers carry identical typed, transition and unrecognized paint properties.

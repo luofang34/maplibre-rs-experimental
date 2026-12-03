@@ -147,7 +147,7 @@ fn tiles_outside_every_chart_have_an_empty_body() {
 #[test]
 fn chartset_manifest_merges_multiple_packs_and_avoids_oversampling() {
     let dir = std::env::temp_dir().join(format!("chartset-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
 
     let make_pack =
@@ -350,7 +350,7 @@ fn chartset_manifest_merges_multiple_packs_and_avoids_oversampling() {
         .unwrap();
     assert!(tile_empty.is_empty());
 
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// With `CHARTPACK_EXPORT_PMTILES=<file>`, opens a `chartpack-export` archive through the

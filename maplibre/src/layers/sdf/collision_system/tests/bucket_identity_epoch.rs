@@ -181,8 +181,15 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
     let projection =
         crate::render::projection::projection_data_for_view(&style, &view).expect("proj");
     let mut epoch = {
-        let mut layers =
-            signatures::epoch_layers(&world, &style, 12.0, &seen, &history, &uploaded, true);
+        let mut layers = signatures::epoch_layers(
+            &world,
+            &style,
+            (12.0, 0.0),
+            &seen,
+            &history,
+            &uploaded,
+            true,
+        );
         layers.sort_by_key(|(index, layer, _, _)| (*index, layer.coords.x, layer.coords.y));
         ActiveEpoch::begin(
             &world,

@@ -211,3 +211,74 @@ fn generated_ids_follow_position_so_a_removal_reaches_the_features_after_it() {
     );
     assert_eq!(refreshed(&world, &tiles), tiles);
 }
+
+#[test]
+fn refreshing_geojson_evicts_its_symbols_on_out_of_view_tiles_only() {
+    use std::collections::HashSet;
+
+    use crate::{
+        render::resource::OverAlignedVertexBuffer,
+        sdf::{SymbolLayerData, SymbolLayersDataComponent},
+    };
+
+    let (in_view, out_of_view) = (tile(0, 0, 0), tile(2, 2, 2));
+    let mut world = loaded(&[in_view, out_of_view]);
+    let wanted: HashSet<WorldTileCoords> = [in_view].into_iter().collect();
+    tile_retry::want(&mut world, RequestKind::Vector, &wanted);
+
+    for coords in [in_view, out_of_view] {
+        let mut comp = SymbolLayersDataComponent::default();
+        comp.layers.push(SymbolLayerData {
+            atlas: None,
+            coords,
+            source_layer: String::new(),
+            style_layer_id: "route-icons".to_string(),
+            buffer: OverAlignedVertexBuffer::empty(),
+            features: Vec::new(),
+        });
+        comp.layers.push(SymbolLayerData {
+            atlas: None,
+            coords,
+            source_layer: "place".to_string(),
+            style_layer_id: "city-labels".to_string(),
+            buffer: OverAlignedVertexBuffer::empty(),
+            features: Vec::new(),
+        });
+        world.tiles.spawn_mut(coords).expect("tile").insert(comp);
+    }
+
+    let mut style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": {
+            "route": inline(json!([point(1, [10.0, -10.0])])),
+            "openmaptiles": { "type": "vector", "tiles": [] }
+        },
+        "layers": [
+            { "id": "route-icons", "type": "symbol", "source": "route" },
+            { "id": "city-labels", "type": "symbol", "source": "openmaptiles", "source-layer": "place" }
+        ]
+    }))
+    .expect("style");
+
+    set(&mut style, &mut world, collection(json!([])));
+
+    let in_view_layers: Vec<&str> = world
+        .tiles
+        .query::<&SymbolLayersDataComponent>(in_view)
+        .expect("in_view symbols")
+        .layers
+        .iter()
+        .map(|l| l.style_layer_id.as_str())
+        .collect();
+    assert_eq!(in_view_layers, ["route-icons", "city-labels"]);
+
+    let out_view_layers: Vec<&str> = world
+        .tiles
+        .query::<&SymbolLayersDataComponent>(out_of_view)
+        .expect("out_of_view symbols")
+        .layers
+        .iter()
+        .map(|l| l.style_layer_id.as_str())
+        .collect();
+    assert_eq!(out_view_layers, ["city-labels"]);
+}

@@ -185,6 +185,18 @@ impl RetryState {
         *self = Self::default();
         Some(attempt)
     }
+
+    /// Reschedules a cancelled refresh on a kept resident tile so late replies from the old attempt
+    /// are rejected while the tile quietly becomes `due` again upon re-entering view.
+    pub(super) fn reschedule_after_cancel(&mut self, sentinel_attempt: u64, now: Duration) {
+        self.attempt = Some(sentinel_attempt);
+        self.pending = false;
+        self.stale = false;
+        self.delay = Duration::ZERO;
+        self.deadline = Some(now);
+        self.out_of_view = true;
+        self.issued_for = None;
+    }
 }
 
 #[derive(Default)]

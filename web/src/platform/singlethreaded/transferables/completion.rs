@@ -11,13 +11,17 @@ use super::UnpackedTiny;
 use super::{read_coords_at, read_u32_le, FlatBufferTransferable, WebMessageTag};
 
 impl FlatBufferTransferable {
-    pub(super) fn tile_completion(coords: WorldTileCoords, pending: bool, failed: bool) -> Self {
-        let mut data = Vec::with_capacity(11);
+    pub(super) fn tile_completion(
+        coords: WorldTileCoords,
+        (pending, failed, symbols_unavailable): (bool, bool, bool),
+    ) -> Self {
+        let mut data = Vec::with_capacity(12);
         data.extend_from_slice(&coords.x.to_le_bytes());
         data.extend_from_slice(&coords.y.to_le_bytes());
         data.push(u8::from(coords.z));
         data.push(u8::from(pending));
         data.push(u8::from(failed));
+        data.push(u8::from(symbols_unavailable));
         Self::from_vec(WebMessageTag::TileTessellated, data, 0)
     }
 
@@ -74,20 +78,20 @@ impl TileTessellated for FlatBufferTransferable {
     }
 
     fn build_from(coords: WorldTileCoords) -> Self {
-        Self::tile_completion(coords, false, false)
+        Self::tile_completion(coords, (false, false, false))
     }
 
     fn build_partial(coords: WorldTileCoords) -> Self {
-        Self::tile_completion(coords, true, false)
+        Self::tile_completion(coords, (true, false, false))
     }
 
     fn build_failed(coords: WorldTileCoords, pending_symbols: bool) -> Self {
-        Self::tile_completion(coords, pending_symbols, true)
+        Self::tile_completion(coords, (pending_symbols, true, false))
     }
 
     fn failed(&self) -> bool {
         #[cfg(any(test, feature = "renderer"))]
-        if let Some(UnpackedTiny::Completion(_, _, failed)) = self.unpacked_tiny {
+        if let Some(UnpackedTiny::Completion(_, _, failed, _)) = self.unpacked_tiny {
             return failed;
         }
         self.data().get(10).is_none_or(|&b| b != 0)
@@ -95,15 +99,27 @@ impl TileTessellated for FlatBufferTransferable {
 
     fn pending_symbols(&self) -> bool {
         #[cfg(any(test, feature = "renderer"))]
-        if let Some(UnpackedTiny::Completion(_, pending, _)) = self.unpacked_tiny {
+        if let Some(UnpackedTiny::Completion(_, pending, _, _)) = self.unpacked_tiny {
             return pending;
         }
         self.data().get(9).is_some_and(|&b| b != 0)
     }
 
+    fn build_symbols_unavailable(coords: WorldTileCoords) -> Self {
+        Self::tile_completion(coords, (false, false, true))
+    }
+
+    fn symbols_unavailable(&self) -> bool {
+        #[cfg(any(test, feature = "renderer"))]
+        if let Some(UnpackedTiny::Completion(_, _, _, unavailable)) = self.unpacked_tiny {
+            return unavailable;
+        }
+        self.data().get(11).is_some_and(|&b| b != 0)
+    }
+
     fn coords(&self) -> WorldTileCoords {
         #[cfg(any(test, feature = "renderer"))]
-        if let Some(UnpackedTiny::Completion(coords, _, _)) = self.unpacked_tiny {
+        if let Some(UnpackedTiny::Completion(coords, _, _, _)) = self.unpacked_tiny {
             return coords;
         }
         self.data()

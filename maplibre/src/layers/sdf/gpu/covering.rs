@@ -62,7 +62,7 @@ pub(crate) struct SymbolCovering {
     pub(in crate::layers::sdf) tiles_version: u64,
     pub(in crate::layers::sdf) phase_key: Option<(u64, u64, u64, u64, u64, u64)>,
     pub(in crate::layers::sdf) queue_scratch: Vec<crate::render::render_phase::TranslucentItem>,
-    visible_key: Option<(u64, f64, f64)>,
+    visible_key: Option<(u64, bool, f64, f64)>,
     pub(in crate::layers::sdf) visible_hash: u64,
     visible_ids: Vec<crate::style::StyleLayerId>,
 }
@@ -197,7 +197,8 @@ pub(in crate::layers::sdf) fn update(
     queue: &crate::render::upload_queue::UploadQueue,
 ) {
     let style_zoom = view.style_zoom().value();
-    let vis_hash = sync_visible_symbols(world, style, style_zoom);
+    let pitch_rad = view.camera().get_pitch().0;
+    let vis_hash = sync_visible_symbols(world, style, style_zoom, pitch_rad);
     let key = covering_selection_key(world, style, vis_hash);
     let can_reuse = crate::render::eye_covering::EyeInFrame::reuses_content(world)
         || world
@@ -213,12 +214,13 @@ pub(in crate::layers::sdf) fn update(
         .get::<SymbolCovering>()
         .map(|c| c.tiles.iter().chain(c.held_tiles.iter()).copied().collect())
         .unwrap_or_default();
+    let pitched = pitch_rad > 0.175;
     let visible_layers = world
         .resources
         .get_mut::<SymbolCovering>()
-        .filter(|c| visible_key_matches(c.visible_key, style.revision(), style_zoom))
+        .filter(|c| visible_key_matches(c.visible_key, style.revision(), pitched, style_zoom))
         .map_or_else(
-            || compute_visible_symbols(style, style_zoom).1,
+            || compute_visible_symbols(style, style_zoom, pitch_rad).1,
             |c| std::mem::take(&mut c.visible_ids),
         );
     let (tiles, held_tiles) = select_tiles_and_held(world, &visible_layers, &prev_candidates);

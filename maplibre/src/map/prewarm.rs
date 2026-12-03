@@ -49,6 +49,7 @@ struct PrewarmedVector {
 pub(super) struct PrewarmedRequests {
     pixel_ratio: f32,
     requested_vector_layers: Option<Arc<[String]>>,
+    requested_symbol_layers: Option<Arc<[String]>>,
     vectors: Vec<PrewarmedVector>,
     wanted_vectors: FxHashSet<WorldTileCoords>,
     dems: Vec<(WorldTileCoords, u64)>,
@@ -183,6 +184,16 @@ fn cold_boot_overview_tile(
         .map(|(coords, _)| coords)
 }
 
+/// Ids of the symbol layers drawn from vector tiles.
+fn vector_symbol_layer_ids(style: &Style) -> Vec<String> {
+    style
+        .layers
+        .iter()
+        .filter(|layer| layer.type_ == "symbol" && crate::style::mutation::from_vector_tiles(layer))
+        .map(|layer| layer.id.clone())
+        .collect()
+}
+
 fn prewarm_vector_tiles<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
     ctx: &PrewarmContext<'_>,
     frame_style: &mut FrameStyle,
@@ -190,12 +201,9 @@ fn prewarm_vector_tiles<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
     out: &mut PrewarmedRequests,
 ) {
     let worker_style = frame_style.filtered_worker_snapshot(false, false);
-    let has_vector = !worker_style.cached_vector_layer_ids().is_empty()
-        || worker_style
-            .layers
-            .iter()
-            .any(|l| l.type_ == "symbol" && crate::style::mutation::from_vector_tiles(l));
-    if !has_vector {
+    if worker_style.cached_vector_layer_ids().is_empty()
+        && vector_symbol_layer_ids(&worker_style).is_empty()
+    {
         return;
     }
     let style = ctx.style;
@@ -210,6 +218,7 @@ fn prewarm_vector_tiles<K: OffscreenKernel, A: AsyncProcedureCall<K>>(
         MAX_PREWARM_VECTOR_TILES
     };
     out.requested_vector_layers = Some(style.cached_vector_layer_ids());
+    out.requested_symbol_layers = Some(vector_symbol_layer_ids(&worker_style).into());
     let mut state = VectorDispatchState {
         ctx,
         apc,
@@ -408,6 +417,9 @@ impl PrewarmedRequests {
                     self.requested_vector_layers
                         .clone()
                         .unwrap_or_else(|| Arc::from([])),
+                    self.requested_symbol_layers
+                        .clone()
+                        .unwrap_or_else(|| Arc::from([])),
                 );
                 if let Some(tile) = world
                     .tiles
@@ -417,7 +429,7 @@ impl PrewarmedRequests {
                 }
                 tile_retry::started(world, item.coords, RequestKind::Vector, item.attempt, None);
                 let _restarted =
-                    crate::sdf::provided::restarted(world, item.coords, self.pixel_ratio);
+                    crate::sdf::provided::restarted(world, item.coords, self.pixel_ratio, None);
             }
             tile_retry::want(world, RequestKind::Vector, &self.wanted_vectors);
         }

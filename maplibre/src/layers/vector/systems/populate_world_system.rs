@@ -232,10 +232,16 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
         .tiles
         .query::<&crate::vector::content::LayerReplacements>(message.coords())
         .is_some_and(|pending| pending.keep_vector);
-    let keep_symbols = world
+    let (keep_symbols, has_requested_symbols, has_delivered_symbols) = world
         .tiles
         .query::<&crate::sdf::SymbolLayerReplacements>(message.coords())
-        .is_some_and(|pending| pending.keep_symbols);
+        .map_or((false, false, false), |pending| {
+            (
+                pending.keep_symbols,
+                !pending.requested.is_empty(),
+                !pending.delivered.is_empty(),
+            )
+        });
     let mut touched_vector = false;
     if let Some(component) = world
         .tiles
@@ -250,17 +256,23 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
     if touched_vector {
         crate::vector::bump_upload_stamp_epoch(world);
     }
-    if let Some(component) = world
-        .tiles
-        .query_mut::<&mut crate::sdf::SymbolLayersDataComponent>(message.coords())
+    if (has_requested_symbols || has_delivered_symbols)
+        && let Some(component) = world
+            .tiles
+            .query_mut::<&mut crate::sdf::SymbolLayersDataComponent>(message.coords())
     {
         component.pending_assets = message.pending_symbols() && !keep_symbols;
         component.uploaded_stamp = None;
         component.atlas_zoom_q32 = None;
     }
-    // A request that could not read its data says nothing about which layers are empty.
+    // A request that could not read its data says nothing about which layers are empty, and
+    // one whose labels still wait for glyphs or images, or could not get them, has not
+    // delivered its symbols.
     if !message.failed() {
         crate::vector::content::drop_undelivered(world, message.coords());
+        if !message.pending_symbols() && !message.symbols_unavailable() {
+            crate::sdf::drop_undelivered_symbols(world, message.coords());
+        }
     }
 }
 

@@ -94,3 +94,53 @@ fn a_retried_attempt_is_for_what_it_was_issued_for_whatever_changed_meanwhile() 
         "an attempt for some sources is retried for them and what changed since"
     );
 }
+
+#[test]
+fn cancelled_kept_resident_tile_stays_quiet_offscreen_and_is_due_on_reentry() {
+    let mut world = World::default();
+    let coords = WorldTileCoords::from((2, 3, 4_u8.into()));
+    started(&mut world, coords, RequestKind::Vector, 1, None);
+    completed(
+        &mut world,
+        TileRequestOutcome {
+            coords,
+            kind: RequestKind::Vector,
+            attempt: Some(1),
+            disposition: RequestDisposition::Complete,
+        },
+    );
+    // Start a partial/full refresh while in view, then pan away and cancel it.
+    started(
+        &mut world,
+        coords,
+        RequestKind::Vector,
+        2,
+        Some(&["aero_nav_points".into()]),
+    );
+    want(&mut world, RequestKind::Vector, &HashSet::new());
+    let cancelled = cancel_unwanted_with_kinds(&mut world, &HashSet::new());
+    assert_eq!(cancelled, vec![(coords, RequestKind::Vector)]);
+
+    reschedule_cancelled_kept(&mut world, coords, RequestKind::Vector);
+
+    assert!(
+        !needs_frame(&world),
+        "kept tile rescheduled out of view must not wake idle frames"
+    );
+    assert!(
+        !accepts(&world, coords, RequestKind::Vector, Some(2)),
+        "late replies from cancelled attempt must be rejected"
+    );
+    assert!(
+        due(&mut world, coords, RequestKind::Vector),
+        "kept tile must immediately be due for refresh on re-entry"
+    );
+    assert_eq!(
+        take_refresh_sources(&mut world, coords),
+        None,
+        "full-tile refresh must supersede any partial source scope"
+    );
+    // Future GeoJSON mutations before re-entry still mark this tile due.
+    refresh_tiles(&mut world, RequestKind::Vector, &[coords]);
+    assert!(due(&mut world, coords, RequestKind::Vector));
+}

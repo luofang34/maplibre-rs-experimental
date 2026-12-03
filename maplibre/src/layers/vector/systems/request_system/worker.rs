@@ -63,13 +63,15 @@ async fn run_vector_apc<K: OffscreenKernel, T: VectorTransferables, C: Context +
     } = input;
     let context = AttemptContext::new(context, attempt);
     let client = kernel.source_client();
+    let only_source_names = only_sources.clone();
     let only_sources: Option<HashSet<String>> =
         only_sources.map(|sources| sources.into_iter().collect());
     let group_list = collect_worker_groups(&style, coords, overscaled_zoom, only_sources.as_ref());
     let mut groups = group_list.into_iter().peekable();
     let mut failed = false;
     let mut retry = false;
-    let mut images = provided::TileImages::new(coords, Some(attempt), pixel_ratio);
+    let mut images =
+        provided::TileImages::new(coords, Some(attempt), pixel_ratio, only_source_names);
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let mut shared_permit: Option<super::limiter::SharedTilePermit> = None;
     let mut state = GroupRunState {
@@ -367,8 +369,12 @@ fn finish<T: VectorTransferables, C: Context>(
         super::limiter::SharedTilePermit,
     >,
 ) -> Result<(), ProcedureError> {
+    // An attempt that retries could not read its symbols' assets: its geometry is complete,
+    // but it built no symbols.
     let completion = if failed {
         T::TileTessellated::build_failed(coords, false)
+    } else if retry {
+        T::TileTessellated::build_symbols_unavailable(coords)
     } else {
         T::TileTessellated::build_from(coords)
     };

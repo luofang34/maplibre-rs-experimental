@@ -34,22 +34,12 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
     let requested: Arc<[String]> = if only_sources.is_none() && !vectors_disabled {
         style.style().cached_vector_layer_ids()
     } else {
-        worker_style
-            .layers
-            .iter()
-            .filter(|layer| {
-                layer.type_ != "symbol"
-                    && crate::style::mutation::from_vector_tiles(layer)
-                    && only_sources.as_ref().is_none_or(|sources| {
-                        layer
-                            .source
-                            .as_ref()
-                            .is_some_and(|source| sources.contains(source))
-                    })
-            })
-            .map(|layer| layer.id.clone())
-            .collect::<Vec<_>>()
-            .into()
+        vector_layer_ids(&worker_style, false, only_sources.as_deref())
+    };
+    let requested_symbols: Arc<[String]> = if symbols_disabled {
+        Arc::from([])
+    } else {
+        vector_layer_ids(&worker_style, true, only_sources.as_deref())
     };
     kernel
         .apc()
@@ -71,7 +61,7 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
             coords,
             source,
         })?;
-    begin_vector_tile_request(world, coords, overscaled_zoom, requested);
+    begin_vector_tile_request(world, coords, overscaled_zoom, requested, requested_symbols);
     tile_retry::started(
         world,
         coords,
@@ -79,11 +69,38 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
         attempt,
         issued_for.as_deref(),
     );
-    if let Some(replaced) = crate::sdf::provided::restarted(world, coords, pixel_ratio) {
+    if let Some(replaced) =
+        crate::sdf::provided::restarted(world, coords, pixel_ratio, issued_for.as_deref())
+    {
         kernel.apc().cancel(replaced);
     }
     tracing::debug!(%coords, "vector tile request accepted");
     Ok(())
+}
+
+/// Ids of `style`'s vector-tile layers, symbol or non-symbol by `symbols`, limited to
+/// `only_sources` when given.
+fn vector_layer_ids(
+    style: &crate::style::Style,
+    symbols: bool,
+    only_sources: Option<&[String]>,
+) -> Arc<[String]> {
+    style
+        .layers
+        .iter()
+        .filter(|layer| {
+            (layer.type_ == "symbol") == symbols
+                && crate::style::mutation::from_vector_tiles(layer)
+                && only_sources.is_none_or(|sources| {
+                    layer
+                        .source
+                        .as_ref()
+                        .is_some_and(|source| sources.contains(source))
+                })
+        })
+        .map(|layer| layer.id.clone())
+        .collect::<Vec<_>>()
+        .into()
 }
 
 fn begin_vector_tile_request(
@@ -91,13 +108,14 @@ fn begin_vector_tile_request(
     coords: crate::coords::WorldTileCoords,
     overscaled_zoom: u8,
     requested: Arc<[String]>,
+    requested_symbols: Arc<[String]>,
 ) {
     let prev_done_zoom = world
         .tiles
         .query::<&VectorLayerBucketComponent>(coords)
         .filter(|tile| tile.done && !tile.failed && tile.overscaled_zoom != overscaled_zoom)
         .map(|tile| tile.overscaled_zoom);
-    crate::vector::content::begin(world, coords, requested);
+    crate::vector::content::begin(world, coords, requested, requested_symbols);
     if let Some(prev_zoom) = prev_done_zoom
         && let Some(replacements) = world
             .tiles

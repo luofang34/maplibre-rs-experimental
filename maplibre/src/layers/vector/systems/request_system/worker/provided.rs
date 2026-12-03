@@ -1,6 +1,6 @@
 //! Lays a tile's labels out again once the provided images they name have answers.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rustc_hash::FxHashSet as HashSet;
 
@@ -24,6 +24,8 @@ use crate::{
 
 /// What one source's symbols need from providers.
 pub(super) struct Symbols {
+    /// Vector or GeoJSON source name owning this bucket.
+    pub(super) source_name: String,
     /// The source's decoded tile and symbol layers, kept while some images are still to come.
     pub(super) again: Option<(
         Arc<crate::vector::process_vector::DecodedVectorTile>,
@@ -42,19 +44,29 @@ pub(super) struct TileImages {
     coords: WorldTileCoords,
     attempt: Option<u64>,
     pixel_ratio: f32,
-    /// Every provided name the labels ask for.
-    provided: HashSet<String>,
+    partial: bool,
+    refreshed_sources: Vec<String>,
+    /// Every provided name the labels ask for, per source.
+    by_source: BTreeMap<String, HashSet<String>>,
     /// The sources whose labels lack some.
     waiting: Vec<Symbols>,
 }
 
 impl TileImages {
-    pub(super) fn new(coords: WorldTileCoords, attempt: Option<u64>, pixel_ratio: f32) -> Self {
+    pub(super) fn new(
+        coords: WorldTileCoords,
+        attempt: Option<u64>,
+        pixel_ratio: f32,
+        only_sources: Option<Vec<String>>,
+    ) -> Self {
+        let partial = only_sources.is_some();
         Self {
             coords,
             attempt,
             pixel_ratio,
-            provided: HashSet::default(),
+            partial,
+            refreshed_sources: only_sources.unwrap_or_default(),
+            by_source: BTreeMap::new(),
             waiting: Vec::new(),
         }
     }
@@ -64,19 +76,49 @@ impl TileImages {
         let Some(symbols) = symbols else {
             return;
         };
-        self.provided.extend(symbols.provided.iter().cloned());
+        if !symbols.provided.is_empty() {
+            self.by_source
+                .entry(symbols.source_name.clone())
+                .or_default()
+                .extend(symbols.provided.iter().cloned());
+        }
         if !symbols.awaiting.is_empty() {
             self.waiting.push(symbols);
         }
     }
 
     fn report(&self, state: ProvidedImagesState) -> ProvidedImagesReport {
-        let mut names: Vec<String> = self.provided.iter().cloned().collect();
+        let mut names: Vec<String> = self
+            .by_source
+            .values()
+            .flat_map(|set| set.iter().cloned())
+            .collect();
         names.sort_unstable();
+        names.dedup();
+        let mut sources: Vec<(String, Vec<String>)> = Vec::new();
+        for src in &self.refreshed_sources {
+            let mut src_names: Vec<String> = self
+                .by_source
+                .get(src)
+                .map(|set| set.iter().cloned().collect())
+                .unwrap_or_default();
+            src_names.sort_unstable();
+            sources.push((src.clone(), src_names));
+        }
+        for (src, set) in &self.by_source {
+            if self.refreshed_sources.iter().any(|s| s == src) {
+                continue;
+            }
+            let mut src_names: Vec<String> = set.iter().cloned().collect();
+            src_names.sort_unstable();
+            sources.push((src.clone(), src_names));
+        }
         ProvidedImagesReport {
             coords: self.coords,
             attempt: self.attempt,
             names,
+            sources,
+            partial: self.partial,
             pixel_ratio: self.pixel_ratio,
             state,
         }
@@ -85,7 +127,8 @@ impl TileImages {
     /// Tells the map which provided images the labels sent so far name, and whether some are
     /// still to come.
     pub(super) fn report_first<C: Context>(&self, context: &C) -> Result<(), SendError> {
-        if self.provided.is_empty() {
+        let has_any = self.by_source.values().any(|s| !s.is_empty());
+        if !has_any && (!self.partial || self.refreshed_sources.is_empty()) {
             return Ok(());
         }
         context.send_back(self.report(if self.waiting.is_empty() {

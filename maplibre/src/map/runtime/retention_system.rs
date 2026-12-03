@@ -24,7 +24,7 @@ use crate::{
     render::{
         eventually::{Eventually, Eventually::Initialized},
         memory_budget::{MemoryBudget, MemoryPressure},
-        tile_view_pattern::{WgpuTileViewPattern, DEFAULT_TILE_SIZE},
+        tile_view_pattern::DEFAULT_TILE_SIZE,
         view_state::{ViewState, ViewStatePadding},
     },
     schedule::system::SystemResult,
@@ -35,11 +35,13 @@ use crate::{
 
 mod ancestors;
 mod bytes_cache;
+mod drawn;
 mod gpu;
 mod policy;
 mod summary;
 
 pub(crate) use ancestors::finish_tiles_in_use;
+pub(crate) use drawn::drawn_tiles;
 
 /// Smallest cache, so a tiny viewport still keeps some history for panning back.
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -225,27 +227,6 @@ pub fn retention_system(
         summary::summarize_timings(world);
     }
     Ok(())
-}
-
-/// The tiles the frame draws from, with the tiles whose shapes stand in for them.
-pub(crate) fn drawn_tiles(world: &World) -> FxHashSet<WorldTileCoords> {
-    let mut drawn = FxHashSet::default();
-    if let Some(Initialized(pattern)) = world.resources.get::<Eventually<WgpuTileViewPattern>>() {
-        for view_tile in pattern.iter() {
-            drawn.insert(view_tile.coords());
-            view_tile.render(|shape| {
-                drawn.insert(shape.coords());
-            });
-        }
-    }
-    if let Some(covering) = world
-        .resources
-        .get::<crate::sdf::covering::SymbolCovering>()
-    {
-        drawn.extend(covering.tiles.iter().copied());
-        drawn.extend(covering.held_tiles.iter().copied());
-    }
-    drawn
 }
 
 /// Builds the retained tile set from already-computed `Loose` view and raster coverings.
@@ -451,15 +432,21 @@ fn drop_cancelled<S: BuildHasher>(
     queue: Option<&crate::render::upload_queue::UploadQueue>,
 ) -> bool {
     let spared_parents = policy::gentle_handoff_in_flight_parents(world, in_use);
-    let cancelled = if spared_parents.is_empty() {
-        crate::io::tile_retry::cancel_unwanted(world, in_use)
+    let cancelled_kinds = if spared_parents.is_empty() {
+        crate::io::tile_retry::cancel_unwanted_with_kinds(world, in_use)
     } else {
         let mut protected: FxHashSet<WorldTileCoords> = in_use.iter().copied().collect();
         protected.extend(spared_parents);
-        crate::io::tile_retry::cancel_unwanted(world, &protected)
+        crate::io::tile_retry::cancel_unwanted_with_kinds(world, &protected)
     };
-    if cancelled.is_empty() {
+    if cancelled_kinds.is_empty() {
         return false;
+    }
+    let mut cancelled = Vec::new();
+    for &(coords, _) in &cancelled_kinds {
+        if !cancelled.contains(&coords) {
+            cancelled.push(coords);
+        }
     }
     tracing::debug!(
         count = cancelled.len(),
@@ -470,6 +457,11 @@ fn drop_cancelled<S: BuildHasher>(
         .partition(|&coords| crate::vector::content::has_committed_resident_layers(world, coords));
     for coords in kept {
         crate::vector::content::discard_pending_refresh(world, coords);
+        for &(c, kind) in &cancelled_kinds {
+            if c == coords {
+                crate::io::tile_retry::reschedule_cancelled_kept(world, coords, kind);
+            }
+        }
     }
     if to_drop.is_empty() {
         ancestors::bump_arrival_epochs(world);

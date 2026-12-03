@@ -29,7 +29,7 @@ pub(crate) struct EdgeHeightTexture {
     texture: wgpu::Texture,
     pub(super) view: wgpu::TextureView,
     capacity: usize,
-    uploaded_generation: Option<u64>,
+    uploaded_key: Option<(u64, u64)>,
 }
 
 impl EdgeHeightTexture {
@@ -50,7 +50,7 @@ impl EdgeHeightTexture {
             texture,
             view,
             capacity: rows as usize,
-            uploaded_generation: None,
+            uploaded_key: None,
         }
     }
 
@@ -83,41 +83,37 @@ impl TerrainResources {
         self.edge_heights.capacity()
     }
 
-    /// Writes the edge height blocks only when `generation == 0` (fallback) or `generation` differs
-    /// from the last uploaded generation, uploading only changed contiguous row runs when resident.
+    /// Writes the edge height blocks only when `generation == 0` (fallback) or `(cache_id, generation)`
+    /// differs from the last uploaded key, uploading only changed contiguous row runs when the
+    /// same cache was already resident.
     pub(crate) fn write_edges_if_stale(
         &mut self,
         queue: &crate::render::upload_queue::UploadQueue,
+        cache_id: u64,
         generation: u64,
         edges: &[crate::terrain::coverage::EdgeHeights],
         dirty_rows: &[u32],
     ) {
-        if generation != 0 && self.edge_heights.uploaded_generation == Some(generation) {
+        if generation != 0 && self.edge_heights.uploaded_key == Some((cache_id, generation)) {
             return;
         }
         let count = edges.len().min(self.edge_heights.capacity());
         if count == 0 {
             return;
         }
-        if generation != 0
-            && self.edge_heights.uploaded_generation.is_some()
-            && !dirty_rows.is_empty()
-            && dirty_rows.len() * 2 < count
-        {
+        let same_cache = self
+            .edge_heights
+            .uploaded_key
+            .is_some_and(|(id, _)| id == cache_id);
+        if generation != 0 && same_cache && !dirty_rows.is_empty() && dirty_rows.len() * 2 < count {
             if let Some(bounded) = edges.get(..count) {
                 self.write_dirty_edge_runs(queue, bounded, dirty_rows);
             }
-            self.edge_heights.uploaded_generation = Some(generation);
+            self.edge_heights.uploaded_key = Some((cache_id, generation));
             return;
         }
-        if generation == 0
-            || self.edge_heights.uploaded_generation.is_none()
-            || dirty_rows.is_empty()
-            || dirty_rows.len() * 2 >= count
-        {
-            self.write_edges(queue, edges);
-        }
-        self.edge_heights.uploaded_generation = (generation != 0).then_some(generation);
+        self.write_edges(queue, edges);
+        self.edge_heights.uploaded_key = (generation != 0).then_some((cache_id, generation));
     }
 
     fn write_edge_row_slice(

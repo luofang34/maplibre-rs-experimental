@@ -373,3 +373,10 @@ fn assign_indices_marks_overflow_tiles_beyond_max_rows_as_unstitched() {
     assert_eq!(uniforms[3].edge_index[0], u32::MAX);
     assert_eq!(uniforms[4].edge_index[0], u32::MAX);
 }
+
+#[test]
+fn separate_edge_caches_have_distinct_ids_so_multi_view_slots_never_skip_uploads() {
+    let a = EdgeCache::default();
+    let b = EdgeCache::default();
+    assert_ne!(a.cache_id, b.cache_id);
+}

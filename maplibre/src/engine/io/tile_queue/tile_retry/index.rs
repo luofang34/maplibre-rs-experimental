@@ -338,13 +338,12 @@ fn apply_cancelled_index_updates(
     }
 }
 
-/// Gives up the requests in flight that no request family wanted this frame, so they stop
-/// holding a slot, and returns the tiles they were for. Tiles in `in_use` keep theirs: the
-/// drape requests a family follows lag a frame behind what the view uses.
-pub(crate) fn cancel_unwanted<S: std::hash::BuildHasher>(
+/// Gives up the requests in flight that no request family wanted this frame, returning each
+/// cancelled `(coords, kind)` pair so kept resident tiles can reschedule cleanly.
+pub(crate) fn cancel_unwanted_with_kinds<S: std::hash::BuildHasher>(
     world: &mut World,
     in_use: &HashSet<WorldTileCoords, S>,
-) -> Vec<WorldTileCoords> {
+) -> Vec<(WorldTileCoords, RequestKind)> {
     if world
         .resources
         .get::<RetryIndex>()
@@ -377,11 +376,28 @@ pub(crate) fn cancel_unwanted<S: std::hash::BuildHasher>(
         cancel_tile_unwanted_kinds(world, coords, &wanted, &mut out);
     }
     apply_cancelled_index_updates(world, &out.given_up, &out.missing);
-    for (coords, kind) in out.given_up {
+    for &(coords, kind) in &out.given_up {
         crate::io::tile_load::abandoned(world, coords, kind);
     }
     queue_cancelled(world, out.cancelled);
-    out.tiles
+    out.given_up
+}
+
+/// Gives up the requests in flight that no request family wanted this frame, so they stop
+/// holding a slot, and returns the tiles they were for. Tiles in `in_use` keep theirs: the
+/// drape requests a family follows lag a frame behind what the view uses.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn cancel_unwanted<S: std::hash::BuildHasher>(
+    world: &mut World,
+    in_use: &HashSet<WorldTileCoords, S>,
+) -> Vec<WorldTileCoords> {
+    let mut tiles = Vec::new();
+    for (coords, _) in cancel_unwanted_with_kinds(world, in_use) {
+        if !tiles.contains(&coords) {
+            tiles.push(coords);
+        }
+    }
+    tiles
 }
 
 /// Records attempts to stop in the worker on the next cancellation drain.

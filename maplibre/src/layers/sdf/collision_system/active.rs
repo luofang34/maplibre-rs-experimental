@@ -169,30 +169,9 @@ impl super::CollisionSystem {
                 .record_commit(committed.zoom, committed.has_symbols, followup);
             let sort_budget = (!env.caller_immediate && self.controller.last_dt_non_zero())
                 .then_some((Duration::from_micros(400), 3));
-            let sort_pending = if !env.moving_this_frame && self.draw_sort.might_need_sort(bearing)
-            {
-                let layers =
-                    signatures::visible_layers(&ctx.world, &ctx.style, env.zoom, &self.seen);
-                let pending =
-                    if self
-                        .draw_sort
-                        .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
-                    {
-                        self.draw_sort.follow_bearing(
-                            &ctx.world,
-                            (bearing, env.zoom),
-                            &layers,
-                            sort_budget,
-                        )
-                    } else {
-                        false
-                    };
-                drop(layers);
-                self.draw_sort.flush_runs(&mut ctx.world);
-                pending
-            } else {
-                false
-            };
+            let sort_pending = !env.moving_this_frame
+                && self.draw_sort.might_need_sort(bearing)
+                && self.follow_bearing_sort(ctx, env, bearing, sort_budget);
             if self.initial_boot_loading
                 && !followup
                 && !sort_pending
@@ -231,15 +210,38 @@ impl super::CollisionSystem {
         Some(Ok(()))
     }
 
+    /// Re-sorts draw order after the bearing changed, within `sort_budget`; `true` while more
+    /// sorting is pending.
+    fn follow_bearing_sort(
+        &mut self,
+        ctx: &mut MapContext,
+        env: &ActiveStepEnv<'_>,
+        bearing: f64,
+        sort_budget: Option<(Duration, usize)>,
+    ) -> bool {
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
+        let layers =
+            signatures::visible_layers(&ctx.world, &ctx.style, (env.zoom, pitch_rad), &self.seen);
+        let pending = self
+            .draw_sort
+            .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
+            && self
+                .draw_sort
+                .follow_bearing(&ctx.world, (bearing, env.zoom), &layers, sort_budget);
+        drop(layers);
+        self.draw_sort.flush_runs(&mut ctx.world);
+        pending
+    }
+
     pub(super) fn resolve_signatures(
         &mut self,
         world: &World,
         style: &Style,
-        zoom: f64,
+        (zoom, pitch_rad): (f64, f64),
     ) -> (u64, u64, u64) {
-        let (content_sig, vis_hash) = self
-            .sig_cache
-            .resolve_content_sig(world, style, zoom, &self.seen);
+        let (content_sig, vis_hash) =
+            self.sig_cache
+                .resolve_content_sig(world, style, (zoom, pitch_rad), &self.seen);
         let terrain_sig = signatures::terrain_signature(world);
         (content_sig, vis_hash, terrain_sig)
     }
@@ -256,19 +258,25 @@ impl super::CollisionSystem {
         } else {
             resolve_fade_duration(&ctx.style, params.config)
         };
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
         self.history.begin_with_duration(params.now, effective_fade);
         let allow_fade_out = !effective_fade.is_zero() && !self.initial_boot_loading;
         let mut layers = signatures::epoch_layers(
             &ctx.world,
             &ctx.style,
-            params.zoom,
+            (params.zoom, pitch_rad),
             &self.seen,
             &self.history,
             &self.uploaded,
             allow_fade_out,
         );
         if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
-            let vis = signatures::visible_layers(&ctx.world, &ctx.style, params.zoom, &self.seen);
+            let vis = signatures::visible_layers(
+                &ctx.world,
+                &ctx.style,
+                (params.zoom, pitch_rad),
+                &self.seen,
+            );
             self.draw_sort
                 .follow_bearing(&ctx.world, (bearing, params.zoom), &vis, None);
             *params.sort_pending = false;

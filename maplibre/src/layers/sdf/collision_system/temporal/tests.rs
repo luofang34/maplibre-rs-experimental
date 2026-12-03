@@ -404,3 +404,41 @@ fn cross_zoom_point_label_keeps_continuity_when_feature_id_differs_or_drifts_wit
         0.0
     );
 }
+
+#[test]
+fn cross_zoom_country_label_keeps_continuity_across_generalized_centroid_shift() {
+    let mut history = PlacementHistory::default();
+    let mut z3 = layer(3);
+    z3.style_layer_id = "country-labels".into();
+    z3.coords = WorldTileCoords {
+        x: 2,
+        y: 3,
+        z: 3.into(),
+    };
+    let mut z4 = layer(4);
+    z4.style_layer_id = "country-labels".into();
+    z4.coords = WorldTileCoords {
+        x: 4,
+        y: 6,
+        z: 4.into(),
+    };
+    let mut feat_z3 = feature(1000.0);
+    feat_z3.str = "United States".into();
+    feat_z3.data.id = Some(10);
+
+    // Parent 1000/4096 maps to 2000/4096 in child z4; generalized centroid shifts by 120 child units (= 60 coarse units).
+    let mut feat_z4 = feature(2120.0);
+    feat_z4.str = "United States".into();
+    feat_z4.data.id = Some(99);
+
+    history.begin(Duration::ZERO);
+    history.opacity(&z3, &feat_z3, [true, false]);
+    history.begin(Duration::from_millis(320));
+    assert_eq!(history.opacity(&z3, &feat_z3, [true, false])[0], 1.0);
+    history.begin(Duration::from_millis(340));
+    assert_eq!(
+        history.opacity(&z4, &feat_z4, [true, false])[0],
+        1.0,
+        "country/state label must not blink off across zoom tiles when centroid drifts <= 1/32 tile"
+    );
+}

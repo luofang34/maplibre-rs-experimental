@@ -31,7 +31,11 @@ pub(crate) fn ensure(tiles: &mut Tiles, coords: WorldTileCoords) {
 }
 
 /// Initializes a symbol tile refresh, retaining committed symbols until new ones upload cleanly.
-pub(crate) fn begin_symbols(world: &mut World, coords: WorldTileCoords) {
+pub(crate) fn begin_symbols(
+    world: &mut World,
+    coords: WorldTileCoords,
+    requested: std::sync::Arc<[String]>,
+) {
     let symbols = world.tiles.query::<&SymbolLayersDataComponent>(coords);
     let keep_symbols = symbols.is_some_and(|tile| !tile.pending_assets && !tile.layers.is_empty());
     if symbols.is_none() {
@@ -45,6 +49,8 @@ pub(crate) fn begin_symbols(world: &mut World, coords: WorldTileCoords) {
         .query_mut::<&mut SymbolLayerReplacements>(coords)
     {
         replacements.keep_symbols = keep_symbols;
+        replacements.requested = requested;
+        replacements.delivered.clear();
     }
 }
 
@@ -56,13 +62,73 @@ pub(crate) fn discard_pending_symbols(world: &mut World, coords: WorldTileCoords
     {
         pending.symbols.clear();
         pending.keep_symbols = false;
+        pending.requested = std::sync::Arc::from([]);
+        pending.delivered.clear();
+    }
+}
+
+/// Drops symbol layers the finished request was asked to build (`requested`) but did not deliver,
+/// leaving symbol layers owned by other sources untouched.
+pub(crate) fn drop_undelivered_symbols(world: &mut World, coords: WorldTileCoords) {
+    let Some(pending) = world
+        .tiles
+        .query_mut::<&mut SymbolLayerReplacements>(coords)
+    else {
+        return;
+    };
+    let requested = std::mem::replace(&mut pending.requested, std::sync::Arc::from([]));
+    let delivered = std::mem::take(&mut pending.delivered);
+    let omitted: Vec<String> = requested
+        .iter()
+        .filter(|id| !delivered.contains(id))
+        .cloned()
+        .collect();
+    if omitted.is_empty() {
+        return;
+    }
+    if let Some(component) = world
+        .tiles
+        .query_mut::<&mut SymbolLayersDataComponent>(coords)
+    {
+        component.uploaded_stamp = None;
+        component.atlas_zoom_q32 = None;
+        component
+            .layers
+            .retain(|layer| !omitted.contains(&layer.style_layer_id));
+    }
+    if let Some(pending) = world
+        .tiles
+        .query_mut::<&mut SymbolLayerReplacements>(coords)
+    {
+        pending
+            .symbols
+            .retain(|layer| !omitted.contains(&layer.style_layer_id));
+    }
+    if let Some(Eventually::Initialized(pool)) =
+        world.resources.get_mut::<Eventually<SymbolBufferPool>>()
+    {
+        for id in &omitted {
+            pool.remove_layer(coords, id);
+        }
     }
 }
 
 /// Removes committed and pending symbol state for `removed` style layer IDs across all tiles.
 pub(crate) fn purge_symbol_layers(world: &mut World, removed: &[String]) {
     let coords: Vec<WorldTileCoords> = world.tiles.coords().collect();
-    for at in &coords {
+    purge_symbol_layers_on_tiles(world, &coords, removed);
+}
+
+/// Removes committed and pending symbol state for `removed` style layer IDs on the selected `coords`.
+pub(crate) fn purge_symbol_layers_on_tiles(
+    world: &mut World,
+    coords: &[WorldTileCoords],
+    removed: &[String],
+) {
+    if coords.is_empty() || removed.is_empty() {
+        return;
+    }
+    for at in coords {
         if let Some(component) = world.tiles.query_mut::<&mut SymbolLayersDataComponent>(*at) {
             component.uploaded_stamp = None;
             component.atlas_zoom_q32 = None;
@@ -79,7 +145,7 @@ pub(crate) fn purge_symbol_layers(world: &mut World, removed: &[String]) {
     if let Some(Eventually::Initialized(pool)) =
         world.resources.get_mut::<Eventually<SymbolBufferPool>>()
     {
-        for at in &coords {
+        for at in coords {
             for id in removed {
                 pool.remove_layer(*at, id);
             }
@@ -110,6 +176,9 @@ pub(crate) fn accept_symbols(world: &mut World, bucket: SymbolLayerData) {
         layers.uploaded_stamp = None;
         layers.atlas_zoom_q32 = None;
         pending.revision = revision;
+        if !pending.delivered.contains(&bucket.style_layer_id) {
+            pending.delivered.push(bucket.style_layer_id.clone());
+        }
         pending
             .symbols
             .retain(|layer| layer.style_layer_id != bucket.style_layer_id);

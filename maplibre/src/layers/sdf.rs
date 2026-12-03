@@ -38,10 +38,13 @@ mod systems;
 pub(crate) use systems::{
     populate_world_system, queue_system, render_commands, resource_system, upload_system,
 };
+#[cfg(feature = "geojson")]
+pub(crate) use upload_system::replacements::purge_symbol_layers_on_tiles;
 #[cfg(feature = "headless")]
 pub(crate) use upload_system::replacements::sync_arriving_symbol_bucket;
 pub(crate) use upload_system::replacements::{
-    begin_symbols, discard_pending_symbols, has_evicted_symbol_geometry, purge_symbol_layers,
+    begin_symbols, discard_pending_symbols, drop_undelivered_symbols, has_evicted_symbol_geometry,
+    purge_symbol_layers,
 };
 pub use upload_system::wire::{
     DefaultSymbolLayerTessellated, SymbolLayerTessellated, SymbolTransferables,
@@ -417,6 +420,11 @@ pub(crate) struct SymbolLayerReplacements {
     pub symbols: Vec<SymbolLayerData>,
     pub keep_symbols: bool,
     pub revision: u64,
+    /// Symbol style layers the request in flight was asked to build; those omitted when it
+    /// finishes are dropped without disturbing other sources' symbols.
+    pub requested: std::sync::Arc<[String]>,
+    /// Which of [`requested`](Self::requested) the request has delivered so far.
+    pub delivered: Vec<String>,
 }
 
 impl TileComponent for SymbolLayerReplacements {}

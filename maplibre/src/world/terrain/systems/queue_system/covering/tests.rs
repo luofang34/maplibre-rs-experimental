@@ -134,3 +134,23 @@ fn zoom_out_retains_active_child_drapes_until_coarse_target_is_ready() {
         );
     }
 }
+
+#[test]
+fn zoom_out_keeps_fine_child_drapes_when_only_distant_globe_ancestor_is_present() {
+    use crate::terrain::drape_cache::DrapeCache;
+    let distant_root = WorldTileCoords::from((0, 0, ZoomLevel::new(2)));
+    let target = WorldTileCoords::from((16, 24, ZoomLevel::new(7)));
+    let child = target.get_children()[0];
+    let mut cache = DrapeCache::<u8>::default();
+    cache.acquire(distant_root, 0, true, || 1);
+    cache.acquire(child, 1, true, || 2);
+
+    let kept = super::retained_textures_with_zoom_out(&[target], &[false], 16, |tile| {
+        cache.get(tile).is_some()
+    });
+    assert!(kept.contains(&distant_root));
+    assert!(
+        kept.contains(&child),
+        "distant (>2 levels coarser) ancestor must not evict active child drapes during zoom-out"
+    );
+}

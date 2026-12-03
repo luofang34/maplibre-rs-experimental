@@ -74,6 +74,7 @@ pub(super) async fn process_source<
             base_request: request,
             sym_request,
             source_state,
+            source_name: group.source_name.clone().unwrap_or_default(),
             has_dem_source,
             pass,
         },
@@ -145,6 +146,7 @@ struct SourceSymbolsArgs<'a, C, H: HttpClient> {
         Option<crate::style::source::PromoteId>,
         Option<crate::style::feature_state::SourceFeatureState>,
     ),
+    source_name: String,
     has_dem_source: bool,
     pass: SourcePass,
 }
@@ -222,6 +224,7 @@ async fn process_source_with_symbols<
     .await?;
     drop(slots.heavy.take());
     Ok(Some(provided::Symbols {
+        source_name: args.source_name,
         again,
         pixel_ratio: args.pass.pixel_ratio,
         provided: assets.provided,

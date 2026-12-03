@@ -31,7 +31,7 @@ pub(crate) type UnpackedDem = (
 
 #[cfg(any(test, feature = "renderer"))]
 pub(crate) enum UnpackedTiny {
-    Completion(WorldTileCoords, bool, bool),
+    Completion(WorldTileCoords, bool, bool, bool),
     Named(WorldTileCoords, Option<String>),
 }
 
@@ -105,9 +105,10 @@ impl FlatBufferTransferable {
         let coords = read_coords_at(bytes, 0)?;
         let pending = bytes.get(9).is_some_and(|&b| b != 0);
         let failed = bytes.get(10).is_some_and(|&b| b != 0);
+        let symbols_unavailable = bytes.get(11).is_some_and(|&b| b != 0);
         Some(Self::from_unpacked_tiny(
             WebMessageTag::TileTessellated,
-            UnpackedTiny::Completion(coords, pending, failed),
+            UnpackedTiny::Completion(coords, pending, failed, symbols_unavailable),
         ))
     }
 

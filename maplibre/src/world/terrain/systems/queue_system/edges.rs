@@ -2,7 +2,10 @@
 use std::{
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
 };
 
 use rustc_hash::FxHashMap;
@@ -60,8 +63,10 @@ type FastTileMap<V> = HashMap<WorldTileCoords, V, BuildHasherDefault<TileHasher>
 
 type Signature = Vec<(WorldTileCoords, Option<(WorldTileCoords, DemRevision)>)>;
 
-#[derive(Default)]
+static NEXT_EDGE_CACHE_ID: AtomicU64 = AtomicU64::new(1);
+
 pub(crate) struct EdgeCache {
+    cache_id: u64,
     signature: Signature,
     sig_scratch: Signature,
     samples: Arc<FxHashMap<WorldTileCoords, Arc<EdgeHeights>>>,
@@ -73,6 +78,24 @@ pub(crate) struct EdgeCache {
     last_fast_key: Option<(u64, u64, usize, usize)>,
     /// How many tiles' edges the last change rebuilt.
     pub(crate) rebuilt: usize,
+}
+
+impl Default for EdgeCache {
+    fn default() -> Self {
+        Self {
+            cache_id: NEXT_EDGE_CACHE_ID.fetch_add(1, Ordering::Relaxed),
+            signature: Signature::new(),
+            sig_scratch: Signature::new(),
+            samples: Arc::default(),
+            row_index: FastTileMap::default(),
+            free_rows: Vec::new(),
+            packed_edges: Vec::new(),
+            dirty_rows: Vec::new(),
+            generation: 0,
+            last_fast_key: None,
+            rebuilt: 0,
+        }
+    }
 }
 
 fn sources_digest(
@@ -151,9 +174,15 @@ impl EdgeCache {
         );
         let dirty_rows = std::mem::take(&mut self.dirty_rows);
         if let Some(edges) = &fallback_edges {
-            terrain.write_edges_if_stale(queue, 0, edges, &[]);
+            terrain.write_edges_if_stale(queue, self.cache_id, 0, edges, &[]);
         } else {
-            terrain.write_edges_if_stale(queue, edge_gen, &self.packed_edges, &dirty_rows);
+            terrain.write_edges_if_stale(
+                queue,
+                self.cache_id,
+                edge_gen,
+                &self.packed_edges,
+                &dirty_rows,
+            );
         }
         edge_gen
     }

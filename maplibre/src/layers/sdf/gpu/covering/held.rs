@@ -4,10 +4,12 @@ use crate::{coords::WorldTileCoords, sdf::SymbolBufferPool, style::StyleLayerId}
 
 const MAX_HELD_ZOOM_DELTA: usize = 4;
 
-/// Tracks which tiles currently have committed placement metadata in `CollisionSystem::uploaded`.
+/// Tracks which tiles and visible style layers currently have committed placement metadata in
+/// `CollisionSystem::uploaded`.
 #[derive(Default)]
 pub(crate) struct PlacedSymbolTiles {
     placed: HashSet<WorldTileCoords>,
+    placed_layers: HashSet<(WorldTileCoords, StyleLayerId)>,
     version: u64,
 }
 
@@ -22,6 +24,11 @@ impl PlacedSymbolTiles {
         self.placed.contains(&coords)
     }
 
+    #[inline]
+    pub(crate) fn contains_layer(&self, coords: WorldTileCoords, layer_id: StyleLayerId) -> bool {
+        self.placed_layers.contains(&(coords, layer_id))
+    }
+
     pub(in crate::layers::sdf) fn sync_from_uploaded<V>(
         &mut self,
         pool: &SymbolBufferPool,
@@ -29,23 +36,31 @@ impl PlacedSymbolTiles {
         mut allocation_id: impl FnMut(&V) -> u64,
     ) {
         let mut next = HashSet::default();
+        let mut next_layers = HashSet::default();
         let pool_index = pool.as_ref();
         for &(coords, _) in uploaded.keys() {
             if next.contains(&coords) {
                 continue;
             }
-            if pool_index.get_layers(coords).is_some_and(|entries| {
-                entries.iter().any(|entry| {
-                    uploaded
+            if let Some(entries) = pool_index.get_layers(coords) {
+                let mut any_placed = false;
+                for entry in entries {
+                    if uploaded
                         .get(&(coords, entry.style_layer_id))
                         .is_some_and(|cached| allocation_id(cached) == entry.allocation_id())
-                })
-            }) {
-                next.insert(coords);
+                    {
+                        next_layers.insert((coords, entry.style_layer_id));
+                        any_placed = true;
+                    }
+                }
+                if any_placed {
+                    next.insert(coords);
+                }
             }
         }
-        if next != self.placed {
+        if next != self.placed || next_layers != self.placed_layers {
             self.placed = next;
+            self.placed_layers = next_layers;
             self.version = self.version.wrapping_add(1);
         }
     }
@@ -83,12 +98,12 @@ pub(crate) fn tile_needs_placement(
     placed: &PlacedSymbolTiles,
     coords: WorldTileCoords,
 ) -> bool {
-    !placed.contains(coords)
-        && pool.as_ref().get_layers(coords).is_some_and(|entries| {
-            entries
-                .iter()
-                .any(|entry| visible_layers.contains(&entry.style_layer_id))
+    pool.as_ref().get_layers(coords).is_some_and(|entries| {
+        entries.iter().any(|entry| {
+            visible_layers.contains(&entry.style_layer_id)
+                && !placed.contains_layer(coords, entry.style_layer_id)
         })
+    })
 }
 
 /// Retains placed previous tiles that overlap any newly selected primary tile still awaiting

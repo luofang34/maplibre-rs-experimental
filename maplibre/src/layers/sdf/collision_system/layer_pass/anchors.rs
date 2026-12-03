@@ -1,5 +1,13 @@
 //! Which of a label's variable anchors it is placed with.
 
+mod order;
+mod perspective;
+
+pub(super) use order::ordered_features;
+pub(super) use perspective::{
+    beyond_perspective_cutoff_with_clip, local_zoom_visible_from_clip, perspective_horizon_fade,
+};
+
 use super::{super::policy::rules, LayerFrame};
 use crate::{
     sdf::{collision_grid::CollisionGrid, placement::TileProjector},
@@ -115,8 +123,6 @@ impl LayerFrame<'_> {
         (moved(&shift), shift, index)
     }
 }
-
-pub(super) type OrderedFeature<'a> = (usize, usize, &'a crate::sdf::Feature, bool);
 
 /// Whether an entire symbol tile lies behind the globe horizon clipping plane.
 pub(super) fn tile_culled_on_globe(
@@ -248,43 +254,6 @@ pub(super) fn tile_culled_on_flat_mercator(
         && !history.tile_has_active_state(layer_id, layer.coords)
 }
 
-/// Features of unculled `layers` in placement order: ascending `symbol-sort-key`, equal keys in
-/// tile order, and within a tile the labels that were visible first so they keep their place.
-pub(super) fn ordered_features<'a>(
-    layers: &[&'a crate::sdf::SymbolLayerData],
-    layer_id: StyleLayerId,
-    culled: &[bool],
-    history: &super::super::temporal::PlacementHistory,
-) -> Vec<OrderedFeature<'a>> {
-    let mut features: Vec<_> = layers
-        .iter()
-        .enumerate()
-        .filter(|(position, _)| !culled.get(*position).copied().unwrap_or(false))
-        .flat_map(|(position, layer)| {
-            layer
-                .features
-                .iter()
-                .enumerate()
-                .map(move |(i, feature)| (position, layer, i, feature))
-        })
-        .map(|(position, layer, i, feature)| {
-            (
-                position,
-                i,
-                feature,
-                history.was_visible(layer_id, layer.coords, feature),
-            )
-        })
-        .collect();
-    features.sort_by(|(pa, _, a, _), (pb, _, b, _)| {
-        a.data
-            .sort_key
-            .total_cmp(&b.data.sort_key)
-            .then_with(|| pa.cmp(pb))
-    });
-    features
-}
-
 /// Text, icon and per-glyph screen rectangles for `feature`.
 pub(super) fn label_boxes(
     (layer, feature, ground): (&crate::sdf::SymbolLayerData, &crate::sdf::Feature, f32),
@@ -333,89 +302,5 @@ pub(super) fn label_boxes(
     (rectangles, glyphs)
 }
 
-pub(super) fn local_zoom_visible_from_clip(
-    clip: Option<cgmath::Vector4<f64>>,
-    view: &crate::render::view_state::ViewState,
-    limits: [f64; 2],
-) -> bool {
-    let Some(clip) = clip else {
-        return false;
-    };
-    if clip.w <= 0.0 {
-        return false;
-    }
-    let zoom = view.style_zoom().value()
-        + if view.has_external_view() {
-            view.symbol_distance_ratio(clip).log2().min(0.0)
-        } else {
-            0.0
-        };
-    zoom >= limits[0] && zoom < limits[1]
-}
-
-pub(super) fn beyond_perspective_cutoff_with_clip(
-    layer: &crate::sdf::SymbolLayerData,
-    feature: &crate::sdf::Feature,
-    ground: f32,
-    (view, projection, projector): (
-        &crate::render::view_state::ViewState,
-        &crate::render::projection::ShaderProjectionData,
-        Option<&TileProjector>,
-    ),
-    uniforms: &crate::sdf::paint::SymbolUniforms,
-    anchor_clip: Option<(f64, cgmath::Vector4<f64>)>,
-) -> bool {
-    let height = f64::from(ground) * f64::from(uniforms.part_metrics(true).ground_align);
-    if let Some((h, clip)) = anchor_clip {
-        if (h - height).abs() < 1e-6 {
-            if crate::render::projection::fixed_symbol_scale(view) {
-                return false;
-            }
-            return clip.w > 0.0 && 0.5 + 0.5 * f64::from(projection.center_clip_w) / clip.w < 0.6;
-        }
-    }
-    crate::sdf::placement::beyond_perspective_cutoff(
-        layer,
-        feature,
-        ground,
-        (view, projection, projector),
-        uniforms,
-    )
-}
-
 #[cfg(test)]
-mod tests {
-    use super::tile_culled_on_globe;
-    use crate::{
-        coords::{LatLon, WorldCoords, WorldTileCoords, Zoom, ZoomLevel},
-        projection::ProjectionType,
-        render::{projection::projection_data_for_view, view_state::ViewState},
-        style::{expression::projection::ProjectionSpecification, Style, StyleDocument},
-        window::PhysicalSize,
-    };
-
-    #[test]
-    fn globe_tile_culling_culls_backside_and_keeps_visible_and_coarse_tiles() {
-        let style = Style::from_document(StyleDocument {
-            projection: Some(ProjectionSpecification {
-                projection_type: ProjectionType::Globe,
-            }),
-            ..Default::default()
-        });
-        let view = ViewState::new(
-            PhysicalSize::new(800, 600).expect("viewport"),
-            WorldCoords::from_lat_lon(LatLon::new(0.0, 0.0), Zoom::new(2.0)),
-            Zoom::new(2.0),
-            cgmath::Deg(0.0),
-            cgmath::Rad(0.6435011087932844),
-        );
-        let projection = projection_data_for_view(&style, &view).expect("projection");
-        let front_z2 = WorldTileCoords::from((2, 2, ZoomLevel::new(2)));
-        let back_z3 = WorldTileCoords::from((0, 4, ZoomLevel::new(3)));
-        let root_z0 = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
-
-        assert!(!tile_culled_on_globe(front_z2, &projection));
-        assert!(tile_culled_on_globe(back_z3, &projection));
-        assert!(!tile_culled_on_globe(root_z0, &projection));
-    }
-}
+mod tests;

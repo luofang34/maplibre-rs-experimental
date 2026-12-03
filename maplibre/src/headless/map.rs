@@ -33,7 +33,7 @@ mod state;
 #[cfg(test)]
 mod suites;
 #[cfg(test)]
-mod test_async;
+pub(crate) mod test_async;
 
 pub use error::HeadlessMapOperationError;
 pub use multi_view::{

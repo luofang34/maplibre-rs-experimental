@@ -422,7 +422,7 @@ fn refresh_only(
             .is_none_or(|zoom| overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom));
     (complete
         && !crate::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
-        && !crate::sdf::provided::uses_images(world, coords))
+        && !crate::sdf::provided::is_awaiting(world, coords))
     .then_some(sources)
 }
 
