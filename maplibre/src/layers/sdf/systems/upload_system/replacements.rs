@@ -113,7 +113,19 @@ pub(crate) fn drop_undelivered_symbols(world: &mut World, coords: WorldTileCoord
 /// Removes committed and pending symbol state for `removed` style layer IDs across all tiles.
 pub(crate) fn purge_symbol_layers(world: &mut World, removed: &[String]) {
     let coords: Vec<WorldTileCoords> = world.tiles.coords().collect();
-    for at in &coords {
+    purge_symbol_layers_on_tiles(world, &coords, removed);
+}
+
+/// Removes committed and pending symbol state for `removed` style layer IDs on the selected `coords`.
+pub(crate) fn purge_symbol_layers_on_tiles(
+    world: &mut World,
+    coords: &[WorldTileCoords],
+    removed: &[String],
+) {
+    if coords.is_empty() || removed.is_empty() {
+        return;
+    }
+    for at in coords {
         if let Some(component) = world.tiles.query_mut::<&mut SymbolLayersDataComponent>(*at) {
             component.uploaded_stamp = None;
             component.atlas_zoom_q32 = None;
@@ -130,7 +142,7 @@ pub(crate) fn purge_symbol_layers(world: &mut World, removed: &[String]) {
     if let Some(Eventually::Initialized(pool)) =
         world.resources.get_mut::<Eventually<SymbolBufferPool>>()
     {
-        for at in &coords {
+        for at in coords {
             for id in removed {
                 pool.remove_layer(*at, id);
             }

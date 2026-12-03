@@ -42,7 +42,7 @@ pub(crate) use systems::{
 pub(crate) use upload_system::replacements::sync_arriving_symbol_bucket;
 pub(crate) use upload_system::replacements::{
     begin_symbols, discard_pending_symbols, drop_undelivered_symbols, has_evicted_symbol_geometry,
-    purge_symbol_layers,
+    purge_symbol_layers, purge_symbol_layers_on_tiles,
 };
 pub use upload_system::wire::{
     DefaultSymbolLayerTessellated, SymbolLayerTessellated, SymbolTransferables,

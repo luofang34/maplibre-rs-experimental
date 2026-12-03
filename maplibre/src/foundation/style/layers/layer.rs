@@ -292,7 +292,8 @@ impl StyleLayer {
 
     /// Returns whether the symbol layer is eligible at `(zoom, pitch_rad)`: on pitched views
     /// (`> 10°`), `perspective-density` layers admit up to `1.6` zoom levels before `minzoom` so
-    /// close foreground symbols promote smoothly via per-feature perspective scaling.
+    /// close foreground symbols promote smoothly via per-feature perspective scaling, and keep
+    /// up to `3.0` zoom levels past `maxzoom` for distant horizon fallback layers.
     pub fn symbol_visible_at(&self, zoom: f64, pitch_rad: f64) -> bool {
         if self.is_visible_at(zoom) {
             return true;
@@ -301,9 +302,12 @@ impl StyleLayer {
             return false;
         }
         const PERSPECTIVE_FOREGROUND_HEADROOM: f64 = 1.6;
+        const PERSPECTIVE_BACKGROUND_HEADROOM: f64 = 3.0;
         self.minzoom
             .is_none_or(|minzoom| minzoom <= 0.0 || zoom + PERSPECTIVE_FOREGROUND_HEADROOM >= minzoom)
-            && self.maxzoom.is_none_or(|maxzoom| zoom < maxzoom)
+            && self
+                .maxzoom
+                .is_none_or(|maxzoom| zoom - PERSPECTIVE_BACKGROUND_HEADROOM < maxzoom)
     }
 
     /// Whether a vector worker request for `coords` at `overscaled_zoom` needs to build this layer.
@@ -322,7 +326,8 @@ impl StyleLayer {
         }
         self.type_ == "symbol"
             && self.is_perspective_density()
-            && self.is_visible_at_tile_zoom(tile_z.saturating_add(2))
+            && (self.is_visible_at_tile_zoom(tile_z.saturating_add(2))
+                || self.is_visible_at_tile_zoom(tile_z.saturating_sub(3)))
     }
 
     /// Whether both layers carry identical typed, transition and unrecognized paint properties.

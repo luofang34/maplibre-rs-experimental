@@ -238,6 +238,14 @@ pub(crate) fn waiting(world: &World, coords: WorldTileCoords, kind: RequestKind)
 }
 
 #[cfg(feature = "geojson")]
+pub(crate) fn is_out_of_view(world: &World, kind: RequestKind, coords: WorldTileCoords) -> bool {
+    world
+        .resources
+        .get::<index::RetryIndex>()
+        .is_some_and(|idx| idx.is_out_of_view(kind, coords))
+}
+
+#[cfg(feature = "geojson")]
 pub(crate) fn is_waiting_or_pending(
     tiles: &crate::tcs::tiles::Tiles,
     coords: WorldTileCoords,

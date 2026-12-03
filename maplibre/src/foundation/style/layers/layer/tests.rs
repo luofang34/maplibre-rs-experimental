@@ -374,3 +374,33 @@ fn stand_in_tiles_keep_adjacent_zoom_buildings_until_target_loads() {
     assert!(building_3d.is_visible_for_tile(13.98, 14, 13));
     assert!(!hidden.is_visible_for_tile(13.98, 14, 13));
 }
+
+#[test]
+fn perspective_density_layer_retains_maxzoom_horizon_fallback_when_pitched() {
+    use crate::coords::{WorldTileCoords, ZoomLevel};
+
+    let fallback: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "aero-point-distant-fallback",
+        "type": "symbol",
+        "source": "aero",
+        "minzoom": 2.0,
+        "maxzoom": 9.8,
+        "metadata": { "maplibre-rs:perspective-density": true }
+    }))
+    .expect("fallback layer parses");
+
+    // Nadir views obey maxzoom strictly.
+    assert!(fallback.symbol_visible_at(9.7, 0.0));
+    assert!(!fallback.symbol_visible_at(11.5, 0.0));
+
+    // Pitched views retain up to +3.0 zoom levels above maxzoom for distant horizon fallback.
+    let pitched = 60.0_f64.to_radians();
+    assert!(fallback.symbol_visible_at(11.5, pitched));
+    assert!(!fallback.symbol_visible_at(13.0, pitched));
+
+    // Worker needed_for_tile includes z11..z12 tiles so horizon fallback geometry is built.
+    let tile_z11 = WorldTileCoords::from((100, 100, ZoomLevel::new(11)));
+    let tile_z14 = WorldTileCoords::from((100, 100, ZoomLevel::new(14)));
+    assert!(fallback.needed_for_tile(false, tile_z11, 11));
+    assert!(!fallback.needed_for_tile(false, tile_z14, 14));
+}

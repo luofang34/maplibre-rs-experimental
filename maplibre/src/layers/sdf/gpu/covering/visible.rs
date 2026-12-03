@@ -37,10 +37,15 @@ pub(super) fn visible_symbols_band(
             }
         }
         if let Some(maxzoom) = layer.maxzoom {
-            if zoom < maxzoom {
-                band_hi = band_hi.min(maxzoom);
+            let eff_max = if pitched && layer.is_perspective_density() {
+                maxzoom + 3.0
             } else {
-                band_lo = band_lo.max(maxzoom);
+                maxzoom
+            };
+            if zoom < eff_max {
+                band_hi = band_hi.min(eff_max);
+            } else {
+                band_lo = band_lo.max(eff_max);
             }
         }
         if layer.symbol_visible_at(zoom, pitch_rad) {
