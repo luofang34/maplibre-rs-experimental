@@ -174,9 +174,15 @@ bool maplibre_visionos_orbit_globe(MaplibreVisionOSMap *map, double delta_bearin
 // texture need no wait.
 const void *maplibre_visionos_command_queue(const MaplibreVisionOSMap *map);
 
-// Terrain elevation in metres at a location from the loaded DEM tiles; NaN when unknown.
+// Terrain elevation in metres at a location from the loaded DEM tiles, and past +-85.0511 deg
+// the ground the polar cap draws; NaN when unknown.
 float maplibre_visionos_terrain_elevation(const MaplibreVisionOSMap *map, double latitude,
                                           double longitude);
+
+// Ground heights in metres above the datum at 90 N and 90 S, where the polar caps close the
+// globe past +-85.0511 deg; both 0 until set. Non-finite heights are ignored.
+void maplibre_visionos_set_pole_elevations(MaplibreVisionOSMap *map, float north_meters,
+                                           float south_meters);
 
 // Writes a line of the host's into the renderer's log file.
 void maplibre_visionos_note(const char *message);

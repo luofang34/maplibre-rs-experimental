@@ -1,6 +1,8 @@
 //! A free-globe camera dragged across a pole keeps the drawn ground, the polar cap included,
 //! where a pick finds it, frame after frame.
 
+mod raised;
+
 use super::*;
 use crate::{
     coords::{LatLon, WorldCoords},
@@ -148,23 +150,24 @@ fn a_free_camera_dragged_over_the_north_pole_keeps_ground_and_cap_where_picks_fi
                 matrix.iter().flatten().all(|value| value.is_finite()),
                 "step {step}: a non-finite projection"
             );
-            let latitude = state.pose_view().expect("free camera").center.latitude;
+            let center = state.pose_view().expect("free camera").center;
+            let latitude = center.latitude;
             highest = highest.max(latitude);
-            if latitude > MERCATOR_LATITUDE_LIMIT {
-                assert_eq!(
-                    state.center_elevation(),
-                    0.0,
-                    "the cap holds the center at sea level"
+            // Over the cap the center stands on the ground the cap draws, ramping from the
+            // tiles' level ground at its edge down to the pole's sea level.
+            let cap_ground = (latitude > MERCATOR_LATITUDE_LIMIT).then(|| {
+                let queried = level.map.context().loaded_ground_cached(center);
+                let stood = level.map.view_state().center_elevation();
+                assert!(
+                    queried.is_some_and(|queried| (stood - queried).abs() < 1.0
+                        && (-30.0..=scene.meters).contains(&queried)),
+                    "step {step}: the center stands at {stood} m on a cap drawn at {queried:?} m"
                 );
-            }
+                queried.unwrap_or(stood)
+            });
             let checkpoint = step % 25 == 0 || (latitude > 89.5 && checked < 4);
             if checkpoint {
-                // The cap holds the center at sea level; the tiles at their level ground.
-                let ground = if latitude > MERCATOR_LATITUDE_LIMIT {
-                    0.0
-                } else {
-                    scene.meters
-                };
+                let ground = cap_ground.unwrap_or(scene.meters);
                 let depth = level.settle(Some(ground)).await;
                 let (tiles, caps) =
                     check_frame(&level, &depth, &format!("step {step} at {latitude}"));

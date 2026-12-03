@@ -46,6 +46,36 @@ pub(crate) fn polar_cap_ring_t(north: bool, ring: u32) -> f64 {
     }
 }
 
+/// Fraction of the cap's radius, from its edge row, over which its height eases from the edge
+/// row's to the pole datum; the terrain vertex shader blends with the same span.
+pub const POLAR_CAP_BLEND_SPAN: f64 = 0.35;
+
+/// How far the cap's height has moved from the edge row's toward the pole datum at `cap_t`,
+/// as the terrain vertex shader blends it: `0` at the edge row, `1` from
+/// [`POLAR_CAP_BLEND_SPAN`] of the way to the pole on.
+pub fn polar_cap_blend(cap_t: f64) -> f64 {
+    let rem = 1.0 - cap_t.clamp(0.0, 1.0);
+    let radial = 1.0 - rem * rem;
+    let s = (radial / POLAR_CAP_BLEND_SPAN).clamp(0.0, 1.0);
+    s * s * (3.0 - 2.0 * s)
+}
+
+/// The two rings of the drawn cap either side of `colatitude` radians from its pole, outer
+/// first, each as its colatitude and its [`polar_cap_blend`]; both the pole itself at the pole.
+pub fn polar_cap_rings_around(north: bool, colatitude: f64) -> [(f64, f64); 2] {
+    let colatitude = colatitude.max(0.0);
+    let mut outer = (polar_cap_colatitude_radians(0.0), 0.0);
+    for ring in 1..=POLAR_CAP_RINGS {
+        let t = polar_cap_ring_t(north, ring);
+        let inner = (polar_cap_colatitude_radians(t), polar_cap_blend(t));
+        if colatitude >= inner.0 {
+            return [outer, inner];
+        }
+        outer = inner;
+    }
+    [outer, outer]
+}
+
 /// Vertex of the terrain grid in tile units with a skirt marker.
 pub use crate::render::shaders::TerrainVertex;
 

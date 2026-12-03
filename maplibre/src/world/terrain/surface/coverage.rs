@@ -473,15 +473,15 @@ impl crate::render::projection::TerrainElevationSource for TerrainCoverageIndex 
 mod dem_bounds;
 pub(crate) use dem_bounds::install_elevation_bridge;
 pub use dem_bounds::{coverage_system, sync_dem_bounds_system};
+mod polar;
 mod prepared;
 pub(crate) use prepared::{
     take_or_compute_tight_terrain_region, PreparedTerrainKey, PreparedTerrainRegion,
 };
 
+mod surface;
 #[cfg(test)]
 mod tests;
-
-mod surface;
 pub(crate) use surface::{
     draw_order_key_with_resolved, drawn_surface_tiles, EdgeHeights, SurfaceTiles,
 };

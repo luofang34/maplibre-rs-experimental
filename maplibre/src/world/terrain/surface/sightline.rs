@@ -99,8 +99,10 @@ impl DrawnTerrain<'_> {
     /// Highest ground anywhere, drawn or not yet described, in metres.
     pub(crate) fn ceiling(&self) -> f64 {
         let exag = self.index.exaggeration().max(1.0);
-        let poles = self.index.poles();
-        let pole_max = f64::from(poles.north_meters.max(poles.south_meters)) * exag;
+        let pole_max = self
+            .index
+            .pole_elevation(true)
+            .max(self.index.pole_elevation(false));
         self.index
             .max_elevation()
             .max(self.body.highest_ground_meters * exag)
