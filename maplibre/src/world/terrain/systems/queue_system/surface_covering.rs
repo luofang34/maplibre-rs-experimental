@@ -186,15 +186,31 @@ fn subdivide_to_descendant_drapes(
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn fit_metadata(
     specs: &[TargetSpec],
     ready: &mut [bool],
+    remaining: usize,
+) -> (usize, bool) {
+    let all_redraw = vec![true; specs.len()];
+    fit_metadata_with_redraw(specs, ready, &all_redraw, remaining)
+}
+
+/// Counts metadata slots consumed only by drapes that actually need a redraw this frame
+/// (`needs_redraw[i] == true`), so already-resident unchanged drapes never starve new ones.
+pub(crate) fn fit_metadata_with_redraw(
+    specs: &[TargetSpec],
+    ready: &mut [bool],
+    needs_redraw: &[bool],
     mut remaining: usize,
 ) -> (usize, bool) {
     let mut needed_shapes = 0_usize;
     let mut clipped = false;
-    for (spec, ready) in specs.iter().zip(ready) {
+    for (idx, (spec, ready)) in specs.iter().zip(ready).enumerate() {
         if !*ready {
+            continue;
+        }
+        if !needs_redraw.get(idx).copied().unwrap_or(true) {
             continue;
         }
         let len = spec.shapes.len();

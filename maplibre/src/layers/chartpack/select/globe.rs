@@ -202,7 +202,7 @@ fn needs_subdivision(
         .max(dist(tr, br))
         .max(dist(tl, ctr) * 2.0)
         .max(dist(br, ctr) * 2.0);
-    span > texel_span * std::f64::consts::SQRT_2
+    span > texel_span * 1.1
 }
 
 fn descend_tile(

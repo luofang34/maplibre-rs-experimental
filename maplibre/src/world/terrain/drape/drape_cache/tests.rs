@@ -404,3 +404,37 @@ fn tiered_matching_upgrades_distant_tile_and_reuses_same_size_spares() {
     assert_eq!(created_far, 0, "recycled 256px spare must be reused");
     assert_eq!(cache.get(focus), Some(&256));
 }
+
+#[test]
+fn undersized_tile_upgrades_when_cache_at_limit_and_may_create_false() {
+    let mut cache = DrapeCache::<u32>::default();
+    let target = tile(0, 0, 5);
+    assert_eq!(
+        cache.acquire_ahead_matching(target, 10, true, |s| *s >= 256, |s| *s == 256, || 256),
+        DrapeState::New
+    );
+    for idx in 1..super::HARD_MAX_DRAPE_TEXTURES as i32 {
+        assert_eq!(
+            cache.acquire_matching(
+                tile(idx % 16, idx / 16, 5),
+                1,
+                true,
+                |_| true,
+                |_| true,
+                || 1024
+            ),
+            DrapeState::New
+        );
+    }
+    assert_eq!(cache.total_textures(), super::HARD_MAX_DRAPE_TEXTURES);
+    assert_eq!(cache.free_len(), 0);
+
+    // Focusing the 256px tile with `may_create = false` must evict its undersized texture and
+    // allocate the full-resolution replacement instead of pinning it at 256px forever.
+    assert_eq!(
+        cache.acquire_matching(target, 10, false, |s| *s >= 2048, |s| *s == 2048, || 2048),
+        DrapeState::New
+    );
+    assert_eq!(cache.get(target), Some(&2048));
+    assert_eq!(cache.total_textures(), super::HARD_MAX_DRAPE_TEXTURES);
+}

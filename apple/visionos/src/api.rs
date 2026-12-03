@@ -491,6 +491,7 @@ fn renderer_settings() -> RendererSettings {
     // cannot hold the drawn tiles has the upload system reload them every frame.
     RendererSettings {
         texture_format: Some(SURFACE_FORMAT),
+        terrain_drape_size: 2048,
         // The upload writes one feature entry per vertex, so the feature ring holds as many
         // entries as the vertex ring holds vertices; a smaller one would evict every frame.
         // Fills index each vertex about three times.

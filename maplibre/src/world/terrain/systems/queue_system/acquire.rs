@@ -84,10 +84,24 @@ fn collect_drape_states(
                     return DrapeState::Withheld;
                 }
                 let may_create = memory.allows_drape_texture(terrain.drape_texture_total());
+                let tight_memory = memory.is_tight();
                 let state = if *prefetch {
-                    terrain.acquire_ahead_drape(device, spec.coords, *print, may_create)
+                    terrain.acquire_ahead_drape_with_pressure(
+                        device,
+                        spec.coords,
+                        *print,
+                        may_create,
+                        tight_memory,
+                    )
                 } else {
-                    terrain.acquire_drape_ranked(device, spec.coords, rank, *print, may_create)
+                    terrain.acquire_drape_ranked_with_pressure(
+                        device,
+                        spec.coords,
+                        rank,
+                        *print,
+                        may_create,
+                        tight_memory,
+                    )
                 };
                 if state == DrapeState::New {
                     held_drapes = if may_create {
