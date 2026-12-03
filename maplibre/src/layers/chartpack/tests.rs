@@ -563,5 +563,117 @@ fn globe_backside_chart_is_culled() {
     );
 }
 
+#[test]
+fn zoom_out_stand_in_falls_back_to_resident_children_and_eviction_pins_overview() {
+    use maplibre_chartpack::format::{ChartMeta, LevelMeta, PackMetadata, Samples};
+    let meta = PackMetadata {
+        title: "test".into(),
+        attribution: String::new(),
+        body: Body::earth(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: [-75.2, 39.1, -72.8, 40.9],
+        min_zoom: 0,
+        max_zoom: 12,
+        charts: vec![ChartMeta {
+            id: "c".into(),
+            name: "c".into(),
+            projection: ChartProjection::LambertConformalConic2Sp(LambertConformalConic {
+                lat0_deg: 40.0,
+                lon0_deg: -74.0,
+                lat1_deg: 38.0,
+                lat2_deg: 42.0,
+                false_easting_m: 0.0,
+                false_northing_m: 0.0,
+                ellipsoid: Ellipsoid::GRS80,
+            }),
+            origin_m: [-100_000.0, 100_000.0],
+            pixel_size_m: [100.0, -100.0],
+            tile_size: 256,
+            samples: Samples::Gray8,
+            transparent_index: Some(0),
+            bounds_deg: [-75.2, 39.1, -72.8, 40.9],
+            levels: vec![
+                LevelMeta {
+                    width: 1024,
+                    height: 1024,
+                    cols: 4,
+                    rows: 4,
+                    first_entry: 0,
+                },
+                LevelMeta {
+                    width: 512,
+                    height: 512,
+                    cols: 2,
+                    rows: 2,
+                    first_entry: 16,
+                },
+                LevelMeta {
+                    width: 256,
+                    height: 256,
+                    cols: 1,
+                    rows: 1,
+                    first_entry: 20,
+                },
+            ],
+        }],
+    };
+    let mut resident = HashSet::new();
+    for row in 0..2 {
+        for col in 0..2 {
+            resident.insert(TileKey {
+                chart: 0,
+                level: 0,
+                col,
+                row,
+            });
+        }
+    }
+    let is_resident = |k: TileKey| resident.contains(&k);
+    let wanted = TileKey {
+        chart: 0,
+        level: 1,
+        col: 0,
+        row: 0,
+    };
+    let mut draws = Vec::new();
+    let mut seen = HashSet::new();
+    collect_stand_ins_with(&meta, &is_resident, wanted, 1.0, &mut draws, &mut seen);
+    assert_eq!(
+        draws.len(),
+        4,
+        "zooming out before parent decode finishes must keep resident children instead of flashing black"
+    );
+
+    let overview = TileKey {
+        chart: 0,
+        level: 2,
+        col: 0,
+        row: 0,
+    };
+    let fine_a = TileKey {
+        chart: 0,
+        level: 0,
+        col: 0,
+        row: 0,
+    };
+    let fine_b = TileKey {
+        chart: 0,
+        level: 0,
+        col: 1,
+        row: 0,
+    };
+    let evicted = select_eviction_keys(
+        &meta,
+        [(overview, 1), (fine_a, 2), (fine_b, 3)].into_iter(),
+        10,
+        1,
+    );
+    assert!(
+        !evicted.contains(&overview),
+        "coarsest overview tile must stay pinned during LRU eviction"
+    );
+    assert_eq!(evicted, vec![fine_a, fine_b]);
+}
+
 mod review;
 mod terrain_drape;

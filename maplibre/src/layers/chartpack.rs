@@ -38,8 +38,8 @@ use self::{
 const RESIDENT_TILES: usize = 768;
 /// Decoded tiles uploaded per frame: 6 MiB of one-byte texels, bounding a frame's upload cost.
 const UPLOADS_PER_FRAME: usize = 24;
-/// Coarser levels searched for a stand-in while a tile loads.
-const FALLBACK_LEVELS: u8 = 4;
+/// Coarser levels searched for a stand-in while a tile loads (removed: walks to coarsest).
+const DESCENDANT_FALLBACK_DEPTH: u8 = 2;
 
 /// Draws one chart pack as the custom style layer `id`.
 pub struct ChartpackLayer {
@@ -158,34 +158,157 @@ impl ChartpackLayer {
         self.progress.set_queued_uploads(self.ready.len());
     }
 
-    /// The tile to draw for `key`: itself when resident, else its nearest resident ancestor.
-    fn stand_in(&self, key: TileKey) -> Option<TileKey> {
-        let mut candidate = Some(key);
-        for _ in 0..=FALLBACK_LEVELS {
-            let current = candidate?;
-            if self.tiles.contains_key(&current) {
-                return Some(current);
-            }
-            candidate = select::parent(&self.loader.meta, current);
-        }
-        None
-    }
-
     fn evict(&mut self) {
-        if self.tiles.len() <= RESIDENT_TILES {
-            return;
-        }
-        let clock = self.clock;
-        let mut by_age: Vec<(u64, TileKey)> = self
-            .tiles
-            .iter()
-            .filter(|(_, t)| t.last_used < clock)
-            .map(|(k, t)| (t.last_used, *k))
-            .collect();
-        by_age.sort_unstable();
-        let excess = self.tiles.len() - RESIDENT_TILES;
-        for (_, key) in by_age.into_iter().take(excess) {
+        let meta = &self.loader.meta;
+        let to_remove = select_eviction_keys(
+            meta,
+            self.tiles.iter().map(|(k, t)| (*k, t.last_used)),
+            self.clock,
+            RESIDENT_TILES,
+        );
+        for key in to_remove {
             self.tiles.remove(&key);
+        }
+    }
+}
+
+fn is_coarsest_tile(meta: &maplibre_chartpack::format::PackMetadata, key: TileKey) -> bool {
+    meta.charts
+        .get(key.chart as usize)
+        .is_some_and(|chart| usize::from(key.level) + 1 >= chart.levels.len())
+}
+
+pub(super) fn select_eviction_keys(
+    meta: &maplibre_chartpack::format::PackMetadata,
+    entries: impl Iterator<Item = (TileKey, u64)>,
+    clock: u64,
+    limit: usize,
+) -> Vec<TileKey> {
+    let items: Vec<(TileKey, u64)> = entries.collect();
+    if items.len() <= limit {
+        return Vec::new();
+    }
+    let mut by_age: Vec<(u64, TileKey)> = items
+        .iter()
+        .filter(|(k, last_used)| *last_used < clock && !is_coarsest_tile(meta, *k))
+        .map(|(k, last_used)| (*last_used, *k))
+        .collect();
+    by_age.sort_unstable();
+    let excess = items.len() - limit;
+    by_age.into_iter().take(excess).map(|(_, key)| key).collect()
+}
+
+fn collect_descendants_rec(
+    meta: &maplibre_chartpack::format::PackMetadata,
+    is_resident: &impl Fn(TileKey) -> bool,
+    key: TileKey,
+    depth: u8,
+    out: &mut Vec<TileKey>,
+) -> bool {
+    if is_resident(key) {
+        out.push(key);
+        return true;
+    }
+    if depth == 0 || key.level == 0 {
+        return false;
+    }
+    let Some(chart) = meta.charts.get(key.chart as usize) else {
+        return false;
+    };
+    let child_level = key.level - 1;
+    let Some(child_meta) = chart.levels.get(usize::from(child_level)) else {
+        return false;
+    };
+    let mut all_covered = true;
+    for dy in 0..2_u32 {
+        let crow = key.row.saturating_mul(2).saturating_add(dy);
+        if crow >= child_meta.rows {
+            continue;
+        }
+        for dx in 0..2_u32 {
+            let ccol = key.col.saturating_mul(2).saturating_add(dx);
+            if ccol >= child_meta.cols {
+                continue;
+            }
+            let child = TileKey {
+                chart: key.chart,
+                level: child_level,
+                col: ccol,
+                row: crow,
+            };
+            if !collect_descendants_rec(meta, is_resident, child, depth - 1, out) {
+                all_covered = false;
+            }
+        }
+    }
+    all_covered
+}
+
+fn collect_resident_descendants(
+    meta: &maplibre_chartpack::format::PackMetadata,
+    is_resident: &impl Fn(TileKey) -> bool,
+    key: TileKey,
+    depth: u8,
+) -> (Vec<TileKey>, bool) {
+    let mut out = Vec::new();
+    let complete = collect_descendants_rec(meta, is_resident, key, depth, &mut out);
+    (out, complete)
+}
+
+fn nearest_resident_ancestor(
+    meta: &maplibre_chartpack::format::PackMetadata,
+    is_resident: &impl Fn(TileKey) -> bool,
+    mut key: TileKey,
+) -> Option<TileKey> {
+    while let Some(parent) = select::parent(meta, key) {
+        if is_resident(parent) {
+            return Some(parent);
+        }
+        key = parent;
+    }
+    None
+}
+
+pub(super) fn collect_stand_ins_with(
+    meta: &maplibre_chartpack::format::PackMetadata,
+    is_resident: &impl Fn(TileKey) -> bool,
+    key: TileKey,
+    opacity: f32,
+    out: &mut Vec<TileKey>,
+    seen: &mut HashSet<TileKey>,
+) {
+    if is_resident(key) {
+        if seen.insert(key) {
+            out.push(key);
+        }
+        return;
+    }
+    let (descendants, complete) =
+        collect_resident_descendants(meta, is_resident, key, DESCENDANT_FALLBACK_DEPTH);
+    if complete && !descendants.is_empty() {
+        for desc in descendants {
+            if seen.insert(desc) {
+                out.push(desc);
+            }
+        }
+        return;
+    }
+    if let Some(ancestor) = nearest_resident_ancestor(meta, is_resident, key) {
+        if seen.insert(ancestor) {
+            out.push(ancestor);
+        }
+        if opacity >= 0.999 {
+            for desc in descendants {
+                if seen.insert(desc) {
+                    out.push(desc);
+                }
+            }
+        }
+        return;
+    }
+    for desc in descendants {
+        if seen.insert(desc) {
+            out.push(desc);
         }
     }
 }
@@ -290,20 +413,62 @@ impl CustomStyleLayer for ChartpackLayer {
             Ordering::Relaxed,
         );
         let waiting: HashSet<TileKey> = self.ready.iter().map(|t| t.key).collect();
-        self.loader.want(
-            wanted
-                .iter()
-                .filter(|k| !self.tiles.contains_key(k) && !waiting.contains(k))
-                .copied()
-                .collect(),
-        );
-        let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());
-        for key in wanted {
-            if let Some(found) = self.stand_in(key) {
-                if !draws.contains(&found) {
-                    draws.push(found);
+        let mut want_queue: Vec<TileKey> = wanted
+            .iter()
+            .filter(|k| !self.tiles.contains_key(k) && !waiting.contains(k))
+            .copied()
+            .collect();
+        let mut queued_or_wanted: HashSet<TileKey> = want_queue.iter().copied().collect();
+        let mut seen_charts: HashSet<u32> = HashSet::new();
+        for &k in &wanted {
+            if !seen_charts.insert(k.chart) {
+                continue;
+            }
+            let Some(chart) = self.loader.meta.charts.get(k.chart as usize) else {
+                continue;
+            };
+            let Some(coarsest_lvl) = chart
+                .levels
+                .len()
+                .checked_sub(1)
+                .and_then(|l| u8::try_from(l).ok())
+            else {
+                continue;
+            };
+            let Some(level_meta) = chart.levels.get(usize::from(coarsest_lvl)) else {
+                continue;
+            };
+            for row in 0..level_meta.rows {
+                for col in 0..level_meta.cols {
+                    let overview = TileKey {
+                        chart: k.chart,
+                        level: coarsest_lvl,
+                        col,
+                        row,
+                    };
+                    if !self.tiles.contains_key(&overview)
+                        && !waiting.contains(&overview)
+                        && queued_or_wanted.insert(overview)
+                    {
+                        want_queue.push(overview);
+                    }
                 }
             }
+        }
+        self.loader.want(want_queue);
+        let opacity = f32::from_bits(self.opacity.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());
+        let mut seen_draws: HashSet<TileKey> = HashSet::with_capacity(wanted.len());
+        let is_resident = |k: TileKey| self.tiles.contains_key(&k);
+        for key in wanted {
+            collect_stand_ins_with(
+                &self.loader.meta,
+                &is_resident,
+                key,
+                opacity,
+                &mut draws,
+                &mut seen_draws,
+            );
         }
         draws.sort_by_key(|k| (k.chart, std::cmp::Reverse(k.level)));
         for key in &draws {
@@ -312,7 +477,6 @@ impl CustomStyleLayer for ChartpackLayer {
             }
         }
         self.evict();
-        let opacity = f32::from_bits(self.opacity.load(Ordering::Relaxed)).clamp(0.0, 1.0);
         if let Some(gpu) = &self.gpu {
             gpu.write_frame(
                 ctx.queue,

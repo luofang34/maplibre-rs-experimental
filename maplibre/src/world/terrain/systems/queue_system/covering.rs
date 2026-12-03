@@ -117,7 +117,7 @@ pub(super) fn retained_textures_with_zoom_out(
         return kept;
     }
     for (target, is_ready) in targets.iter().copied().zip(ready.iter().copied()) {
-        if is_ready || present(target) || has_present_ancestor(target, &present) {
+        if is_ready || present(target) || has_nearby_present_ancestor(target, 2, &present) {
             continue;
         }
         let mut descendants = Vec::new();
@@ -139,11 +139,15 @@ pub(super) fn retained_textures_with_zoom_out(
     kept
 }
 
-fn has_present_ancestor(
+fn has_nearby_present_ancestor(
     mut coords: WorldTileCoords,
+    max_steps: u8,
     present: &impl Fn(WorldTileCoords) -> bool,
 ) -> bool {
-    while let Some(parent) = coords.get_parent() {
+    for _ in 0..max_steps {
+        let Some(parent) = coords.get_parent() else {
+            break;
+        };
         if present(parent) {
             return true;
         }
