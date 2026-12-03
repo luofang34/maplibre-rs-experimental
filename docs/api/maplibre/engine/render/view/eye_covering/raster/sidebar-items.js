@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["any_layer_visible","covering_tiles_for_source","raster_covering_request","raster_request_for_source","raster_source_regions"]};
+window.SIDEBAR_ITEMS = {"fn":["any_layer_visible","covering_tiles_for_source","image_bounds","raster_covering_request","raster_request_for_source","raster_source_regions","source_bounds"]};
