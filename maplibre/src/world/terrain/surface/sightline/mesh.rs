@@ -83,14 +83,13 @@ impl DrawnTerrain<'_> {
 
     fn polar_cap_triangles(&self, tile: WorldTileCoords, column: u32) -> Vec<[Vector3<f64>; 3]> {
         use crate::terrain::mesh::{
-            polar_cap_colatitude_radians, polar_cap_ring_t, POLAR_CAP_RINGS,
+            polar_cap_blend, polar_cap_colatitude_radians, polar_cap_ring_t, POLAR_CAP_RINGS,
         };
         let scale = 2_f64.powi(i32::from(u8::from(tile.z)));
-        let poles = self.index.poles();
-        let (north, edge, pole_meters) = if tile.y == 0 {
-            (true, 0, poles.north_meters)
+        let (north, edge) = if tile.y == 0 {
+            (true, 0)
         } else if f64::from(tile.y) + 1.0 >= scale {
-            (false, TERRAIN_MESH_SIZE, poles.south_meters)
+            (false, TERRAIN_MESH_SIZE)
         } else {
             return Vec::new();
         };
@@ -100,12 +99,7 @@ impl DrawnTerrain<'_> {
         ) else {
             return Vec::new();
         };
-        let exag = if self.index.exaggeration() > 0.0 {
-            self.index.exaggeration()
-        } else {
-            1.0
-        };
-        let pole_elev = f64::from(pole_meters) * exag;
+        let pole_elev = self.index.pole_elevation(north);
         let lon_a = ((f64::from(tile.x) + f64::from(column) / CELLS) / scale)
             * std::f64::consts::TAU
             + std::f64::consts::PI;
@@ -129,10 +123,7 @@ impl DrawnTerrain<'_> {
                 break;
             }
             let cap_t = polar_cap_ring_t(north, ring);
-            let rem = 1.0 - cap_t;
-            let radial_t = 1.0 - rem * rem;
-            let s = (radial_t / 0.35).clamp(0.0, 1.0);
-            let blend = s * s * (3.0 - 2.0 * s);
+            let blend = polar_cap_blend(cap_t);
             let ea = elev_a + (pole_elev - elev_a) * blend;
             let eb = elev_b + (pole_elev - elev_b) * blend;
             let theta = polar_cap_colatitude_radians(cap_t);

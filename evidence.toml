@@ -336,6 +336,7 @@ web-tile-worker = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented =
 "maplibre/src/headless/map/suites/vertical_perspective/ground.rs" = { expect = 3 }
 "maplibre/src/headless/map/suites/vertical_perspective/occlusion.rs" = { expect = 6 }
 "maplibre/src/headless/map/suites/vertical_perspective/poles.rs" = { expect = 6 }
+"maplibre/src/headless/map/suites/vertical_perspective/poles/raised.rs" = { expect = 4 }
 "maplibre/src/headless/map/suites/vertical_perspective/sight.rs" = { expect = 8 }
 "maplibre/src/headless/map/suites/vertical_perspective/unclamped.rs" = { expect = 30 }
 "maplibre/src/headless/map/suites/vertical_perspective/zoom.rs" = { expect = 7 }

@@ -127,11 +127,21 @@ fn polar_pole_elevations_configure_north_and_south_cap_ground_datums() {
 
     let mut world = World::default();
     assert_eq!(
-        super::ground_under(&world, LatLon::new(90.0, 0.0), 8.0),
+        super::ground_under(
+            &world,
+            LatLon::new(90.0, 0.0),
+            8.0,
+            crate::projection::body::Body::EARTH
+        ),
         Some(0.0)
     );
     assert_eq!(
-        super::ground_under(&world, LatLon::new(-90.0, 0.0), 8.0),
+        super::ground_under(
+            &world,
+            LatLon::new(-90.0, 0.0),
+            8.0,
+            crate::projection::body::Body::EARTH
+        ),
         Some(0.0)
     );
 
@@ -144,11 +154,22 @@ fn polar_pole_elevations_configure_north_and_south_cap_ground_datums() {
         .resources
         .insert(TerrainCoverageIndex::build([], &world.tiles, &source(1.5)).with_poles(poles));
 
-    let north_ground =
-        super::ground_under(&world, LatLon::new(89.9, 45.0), 10.0).expect("north cap ground");
-    let south_ground =
-        super::ground_under(&world, LatLon::new(-90.0, -19.7), 10.0).expect("south cap ground");
-    assert!((north_ground - (-22.5)).abs() < 1e-6);
+    let north_ground = super::ground_under(
+        &world,
+        LatLon::new(89.9, 45.0),
+        10.0,
+        crate::projection::body::Body::EARTH,
+    )
+    .expect("north cap ground");
+    let south_ground = super::ground_under(
+        &world,
+        LatLon::new(-90.0, -19.7),
+        10.0,
+        crate::projection::body::Body::EARTH,
+    )
+    .expect("south cap ground");
+    // At the pole the cap meets the datum; 0.1° off it, its chords sag under a metre.
+    assert!((north_ground - (-22.5)).abs() < 1.0);
     assert!((south_ground - 4_252.5).abs() < 1e-6);
 
     let mut view_state = ViewState::new(
@@ -172,7 +193,7 @@ fn polar_pole_elevations_configure_north_and_south_cap_ground_datums() {
         })
         .expect("free-globe polar pose");
     let center = super::center_ground(&view_state, &world).expect("south pole center ground");
-    assert!((center - 4_252.5).abs() < 1e-6);
+    assert!((center - 4_252.5).abs() < 1.0);
 }
 
 #[test]

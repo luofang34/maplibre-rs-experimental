@@ -303,6 +303,12 @@ impl HeadlessMap {
         crate::render::frame_signals::mark_dirty(&mut self.map_context.world);
     }
 
+    /// Sets the ground heights at the poles, where the polar caps close the globe, as
+    /// [`MapContext::set_polar_pole_elevations`] does.
+    pub fn set_polar_pole_elevations(&mut self, poles: crate::terrain::PolarPoleElevations) {
+        self.map_context.set_polar_pole_elevations(poles);
+    }
+
     /// Raises the pitch limit and re-applies the style's pitch, which the default limit clamps.
     pub fn set_max_pitch(&mut self, max_pitch: cgmath::Deg<f64>) {
         let context = &mut self.map_context;

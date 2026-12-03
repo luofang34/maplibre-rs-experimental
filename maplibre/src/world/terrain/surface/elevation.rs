@@ -289,17 +289,11 @@ fn center_ground_with_dem_zoom(view_state: &ViewState, world: &World) -> Option<
     if let Some(pose) = view_state.pose_view() {
         if pose.center.latitude.abs() > crate::projection::globe::scale::MERCATOR_LATITUDE_LIMIT {
             let index = world.resources.get::<TerrainCoverageIndex>()?;
-            let poles = world
-                .resources
-                .get::<crate::terrain::PolarPoleElevations>()
-                .copied()
-                .unwrap_or_else(|| index.poles());
-            let meters = if pose.center.latitude > 0.0 {
-                poles.north_meters
-            } else {
-                poles.south_meters
-            };
-            return Some((f64::from(meters) * index.exaggeration(), None));
+            let detail =
+                crate::terrain::DemDetail::Tile(dem_detail_zoom(view_state.zoom().value()));
+            return index
+                .polar_ground_cached(&world.tiles, pose.center, (detail, view_state.body()))
+                .map(|elev| (elev, None));
         }
     }
     let zoom = view_state.zoom();
@@ -314,29 +308,31 @@ fn center_ground_with_dem_zoom(view_state: &ViewState, world: &World) -> Option<
 }
 
 /// The loaded ground a center at `position` and `zoom` stands on, as [`center_ground`] reads
-/// it; past the Mercator world's last row the cap closes the globe at the configured pole datum.
-pub(crate) fn ground_under(world: &World, position: LatLon, zoom: f64) -> Option<f64> {
+/// it; past the Mercator world's last row, the ground the polar cap draws
+/// ([`TerrainCoverageIndex::polar_ground_cached`]).
+pub(crate) fn ground_under(
+    world: &World,
+    position: LatLon,
+    zoom: f64,
+    body: crate::projection::body::Body,
+) -> Option<f64> {
     if position.latitude.abs() > crate::projection::globe::scale::MERCATOR_LATITUDE_LIMIT {
-        let index = world.resources.get::<TerrainCoverageIndex>();
-        let poles = world
-            .resources
-            .get::<crate::terrain::PolarPoleElevations>()
-            .copied()
-            .or_else(|| index.map(TerrainCoverageIndex::poles))
-            .unwrap_or_default();
-        let meters = if position.latitude > 0.0 {
-            poles.north_meters
-        } else {
-            poles.south_meters
-        };
-        let exag = index.map_or(1.0, |idx| {
-            if idx.exaggeration() > 0.0 {
-                idx.exaggeration()
+        let Some(index) = world.resources.get::<TerrainCoverageIndex>() else {
+            // Without terrain the cap stands at the configured datum, undrawn and unexaggerated.
+            let poles = world
+                .resources
+                .get::<crate::terrain::PolarPoleElevations>()
+                .copied()
+                .unwrap_or_default();
+            let meters = if position.latitude > 0.0 {
+                poles.north_meters
             } else {
-                1.0
-            }
-        });
-        return Some(f64::from(meters) * exag);
+                poles.south_meters
+            };
+            return Some(f64::from(meters));
+        };
+        let detail = crate::terrain::DemDetail::Tile(dem_detail_zoom(zoom));
+        return index.polar_ground_cached(&world.tiles, position, (detail, body));
     }
     let mercator = WorldCoords::from_lat_lon(position, Zoom::new(0.0));
     ground_at_mercator(world, mercator.x / TILE_SIZE, mercator.y / TILE_SIZE, zoom)
@@ -346,6 +342,11 @@ fn ground_at_mercator(world: &World, x: f64, y: f64, zoom: f64) -> Option<f64> {
     ground_at_mercator_with_dem_zoom(world, x, y, zoom).map(|(elev, _)| elev)
 }
 
+/// The integer zoom whose DEM tile a center at `zoom` stands on.
+fn dem_detail_zoom(zoom: f64) -> u8 {
+    zoom.floor().clamp(0.0, f64::from(u8::MAX)) as u8
+}
+
 fn ground_at_mercator_with_dem_zoom(
     world: &World,
     x: f64,
@@ -353,7 +354,7 @@ fn ground_at_mercator_with_dem_zoom(
     zoom: f64,
 ) -> Option<(f64, Option<u8>)> {
     let index = world.resources.get::<TerrainCoverageIndex>()?;
-    let tile_zoom = zoom.floor().clamp(0.0, f64::from(u8::MAX)) as u8;
+    let tile_zoom = dem_detail_zoom(zoom);
     let elev = index.loaded_ground_cached(
         &world.tiles,
         x,
