@@ -370,11 +370,11 @@ fn finish<T: VectorTransferables, C: Context>(
     >,
 ) -> Result<(), ProcedureError> {
     // An attempt that retries could not read its symbols' assets: its geometry is complete,
-    // but its symbols are still to come.
+    // but it built no symbols.
     let completion = if failed {
         T::TileTessellated::build_failed(coords, false)
     } else if retry {
-        T::TileTessellated::build_partial(coords)
+        T::TileTessellated::build_symbols_unavailable(coords)
     } else {
         T::TileTessellated::build_from(coords)
     };

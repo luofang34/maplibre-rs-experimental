@@ -27,6 +27,7 @@ pub struct DefaultTileTessellated {
     coords: WorldTileCoords,
     pending_symbols: bool,
     failed: bool,
+    symbols_unavailable: bool,
 }
 
 impl Debug for DefaultTileTessellated {
@@ -52,6 +53,7 @@ impl TileTessellated for DefaultTileTessellated {
             coords,
             pending_symbols: false,
             failed: false,
+            symbols_unavailable: false,
         }
     }
 
@@ -60,6 +62,7 @@ impl TileTessellated for DefaultTileTessellated {
             coords,
             pending_symbols,
             failed: true,
+            symbols_unavailable: false,
         }
     }
 
@@ -72,11 +75,25 @@ impl TileTessellated for DefaultTileTessellated {
             coords,
             pending_symbols: true,
             failed: false,
+            symbols_unavailable: false,
         }
     }
 
     fn pending_symbols(&self) -> bool {
         self.pending_symbols
+    }
+
+    fn build_symbols_unavailable(coords: WorldTileCoords) -> Self {
+        Self {
+            coords,
+            pending_symbols: false,
+            failed: false,
+            symbols_unavailable: true,
+        }
+    }
+
+    fn symbols_unavailable(&self) -> bool {
+        self.symbols_unavailable
     }
 
     fn coords(&self) -> WorldTileCoords {

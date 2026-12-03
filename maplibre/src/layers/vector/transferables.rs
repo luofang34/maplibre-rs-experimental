@@ -72,6 +72,15 @@ pub trait TileTessellated: IntoMessage + Debug + Send {
         Self: Sized;
     /// Whether the tile still needs its symbol-processing completion.
     fn pending_symbols(&self) -> bool;
+
+    /// Marks base geometry complete while the attempt could not build its symbols, whose
+    /// assets were unavailable, and is retried for them.
+    fn build_symbols_unavailable(coords: WorldTileCoords) -> Self
+    where
+        Self: Sized;
+    /// Whether the attempt could not build its symbols, so it says nothing about which symbol
+    /// layers are empty.
+    fn symbols_unavailable(&self) -> bool;
     /// Tile-grid coordinates of the completed processing batch.
     fn coords(&self) -> WorldTileCoords;
 }

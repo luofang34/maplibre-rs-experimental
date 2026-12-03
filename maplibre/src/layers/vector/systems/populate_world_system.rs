@@ -266,10 +266,11 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
         component.atlas_zoom_q32 = None;
     }
     // A request that could not read its data says nothing about which layers are empty, and
-    // one whose labels still wait for glyphs or images has not delivered its symbols yet.
+    // one whose labels still wait for glyphs or images, or could not get them, has not
+    // delivered its symbols.
     if !message.failed() {
         crate::vector::content::drop_undelivered(world, message.coords());
-        if !message.pending_symbols() {
+        if !message.pending_symbols() && !message.symbols_unavailable() {
             crate::sdf::drop_undelivered_symbols(world, message.coords());
         }
     }

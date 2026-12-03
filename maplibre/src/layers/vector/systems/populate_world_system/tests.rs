@@ -371,3 +371,87 @@ fn id_bearing_mvt_arrivals_without_feature_state_avoid_cloning_and_deduplicate_w
 }
 
 mod shared_keys;
+
+fn symbol_ids(world: &World, coords: WorldTileCoords) -> Vec<String> {
+    world
+        .tiles
+        .query::<&SymbolLayersDataComponent>(coords)
+        .map(|symbols| {
+            symbols
+                .layers
+                .iter()
+                .map(|layer| layer.style_layer_id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A tile showing the symbol layer `labels`, refreshed by a request asked to build it again.
+fn labelled_refresh() -> (World, WorldTileCoords) {
+    let (mut world, coords) = loaded(&["roads"]);
+    let mut symbols = SymbolLayersDataComponent::default();
+    symbols.layers.push(crate::sdf::SymbolLayerData {
+        atlas: None,
+        coords,
+        source_layer: "place".to_owned(),
+        style_layer_id: "labels".to_owned(),
+        buffer: crate::vector::tessellation::OverAlignedVertexBuffer::empty(),
+        features: Vec::new(),
+    });
+    world.tiles.spawn_mut(coords).expect("tile").insert(symbols);
+    crate::vector::content::begin(
+        &mut world,
+        coords,
+        vec!["roads".into()].into(),
+        vec!["labels".into()].into(),
+    );
+    crate::vector::content::accept_vector(&mut world, bucket(coords, "roads"));
+    (world, coords)
+}
+
+#[test]
+fn a_request_that_could_not_get_its_symbols_assets_keeps_the_labels_without_waiting() {
+    let (mut world, coords) = labelled_refresh();
+    finish_tile(
+        &mut world,
+        &DefaultTileTessellated::build_symbols_unavailable(coords),
+    );
+    assert_eq!(symbol_ids(&world, coords), ["labels"]);
+    let symbols = world
+        .tiles
+        .query::<&SymbolLayersDataComponent>(coords)
+        .expect("symbols");
+    assert!(!symbols.pending_assets);
+}
+
+#[test]
+fn a_new_tile_whose_symbols_assets_are_unavailable_does_not_wait_for_them() {
+    let (mut world, coords) = loaded(&[]);
+    crate::vector::content::begin(
+        &mut world,
+        coords,
+        vec!["roads".into()].into(),
+        vec!["labels".into()].into(),
+    );
+    crate::vector::content::accept_vector(&mut world, bucket(coords, "roads"));
+    finish_tile(
+        &mut world,
+        &DefaultTileTessellated::build_symbols_unavailable(coords),
+    );
+    // A retry is not an arrival in progress: marking it pending would keep frames coming for
+    // the whole back-off.
+    assert!(
+        !world
+            .tiles
+            .query::<&SymbolLayersDataComponent>(coords)
+            .expect("symbols")
+            .pending_assets
+    );
+}
+
+#[test]
+fn a_finished_request_drops_the_symbol_layers_it_was_asked_for_but_left_out() {
+    let (mut world, coords) = labelled_refresh();
+    finish_tile(&mut world, &DefaultTileTessellated::build_from(coords));
+    assert!(symbol_ids(&world, coords).is_empty());
+}
