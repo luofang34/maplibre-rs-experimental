@@ -146,64 +146,80 @@ fn tiles_outside_every_chart_have_an_empty_body() {
 
 #[test]
 fn chartset_manifest_merges_multiple_packs_and_avoids_oversampling() {
-    let dir =
-        std::env::temp_dir().join(format!("chartset-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("chartset-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let make_pack = |filename: &str, bounds: [f64; 4], origin: [f64; 2], rgb: [u8; 3]| -> std::path::PathBuf {
-        let (w, h) = (512u32, 512u32);
-        let indices = vec![1u8; (w * h) as usize];
-        let mut palette = vec![[0u8, 0, 0, 0]; 256];
-        palette[1] = [rgb[0], rgb[1], rgb[2], 255];
-        let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
-        let levels = write_chart(
-            &mut writer,
-            0,
-            Plane { width: w, height: h, indices },
-            256,
-            &Samples::Palette { colours: palette.clone() },
-            Some(0),
-        )
-        .unwrap();
-        let meta = PackMetadata {
-            title: filename.into(),
-            attribution: "test".into(),
-            body: Body::earth(),
-            provenance: serde_json::Value::Null,
-            bounds_deg: bounds,
-            min_zoom: 2,
-            max_zoom: 6,
-            charts: vec![ChartMeta {
-                id: filename.into(),
-                name: filename.into(),
-                projection: ChartProjection::Equirectangular(
-                    maplibre_chartpack::projection::Equirectangular {
-                        lat_ts_deg: 0.0,
-                        lat0_deg: 0.0,
-                        lon0_deg: 0.0,
-                        false_easting_m: 0.0,
-                        false_northing_m: 0.0,
-                        ellipsoid: Ellipsoid::WGS84,
-                    },
-                ),
-                origin_m: origin,
-                pixel_size_m: [1000.0, -1000.0],
-                tile_size: 256,
-                samples: Samples::Palette { colours: palette },
-                transparent_index: Some(0),
+    let make_pack =
+        |filename: &str, bounds: [f64; 4], origin: [f64; 2], rgb: [u8; 3]| -> std::path::PathBuf {
+            let (w, h) = (512u32, 512u32);
+            let indices = vec![1u8; (w * h) as usize];
+            let mut palette = vec![[0u8, 0, 0, 0]; 256];
+            palette[1] = [rgb[0], rgb[1], rgb[2], 255];
+            let mut writer = PackWriter::new(Cursor::new(Vec::new())).unwrap();
+            let levels = write_chart(
+                &mut writer,
+                0,
+                Plane {
+                    width: w,
+                    height: h,
+                    indices,
+                },
+                256,
+                &Samples::Palette {
+                    colours: palette.clone(),
+                },
+                Some(0),
+            )
+            .unwrap();
+            let meta = PackMetadata {
+                title: filename.into(),
+                attribution: "test".into(),
+                body: Body::earth(),
+                provenance: serde_json::Value::Null,
                 bounds_deg: bounds,
-                levels,
-            }],
+                min_zoom: 2,
+                max_zoom: 6,
+                charts: vec![ChartMeta {
+                    id: filename.into(),
+                    name: filename.into(),
+                    projection: ChartProjection::Equirectangular(
+                        maplibre_chartpack::projection::Equirectangular {
+                            lat_ts_deg: 0.0,
+                            lat0_deg: 0.0,
+                            lon0_deg: 0.0,
+                            false_easting_m: 0.0,
+                            false_northing_m: 0.0,
+                            ellipsoid: Ellipsoid::WGS84,
+                        },
+                    ),
+                    origin_m: origin,
+                    pixel_size_m: [1000.0, -1000.0],
+                    tile_size: 256,
+                    samples: Samples::Palette { colours: palette },
+                    transparent_index: Some(0),
+                    bounds_deg: bounds,
+                    levels,
+                }],
+            };
+            let bytes = writer.finish(&meta).unwrap().into_inner();
+            let path = dir.join(filename);
+            std::fs::write(&path, bytes).unwrap();
+            path
         };
-        let bytes = writer.finish(&meta).unwrap().into_inner();
-        let path = dir.join(filename);
-        std::fs::write(&path, bytes).unwrap();
-        path
-    };
 
-    let pack_a = make_pack("a.chartpack", [-10.0, 20.0, -5.0, 25.0], [-1_113_195.0, 2_782_987.0], [220, 40, 40]);
-    let pack_b = make_pack("b.chartpack", [5.0, 20.0, 10.0, 25.0], [556_597.0, 2_782_987.0], [40, 180, 220]);
+    let pack_a = make_pack(
+        "a.chartpack",
+        [-10.0, 20.0, -5.0, 25.0],
+        [-1_113_195.0, 2_782_987.0],
+        [220, 40, 40],
+    );
+    let pack_b = make_pack(
+        "b.chartpack",
+        [5.0, 20.0, 10.0, 25.0],
+        [556_597.0, 2_782_987.0],
+        [40, 180, 220],
+    );
     let manifest_path = dir.join("set.chartset");
     let manifest_json = serde_json::json!({
         "packs": [
@@ -218,7 +234,10 @@ fn chartset_manifest_merges_multiple_packs_and_avoids_oversampling() {
     #[cfg_attr(not(feature = "thread-safe-futures"), async_trait::async_trait(?Send))]
     #[cfg_attr(feature = "thread-safe-futures", async_trait::async_trait)]
     impl crate::io::source_client::HttpClient for LocalFileClient {
-        async fn fetch(&self, url: &str) -> Result<Vec<u8>, crate::io::source_client::SourceFetchError> {
+        async fn fetch(
+            &self,
+            url: &str,
+        ) -> Result<Vec<u8>, crate::io::source_client::SourceFetchError> {
             self.fetch_request(&crate::io::source_client::HttpRequest::new(
                 url,
                 crate::io::source_client::ResourceKind::Unknown,
@@ -280,7 +299,10 @@ fn chartset_manifest_merges_multiple_packs_and_avoids_oversampling() {
         ))
         .unwrap();
     let tj: serde_json::Value = serde_json::from_slice(&tj_bytes).unwrap();
-    assert_eq!(tj["maxzoom"], 6, "512px chartpack tiles must not over-advertise z+1");
+    assert_eq!(
+        tj["maxzoom"], 6,
+        "512px chartpack tiles must not over-advertise z+1"
+    );
     let tj_bounds: Vec<f64> = tj["bounds"]
         .as_array()
         .unwrap()

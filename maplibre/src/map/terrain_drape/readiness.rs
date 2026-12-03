@@ -50,8 +50,8 @@ pub(super) fn ready(
                     .collect();
                 let sources: Vec<_> = shapes.iter().map(|shape| shape.source).collect();
                 #[cfg(feature = "raster")]
-                let absent = layer_source
-                    .is_some_and(|source| spec.absent_sources.contains(source));
+                let absent =
+                    layer_source.is_some_and(|source| spec.absent_sources.contains(source));
                 #[cfg(not(feature = "raster"))]
                 let absent = true;
                 absent

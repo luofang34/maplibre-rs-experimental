@@ -150,7 +150,9 @@ async fn empty_raster_tiles_satisfy_drape_readiness_without_blocking_partial_cov
         pipeline,
     );
     raster_resources.update_layer_sources(&multi_source_style);
-    world.resources.insert(Eventually::Initialized(raster_resources));
+    world
+        .resources
+        .insert(Eventually::Initialized(raster_resources));
 
     // All-empty for chart_far, mixed Available + Empty for chart_near: must be ready.
     let mixed_spec = TargetSpec {

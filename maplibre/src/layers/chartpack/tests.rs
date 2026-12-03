@@ -434,3 +434,4 @@ fn abutting_grey_sheets_meet_without_a_seam_on_the_globe() {
 }
 
 mod review;
+mod terrain_drape;

@@ -139,8 +139,7 @@ fn is_chartset_url(url: &str) -> bool {
 }
 
 fn parse_chartset_manifest(archive: &str, bytes: &[u8]) -> Result<Vec<String>, SourceFetchError> {
-    let parsed: ChartsetManifest =
-        serde_json::from_slice(bytes).map_err(|e| failed(archive, e))?;
+    let parsed: ChartsetManifest = serde_json::from_slice(bytes).map_err(|e| failed(archive, e))?;
     let urls = match parsed {
         ChartsetManifest::Object { packs } | ChartsetManifest::Array(packs) => packs,
     };
@@ -164,7 +163,10 @@ fn single_opened(pack: Arc<SinglePack>) -> Arc<Opened> {
     })
 }
 
-fn merge_packs(archive: &str, packs: Vec<Arc<SinglePack>>) -> Result<Arc<Opened>, SourceFetchError> {
+fn merge_packs(
+    archive: &str,
+    packs: Vec<Arc<SinglePack>>,
+) -> Result<Arc<Opened>, SourceFetchError> {
     let first = packs
         .first()
         .cloned()
@@ -172,7 +174,12 @@ fn merge_packs(archive: &str, packs: Vec<Arc<SinglePack>>) -> Result<Arc<Opened>
     let mut merged = first.meta.clone();
     merged.charts.clear();
     let mut sources = Vec::new();
-    let mut bounds = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut bounds = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
     let mut min_zoom = u8::MAX;
     let mut max_zoom = 0u8;
 
@@ -193,8 +200,8 @@ fn merge_packs(archive: &str, packs: Vec<Arc<SinglePack>>) -> Result<Arc<Opened>
         min_zoom = min_zoom.min(pack.meta.min_zoom);
         max_zoom = max_zoom.max(pack.meta.max_zoom);
         for (idx, chart) in pack.meta.charts.iter().enumerate() {
-            let local_chart = u32::try_from(idx)
-                .map_err(|_| failed(archive, "chart index exceeds u32"))?;
+            let local_chart =
+                u32::try_from(idx).map_err(|_| failed(archive, "chart index exceeds u32"))?;
             merged.charts.push(chart.clone());
             sources.push(ChartSource {
                 pack: pack.clone(),
@@ -314,6 +321,65 @@ impl ChartpackReader {
         Ok(opened)
     }
 
+    fn collect_pending_tiles(
+        &self,
+        archive: &str,
+        opened: &Opened,
+        plans: &[maplibre_chartpack::resample::ChartPlan],
+    ) -> Result<(DecodedTiles, Vec<PendingTile>), SourceFetchError> {
+        let mut seen = FxHashSet::default();
+        let mut keys = Vec::new();
+        for chart_plan in plans {
+            for key in chart_plan.tiles() {
+                if seen.insert(key) {
+                    keys.push(key);
+                }
+            }
+        }
+        let mut tiles = DecodedTiles::with_capacity(keys.len());
+        let mut pending = Vec::new();
+        for key in keys {
+            let source = opened
+                .sources
+                .get(key.chart as usize)
+                .ok_or_else(|| failed(archive, "tile names a missing chart"))?;
+            let local_key = TileKey {
+                chart: source.local_chart,
+                ..key
+            };
+            if let Some(found) = self.decoded.get(&source.pack.archive, local_key) {
+                tiles.insert(key, found);
+                continue;
+            }
+            let chart = source
+                .pack
+                .meta
+                .charts
+                .get(source.local_chart as usize)
+                .ok_or_else(|| failed(&source.pack.archive, "tile names a missing chart"))?;
+            let at = local_key
+                .entry_index(&source.pack.meta)
+                .filter(|i| (i + 1) * ENTRY_BYTES <= source.pack.index.len() as u64)
+                .ok_or_else(|| {
+                    failed(
+                        &source.pack.archive,
+                        format!("no index entry for {local_key:?}"),
+                    )
+                })?;
+            let entry = IndexEntry::parse(&source.pack.index, at)
+                .map_err(|e| failed(&source.pack.archive, e))?;
+            pending.push(PendingTile {
+                merged_key: key,
+                archive: source.pack.archive.clone(),
+                local_key,
+                entry,
+                side: chart.tile_size as usize,
+                transparent: chart.transparent_index,
+            });
+        }
+        Ok((tiles, pending))
+    }
+
     async fn tile<C: HttpClient>(
         &self,
         ctx: &Request<'_, C>,
@@ -334,55 +400,7 @@ impl ChartpackReader {
         if plans.is_empty() {
             return Ok(Vec::new());
         }
-
-        let mut seen = FxHashSet::default();
-        let mut keys = Vec::new();
-        for chart_plan in &plans {
-            for key in chart_plan.tiles() {
-                if seen.insert(key) {
-                    keys.push(key);
-                }
-            }
-        }
-
-        let mut tiles = DecodedTiles::with_capacity(keys.len());
-        let mut pending = Vec::new();
-        for key in keys {
-            let source = opened
-                .sources
-                .get(key.chart as usize)
-                .ok_or_else(|| failed(ctx.archive, "tile names a missing chart"))?;
-            let local_key = TileKey {
-                chart: source.local_chart,
-                ..key
-            };
-            if let Some(found) = self.decoded.get(&source.pack.archive, local_key) {
-                tiles.insert(key, found);
-                continue;
-            }
-            let chart = source
-                .pack
-                .meta
-                .charts
-                .get(source.local_chart as usize)
-                .ok_or_else(|| failed(&source.pack.archive, "tile names a missing chart"))?;
-            let at = local_key
-                .entry_index(&source.pack.meta)
-                .filter(|i| (i + 1) * ENTRY_BYTES <= source.pack.index.len() as u64)
-                .ok_or_else(|| {
-                    failed(&source.pack.archive, format!("no index entry for {local_key:?}"))
-                })?;
-            let entry = IndexEntry::parse(&source.pack.index, at)
-                .map_err(|e| failed(&source.pack.archive, e))?;
-            pending.push(PendingTile {
-                merged_key: key,
-                archive: source.pack.archive.clone(),
-                local_key,
-                entry,
-                side: chart.tile_size as usize,
-                transparent: chart.transparent_index,
-            });
-        }
+        let (mut tiles, pending) = self.collect_pending_tiles(ctx.archive, opened, &plans)?;
 
         let payloads: Vec<Vec<u8>> = crate::util::async_join::try_join_all_concurrent(
             pending
@@ -424,11 +442,8 @@ impl ChartpackReader {
                 decoded_cache.insert(&item.archive, item.local_key, decoded.clone());
                 tiles.insert(item.merged_key, decoded);
             }
-            Ok(
-                render(&opened.meta, &output, &plans, &tiles).map_or_else(Vec::new, |rgba| {
-                    super::raw_rgba::encode(edge, edge, &rgba)
-                }),
-            )
+            Ok(render(&opened.meta, &output, &plans, &tiles)
+                .map_or_else(Vec::new, |rgba| super::raw_rgba::encode(edge, edge, &rgba)))
         })
         .await
         .map_err(|e| failed(ctx.archive, e))?
