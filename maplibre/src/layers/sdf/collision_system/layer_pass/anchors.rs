@@ -248,14 +248,67 @@ pub(super) fn tile_culled_on_flat_mercator(
         && !history.tile_has_active_state(layer_id, layer.coords)
 }
 
-/// Features of unculled `layers` in placement order: ascending `symbol-sort-key`, equal keys in
-/// tile order, and within a tile the labels that were visible first so they keep their place.
+/// Features of unculled `layers` in placement order: ascending `symbol-sort-key` (biased by
+/// camera proximity on pitched `perspective-density` layers so foreground symbols place before
+/// horizon symbols), equal keys in tile order, and within a tile previously visible labels first.
 pub(super) fn ordered_features<'a>(
     layers: &[&'a crate::sdf::SymbolLayerData],
     layer_id: StyleLayerId,
     culled: &[bool],
     history: &super::super::temporal::PlacementHistory,
+    perspective_ctx: Option<(
+        &crate::render::view_state::ViewState,
+        &crate::render::projection::ShaderProjectionData,
+        &[Option<TileProjector>],
+    )>,
 ) -> Vec<OrderedFeature<'a>> {
+    if let Some((view_state, projection, projectors)) = perspective_ctx
+        && view_state.camera().get_pitch().0 > 0.175
+        && projection.center_clip_w > 0.0
+    {
+        let center_w = f64::from(projection.center_clip_w);
+        let mut features: Vec<(f64, usize, usize, &'a crate::sdf::Feature, bool)> = layers
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| !culled.get(*position).copied().unwrap_or(false))
+            .flat_map(|(position, layer)| {
+                let projector = projectors.get(position).and_then(Option::as_ref);
+                layer.features.iter().enumerate().map(move |(i, feature)| {
+                    let norm_w = crate::sdf::placement::project_with(
+                        projector,
+                        layer.coords,
+                        [
+                            f64::from(feature.text_anchor.x),
+                            f64::from(feature.text_anchor.y),
+                        ],
+                        0.0,
+                        view_state,
+                        projection,
+                    )
+                    .filter(|clip| clip.w > 0.0)
+                    .map_or(10.0, |clip| clip.w / center_w);
+                    let eff_key =
+                        f64::from(feature.data.sort_key) + 15.0 * (norm_w - 1.0).clamp(-1.0, 2.5);
+                    (
+                        eff_key,
+                        position,
+                        i,
+                        feature,
+                        history.was_visible(layer_id, layer.coords, feature),
+                    )
+                })
+            })
+            .collect();
+        features.sort_by(|(ka, pa, _, a, _), (kb, pb, _, b, _)| {
+            ka.total_cmp(kb)
+                .then_with(|| a.data.sort_key.total_cmp(&b.data.sort_key))
+                .then_with(|| pa.cmp(pb))
+        });
+        return features
+            .into_iter()
+            .map(|(_, pos, i, feature, was_visible)| (pos, i, feature, was_visible))
+            .collect();
+    }
     let mut features: Vec<_> = layers
         .iter()
         .enumerate()
@@ -341,8 +394,12 @@ pub(super) fn perspective_local_zoom_offset(
     if clip.w <= 0.0 || center <= 0.0 {
         return 0.0;
     }
-    let ratio = (center / clip.w).clamp(1e-4, 1.0);
-    1.5 * ratio.log2()
+    let ratio = (center / clip.w).clamp(1e-4, 4.0);
+    if ratio < 1.0 {
+        1.5 * ratio.log2()
+    } else {
+        ratio.log2()
+    }
 }
 
 pub(super) fn perspective_horizon_fade(
@@ -464,7 +521,104 @@ mod tests {
         let mid_fade = super::perspective_horizon_fade(oblique, &projection);
         assert!(mid_fade > 0.0 && mid_fade < 1.0, "fade={mid_fade}");
 
+        let foreground_2x = cgmath::Vector4::new(0.0, 0.0, 0.0, 50.0);
+        assert!(
+            (super::perspective_local_zoom_offset(foreground_2x, &projection) - 1.0).abs()
+                < 1e-12
+        );
+        let foreground_4x = cgmath::Vector4::new(0.0, 0.0, 0.0, 25.0);
+        assert!(
+            (super::perspective_local_zoom_offset(foreground_4x, &projection) - 2.0).abs()
+                < 1e-12
+        );
+
         let horizon = cgmath::Vector4::new(0.0, 0.0, 0.0, 500.0);
         assert_eq!(super::perspective_horizon_fade(horizon, &projection), 0.0);
+    }
+
+    #[test]
+    fn perspective_density_layer_admits_pitched_foreground_and_orders_closest_first() {
+        use crate::{
+            euclid::{Box2D, Point2D},
+            render::resource::OverAlignedVertexBuffer,
+            sdf::{Feature, SymbolLayerData},
+            style::{Style, StyleLayerId},
+        };
+
+        let style: Style = serde_json::from_str(
+            r#"{
+                "version": 8,
+                "sources": {},
+                "layers": [{
+                    "id": "aero-local",
+                    "type": "symbol",
+                    "source": "aero",
+                    "minzoom": 6.5,
+                    "metadata": { "maplibre-rs:perspective-density": true }
+                }]
+            }"#,
+        )
+        .expect("style parses");
+        let layer_spec = &style.layers[0];
+        assert!(!layer_spec.symbol_visible_at(5.5, 0.0));
+        assert!(layer_spec.symbol_visible_at(5.5, 50.0_f64.to_radians()));
+
+        let view = ViewState::new(
+            PhysicalSize::new(800, 600).expect("viewport"),
+            WorldCoords::from_lat_lon(LatLon::new(40.0, -75.0), Zoom::new(6.0)),
+            Zoom::new(6.0),
+            cgmath::Deg(60.0),
+            cgmath::Rad(0.6435011087932844),
+        );
+        let flat_style = Style::default();
+        let projection = projection_data_for_view(&flat_style, &view).expect("projection");
+        let coords = WorldTileCoords::from((18, 24, ZoomLevel::new(6)));
+
+        let feature_at = |x: f32, y: f32| {
+            let mut feat = Feature {
+                parts: [None; 3],
+                data: Default::default(),
+                bbox: Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(1.0, 1.0)),
+                indices: 0..0,
+                text_anchor: Point2D::new(x, y),
+                anchor_shifts: Vec::new(),
+                text_sets: Vec::new(),
+                anchor_sets: Vec::new(),
+                text_colors: Vec::new(),
+                fallback: false,
+                repeat_key: None,
+                str: "KABE".into(),
+                line: None,
+            };
+            feat.data.sort_key = 40.0;
+            feat
+        };
+        // Horizon north (smaller tile Y) first in tile order, foreground south (larger tile Y) second.
+        let data = SymbolLayerData {
+            atlas: None,
+            coords,
+            source_layer: String::new(),
+            style_layer_id: "aero-local".into(),
+            buffer: OverAlignedVertexBuffer::empty(),
+            features: vec![feature_at(2048.0, 400.0), feature_at(2048.0, 3600.0)],
+        };
+        let history = super::super::super::temporal::PlacementHistory::default();
+        let projectors = [None];
+        let ordered = super::ordered_features(
+            &[&data],
+            StyleLayerId::intern("aero-local"),
+            &[false],
+            &history,
+            Some((&view, &projection, &projectors)),
+        );
+        assert_eq!(
+            ordered.len(),
+            2,
+            "both horizon and foreground features should be ordered"
+        );
+        assert_eq!(
+            ordered[0].1, 1,
+            "closer foreground feature must place before equal-priority horizon feature"
+        );
     }
 }

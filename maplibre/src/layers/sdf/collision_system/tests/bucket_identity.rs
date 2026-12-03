@@ -308,7 +308,7 @@ async fn mid_epoch_bucket_replacement_skips_stale_tile_and_sets_followup() {
         crate::render::projection::projection_data_for_view(&style, &view).expect("proj");
     let mut epoch = {
         let layers =
-            signatures::epoch_layers(&world, &style, 12.0, &seen, &history, &uploaded, true);
+            signatures::epoch_layers(&world, &style, (12.0, 0.0), &seen, &history, &uploaded, true);
         ActiveEpoch::begin(
             &world,
             &style,

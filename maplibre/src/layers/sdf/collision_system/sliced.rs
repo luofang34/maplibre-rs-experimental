@@ -225,12 +225,13 @@ impl ActiveEpoch {
                 }
             }
         }
+        let perspective_density = group.perspective_density;
         group.coords = live_coords;
         group.pinned_allocations = pinned_allocations;
         self.active_group = Some(LayerSliceProgress::start(
             world,
             (&self.view_state, self.gpu_vp, &self.projection),
-            (&live_refs, group.layer_id),
+            (&live_refs, group.layer_id, perspective_density),
             paint,
             history,
         ));

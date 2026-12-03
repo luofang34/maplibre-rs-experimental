@@ -307,7 +307,8 @@ impl Placement<'_> {
         } else {
             f64::from(self.projection.center_clip_w) / clip.w
         };
-        let scale = (0.5 + 0.5 * ratio).clamp(0.0, 4.0) * f64::from(size);
+        let persp_scale = (0.5 + 0.5 * ratio).clamp(0.0, 4.0);
+        let scale = persp_scale * f64::from(size);
         // GL JS bounds an icon by its box before any rotation along a line or with the map; the
         // icon's own `icon-rotate` is already in the bounds.
         let angle = if part.text {
@@ -315,12 +316,13 @@ impl Placement<'_> {
         } else {
             0.0
         };
-        // A viewport-aligned box grows with the perspective, padding included, as GL JS scales it.
+        // A viewport-aligned box grows with the perspective, padding capped for foreground symbols
+        // so enlarged foreground icons do not claim excessive empty collision margins.
         let padding = f64::from(metrics.padding)
             * if metrics.map_aligned {
                 1.0
             } else {
-                (0.5 + 0.5 * ratio).clamp(0.0, 4.0)
+                persp_scale.min(1.35)
             };
         let (sin, cos) = angle.sin_cos();
         if !metrics.map_aligned {

@@ -8,7 +8,10 @@
 //! namespace was invalidated, the display's pixel ratio changed, or a provider was
 //! temporarily unavailable.
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -45,8 +48,14 @@ pub struct ProvidedImagesReport {
     pub coords: WorldTileCoords,
     /// The request the report belongs to.
     pub attempt: Option<u64>,
-    /// The provided names the tile's labels ask for.
+    /// Legacy/flat provided names (used when `sources` is empty on full-tile reports).
     pub names: Vec<String>,
+    /// Per-source provided names `(source_name, names)` reported for this request.
+    #[serde(default)]
+    pub sources: Vec<(String, Vec<String>)>,
+    /// Whether only the sources listed in `sources` were processed (`only_sources` refresh).
+    #[serde(default)]
+    pub partial: bool,
     /// The pixel ratio the images were asked for.
     pub pixel_ratio: f32,
     /// Where the worker is.
@@ -86,10 +95,11 @@ pub(crate) fn set_pixel_ratio(world: &mut World, ratio: f64) {
     world.resources.insert(DisplayPixelRatio(ratio as f32));
 }
 
-/// The provided images of one tile's labels.
+/// The provided images of one tile's labels, keyed by vector/GeoJSON source name so partial
+/// `only_sources` refreshes preserve provided images belonging to untouched sources.
 #[derive(Default)]
 pub(crate) struct TileProvidedImages {
-    names: Vec<String>,
+    by_source: BTreeMap<String, Vec<String>>,
     pixel_ratio: f32,
     /// The request whose worker still waits for images.
     awaiting: Option<u64>,
@@ -114,7 +124,13 @@ pub(crate) fn apply(world: &mut World, report: ProvidedImagesReport) {
     if !tile_retry::accepts(world, coords, RequestKind::Vector, report.attempt) {
         return;
     }
+    let has_any_reported = !report.names.is_empty()
+        || report.sources.iter().any(|(_, names)| !names.is_empty())
+        || report.state == ProvidedImagesState::Awaiting;
     if world.tiles.query::<&TileProvidedImages>(coords).is_none() {
+        if !has_any_reported {
+            return;
+        }
         let Some(mut tile) = world.tiles.spawn_mut(coords) else {
             return;
         };
@@ -122,7 +138,28 @@ pub(crate) fn apply(world: &mut World, report: ProvidedImagesReport) {
     }
     let mut retry = None;
     if let Some(tile) = world.tiles.query_mut::<&mut TileProvidedImages>(coords) {
-        tile.names = report.names;
+        if report.partial {
+            for (source, names) in report.sources {
+                if names.is_empty() {
+                    tile.by_source.remove(&source);
+                } else {
+                    tile.by_source.insert(source, names);
+                }
+            }
+        } else {
+            tile.by_source.clear();
+            if report.sources.is_empty() {
+                if !report.names.is_empty() {
+                    tile.by_source.insert(String::new(), report.names);
+                }
+            } else {
+                for (source, names) in report.sources {
+                    if !names.is_empty() {
+                        tile.by_source.insert(source, names);
+                    }
+                }
+            }
+        }
         tile.pixel_ratio = report.pixel_ratio;
         tile.awaiting = (report.state == ProvidedImagesState::Awaiting)
             .then_some(report.attempt)
@@ -142,13 +179,20 @@ pub(crate) fn apply(world: &mut World, report: ProvidedImagesReport) {
     crate::render::frame_signals::mark_dirty(world);
 }
 
-/// Whether the tile's labels draw provided images or still wait for some, which a request
-/// that processes only part of the tile's sources could not account for.
-pub(crate) fn uses_images(world: &World, coords: WorldTileCoords) -> bool {
+/// Whether the tile's labels currently wait on unresolved provided images.
+pub(crate) fn is_awaiting(world: &World, coords: WorldTileCoords) -> bool {
     world
         .tiles
         .query::<&TileProvidedImages>(coords)
-        .is_some_and(|images| !images.names.is_empty() || images.awaiting.is_some())
+        .is_some_and(|images| images.awaiting.is_some())
+}
+
+/// Whether the tile's labels draw provided images or still wait for some.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn uses_images(world: &World, coords: WorldTileCoords) -> bool {
+    world.tiles.query::<&TileProvidedImages>(coords).is_some_and(|images| {
+        images.by_source.values().any(|names| !names.is_empty()) || images.awaiting.is_some()
+    })
 }
 
 /// Whether a tile's worker still waits for images, so frames must keep coming to show them.
@@ -192,7 +236,10 @@ pub(crate) fn drawn_for_another_ratio(
     let provided_mismatch = world
         .tiles
         .query::<&TileProvidedImages>(coords)
-        .is_some_and(|images| !images.names.is_empty() && images.pixel_ratio != pixel_ratio);
+        .is_some_and(|images| {
+            images.by_source.values().any(|names| !names.is_empty())
+                && images.pixel_ratio != pixel_ratio
+        });
     let sprite_mismatch = world
         .tiles
         .query::<&TileSpriteDensity>(coords)
@@ -203,25 +250,36 @@ pub(crate) fn drawn_for_another_ratio(
 /// Notes that a tile was requested anew for `pixel_ratio`, so it is not requested again for
 /// that ratio before its worker reports, and forgets its wait, returning the attempt whose
 /// worker waited: the new request reports its own images, and the old one's labels would be
-/// refused.
+/// refused. When `only_sources` is `Some`, only those sources' provided-image entries are
+/// cleared while untouched sources retain both their provided image bookkeeping and sprite state.
 pub(crate) fn restarted(
     world: &mut World,
     coords: WorldTileCoords,
     pixel_ratio: f32,
+    only_sources: Option<&[String]>,
 ) -> Option<u64> {
-    if let Some(density) = world.tiles.query_mut::<&mut TileSpriteDensity>(coords) {
-        density.retina = pixel_ratio > 1.0;
-        density.has_icons = false;
-    } else if let Some(mut tile) = world.tiles.spawn_mut(coords) {
-        tile.insert(TileSpriteDensity {
-            retina: pixel_ratio > 1.0,
-            has_icons: false,
-        });
+    if only_sources.is_none() {
+        if let Some(density) = world.tiles.query_mut::<&mut TileSpriteDensity>(coords) {
+            density.retina = pixel_ratio > 1.0;
+            density.has_icons = false;
+        } else if let Some(mut tile) = world.tiles.spawn_mut(coords) {
+            tile.insert(TileSpriteDensity {
+                retina: pixel_ratio > 1.0,
+                has_icons: false,
+            });
+        }
     }
     let images = world.tiles.query_mut::<&mut TileProvidedImages>(coords)?;
     images.pixel_ratio = pixel_ratio;
-    // The new request reports the names it draws; a style that dropped them leaves none.
-    images.names.clear();
+    // The new request reports the names it draws; a style or source update that dropped them leaves none.
+    match only_sources {
+        None => images.by_source.clear(),
+        Some(sources) => {
+            for source in sources {
+                images.by_source.remove(source);
+            }
+        }
+    }
     images.awaiting.take()
 }
 
@@ -278,7 +336,13 @@ pub(crate) fn invalidate(world: &mut World, namespace: &str) -> usize {
             world
                 .tiles
                 .query::<&TileProvidedImages>(*coords)
-                .is_some_and(|images| images.names.iter().any(|name| name.starts_with(&prefix)))
+                .is_some_and(|images| {
+                    images
+                        .by_source
+                        .values()
+                        .flatten()
+                        .any(|name| name.starts_with(&prefix))
+                })
         })
         .collect();
     tile_retry::refresh_tiles(world, RequestKind::Vector, &tiles);

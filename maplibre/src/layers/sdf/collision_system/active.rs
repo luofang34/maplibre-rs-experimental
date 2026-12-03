@@ -171,8 +171,13 @@ impl super::CollisionSystem {
                 .then_some((Duration::from_micros(400), 3));
             let sort_pending = if !env.moving_this_frame && self.draw_sort.might_need_sort(bearing)
             {
-                let layers =
-                    signatures::visible_layers(&ctx.world, &ctx.style, env.zoom, &self.seen);
+                let pitch_rad = ctx.view_state.camera().get_pitch().0;
+                let layers = signatures::visible_layers(
+                    &ctx.world,
+                    &ctx.style,
+                    (env.zoom, pitch_rad),
+                    &self.seen,
+                );
                 let pending =
                     if self
                         .draw_sort
@@ -235,11 +240,11 @@ impl super::CollisionSystem {
         &mut self,
         world: &World,
         style: &Style,
-        zoom: f64,
+        (zoom, pitch_rad): (f64, f64),
     ) -> (u64, u64, u64) {
-        let (content_sig, vis_hash) = self
-            .sig_cache
-            .resolve_content_sig(world, style, zoom, &self.seen);
+        let (content_sig, vis_hash) =
+            self.sig_cache
+                .resolve_content_sig(world, style, (zoom, pitch_rad), &self.seen);
         let terrain_sig = signatures::terrain_signature(world);
         (content_sig, vis_hash, terrain_sig)
     }
@@ -256,19 +261,25 @@ impl super::CollisionSystem {
         } else {
             resolve_fade_duration(&ctx.style, params.config)
         };
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
         self.history.begin_with_duration(params.now, effective_fade);
         let allow_fade_out = !effective_fade.is_zero() && !self.initial_boot_loading;
         let mut layers = signatures::epoch_layers(
             &ctx.world,
             &ctx.style,
-            params.zoom,
+            (params.zoom, pitch_rad),
             &self.seen,
             &self.history,
             &self.uploaded,
             allow_fade_out,
         );
         if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
-            let vis = signatures::visible_layers(&ctx.world, &ctx.style, params.zoom, &self.seen);
+            let vis = signatures::visible_layers(
+                &ctx.world,
+                &ctx.style,
+                (params.zoom, pitch_rad),
+                &self.seen,
+            );
             self.draw_sort
                 .follow_bearing(&ctx.world, (bearing, params.zoom), &vis, None);
             *params.sort_pending = false;

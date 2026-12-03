@@ -62,13 +62,14 @@ pub fn queue_system(
         queue_scratch,
         ..
     } = covering;
+    let pitch_rad = view_state.camera().get_pitch().0;
     let next_phase_key = (
         *tiles_version,
         style.revision(),
         *visible_hash,
         pool.revision(),
         pool.eviction_generation(),
-        0,
+        u64::from(pitch_rad > 0.175),
     );
     if *phase_key == Some(next_phase_key) {
         phase.extend_from_slice(queue_scratch);
@@ -86,7 +87,7 @@ pub fn queue_system(
             .flatten()
             .enumerate()
         {
-            if !layer.style_layer.is_visible_at(style_zoom) {
+            if !layer.style_layer.symbol_visible_at(style_zoom, pitch_rad) {
                 continue;
             }
             queue_scratch.push(TranslucentItem {

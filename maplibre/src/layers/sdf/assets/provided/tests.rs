@@ -34,6 +34,40 @@ fn sent(
         coords,
         attempt: Some(attempt),
         names: names.iter().map(|name| (*name).to_owned()).collect(),
+        sources: Vec::new(),
+        partial: false,
+        pixel_ratio: 2.0,
+        state,
+    }
+}
+
+fn sent_sources(
+    coords: WorldTileCoords,
+    attempt: u64,
+    sources: &[(&str, &[&str])],
+    partial: bool,
+    state: ProvidedImagesState,
+) -> ProvidedImagesReport {
+    let mut flat: Vec<String> = sources
+        .iter()
+        .flat_map(|(_, names)| names.iter().map(|name| (*name).to_owned()))
+        .collect();
+    flat.sort_unstable();
+    flat.dedup();
+    ProvidedImagesReport {
+        coords,
+        attempt: Some(attempt),
+        names: flat,
+        sources: sources
+            .iter()
+            .map(|(src, names)| {
+                (
+                    (*src).to_owned(),
+                    names.iter().map(|name| (*name).to_owned()).collect(),
+                )
+            })
+            .collect(),
+        partial,
         pixel_ratio: 2.0,
         state,
     }
@@ -183,4 +217,61 @@ fn a_tile_whose_provider_stays_unavailable_is_requested_less_and_less_often() {
     );
     set_clock(&mut world, now + Duration::from_secs(1));
     assert!(due(&mut world, coords, RequestKind::Vector));
+}
+
+#[test]
+fn partial_only_sources_refresh_preserves_other_sources_provided_images() {
+    let mut world = World::default();
+    let coords = tile(4);
+    loaded(&mut world, coords, 1);
+    apply(
+        &mut world,
+        sent_sources(
+            coords,
+            1,
+            &[
+                ("openmaptiles", &["shield:i95"]),
+                ("aero_nav_points", &["aero:apt_h_b"]),
+            ],
+            false,
+            ProvidedImagesState::Settled,
+        ),
+    );
+    assert!(uses_images(&world, coords));
+    assert!(!is_awaiting(&world, coords));
+
+    // Partial refresh on `airport_runways` leaves both `openmaptiles` and `aero_nav_points` intact.
+    assert_eq!(
+        restarted(&mut world, coords, 2.0, Some(&["airport_runways".to_owned()])),
+        None
+    );
+    loaded(&mut world, coords, 2);
+    apply(
+        &mut world,
+        sent_sources(
+            coords,
+            2,
+            &[("airport_runways", &[])],
+            true,
+            ProvidedImagesState::Settled,
+        ),
+    );
+    assert!(uses_images(&world, coords));
+    assert_eq!(invalidate(&mut world, "shield"), 1);
+    assert_eq!(invalidate(&mut world, "aero"), 1);
+
+    // Partial refresh clearing `aero_nav_points` preserves `openmaptiles`'s `shield:i95`.
+    loaded(&mut world, coords, 3);
+    apply(
+        &mut world,
+        sent_sources(
+            coords,
+            3,
+            &[("aero_nav_points", &[])],
+            true,
+            ProvidedImagesState::Settled,
+        ),
+    );
+    assert_eq!(invalidate(&mut world, "aero"), 0);
+    assert_eq!(invalidate(&mut world, "shield"), 1);
 }

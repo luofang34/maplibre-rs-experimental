@@ -58,7 +58,12 @@ pub(crate) fn ensure(tiles: &mut Tiles, coords: WorldTileCoords) {
     }
 }
 
-pub(crate) fn begin(world: &mut World, coords: WorldTileCoords, requested: Arc<[String]>) {
+pub(crate) fn begin(
+    world: &mut World,
+    coords: WorldTileCoords,
+    requested: Arc<[String]>,
+    requested_symbols: Arc<[String]>,
+) {
     let vector = world.tiles.query::<&VectorLayerBucketComponent>(coords);
     let keep_vector = vector.is_some_and(|tile| tile.done && !tile.failed);
     if vector.is_none() {
@@ -73,7 +78,7 @@ pub(crate) fn begin(world: &mut World, coords: WorldTileCoords, requested: Arc<[
         replacements.delivered.clear();
         replacements.previous_overscaled_zoom = None;
     }
-    crate::sdf::begin_symbols(world, coords);
+    crate::sdf::begin_symbols(world, coords, requested_symbols);
 }
 
 /// Drops the layers the finished request was asked to build but did not deliver: hidden or

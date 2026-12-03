@@ -167,9 +167,13 @@ impl State {
         if self.id != feature.data.id && self.text.is_empty() {
             return false;
         }
-        // Match cross-zoom point & road labels when anchors fall within 1/256 tile (~2-4 px),
-        // without requiring MVT `feature.id` equality across zooms (`Amsterdam`, `Haarlem`, etc.).
-        let anchor_tol = 16.0 / (4096.0 * min_scale);
+        // Match cross-zoom point & road labels when generalized centroids shift across zoom tiles
+        // (OpenMapTiles country/state anchors can shift >32 units between z2..z6).
+        let anchor_tol = if !self.is_line && !self.text.is_empty() {
+            128.0 / (4096.0 * min_scale)
+        } else {
+            16.0 / (4096.0 * min_scale)
+        };
         let dx = wrapped_dx(point[0], self.position[0]);
         dx.abs() <= anchor_tol && (point[1] - self.position[1]).abs() <= anchor_tol
     }

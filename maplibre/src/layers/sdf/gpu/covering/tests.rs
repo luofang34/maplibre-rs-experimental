@@ -184,6 +184,7 @@ async fn ready_rejects_in_flight_vector_tiles_and_staged_replacements() {
             }],
             keep_symbols: false,
             revision: 1,
+            ..SymbolLayerReplacements::default()
         });
     assert!(
         !ready(&world, &[], coords),

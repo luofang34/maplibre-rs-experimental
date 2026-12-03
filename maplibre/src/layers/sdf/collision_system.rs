@@ -143,11 +143,12 @@ impl CollisionSystem {
             return false;
         };
         let zoom = ctx.view_state.style_zoom().value();
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
         let visible_ids: Vec<crate::style::StyleLayerId> = ctx
             .style
             .layers
             .iter()
-            .filter(|layer| layer.type_ == "symbol" && layer.is_visible_at(zoom))
+            .filter(|layer| layer.type_ == "symbol" && layer.symbol_visible_at(zoom, pitch_rad))
             .map(crate::style::layer::StyleLayer::layer_id)
             .collect();
         if visible_ids.is_empty() {
@@ -178,7 +179,8 @@ impl CollisionSystem {
         if moving_this_frame || !self.draw_sort.might_need_sort(bearing) {
             return false;
         }
-        let layers = visible_layers(&ctx.world, &ctx.style, zoom, &self.seen);
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
+        let layers = visible_layers(&ctx.world, &ctx.style, (zoom, pitch_rad), &self.seen);
         let pre_sort_budget = (!caller_immediate && self.controller.last_dt_non_zero())
             .then_some((std::time::Duration::from_micros(400), 3));
         let pending = if self
@@ -315,8 +317,9 @@ impl CollisionSystem {
             .map_or(std::time::Duration::ZERO, |input| input.timestamp);
         let in_flight = self.prepare_boot_and_clock(ctx, now, config, caller_immediate);
         let zoom = ctx.view_state.style_zoom().value();
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
         let (content_sig, vis_hash, terrain_sig) =
-            self.resolve_signatures(&ctx.world, &ctx.style, zoom);
+            self.resolve_signatures(&ctx.world, &ctx.style, (zoom, pitch_rad));
         let zoom_band_changed = self.last_vis_hash.is_some_and(|prev| prev != vis_hash);
         let (triggers, view, view_valid, obstacles) =
             self.build_triggers(ctx, content_sig, terrain_sig, zoom_band_changed);

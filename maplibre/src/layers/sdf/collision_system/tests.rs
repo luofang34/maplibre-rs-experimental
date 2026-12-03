@@ -94,6 +94,8 @@ fn can_finish_initial_boot_blocks_on_pending_retry_upload_or_provided_image() {
             coords,
             attempt: Some(attempt),
             names: vec!["pin".to_owned()],
+            sources: Vec::new(),
+            partial: false,
             pixel_ratio: 1.0,
             state: ProvidedImagesState::Awaiting,
         },
@@ -106,6 +108,8 @@ fn can_finish_initial_boot_blocks_on_pending_retry_upload_or_provided_image() {
             coords,
             attempt: Some(attempt),
             names: vec!["pin".to_owned()],
+            sources: Vec::new(),
+            partial: false,
             pixel_ratio: 1.0,
             state: ProvidedImagesState::Settled,
         },
@@ -198,8 +202,15 @@ fn crossing_minzoom_fades_symbol_out_over_300ms_instead_of_snapping() {
     let mut history = super::temporal::PlacementHistory::default();
 
     history.begin(std::time::Duration::ZERO);
-    let in_layers =
-        super::signatures::epoch_layers(&world, &style, 14.2, &seen, &history, &uploaded, true);
+    let in_layers = super::signatures::epoch_layers(
+        &world,
+        &style,
+        (14.2, 0.0),
+        &seen,
+        &history,
+        &uploaded,
+        true,
+    );
     assert!(in_layers.len() == 1 && in_layers[0].3);
     history.fade_ramps(layer_id, layer_data, feature, [true, false]);
     history.begin(std::time::Duration::from_millis(320));
@@ -209,8 +220,15 @@ fn crossing_minzoom_fades_symbol_out_over_300ms_instead_of_snapping() {
         std::time::Duration::from_millis(350),
         std::time::Duration::from_millis(300),
     );
-    let out_layers =
-        super::signatures::epoch_layers(&world, &style, 13.8, &seen, &history, &uploaded, true);
+    let out_layers = super::signatures::epoch_layers(
+        &world,
+        &style,
+        (13.8, 0.0),
+        &seen,
+        &history,
+        &uploaded,
+        true,
+    );
     assert!(out_layers.len() == 1 && !out_layers[0].3);
     let ramps = history.fade_ramps(layer_id, layer_data, feature, [false, false]);
     assert!((ramps[0].start - 1.0).abs() < 1e-3 && ramps[0].target == 0.0);
@@ -221,7 +239,13 @@ fn crossing_minzoom_fades_symbol_out_over_300ms_instead_of_snapping() {
     history.advance_clock(std::time::Duration::from_millis(700));
     assert!(!history.is_fading());
     assert!(super::signatures::epoch_layers(
-        &world, &style, 13.8, &seen, &history, &uploaded, false
+        &world,
+        &style,
+        (13.8, 0.0),
+        &seen,
+        &history,
+        &uploaded,
+        false
     )
     .is_empty());
 }

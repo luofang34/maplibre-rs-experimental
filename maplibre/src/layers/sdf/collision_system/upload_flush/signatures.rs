@@ -109,7 +109,7 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
 pub(in crate::layers::sdf::collision_system) struct SignatureCache {
     style_rev: Option<u64>,
     symbol_layer_indices: Vec<usize>,
-    vis_band: Option<(u64, f64, f64, u64)>,
+    vis_band: Option<(u64, bool, f64, f64, u64)>,
     last_content_key: Option<(u64, u64, u64, u64, u64, u64)>,
     last_content_sig: u64,
 }
@@ -132,10 +132,12 @@ impl SignatureCache {
         }
     }
 
-    fn visible_hash(&mut self, style: &crate::style::Style, zoom: f64) -> u64 {
+    fn visible_hash(&mut self, style: &crate::style::Style, zoom: f64, pitch_rad: f64) -> u64 {
         let rev = style.revision();
-        if let Some((cached_rev, lo, hi, vis_hash)) = self.vis_band
+        let pitched = pitch_rad > 0.175;
+        if let Some((cached_rev, cached_pitched, lo, hi, vis_hash)) = self.vis_band
             && cached_rev == rev
+            && cached_pitched == pitched
             && zoom >= lo
             && zoom < hi
         {
@@ -152,10 +154,15 @@ impl SignatureCache {
             if let Some(minzoom) = layer.minzoom
                 && minzoom > 0.0
             {
-                if zoom >= minzoom {
-                    band_lo = band_lo.max(minzoom);
+                let eff_min = if pitched && layer.is_perspective_density() {
+                    minzoom - 1.6
                 } else {
-                    band_hi = band_hi.min(minzoom);
+                    minzoom
+                };
+                if zoom >= eff_min {
+                    band_lo = band_lo.max(eff_min);
+                } else {
+                    band_hi = band_hi.min(eff_min);
                 }
             }
             if let Some(maxzoom) = layer.maxzoom {
@@ -165,12 +172,12 @@ impl SignatureCache {
                     band_lo = band_lo.max(maxzoom);
                 }
             }
-            if layer.is_visible_at(zoom) {
+            if layer.symbol_visible_at(zoom, pitch_rad) {
                 idx.hash(&mut vis_h);
             }
         }
         let vis_hash = vis_h.finish();
-        self.vis_band = Some((rev, band_lo, band_hi, vis_hash));
+        self.vis_band = Some((rev, pitched, band_lo, band_hi, vis_hash));
         vis_hash
     }
 
@@ -178,10 +185,10 @@ impl SignatureCache {
         &mut self,
         world: &crate::tcs::world::World,
         style: &crate::style::Style,
-        zoom: f64,
+        (zoom, pitch_rad): (f64, f64),
         seen: &FxHashSet<WorldTileCoords>,
     ) -> (u64, u64, u64, u64, u64, u64) {
-        let vis_hash = self.visible_hash(style, zoom);
+        let vis_hash = self.visible_hash(style, zoom, pitch_rad);
         let mut seen_acc = seen.len() as u64;
         let mut content_acc = 0_u64;
         for &coords in seen {
@@ -218,15 +225,16 @@ impl SignatureCache {
         &mut self,
         world: &crate::tcs::world::World,
         style: &crate::style::Style,
-        zoom: f64,
+        (zoom, pitch_rad): (f64, f64),
         seen: &FxHashSet<WorldTileCoords>,
     ) -> (u64, u64) {
         self.sync_style(style);
-        let key = self.content_key(world, style, zoom, seen);
+        let key = self.content_key(world, style, (zoom, pitch_rad), seen);
         if self.last_content_key == Some(key) {
             return (self.last_content_sig, key.1);
         }
-        let sig = content_signature_for_seen(world, style, zoom, seen) ^ key.5.rotate_left(17);
+        let sig = content_signature_for_seen(world, style, (zoom, pitch_rad), seen)
+            ^ key.5.rotate_left(17);
         self.last_content_key = Some(key);
         self.last_content_sig = sig;
         (sig, key.1)
@@ -236,7 +244,7 @@ impl SignatureCache {
 pub(in crate::layers::sdf::collision_system) fn epoch_layers<'a>(
     world: &'a crate::tcs::world::World,
     style: &'a crate::style::Style,
-    zoom: f64,
+    (zoom, pitch_rad): (f64, f64),
     seen: &FxHashSet<WorldTileCoords>,
     history: &super::super::temporal::PlacementHistory,
     uploaded: &rustc_hash::FxHashMap<
@@ -267,7 +275,7 @@ pub(in crate::layers::sdf::collision_system) fn epoch_layers<'a>(
                 if style_layer.is_hidden() {
                     continue;
                 }
-                if style_layer.is_visible_at(zoom) {
+                if style_layer.symbol_visible_at(zoom, pitch_rad) {
                     layers.push((style_layer.index, layer, paint, true));
                 } else if allow_fade_out {
                     let layer_id = style_layer.layer_id();
@@ -288,7 +296,7 @@ pub(in crate::layers::sdf::collision_system) fn epoch_layers<'a>(
 pub(in crate::layers::sdf::collision_system) fn visible_layers<'a>(
     world: &'a crate::tcs::world::World,
     style: &'a crate::style::Style,
-    zoom: f64,
+    (zoom, pitch_rad): (f64, f64),
     seen: &FxHashSet<WorldTileCoords>,
 ) -> Vec<VisibleLayer<'a>> {
     if seen.is_empty() {
@@ -306,7 +314,7 @@ pub(in crate::layers::sdf::collision_system) fn visible_layers<'a>(
                     continue;
                 };
                 if let Some(LayerPaint::Symbol(paint)) = &style_layer.paint {
-                    if style_layer.is_visible_at(zoom) {
+                    if style_layer.symbol_visible_at(zoom, pitch_rad) {
                         layers.push((style_layer.index, layer, paint));
                     }
                 }
@@ -319,7 +327,7 @@ pub(in crate::layers::sdf::collision_system) fn visible_layers<'a>(
 pub(in crate::layers::sdf::collision_system) fn content_signature_for_seen(
     world: &crate::tcs::world::World,
     style: &crate::style::Style,
-    zoom: f64,
+    (zoom, pitch_rad): (f64, f64),
     seen: &FxHashSet<WorldTileCoords>,
 ) -> u64 {
     if seen.is_empty() {
@@ -343,7 +351,7 @@ pub(in crate::layers::sdf::collision_system) fn content_signature_for_seen(
                 continue;
             };
             if !matches!(style_layer.paint, Some(LayerPaint::Symbol(_)))
-                || !style_layer.is_visible_at(zoom)
+                || !style_layer.symbol_visible_at(zoom, pitch_rad)
             {
                 continue;
             }
