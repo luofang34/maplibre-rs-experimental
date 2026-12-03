@@ -433,5 +433,135 @@ fn abutting_grey_sheets_meet_without_a_seam_on_the_globe() {
     }
 }
 
+fn write_lambert_pack_at(name: &str, lon0: f64, lat0: f64, half_span_m: f64) -> PathBuf {
+    let projection = ChartProjection::LambertConformalConic2Sp(LambertConformalConic {
+        lat0_deg: lat0,
+        lon0_deg: lon0,
+        lat1_deg: lat0 - 2.0,
+        lat2_deg: lat0 + 2.0,
+        false_easting_m: 0.0,
+        false_northing_m: 0.0,
+        ellipsoid: Ellipsoid::GRS80,
+    });
+    let (w, h) = (512u32, 512u32);
+    let indices = vec![7; (w * h) as usize];
+    let mut palette = vec![[0u8, 0, 0, 255]; 256];
+    palette[7] = COLOUR;
+    let path = std::env::temp_dir().join(format!("{name}-{}.chartpack", std::process::id()));
+    let mut writer =
+        PackWriter::new(BufWriter::new(std::fs::File::create(&path).unwrap())).unwrap();
+    let levels = write_chart(
+        &mut writer,
+        0,
+        Plane {
+            width: w,
+            height: h,
+            indices,
+        },
+        256,
+        &Samples::Palette {
+            colours: palette.clone(),
+        },
+        None,
+    )
+    .unwrap();
+    let pixel_m = (2.0 * half_span_m) / f64::from(w);
+    let deg_lat = (half_span_m / 6_378_137.0).to_degrees() * 1.25;
+    let deg_lon = deg_lat / lat0.to_radians().cos().max(0.2);
+    let bounds = [
+        lon0 - deg_lon,
+        lat0 - deg_lat,
+        lon0 + deg_lon,
+        lat0 + deg_lat,
+    ];
+    let meta = PackMetadata {
+        title: "limb".into(),
+        attribution: String::new(),
+        body: Body::earth(),
+        provenance: serde_json::Value::Null,
+        bounds_deg: bounds,
+        min_zoom: 0,
+        max_zoom: 12,
+        charts: vec![ChartMeta {
+            id: "limb".into(),
+            name: "limb".into(),
+            projection,
+            origin_m: [-half_span_m, half_span_m],
+            pixel_size_m: [pixel_m, -pixel_m],
+            tile_size: 256,
+            samples: Samples::Palette { colours: palette },
+            transparent_index: None,
+            bounds_deg: bounds,
+            levels,
+        }],
+    };
+    writer.finish(&meta).unwrap();
+    path
+}
+
+#[test]
+fn globe_limb_chart_is_visible_to_the_horizon() {
+    let path = write_lambert_pack_at("chartpack-limb-vis", -95.0, 38.0, 600_000.0);
+    let view = View {
+        projection: "vertical-perspective",
+        centre: [-30.0, 38.0],
+        zoom: 0.4,
+        pitch: 0.0,
+        size: 256,
+    };
+    let rgba = render(&path, &view);
+    std::fs::remove_file(&path).ok();
+    let lit = rgba
+        .chunks_exact(4)
+        .filter(|px| px[0] > 150 && px[1] < 80 && px[2] < 80)
+        .count();
+    assert!(
+        lit > 20,
+        "chart near the visible globe limb must render (lit={lit})"
+    );
+}
+
+#[test]
+fn globe_backside_chart_is_culled() {
+    let path = write_lambert_pack_at("chartpack-limb-back", -95.0, 38.0, 300_000.0);
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "center": [85.0, -38.0],
+        "zoom": 1.0,
+        "pitch": 0.0,
+        "projection": { "type": "vertical-perspective" },
+        "sources": {},
+        "layers": [
+            { "id": "bg", "type": "background", "paint": { "background-color": "#000000" } },
+            { "id": "chart", "type": "custom" }
+        ]
+    }))
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (kernel, renderer) = runtime
+        .block_on(create_headless_renderer(128, 128, None))
+        .unwrap();
+    let mut map = HeadlessMap::new(
+        style,
+        renderer,
+        kernel,
+        vec![Box::new(RenderPlugin), Box::new(BackgroundPlugin)],
+    )
+    .unwrap();
+    let layer = ChartpackLayer::open("chart", &[&path]).unwrap();
+    let progress = layer.load_progress();
+    map.register_custom_layer(layer);
+    map.run_frame().unwrap();
+    std::fs::remove_file(&path).ok();
+    assert_eq!(
+        progress.wanted(),
+        0,
+        "chart on the back hemisphere must stay culled"
+    );
+}
+
 mod review;
 mod terrain_drape;

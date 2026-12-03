@@ -23,7 +23,10 @@ mod avoid_edges;
 pub(in crate::layers::sdf::collision_system) mod family;
 mod metadata;
 pub(super) mod slice;
-use anchors::{beyond_perspective_cutoff_with_clip, label_boxes, local_zoom_visible_from_clip};
+use anchors::{
+    beyond_perspective_cutoff_with_clip, label_boxes, local_zoom_visible_from_clip,
+    perspective_horizon_fade,
+};
 use metadata::ConstantFeatureStyles;
 pub(super) use metadata::{mirror, write_feature_metadata};
 
@@ -39,6 +42,7 @@ struct LayerFrame<'a> {
     constant_styles: ConstantFeatureStyles,
     zoom_limits: [f64; 2],
     in_zoom_range: bool,
+    perspective_density: bool,
     glyphs_stay_upright: bool,
     has_data_driven_sizes: bool,
     has_data_driven_icon_alignment: bool,
@@ -91,10 +95,15 @@ impl LayerFrame<'_> {
         let zoom = self.view_state.style_zoom().value();
         let label_ground = self.feature_ground(layer, feature, zoom);
         let ground = label_ground.elevation;
-        let relevance = self.visibility_policy.map_or(1.0, |policy| {
+        let mut relevance = self.visibility_policy.map_or(1.0, |policy| {
             policy.opacity(layer, feature, ground, self.view_state)
         });
         let anchor_clip = self.projected_anchor(layer, feature, ground, suppressed, relevance);
+        if self.perspective_density
+            && let Some(clip) = anchor_clip
+        {
+            relevance *= perspective_horizon_fade(clip, self.projection);
+        }
         let pre_shown = self.is_pre_shown(
             layer,
             feature,
@@ -199,7 +208,13 @@ impl LayerFrame<'_> {
                         && sy >= -500.0
                         && sy <= self.view_state.height() + 500.0
                 }))
-            && local_zoom_visible_from_clip(anchor_clip, self.view_state, limits)
+            && local_zoom_visible_from_clip(
+                anchor_clip,
+                self.view_state,
+                self.projection,
+                limits,
+                self.perspective_density,
+            )
             && !beyond_perspective_cutoff_with_clip(
                 layer,
                 feature,
@@ -245,7 +260,7 @@ impl LayerFrame<'_> {
         anchor_clip: Option<cgmath::Vector4<f64>>,
     ) -> ([Option<[f64; 4]>; 2], Vec<[f64; 4]>) {
         if shown {
-            label_boxes(
+            let (mut rectangles, glyph_boxes) = label_boxes(
                 (layer, feature, ground),
                 (line, self.glyphs_stay_upright),
                 (
@@ -255,7 +270,25 @@ impl LayerFrame<'_> {
                     &self.uniforms,
                 ),
                 anchor_clip.map(|clip| (f64::from(ground), clip)),
-            )
+            );
+            if self.perspective_density
+                && !crate::render::projection::fixed_symbol_scale(self.view_state)
+                && let Some(clip) = anchor_clip.filter(|c| c.w > 0.0)
+            {
+                let ratio = (f64::from(self.projection.center_clip_w) / clip.w).clamp(0.0, 1.0);
+                let persp_factor = 0.5 + 0.5 * ratio;
+                if persp_factor < 0.85 {
+                    let boost = 0.85 / persp_factor.max(0.25);
+                    for rect in rectangles.iter_mut().flatten() {
+                        let cx = (rect[0] + rect[2]) * 0.5;
+                        let cy = (rect[1] + rect[3]) * 0.5;
+                        let hw = (rect[2] - rect[0]) * 0.5 * boost;
+                        let hh = (rect[3] - rect[1]) * 0.5 * boost;
+                        *rect = [cx - hw, cy - hh, cx + hw, cy + hh];
+                    }
+                }
+            }
+            (rectangles, glyph_boxes)
         } else {
             ([None, None], Vec::new())
         }

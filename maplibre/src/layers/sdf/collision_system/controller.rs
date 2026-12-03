@@ -63,6 +63,9 @@ pub(super) struct PlacementTriggers {
     pub obstructed: bool,
     /// Visible symbol layer band changed due to crossing a layer `minzoom`/`maxzoom`.
     pub zoom_band_changed: bool,
+    /// At least one currently visible primary tile/layer in `SymbolBufferPool` has not yet been
+    /// placed/uploaded in `CollisionSystem::uploaded`.
+    pub has_unplaced_primary: bool,
 }
 
 /// Decides whether the current frame executes a full CPU symbol collision epoch.
@@ -138,6 +141,7 @@ impl PlacementController {
             || !self.last_dt_non_zero
             || triggers.obstructed
             || triggers.zoom_band_changed
+            || triggers.has_unplaced_primary
             || zoom < self.last_commit_zoom - 0.5
             || self.deferred_budget_frames >= 2
         {
@@ -188,13 +192,14 @@ impl PlacementController {
         let settle_fast = triggers.new_content
             || triggers.environment_changed
             || triggers.zoom_band_changed
+            || triggers.has_unplaced_primary
             || integer_zoom_crossed
             || self.fast_followup;
         // During active continuous camera motion (`moving_this_frame`), streaming tile arrivals and
-        // repeat-spacing followups keep the 250 ms (`4 Hz`) cadence unless crossing a new layer
-        // zoom band / integer zoom with newly uploaded content (`100 ms`) or zooming out, where
-        // `zoom_adjustment` accelerates fade-outs smoothly as in GL JS.
-        let fast = !triggers.moving_this_frame && settle_fast;
+        // repeat-spacing followups keep the 250 ms (`4 Hz`) cadence unless unplaced primary tiles
+        // await their initial metadata upload (`30 ms`), crossing a new layer zoom band (`100 ms`),
+        // or zooming out, where `zoom_adjustment` accelerates fade-outs smoothly as in GL JS.
+        let fast = triggers.has_unplaced_primary || (!triggers.moving_this_frame && settle_fast);
         let zoom_band_entry = triggers.moving_this_frame
             && (triggers.zoom_band_changed || (integer_zoom_crossed && triggers.new_content));
         let dirty = self.stale || settle_fast || fast || triggers.moved || triggers.external_view;

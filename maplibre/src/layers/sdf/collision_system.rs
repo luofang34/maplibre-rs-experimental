@@ -117,6 +117,7 @@ impl CollisionSystem {
             .resources
             .get::<super::obstacles::LabelObstacles>()
             .map_or(0, super::obstacles::LabelObstacles::revision);
+        let has_unplaced_primary = self.has_unplaced_primary_layer(ctx);
         let triggers = PlacementTriggers {
             moved,
             moving_this_frame,
@@ -127,8 +128,43 @@ impl CollisionSystem {
                 || self.last_external_view != Some(external_view),
             obstructed: obstacles != self.obstacles,
             zoom_band_changed,
+            has_unplaced_primary,
         };
         (triggers, view, view_valid, obstacles)
+    }
+
+    fn has_unplaced_primary_layer(&self, ctx: &MapContext) -> bool {
+        if self.seen.is_empty() {
+            return false;
+        }
+        let Some(Eventually::Initialized(pool)) =
+            ctx.world.resources.get::<Eventually<SymbolBufferPool>>()
+        else {
+            return false;
+        };
+        let zoom = ctx.view_state.style_zoom().value();
+        let visible_ids: Vec<crate::style::StyleLayerId> = ctx
+            .style
+            .layers
+            .iter()
+            .filter(|layer| layer.type_ == "symbol" && layer.is_visible_at(zoom))
+            .map(crate::style::layer::StyleLayer::layer_id)
+            .collect();
+        if visible_ids.is_empty() {
+            return false;
+        }
+        let pool_index = pool.as_ref();
+        self.seen.iter().any(|&coords| {
+            pool_index.get_layers(coords).is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    visible_ids.contains(&entry.style_layer_id)
+                        && self
+                            .uploaded
+                            .get(&(coords, entry.style_layer_id))
+                            .is_none_or(|c| c.allocation_id != entry.allocation_id())
+                })
+            })
+        })
     }
 
     fn maybe_sort_bearing(

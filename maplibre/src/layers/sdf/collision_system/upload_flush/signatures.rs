@@ -33,6 +33,7 @@ pub(in crate::layers::sdf::collision_system) struct EpochGroup {
     pub(in crate::layers::sdf::collision_system) style_layer_idx: Option<usize>,
     pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
     pub(in crate::layers::sdf::collision_system) in_zoom_range: bool,
+    pub(in crate::layers::sdf::collision_system) perspective_density: bool,
     pub(in crate::layers::sdf::collision_system) is_leader: bool,
     pub(in crate::layers::sdf::collision_system) leader_of: Option<String>,
     pub(in crate::layers::sdf::collision_system) coords: Vec<WorldTileCoords>,
@@ -82,6 +83,11 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                     ]
                 })
                 .unwrap_or([f64::NEG_INFINITY, 24.0]);
+            let perspective_density = style_layer_idx
+                .and_then(|idx| style.layers.get(idx))
+                .and_then(|l| l.metadata.as_ref()?.get("maplibre-rs:perspective-density"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
             let layer_id = crate::style::StyleLayerId::intern(&id);
             EpochGroup {
                 style_layer_id: id,
@@ -89,6 +95,7 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                 style_layer_idx,
                 zoom_limits,
                 in_zoom_range,
+                perspective_density,
                 is_leader,
                 leader_of,
                 coords,

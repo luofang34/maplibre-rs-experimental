@@ -451,15 +451,21 @@ fn drop_cancelled<S: BuildHasher>(
     queue: Option<&crate::render::upload_queue::UploadQueue>,
 ) -> bool {
     let spared_parents = policy::gentle_handoff_in_flight_parents(world, in_use);
-    let cancelled = if spared_parents.is_empty() {
-        crate::io::tile_retry::cancel_unwanted(world, in_use)
+    let cancelled_kinds = if spared_parents.is_empty() {
+        crate::io::tile_retry::cancel_unwanted_with_kinds(world, in_use)
     } else {
         let mut protected: FxHashSet<WorldTileCoords> = in_use.iter().copied().collect();
         protected.extend(spared_parents);
-        crate::io::tile_retry::cancel_unwanted(world, &protected)
+        crate::io::tile_retry::cancel_unwanted_with_kinds(world, &protected)
     };
-    if cancelled.is_empty() {
+    if cancelled_kinds.is_empty() {
         return false;
+    }
+    let mut cancelled = Vec::new();
+    for &(coords, _) in &cancelled_kinds {
+        if !cancelled.contains(&coords) {
+            cancelled.push(coords);
+        }
     }
     tracing::debug!(
         count = cancelled.len(),
@@ -470,6 +476,11 @@ fn drop_cancelled<S: BuildHasher>(
         .partition(|&coords| crate::vector::content::has_committed_resident_layers(world, coords));
     for coords in kept {
         crate::vector::content::discard_pending_refresh(world, coords);
+        for &(c, kind) in &cancelled_kinds {
+            if c == coords {
+                crate::io::tile_retry::reschedule_cancelled_kept(world, coords, kind);
+            }
+        }
     }
     if to_drop.is_empty() {
         ancestors::bump_arrival_epochs(world);

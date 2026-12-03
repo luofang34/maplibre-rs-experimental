@@ -266,13 +266,17 @@ impl CustomStyleLayer for ChartpackLayer {
         }
         self.clock = self.clock.wrapping_add(1);
         self.upload_finished(ctx);
-        let view = ViewEstimate::new(
-            (ctx.center.latitude, ctx.center.longitude),
-            (metres_per_pixel(ctx), globe_radius),
-            ctx.viewport,
-            (ctx.pitch_deg, ctx.bearing_deg),
-        );
-        let wanted = select::visible_tiles(&self.loader.meta, &view);
+        let wanted = if ctx.projection.transition > 0.0 {
+            select::visible_tiles_globe(&self.loader.meta, ctx)
+        } else {
+            let view = ViewEstimate::new(
+                (ctx.center.latitude, ctx.center.longitude),
+                (metres_per_pixel(ctx), globe_radius),
+                ctx.viewport,
+                (ctx.pitch_deg, ctx.bearing_deg),
+            );
+            select::visible_tiles(&self.loader.meta, &view)
+        };
         let resident = wanted
             .iter()
             .filter(|k| self.tiles.contains_key(k) || self.loader.queue.failed(k))

@@ -333,10 +333,37 @@ pub(super) fn label_boxes(
     (rectangles, glyphs)
 }
 
+pub(super) fn perspective_local_zoom_offset(
+    clip: cgmath::Vector4<f64>,
+    projection: &crate::render::projection::ShaderProjectionData,
+) -> f64 {
+    let center = f64::from(projection.center_clip_w);
+    if clip.w <= 0.0 || center <= 0.0 {
+        return 0.0;
+    }
+    let ratio = (center / clip.w).clamp(1e-4, 1.0);
+    1.5 * ratio.log2()
+}
+
+pub(super) fn perspective_horizon_fade(
+    clip: cgmath::Vector4<f64>,
+    projection: &crate::render::projection::ShaderProjectionData,
+) -> f32 {
+    let center = f64::from(projection.center_clip_w);
+    if clip.w <= 0.0 || center <= 0.0 {
+        return 0.0;
+    }
+    let ratio = (center / clip.w).clamp(0.0, 1.0);
+    let t = ((ratio - 0.20) / 0.14).clamp(0.0, 1.0);
+    (t * t * (3.0 - 2.0 * t)) as f32
+}
+
 pub(super) fn local_zoom_visible_from_clip(
     clip: Option<cgmath::Vector4<f64>>,
     view: &crate::render::view_state::ViewState,
+    projection: &crate::render::projection::ShaderProjectionData,
     limits: [f64; 2],
+    perspective_density: bool,
 ) -> bool {
     let Some(clip) = clip else {
         return false;
@@ -347,6 +374,8 @@ pub(super) fn local_zoom_visible_from_clip(
     let zoom = view.style_zoom().value()
         + if view.has_external_view() {
             view.symbol_distance_ratio(clip).log2().min(0.0)
+        } else if perspective_density {
+            perspective_local_zoom_offset(clip, projection)
         } else {
             0.0
         };
@@ -417,5 +446,25 @@ mod tests {
         assert!(!tile_culled_on_globe(front_z2, &projection));
         assert!(tile_culled_on_globe(back_z3, &projection));
         assert!(!tile_culled_on_globe(root_z0, &projection));
+    }
+
+    #[test]
+    fn perspective_density_attenuation_matches_nadir_oblique_and_horizon() {
+        let mut projection = crate::render::projection::ShaderProjectionData::default();
+        projection.center_clip_w = 100.0;
+
+        let nadir = cgmath::Vector4::new(0.0, 0.0, 0.0, 100.0);
+        assert!((super::perspective_local_zoom_offset(nadir, &projection) - 0.0).abs() < 1e-12);
+        assert!((super::perspective_horizon_fade(nadir, &projection) - 1.0).abs() < 1e-6);
+
+        let oblique = cgmath::Vector4::new(0.0, 0.0, 0.0, 400.0);
+        assert!(
+            (super::perspective_local_zoom_offset(oblique, &projection) - (-3.0)).abs() < 1e-12
+        );
+        let mid_fade = super::perspective_horizon_fade(oblique, &projection);
+        assert!(mid_fade > 0.0 && mid_fade < 1.0, "fade={mid_fade}");
+
+        let horizon = cgmath::Vector4::new(0.0, 0.0, 0.0, 500.0);
+        assert_eq!(super::perspective_horizon_fade(horizon, &projection), 0.0);
     }
 }

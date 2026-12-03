@@ -332,6 +332,28 @@ pub(crate) fn completed(world: &mut World, outcome: TileRequestOutcome) {
     );
 }
 
+/// Re-schedules a kept resident tile after its in-flight refresh was cancelled out of view so it
+/// quietly refreshes on re-entry without waking idle frames while off-screen.
+pub(crate) fn reschedule_cancelled_kept(
+    world: &mut World,
+    coords: WorldTileCoords,
+    kind: RequestKind,
+) {
+    let sentinel = next_attempt(world);
+    let now = now(world);
+    let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(coords) else {
+        return;
+    };
+    retries.slot_mut(kind).reschedule_after_cancel(sentinel, now);
+    world
+        .resources
+        .get_or_init_mut::<index::RetryIndex>()
+        .mark_scheduled(kind, coords);
+    if kind == RequestKind::Vector {
+        mark_refresh_sources(world, coords, None);
+    }
+}
+
 /// Payloads from a finished attempt remain valid until a new attempt replaces its identity.
 pub(crate) fn accepts(
     world: &World,
@@ -353,7 +375,9 @@ mod rejection;
 mod state;
 
 use clock::{now, observed_now};
-pub(crate) use index::{cancel_unwanted, queue_cancelled, stop_cancelled, want};
+#[cfg(test)]
+pub(crate) use index::cancel_unwanted;
+pub(crate) use index::{cancel_unwanted_with_kinds, queue_cancelled, stop_cancelled, want};
 pub(crate) use rejection::{backing_off, rejected};
 
 #[cfg(test)]

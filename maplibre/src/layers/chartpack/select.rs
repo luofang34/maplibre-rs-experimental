@@ -88,9 +88,12 @@ fn tile_budget(chart: &ChartMeta, view: &ViewEstimate) -> usize {
     (4.0 * tiles(view.flat_reach)).ceil() as usize
 }
 
+mod globe;
+pub(super) use globe::visible_tiles_globe;
+
 /// Maximum total chart tiles selected across every sheet in one frame so multi-sheet
 /// zoomed-out views remain well below [`super::RESIDENT_TILES`] and never thrash the cache.
-const MAX_TOTAL_VISIBLE_TILES: usize = 384;
+const MAX_TOTAL_VISIBLE_TILES: usize = 512;
 
 /// Clamps `(lat, lon)` to the nearest point inside `chart.bounds_deg`, unwrapping longitude by
 /// `±360°` so distant projections are measured at the sheet itself rather than at `view.centre`.

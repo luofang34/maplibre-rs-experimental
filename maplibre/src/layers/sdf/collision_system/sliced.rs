@@ -279,6 +279,7 @@ impl ActiveEpoch {
                 paint,
                 zoom_limits: group.zoom_limits,
                 in_zoom_range: group.in_zoom_range,
+                perspective_density: group.perspective_density,
             },
             SlicePlacementState {
                 boxes: &mut self.boxes,
@@ -445,6 +446,7 @@ impl ActiveEpoch {
                 style_layer_idx: Some(0),
                 zoom_limits: [f64::NEG_INFINITY, 24.0],
                 in_zoom_range: false,
+                perspective_density: false,
                 is_leader: false,
                 leader_of: None,
                 coords: Vec::new(),

@@ -43,6 +43,7 @@ pub(in crate::layers::sdf::collision_system) struct SliceStepContext<'a> {
     pub(in crate::layers::sdf::collision_system) paint: &'a crate::style::layer::SymbolPaint,
     pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
     pub(in crate::layers::sdf::collision_system) in_zoom_range: bool,
+    pub(in crate::layers::sdf::collision_system) perspective_density: bool,
 }
 
 /// Mutable placement outputs updated across sliced symbol steps.
@@ -360,6 +361,7 @@ fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {
         constant_styles: super::metadata::ConstantFeatureStyles::for_layer(ctx.paint, zoom),
         zoom_limits: ctx.zoom_limits,
         in_zoom_range: ctx.in_zoom_range,
+        perspective_density: ctx.perspective_density,
         glyphs_stay_upright: crate::sdf::paint::glyphs_stay_upright(ctx.paint, zoom),
         has_data_driven_sizes,
         has_data_driven_icon_alignment,
