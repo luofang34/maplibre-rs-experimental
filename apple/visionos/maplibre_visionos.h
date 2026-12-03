@@ -120,6 +120,55 @@ bool maplibre_visionos_drag_orbit(MaplibreVisionOSMap *map, double from_x, doubl
                                   double bearing_deg, bool north_locked, double *out_center_lat,
                                   double *out_center_lon, double *out_bearing_deg);
 
+// Singularity-free SO(3) free-globe camera pose for continuous, scale-invariant globe navigation
+// across +/-90 deg poles and +/-180 deg antimeridian.
+typedef struct {
+    double target_x;
+    double target_y;
+    double target_z;
+    double target_elevation_meters;
+    double orient_w;
+    double orient_x;
+    double orient_y;
+    double orient_z;
+    double distance_meters;
+    double center_lat;
+    double center_lon;
+    double style_zoom;
+    double pitch_deg;
+    double bearing_deg;
+    double equatorial_zoom;
+} MaplibreVisionOSGlobePose;
+
+// Exports the map's current free-globe SO(3) pose into `out_pose`.
+bool maplibre_visionos_get_globe_pose(const MaplibreVisionOSMap *map,
+                                      MaplibreVisionOSGlobePose *out_pose);
+
+// Draws one frame directly from a singularity-free SO(3) `pose` without Euler round-tripping
+// or polar Mercator zoom scaling. Returns the offscreen id<MTLTexture> or NULL.
+const void *maplibre_visionos_render_globe_pose(MaplibreVisionOSMap *map,
+                                                const MaplibreVisionOSGlobePose *pose,
+                                                double timestamp_seconds);
+
+// Incremental SO(3) globe pan with optional ground-anchor lock and C1-continuous limb/space
+// trackball fallback.
+bool maplibre_visionos_pan_globe(MaplibreVisionOSMap *map, bool has_anchor, double anchor_lat,
+                                 double anchor_lon, double anchor_elev_m, double from_x,
+                                 double from_y, double to_x, double to_y, bool north_locked,
+                                 bool started_on_globe, MaplibreVisionOSGlobePose *out_pose,
+                                 bool *out_anchor_held);
+
+// Incremental physical-distance pinch zoom anchored around `(pixel_x, pixel_y)`.
+bool maplibre_visionos_zoom_globe(MaplibreVisionOSMap *map, double pixel_x, double pixel_y,
+                                  double scale_factor, double min_eq_zoom, double max_eq_zoom,
+                                  double max_pitch_deg, bool north_locked,
+                                  MaplibreVisionOSGlobePose *out_pose);
+
+// Incremental bearing/pitch orbit around the live SO(3) target without pole singularity.
+bool maplibre_visionos_orbit_globe(MaplibreVisionOSMap *map, double delta_bearing_deg,
+                                   double delta_pitch_deg, double max_pitch_deg,
+                                   MaplibreVisionOSGlobePose *out_pose);
+
 // The Metal command queue (id<MTLCommandQueue>) the map draws on, owned by the map and valid
 // while it lives. Work committed on it runs after the map's draws, so copies out of the map's
 // texture need no wait.

@@ -115,4 +115,16 @@ impl MapContext {
         crate::terrain::elevation::ground_center(&mut self.view_state, &self.world);
         Ok(())
     }
+
+    /// Orbits a free-globe pose about its target by `(bearing, pitch)` radians.
+    pub fn orbit_globe_pose(
+        &mut self,
+        from: crate::render::view_state::GlobePose,
+        bearing: cgmath::Rad<f64>,
+        pitch: cgmath::Rad<f64>,
+    ) -> Result<(), crate::render::view_state::NavigationError> {
+        self.view_state.orbit_globe_pose(from, bearing, pitch)?;
+        crate::render::frame_signals::mark_dirty(&mut self.world);
+        Ok(())
+    }
 }

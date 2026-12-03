@@ -17,8 +17,10 @@ pub use chartpack::{
 use diagnostics::init_logging;
 pub use frame::{
     maplibre_visionos_drag_orbit, maplibre_visionos_effective_zoom,
-    maplibre_visionos_move_anchor_to_screen, maplibre_visionos_render_frame,
-    maplibre_visionos_render_orbit, maplibre_visionos_screen_to_ground,
+    maplibre_visionos_get_globe_pose, maplibre_visionos_move_anchor_to_screen,
+    maplibre_visionos_orbit_globe, maplibre_visionos_pan_globe, maplibre_visionos_render_frame,
+    maplibre_visionos_render_globe_pose, maplibre_visionos_render_orbit,
+    maplibre_visionos_screen_to_ground, maplibre_visionos_zoom_globe, MaplibreVisionOSGlobePose,
 };
 use maplibre::{
     coords::LatLon,

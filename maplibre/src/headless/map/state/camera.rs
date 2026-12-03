@@ -144,6 +144,16 @@ impl HeadlessMap {
         self.map_context.restore_globe_pose(pose)
     }
 
+    /// Orbits a free-globe pose about its target by `(bearing, pitch)` radians.
+    pub fn orbit_globe_pose(
+        &mut self,
+        from: crate::render::view_state::GlobePose,
+        bearing: cgmath::Rad<f64>,
+        pitch: cgmath::Rad<f64>,
+    ) -> Result<(), crate::render::view_state::NavigationError> {
+        self.map_context.orbit_globe_pose(from, bearing, pitch)
+    }
+
     /// Sets the full vertical field of view, as the GL JS `verticalFieldOfView` map option.
     pub fn set_vertical_field_of_view(&mut self, field_of_view: cgmath::Deg<f64>) {
         self.map_context

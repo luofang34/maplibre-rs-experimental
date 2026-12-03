@@ -237,10 +237,19 @@ pub(crate) fn release_unwanted<S: std::hash::BuildHasher>(
         .filter(|coords| !wanted.contains(coords))
         .collect();
     let mut released = Vec::new();
+    let mut interrupted = Vec::new();
     for coords in coords {
         if let Some(images) = world.tiles.query_mut::<&mut TileProvidedImages>(coords) {
-            released.extend(images.awaiting.take());
+            if let Some(attempt) = images.awaiting.take() {
+                released.push(attempt);
+                interrupted.push(coords);
+            }
         }
+    }
+    if !interrupted.is_empty() {
+        // Tiles interrupted mid-`lay_out_again` still carry their partial pre-image tessellation;
+        // mark them due for a quiet refresh so they fetch complete icons when re-entering view.
+        tile_retry::refresh_tiles(world, RequestKind::Vector, &interrupted);
     }
     released
 }

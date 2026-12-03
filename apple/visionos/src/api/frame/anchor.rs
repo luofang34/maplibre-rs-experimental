@@ -40,7 +40,7 @@ pub(super) fn solve_anchor_to_screen(
     if !init_cam.is_point_on_map_surface(target_px) || init_cam.is_location_occluded(anchor) {
         return None;
     }
-    let hold_bearing = north_locked || zoom >= 2.2;
+    let hold_bearing = north_locked;
     for _ in 0..8 {
         let Ok(camera) = maplibre::render::projection::globe_camera_for_view(map.view_state())
         else {
@@ -75,13 +75,17 @@ pub(super) fn solve_anchor_to_screen(
             };
             map.jump_to(maplibre::render::view_state::CameraOptions {
                 center: Some(LatLon::new(lat, pose.center.longitude)),
-                zoom: Some(zoom),
                 pitch: Some(Deg(pitch_deg)),
                 bearing: Some(Deg(bearing_deg)),
                 roll: Some(Deg(0.0)),
                 ..maplibre::render::view_state::CameraOptions::default()
             })
             .ok();
+            if let Some(mut restored) = map.view_state().globe_pose() {
+                restored.distance_meters = saved_pose.distance_meters;
+                restored.target_elevation_meters = saved_pose.target_elevation_meters;
+                map.restore_globe_pose(restored).ok();
+            }
         }
     }
     let end_cam = maplibre::render::projection::globe_camera_for_view(map.view_state()).ok()?;

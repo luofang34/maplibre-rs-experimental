@@ -4,7 +4,9 @@ use super::{
 };
 
 mod anchor;
+mod globe_pose;
 use anchor::{solve_anchor_to_screen, AnchorCamera};
+pub use globe_pose::*;
 
 /// Draws every eye of a frame and returns the Metal texture (`id<MTLTexture>`) the map draws
 /// into when an eye has no colour texture of its own, owned by the map and valid until the
@@ -376,6 +378,11 @@ pub unsafe extern "C" fn maplibre_visionos_drag_orbit(
         .ok();
     let from_px = cgmath::Point2::new(from_x, from_y);
     let to_px = cgmath::Point2::new(to_x, to_y);
+    let saved_dist = handle
+        .map
+        .view_state()
+        .globe_pose()
+        .map(|p| (p.distance_meters, p.target_elevation_meters));
     let moved = if north_locked {
         let Ok(camera) =
             maplibre::render::projection::globe_camera_for_view(handle.map.view_state())
@@ -390,17 +397,22 @@ pub unsafe extern "C" fn maplibre_visionos_drag_orbit(
             center_px,
             to_px - from_px,
         ) {
-            handle
+            let ok = handle
                 .map
                 .jump_to(maplibre::render::view_state::CameraOptions {
                     center: Some(update.center),
-                    zoom: Some(zoom),
                     pitch: Some(Deg(pitch_deg)),
                     bearing: Some(Deg(0.0)),
                     roll: Some(Deg(0.0)),
                     ..maplibre::render::view_state::CameraOptions::default()
                 })
-                .is_ok()
+                .is_ok();
+            if ok && let Some((dist, elev)) = saved_dist && let Some(mut pose) = handle.map.view_state().globe_pose() {
+                pose.distance_meters = dist;
+                pose.target_elevation_meters = elev;
+                handle.map.restore_globe_pose(pose).ok();
+            }
+            ok
         } else {
             false
         }

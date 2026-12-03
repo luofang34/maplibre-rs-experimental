@@ -143,20 +143,26 @@ pub(crate) fn refresh_tiles(world: &mut World, kind: RequestKind, tiles: &[World
 
 /// Makes the next request for each of `tiles` due now, or once the one in flight lands.
 fn refresh_due(world: &mut World, kind: RequestKind, tiles: &[WorldTileCoords]) {
-    crate::io::frame_signals::mark_dirty(world);
     let now = now(world);
     let mut newly_scheduled = Vec::new();
+    let mut any_in_view = false;
     for coords in tiles {
         let out_of_view = world
             .resources
             .get::<index::RetryIndex>()
             .is_some_and(|idx| idx.is_out_of_view(kind, *coords));
+        if !out_of_view {
+            any_in_view = true;
+        }
         let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(*coords) else {
             continue;
         };
         if retries.slot_mut(kind).schedule_refresh(now, out_of_view) {
             newly_scheduled.push(*coords);
         }
+    }
+    if any_in_view {
+        crate::io::frame_signals::mark_dirty(world);
     }
     if !newly_scheduled.is_empty() {
         let idx = world.resources.get_or_init_mut::<index::RetryIndex>();

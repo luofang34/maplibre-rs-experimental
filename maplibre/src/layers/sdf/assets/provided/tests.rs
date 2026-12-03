@@ -81,6 +81,25 @@ fn a_report_of_a_replaced_request_changes_nothing() {
 }
 
 #[test]
+fn released_awaiting_tile_is_marked_due_for_refresh_when_it_reenters_view() {
+    let mut world = World::default();
+    let (kept, dropped) = (tile(1), tile(2));
+    loaded(&mut world, kept, 1);
+    loaded(&mut world, dropped, 2);
+    apply(
+        &mut world,
+        sent(dropped, 2, &["shield:1"], ProvidedImagesState::Awaiting),
+    );
+    assert_eq!(release_unwanted(&mut world, &HashSet::from([kept])), [2]);
+    assert!(
+        due(&mut world, dropped, RequestKind::Vector),
+        "interrupted awaiting tile must be marked due for refresh"
+    );
+    assert_eq!(release_unwanted(&mut world, &HashSet::new()), Vec::<u64>::new());
+    assert!(!awaiting(&world));
+}
+
+#[test]
 fn tiles_out_of_view_stop_waiting() {
     let mut world = World::default();
     let (kept, dropped) = (tile(1), tile(2));
