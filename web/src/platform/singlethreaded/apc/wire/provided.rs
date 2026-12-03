@@ -1,10 +1,9 @@
 //! Wire form of a tile's provided-images report: a fixed header, then the flat names, then
 //! whether the request covered only some sources and each reported source's names.
 
-use maplibre::{
-    coords::{WorldTileCoords, ZoomLevel},
-    sdf::provided::{ProvidedImagesReport, ProvidedImagesState},
-};
+#[cfg(any(test, feature = "renderer"))]
+use maplibre::coords::{WorldTileCoords, ZoomLevel};
+use maplibre::sdf::provided::{ProvidedImagesReport, ProvidedImagesState};
 
 fn push_names(out: &mut Vec<u8>, names: &[String]) {
     out.extend_from_slice(&(names.len() as u32).to_le_bytes());

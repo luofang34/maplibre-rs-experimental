@@ -49,7 +49,8 @@ pub unsafe extern "C" fn maplibre_visionos_add_chartpack_layer(
     count: usize,
 ) -> bool {
     // SAFETY: the caller passes a live map or NULL, and a NUL-terminated string or NULL.
-    let (Some(handle), Some(layer_id)) = (unsafe { map.as_mut() }, unsafe { c_str(layer_id) }) else {
+    let (Some(handle), Some(layer_id)) = (unsafe { map.as_mut() }, unsafe { c_str(layer_id) })
+    else {
         return false;
     };
     if paths.is_null() || count == 0 {
@@ -58,13 +59,20 @@ pub unsafe extern "C" fn maplibre_visionos_add_chartpack_layer(
     // SAFETY: the caller guarantees `paths` points to `count` string pointers.
     let raw = unsafe { std::slice::from_raw_parts(paths, count) };
     // SAFETY: each pointer is a NUL-terminated string or NULL, per the contract above.
-    let Some(owned) = raw.iter().map(|p| unsafe { c_str(*p) }).collect::<Option<Vec<&str>>>() else {
+    let Some(owned) = raw
+        .iter()
+        .map(|p| unsafe { c_str(*p) })
+        .collect::<Option<Vec<&str>>>()
+    else {
         return false;
     };
     let files: Vec<&Path> = owned.iter().map(Path::new).collect();
     match ChartpackLayer::open(layer_id, &files) {
         Ok(layer) => {
-            let controls = Controls { opacity: layer.opacity_handle(), progress: layer.load_progress() };
+            let controls = Controls {
+                opacity: layer.opacity_handle(),
+                progress: layer.load_progress(),
+            };
             handle.chart_layers.insert(layer_id.to_owned(), controls);
             let _runtime = handle.runtime.enter();
             handle.map.register_custom_layer(layer);
@@ -92,10 +100,14 @@ pub unsafe extern "C" fn maplibre_visionos_chartpack_pending(
     layer_id: *const c_char,
 ) -> u32 {
     // SAFETY: the caller passes a live map or NULL, and a NUL-terminated string or NULL.
-    let (Some(handle), Some(layer_id)) = (unsafe { map.as_ref() }, unsafe { c_str(layer_id) }) else {
+    let (Some(handle), Some(layer_id)) = (unsafe { map.as_ref() }, unsafe { c_str(layer_id) })
+    else {
         return 0;
     };
-    handle.chart_layers.get(layer_id).map_or(0, |c| c.progress.pending())
+    handle
+        .chart_layers
+        .get(layer_id)
+        .map_or(0, |c| c.progress.pending())
 }
 
 /// Sets the opacity (`0.0..=1.0`) of a chart-pack layer added by
@@ -121,7 +133,9 @@ pub unsafe extern "C" fn maplibre_visionos_set_chartpack_opacity(
     };
     match handle.chart_layers.get(layer_id) {
         Some(controls) => {
-            controls.opacity.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            controls
+                .opacity
+                .store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             true
         }
         None => false,

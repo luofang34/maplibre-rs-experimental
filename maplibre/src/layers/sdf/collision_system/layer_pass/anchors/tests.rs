@@ -34,8 +34,10 @@ fn globe_tile_culling_culls_backside_and_keeps_visible_and_coarse_tiles() {
 
 #[test]
 fn perspective_density_attenuation_matches_nadir_oblique_and_horizon() {
-    let mut projection = crate::render::projection::ShaderProjectionData::default();
-    projection.center_clip_w = 100.0;
+    let projection = crate::render::projection::ShaderProjectionData {
+        center_clip_w: 100.0,
+        ..Default::default()
+    };
 
     let nadir = cgmath::Vector4::new(0.0, 0.0, 0.0, 100.0);
     assert!(

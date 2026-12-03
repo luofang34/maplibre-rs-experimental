@@ -173,7 +173,7 @@ fn real_pack_jumps_at_ipad_size_when_requested() {
         loop {
             map.run_frame().unwrap();
             frames += 1;
-            if frames % 20 == 0 {
+            if frames.is_multiple_of(20) {
                 println!(
                     "  frame {frames}: wanted {} pending {}",
                     progress.wanted(),

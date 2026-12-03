@@ -5,8 +5,9 @@ use maplibre::{
     coords::LatLon,
     headless::map::HeadlessMap,
     projection::globe::{
-        camera::GlobeCameraState, interaction::pan_camera_by_pixels,
-        interaction::pan_surface_location, lat_lon_to_unit_sphere, scale, unit_sphere_to_lat_lon,
+        camera::GlobeCameraState,
+        interaction::{pan_camera_by_pixels, pan_surface_location},
+        lat_lon_to_unit_sphere, scale, unit_sphere_to_lat_lon,
     },
     render::view_state::{GlobePose, NavigationMode, ViewState},
 };
@@ -124,7 +125,12 @@ fn apply_so3_turn(map: &mut HeadlessMap, from_unit: Vector3<f64>, to_unit: Vecto
     let next_pose = GlobePose {
         target: target.into(),
         target_elevation_meters: pose.target_elevation_meters,
-        orientation: [next_orient.s, next_orient.v.x, next_orient.v.y, next_orient.v.z],
+        orientation: [
+            next_orient.s,
+            next_orient.v.x,
+            next_orient.v.y,
+            next_orient.v.z,
+        ],
         distance_meters: pose.distance_meters,
     };
     map.restore_globe_pose(next_pose).is_ok()
@@ -138,7 +144,9 @@ fn pose_from_north_locked_center(
     target_elevation_meters: f64,
 ) -> GlobePose {
     let clamped = LatLon::new(
-        center.latitude.clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT),
+        center
+            .latitude
+            .clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT),
         center.longitude,
     );
     let rot = Matrix3::from_angle_z(Deg(roll_deg))
@@ -287,11 +295,11 @@ fn try_anchor_pan_north_locked(
     true
 }
 
+/// `anchor` is the ground point held under the finger and its elevation in metres, when the
+/// drag started on one.
 pub(super) fn pan_globe_impl(
     map: &mut HeadlessMap,
-    has_anchor: bool,
-    anchor: LatLon,
-    anchor_elev_m: f64,
+    anchor: Option<(LatLon, f64)>,
     from_px: Point2<f64>,
     to_px: Point2<f64>,
     north_locked: bool,
@@ -299,7 +307,9 @@ pub(super) fn pan_globe_impl(
 ) -> Option<(MaplibreVisionOSGlobePose, bool)> {
     ensure_free_globe(map);
     if !north_locked {
-        if has_anchor && try_anchor_pan_free(map, anchor, anchor_elev_m, to_px) {
+        if let Some((anchor, anchor_elev_m)) = anchor
+            && try_anchor_pan_free(map, anchor, anchor_elev_m, to_px)
+        {
             return export_pose(map.view_state()).map(|p| (p, true));
         }
         let cam = maplibre::render::projection::globe_camera_for_view(map.view_state()).ok()?;
@@ -316,7 +326,8 @@ pub(super) fn pan_globe_impl(
                 lat_lon_to_unit_sphere(grabbed),
             )
         } else {
-            let center_px = cam.location_to_screen(cam.center(), map.view_state().center_elevation());
+            let center_px =
+                cam.location_to_screen(cam.center(), map.view_state().center_elevation());
             let target_px = center_px + (to_px - from_px);
             let (Some(grabbed), Some(under)) = (
                 pan_surface_location(&cam, center_px),
@@ -343,7 +354,9 @@ pub(super) fn pan_globe_impl(
         saved_pv.pitch_degrees,
         saved_pv.roll_degrees,
     );
-    if has_anchor && try_anchor_pan_north_locked(map, anchor, anchor_elev_m, to_px, locked_params) {
+    if let Some((anchor, anchor_elev_m)) = anchor
+        && try_anchor_pan_north_locked(map, anchor, anchor_elev_m, to_px, locked_params)
+    {
         return export_pose(map.view_state()).map(|p| (p, true));
     }
     let cam = maplibre::render::projection::globe_camera_for_view(map.view_state()).ok()?;
@@ -420,7 +433,8 @@ pub(super) fn zoom_globe_impl(
     }
     if !north_locked && pv.pitch_degrees > max_pitch_deg.clamp(0.0, 89.0) {
         let dp = max_pitch_deg.clamp(0.0, 89.0) - pv.pitch_degrees;
-        map.orbit_globe_pose(scaled_pose, Rad(0.0), Rad(dp.to_radians())).ok();
+        map.orbit_globe_pose(scaled_pose, Rad(0.0), Rad(dp.to_radians()))
+            .ok();
     }
 
     if let Some(anchor_loc) = anchor {
@@ -448,29 +462,26 @@ pub(super) fn zoom_globe_impl(
                 if !apply_so3_turn(map, lat_lon_to_unit_sphere(under), anchor_unit) {
                     break;
                 }
-                if north_locked {
-                    if let (Some(npv), Some(opv)) = (map.view_state().pose_view(), post_pv) {
-                        if let Some(mut cur_p) = map.view_state().globe_pose() {
-                            cur_p = pose_from_north_locked_center(
-                                npv.center,
-                                opv.pitch_degrees,
-                                opv.roll_degrees,
-                                next_dist,
-                                cur_p.target_elevation_meters,
-                            );
-                            map.restore_globe_pose(cur_p).ok();
-                        }
-                    }
+                if north_locked
+                    && let (Some(npv), Some(opv)) = (map.view_state().pose_view(), post_pv)
+                    && let Some(cur_p) = map.view_state().globe_pose()
+                {
+                    let cur_p = pose_from_north_locked_center(
+                        npv.center,
+                        opv.pitch_degrees,
+                        opv.roll_degrees,
+                        next_dist,
+                        cur_p.target_elevation_meters,
+                    );
+                    map.restore_globe_pose(cur_p).ok();
                 }
             }
             if let Ok(end_cam) =
                 maplibre::render::projection::globe_camera_for_view(map.view_state())
+                && end_cam.is_location_occluded(anchor_loc)
+                && let Some(prev) = before_pin
             {
-                if end_cam.is_location_occluded(anchor_loc) {
-                    if let Some(prev) = before_pin {
-                        map.restore_globe_pose(prev).ok();
-                    }
-                }
+                map.restore_globe_pose(prev).ok();
             }
         }
     }
@@ -592,9 +603,7 @@ pub unsafe extern "C" fn maplibre_visionos_pan_globe(
     };
     let Some((pose, anchor_held)) = pan_globe_impl(
         &mut handle.map,
-        has_anchor,
-        LatLon::new(anchor_lat, anchor_lon),
-        anchor_elev_m,
+        has_anchor.then_some((LatLon::new(anchor_lat, anchor_lon), anchor_elev_m)),
         Point2::new(from_x, from_y),
         Point2::new(to_x, to_y),
         north_locked,

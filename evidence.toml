@@ -387,6 +387,14 @@ cwd = "web/lib"
 command = ["sh", "-c", "npx tsc --noEmit && node --test test/*.test.mjs"]
 timeout_secs = 120
 
+# Every feature at once: the chart-pack layer and other optional modules compile only when
+# their feature is on, so the default clippy runs never see them.
+[[verify.harnesses]]
+name = "native-clippy-all-features"
+kind = "artifact-cmd"
+command = ["cargo", "clippy", "-p", "maplibre", "--all-targets", "--all-features", "--", "-D", "warnings"]
+timeout_secs = 600
+
 [[verify.harnesses]]
 name = "native-nextest"
 kind = "rust-test"

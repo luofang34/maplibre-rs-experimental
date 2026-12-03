@@ -81,7 +81,9 @@ fn globe_limb_chart_is_visible_to_the_horizon() {
     let rgba = render(&path, &view);
     std::fs::remove_file(&path).ok();
     let lit = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|px| px[0] > 150 && px[1] < 80 && px[2] < 80)
         .count();
     assert!(

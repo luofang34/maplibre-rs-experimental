@@ -5,8 +5,10 @@ use maplibre::{
     coords::LatLon,
     headless::{create_headless_renderer_with_settings, map::HeadlessMap, HeadlessPlugin},
     map::RenderPlugin,
-    render::settings::{BufferPoolSizes, RendererSettings},
-    render::view_state::{CameraOptions, NavigationMode},
+    render::{
+        settings::{BufferPoolSizes, RendererSettings},
+        view_state::{CameraOptions, NavigationMode},
+    },
     style::Style,
 };
 
@@ -24,7 +26,9 @@ fn test_globe_map(lat: f64, lon: f64, zoom: f64) -> (tokio::runtime::Runtime, He
         ..RendererSettings::default()
     };
     let (kernel, renderer) = runtime
-        .block_on(create_headless_renderer_with_settings(800, 600, None, settings))
+        .block_on(create_headless_renderer_with_settings(
+            800, 600, None, settings,
+        ))
         .expect("renderer");
     let style: Style = serde_json::from_value(serde_json::json!({
         "version": 8,
@@ -70,9 +74,7 @@ fn free_globe_pan_across_north_pole_keeps_constant_distance_and_smooth_orientati
         let next_px = Point2::new(400.0, 180.0 + f64::from(step) * 4.0);
         let (pose, held) = pan_globe_impl(
             &mut map,
-            anchor_held,
-            anchor,
-            0.0,
+            anchor_held.then_some((anchor, 0.0)),
             prev_px,
             next_px,
             false,
@@ -82,7 +84,8 @@ fn free_globe_pan_across_north_pole_keeps_constant_distance_and_smooth_orientati
         anchor_held = held;
         prev_px = next_px;
 
-        let rel_dist_err = (pose.distance_meters - init.distance_meters).abs() / init.distance_meters;
+        let rel_dist_err =
+            (pose.distance_meters - init.distance_meters).abs() / init.distance_meters;
         assert!(
             rel_dist_err < 1e-6,
             "step {step}: physical distance must stay constant across pole, err={rel_dist_err}"
@@ -119,9 +122,7 @@ fn north_locked_pan_to_pole_preserves_physical_distance_without_zooming() {
         let next_px = Point2::new(400.0, 300.0 + f64::from(step) * 4.0);
         let (pose, held) = pan_globe_impl(
             &mut map,
-            anchor_held,
-            anchor,
-            0.0,
+            anchor_held.then_some((anchor, 0.0)),
             prev_px,
             next_px,
             true,
@@ -131,13 +132,18 @@ fn north_locked_pan_to_pole_preserves_physical_distance_without_zooming() {
         anchor_held = held;
         prev_px = next_px;
 
-        let rel_dist_err = (pose.distance_meters - init.distance_meters).abs() / init.distance_meters;
+        let rel_dist_err =
+            (pose.distance_meters - init.distance_meters).abs() / init.distance_meters;
         assert!(
             rel_dist_err < 1e-6,
             "step {step}: north-locked polar pan must not change scale, err={rel_dist_err}"
         );
         assert!(pose.center_lat <= 85.052, "lat={}", pose.center_lat);
-        assert!(pose.bearing_deg.abs() < 1e-6, "bearing={}", pose.bearing_deg);
+        assert!(
+            pose.bearing_deg.abs() < 1e-6,
+            "bearing={}",
+            pose.bearing_deg
+        );
     }
 }
 
@@ -155,9 +161,7 @@ fn free_globe_cross_limb_pan_is_continuous() {
         let next_px = Point2::new(400.0 + f64::from(step) * 4.2, 300.0);
         let (pose, held) = pan_globe_impl(
             &mut map,
-            anchor_held,
-            anchor,
-            0.0,
+            anchor_held.then_some((anchor, 0.0)),
             prev_px,
             next_px,
             false,
@@ -178,7 +182,10 @@ fn free_globe_cross_limb_pan_is_continuous() {
         );
         prev_q = q;
     }
-    assert!(saw_off_limb, "should have transitioned cleanly to off-limb trackball");
+    assert!(
+        saw_off_limb,
+        "should have transitioned cleanly to off-limb trackball"
+    );
 }
 
 #[test]

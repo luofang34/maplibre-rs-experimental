@@ -1,7 +1,7 @@
 //! Exact `S^2` / `SO(3)` frustum and horizon-plane culling + hierarchical quadtree LOD for
 //! chart-pack raster sheets on the globe.
 
-use cgmath::{InnerSpace, Matrix4, Vector3, Vector4};
+use cgmath::{InnerSpace, Matrix, Matrix4, Vector3, Vector4};
 use maplibre_chartpack::format::{ChartMeta, PackMetadata, TileKey};
 use rustc_hash::FxHashSet;
 
@@ -19,9 +19,7 @@ pub(super) struct GlobeFrustumView {
 impl GlobeFrustumView {
     pub(super) fn from_context(ctx: &CustomLayerContext<'_>) -> Self {
         let globe = Matrix4::from(ctx.projection.main_matrix.map(|c| c.map(f64::from)));
-        let cols: [[f64; 4]; 4] = globe.into();
-        let row = |r: usize| Vector4::new(cols[0][r], cols[1][r], cols[2][r], cols[3][r]);
-        let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
+        let (r0, r1, r2, r3) = (globe.row(0), globe.row(1), globe.row(2), globe.row(3));
         let horizon = Vector4::new(
             f64::from(ctx.projection.clipping_plane[0]),
             f64::from(ctx.projection.clipping_plane[1]),
@@ -85,61 +83,61 @@ fn sheet_visible(chart: &ChartMeta, frustum: &GlobeFrustumView) -> bool {
     let Some(level_u8) = u8::try_from(coarsest_idx).ok() else {
         return false;
     };
-    let level = &chart.levels[coarsest_idx];
+    let Some(level) = chart.levels.get(coarsest_idx) else {
+        return false;
+    };
     let (w, h) = (f64::from(level.width), f64::from(level.height));
     if w <= 0.0 || h <= 0.0 {
         return false;
     }
     const GRID: usize = 5;
-    let mut grid = [None; GRID * GRID];
-    let mut sum = Vector3::new(0.0, 0.0, 0.0);
-    let mut count = 0_usize;
-    for j in 0..GRID {
+    let mut grid = [[None::<Vector3<f64>>; GRID]; GRID];
+    for (j, row) in grid.iter_mut().enumerate() {
         let py = h * (j as f64) / ((GRID - 1) as f64);
-        for i in 0..GRID {
+        for (i, cell) in row.iter_mut().enumerate() {
             let px = w * (i as f64) / ((GRID - 1) as f64);
-            if let Some(p) = sample_unit_sphere(chart, level_u8, px, py) {
-                grid[j * GRID + i] = Some(p);
-                sum += p;
-                count += 1;
-            }
+            *cell = sample_unit_sphere(chart, level_u8, px, py);
         }
     }
-    if count == 0 {
+    let points: Vec<Vector3<f64>> = grid.iter().flatten().flatten().copied().collect();
+    if points.is_empty() {
         return false;
     }
-    let center = sum / (count as f64);
-    let mut max_r = 0.0_f64;
-    for p in grid.iter().flatten() {
-        max_r = max_r.max((*p - center).magnitude());
-    }
-    let mut max_adj_chord = 0.0_f64;
-    for j in 0..GRID {
-        for i in 0..GRID {
-            if let Some(a) = grid[j * GRID + i] {
-                if i + 1 < GRID
-                    && let Some(b) = grid[j * GRID + (i + 1)]
-                {
-                    max_adj_chord = max_adj_chord.max((a - b).magnitude());
-                }
-                if j + 1 < GRID
-                    && let Some(b) = grid[(j + 1) * GRID + i]
-                {
-                    max_adj_chord = max_adj_chord.max((a - b).magnitude());
-                }
-            }
-        }
-    }
+    let center = points
+        .iter()
+        .fold(Vector3::new(0.0, 0.0, 0.0), |sum, p| sum + p)
+        / (points.len() as f64);
+    let max_r = points
+        .iter()
+        .map(|p| (*p - center).magnitude())
+        .fold(0.0_f64, f64::max);
+    let along_rows = grid
+        .iter()
+        .flat_map(|row| row.iter().zip(row.iter().skip(1)));
+    let along_columns = grid
+        .iter()
+        .zip(grid.iter().skip(1))
+        .flat_map(|(upper, lower)| upper.iter().zip(lower.iter()));
+    let max_adj_chord = along_rows
+        .chain(along_columns)
+        .filter_map(|pair| match pair {
+            (Some(a), Some(b)) => Some((a - b).magnitude()),
+            _ => None,
+        })
+        .fold(0.0_f64, f64::max);
     let sagitta = 0.5 * max_adj_chord * max_adj_chord;
     let radius = max_r * 1.05 + 0.5 * max_adj_chord + sagitta + 0.01;
     frustum.intersects_sphere(center, radius)
 }
 
+/// A tile's corners and centre on the unit sphere, each `None` where the chart has no position.
+type TileSamples = [Option<Vector3<f64>>; 5];
+
 fn tile_sphere_bounds(
     chart: &ChartMeta,
     level: u8,
     bounds: [f64; 4],
-) -> Option<(Vector3<f64>, f64, [Option<Vector3<f64>>; 5])> {
+) -> Option<(Vector3<f64>, f64, TileSamples)> {
     let [x0, y0, x1, y1] = bounds;
     let cx = (x0 + x1) * 0.5;
     let cy = (y0 + y1) * 0.5;
@@ -172,14 +170,14 @@ fn tile_sphere_bounds(
 fn needs_subdivision(
     level: u8,
     texel_span: f64,
-    samples: &[Option<Vector3<f64>>; 5],
+    samples: &TileSamples,
     frustum: &GlobeFrustumView,
 ) -> bool {
     if level == 0 {
         return false;
     }
     let mut screen = [None; 5];
-    for (idx, sample) in samples.iter().enumerate() {
+    for (slot, sample) in screen.iter_mut().zip(samples) {
         let Some(p) = sample else {
             return true;
         };
@@ -192,11 +190,9 @@ fn needs_subdivision(
         if !sx.is_finite() || !sy.is_finite() {
             return true;
         }
-        screen[idx] = Some((sx, sy));
+        *slot = Some((sx, sy));
     }
-    let (Some(tl), Some(tr), Some(bl), Some(br), Some(ctr)) =
-        (screen[0], screen[1], screen[2], screen[3], screen[4])
-    else {
+    let [Some(tl), Some(tr), Some(bl), Some(br), Some(ctr)] = screen else {
         return true;
     };
     let dist = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
@@ -333,7 +329,9 @@ pub(in crate::layers::chartpack) fn visible_tiles_globe(
         else {
             continue;
         };
-        let coarsest_meta = &chart.levels[usize::from(coarsest)];
+        let Some(coarsest_meta) = chart.levels.get(usize::from(coarsest)) else {
+            continue;
+        };
         for row in 0..coarsest_meta.rows {
             for col in 0..coarsest_meta.cols {
                 descend_tile(

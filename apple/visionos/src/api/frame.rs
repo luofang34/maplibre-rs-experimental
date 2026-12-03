@@ -407,7 +407,10 @@ pub unsafe extern "C" fn maplibre_visionos_drag_orbit(
                     ..maplibre::render::view_state::CameraOptions::default()
                 })
                 .is_ok();
-            if ok && let Some((dist, elev)) = saved_dist && let Some(mut pose) = handle.map.view_state().globe_pose() {
+            if ok
+                && let Some((dist, elev)) = saved_dist
+                && let Some(mut pose) = handle.map.view_state().globe_pose()
+            {
                 pose.distance_meters = dist;
                 pose.target_elevation_meters = elev;
                 handle.map.restore_globe_pose(pose).ok();
