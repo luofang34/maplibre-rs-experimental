@@ -248,6 +248,9 @@ pub(super) fn unpremultiply(rgba: &mut [u8]) {
 /// bilinear filtering and mipmapping of straight-alpha textures do not pull black into chart
 /// edges. Alpha is left at zero.
 pub(super) fn bleed_edges(rgba: &mut [u8], size: usize) {
+    if !rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0) {
+        return;
+    }
     for _ in 0..2 {
         let source = rgba.to_vec();
         let opaque = |x: usize, y: usize| -> Option<[u8; 3]> {

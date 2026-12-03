@@ -310,8 +310,13 @@ fn drape_stand_ins(
     view_state: &crate::render::view_state::ViewState,
     world: &crate::tcs::world::World,
 ) -> Vec<WorldTileCoords> {
+    let pitched_terrain = style.terrain.is_some()
+        && (view_state.camera().get_pitch().0.to_degrees() >= 15.0
+            || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 15.0));
     if style.terrain.is_none()
-        || !(view_state.has_external_view() || view_state.pose_view().is_some())
+        || !(view_state.has_external_view()
+            || view_state.pose_view().is_some()
+            || pitched_terrain)
     {
         return Vec::new();
     }

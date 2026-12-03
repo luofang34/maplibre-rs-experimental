@@ -12,9 +12,10 @@ use std::sync::{Arc, Mutex};
 
 use maplibre_chartpack::{
     format::{Header, IndexEntry, PackMetadata, TileKey, ENTRY_BYTES, HEADER_BYTES},
-    resample::{plan, render, DecodedTiles, OutputTile},
+    resample::{plan, render, useful_size, DecodedTiles, OutputTile},
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde::Deserialize;
 use thiserror::Error;
 
 use crate::io::source_client::{
@@ -26,6 +27,7 @@ mod cache;
 use self::cache::DecodedCache;
 
 const SCHEME: &str = "chartpack://";
+const MIN_USEFUL_TILE_PIXELS: u32 = 128;
 /// Edge length of rendered tiles; styles set `tileSize` to choose their on-screen density.
 pub const TILE_PIXELS: u32 = 512;
 
@@ -82,15 +84,27 @@ fn failed(archive: &str, reason: impl ToString) -> SourceFetchError {
     }))
 }
 
-struct Opened {
+struct SinglePack {
+    archive: String,
     meta: PackMetadata,
     index: Vec<u8>,
+}
+
+struct ChartSource {
+    pack: Arc<SinglePack>,
+    local_chart: u32,
+}
+
+struct Opened {
+    meta: PackMetadata,
+    sources: Vec<ChartSource>,
 }
 
 /// Renders tiles out of chart packs, keeping each pack's metadata and recently decoded tiles.
 #[derive(Clone, Default)]
 pub struct ChartpackReader {
-    packs: Arc<Mutex<FxHashMap<String, Arc<Opened>>>>,
+    packs: Arc<Mutex<FxHashMap<String, Arc<SinglePack>>>>,
+    sets: Arc<Mutex<FxHashMap<String, Arc<Opened>>>>,
     decoded: Arc<DecodedCache>,
 }
 
@@ -110,6 +124,103 @@ async fn range<C: HttpClient>(
     sub.url = ctx.archive.to_owned();
     sub.range = Some(ByteRange { offset, length });
     ctx.client.fetch_request_with_status(&sub, ctx.status).await
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ChartsetManifest {
+    Object { packs: Vec<String> },
+    Array(Vec<String>),
+}
+
+fn is_chartset_url(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    path.ends_with(".chartset")
+}
+
+fn parse_chartset_manifest(archive: &str, bytes: &[u8]) -> Result<Vec<String>, SourceFetchError> {
+    let parsed: ChartsetManifest =
+        serde_json::from_slice(bytes).map_err(|e| failed(archive, e))?;
+    let urls = match parsed {
+        ChartsetManifest::Object { packs } | ChartsetManifest::Array(packs) => packs,
+    };
+    if urls.is_empty() {
+        return Err(failed(archive, "chart set manifest lists no packs"));
+    }
+    Ok(urls)
+}
+
+fn single_opened(pack: Arc<SinglePack>) -> Arc<Opened> {
+    let sources = (0..pack.meta.charts.len())
+        .filter_map(|idx| u32::try_from(idx).ok())
+        .map(|local_chart| ChartSource {
+            pack: pack.clone(),
+            local_chart,
+        })
+        .collect();
+    Arc::new(Opened {
+        meta: pack.meta.clone(),
+        sources,
+    })
+}
+
+fn merge_packs(archive: &str, packs: Vec<Arc<SinglePack>>) -> Result<Arc<Opened>, SourceFetchError> {
+    let first = packs
+        .first()
+        .cloned()
+        .ok_or_else(|| failed(archive, "chart set manifest lists no packs"))?;
+    let mut merged = first.meta.clone();
+    merged.charts.clear();
+    let mut sources = Vec::new();
+    let mut bounds = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut min_zoom = u8::MAX;
+    let mut max_zoom = 0u8;
+
+    for pack in packs {
+        if pack.meta.body != first.meta.body {
+            return Err(failed(
+                archive,
+                format!(
+                    "chart packs must map one body: {} and {}",
+                    first.meta.body.name, pack.meta.body.name
+                ),
+            ));
+        }
+        bounds[0] = bounds[0].min(pack.meta.bounds_deg[0]);
+        bounds[1] = bounds[1].min(pack.meta.bounds_deg[1]);
+        bounds[2] = bounds[2].max(pack.meta.bounds_deg[2]);
+        bounds[3] = bounds[3].max(pack.meta.bounds_deg[3]);
+        min_zoom = min_zoom.min(pack.meta.min_zoom);
+        max_zoom = max_zoom.max(pack.meta.max_zoom);
+        for (idx, chart) in pack.meta.charts.iter().enumerate() {
+            let local_chart = u32::try_from(idx)
+                .map_err(|_| failed(archive, "chart index exceeds u32"))?;
+            merged.charts.push(chart.clone());
+            sources.push(ChartSource {
+                pack: pack.clone(),
+                local_chart,
+            });
+        }
+    }
+    if merged.charts.is_empty() {
+        return Err(failed(archive, "chart set contains no charts"));
+    }
+    merged.bounds_deg = bounds;
+    merged.min_zoom = min_zoom;
+    merged.max_zoom = max_zoom;
+    Ok(Arc::new(Opened {
+        meta: merged,
+        sources,
+    }))
+}
+
+struct PendingTile {
+    merged_key: TileKey,
+    archive: String,
+    local_key: TileKey,
+    entry: IndexEntry,
+    side: usize,
+    transparent: Option<u8>,
 }
 
 impl ChartpackReader {
@@ -139,10 +250,10 @@ impl ChartpackReader {
         }
     }
 
-    async fn open<C: HttpClient>(
+    async fn open_single<C: HttpClient>(
         &self,
         ctx: &Request<'_, C>,
-    ) -> Result<Arc<Opened>, SourceFetchError> {
+    ) -> Result<Arc<SinglePack>, SourceFetchError> {
         if let Some(found) = crate::util::sync::lock_unpoisoned(&self.packs).get(ctx.archive) {
             return Ok(found.clone());
         }
@@ -154,51 +265,53 @@ impl ChartpackReader {
         let (json, index) = tail
             .split_at_checked(split)
             .ok_or_else(|| failed(ctx.archive, "metadata runs past the file"))?;
-        let opened = Arc::new(Opened {
+        let pack = Arc::new(SinglePack {
+            archive: ctx.archive.to_owned(),
             meta: PackMetadata::parse(json).map_err(|e| failed(ctx.archive, e))?,
             index: index.to_vec(),
         });
         crate::util::sync::lock_unpoisoned(&self.packs)
-            .insert(ctx.archive.to_owned(), opened.clone());
-        Ok(opened)
+            .insert(ctx.archive.to_owned(), pack.clone());
+        Ok(pack)
     }
 
-    async fn stored_tile<C: HttpClient>(
+    async fn open<C: HttpClient>(
         &self,
         ctx: &Request<'_, C>,
-        opened: &Opened,
-        key: TileKey,
-    ) -> Result<Arc<[u8]>, SourceFetchError> {
-        if let Some(found) = self.decoded.get(ctx.archive, key) {
-            return Ok(found);
+    ) -> Result<Arc<Opened>, SourceFetchError> {
+        if !is_chartset_url(ctx.archive) {
+            return Ok(single_opened(self.open_single(ctx).await?));
         }
-        let chart = opened
-            .meta
-            .charts
-            .get(key.chart as usize)
-            .ok_or_else(|| failed(ctx.archive, "tile names a missing chart"))?;
-        let at = key
-            .entry_index(&opened.meta)
-            .filter(|i| (i + 1) * ENTRY_BYTES <= opened.index.len() as u64)
-            .ok_or_else(|| failed(ctx.archive, format!("no index entry for {key:?}")))?;
-        let entry = IndexEntry::parse(&opened.index, at).map_err(|e| failed(ctx.archive, e))?;
-        let payload = if entry.len == 0 {
-            Vec::new()
-        } else {
-            range(ctx, entry.offset, u64::from(entry.len)).await?
-        };
-        let side = chart.tile_size as usize;
-        let transparent = chart.transparent_index;
-        let decoded = crate::io::cpu_work::run_cpu_bound(move || {
-            let mut out = vec![0u8; side * side];
-            maplibre_chartpack::codec::decode_tile(&entry, &payload, transparent, &mut out)
-                .map(|()| Arc::<[u8]>::from(out))
-        })
-        .await
-        .map_err(|e| failed(ctx.archive, e))?
-        .map_err(|e| failed(ctx.archive, e))?;
-        self.decoded.insert(ctx.archive, key, decoded.clone());
-        Ok(decoded)
+        if let Some(found) = crate::util::sync::lock_unpoisoned(&self.sets).get(ctx.archive) {
+            return Ok(found.clone());
+        }
+        let mut req = ctx.base.clone();
+        req.url = ctx.archive.to_owned();
+        req.range = None;
+        let manifest_bytes = ctx
+            .client
+            .fetch_request_with_status(&req, ctx.status)
+            .await?;
+        let pack_urls = parse_chartset_manifest(ctx.archive, &manifest_bytes)?;
+        let packs = crate::util::async_join::try_join_all_concurrent(
+            pack_urls
+                .iter()
+                .map(|pack_url| async move {
+                    let pack_ctx = Request {
+                        client: ctx.client,
+                        base: ctx.base,
+                        status: ctx.status,
+                        archive: pack_url,
+                    };
+                    self.open_single(&pack_ctx).await
+                })
+                .collect(),
+        )
+        .await?;
+        let opened = merge_packs(ctx.archive, packs)?;
+        crate::util::sync::lock_unpoisoned(&self.sets)
+            .insert(ctx.archive.to_owned(), opened.clone());
+        Ok(opened)
     }
 
     async fn tile<C: HttpClient>(
@@ -209,27 +322,117 @@ impl ChartpackReader {
         x: u32,
         y: u32,
     ) -> Result<Vec<u8>, SourceFetchError> {
-        let output = OutputTile {
+        let mut output = OutputTile {
             z,
             x,
             y,
             size: TILE_PIXELS,
         };
+        let edge = useful_size(&opened.meta, &output, MIN_USEFUL_TILE_PIXELS);
+        output.size = edge;
         let plans = plan(&opened.meta, &output);
-        let keys: Vec<TileKey> = plans.iter().flat_map(|p| p.tiles()).collect();
-        let mut tiles = DecodedTiles::with_capacity(keys.len());
-        for key in keys {
-            let tile = self.stored_tile(ctx, opened, key).await?;
-            tiles.insert(key, tile);
+        if plans.is_empty() {
+            return Ok(Vec::new());
         }
+
+        let mut seen = FxHashSet::default();
+        let mut keys = Vec::new();
+        for chart_plan in &plans {
+            for key in chart_plan.tiles() {
+                if seen.insert(key) {
+                    keys.push(key);
+                }
+            }
+        }
+
+        let mut tiles = DecodedTiles::with_capacity(keys.len());
+        let mut pending = Vec::new();
+        for key in keys {
+            let source = opened
+                .sources
+                .get(key.chart as usize)
+                .ok_or_else(|| failed(ctx.archive, "tile names a missing chart"))?;
+            let local_key = TileKey {
+                chart: source.local_chart,
+                ..key
+            };
+            if let Some(found) = self.decoded.get(&source.pack.archive, local_key) {
+                tiles.insert(key, found);
+                continue;
+            }
+            let chart = source
+                .pack
+                .meta
+                .charts
+                .get(source.local_chart as usize)
+                .ok_or_else(|| failed(&source.pack.archive, "tile names a missing chart"))?;
+            let at = local_key
+                .entry_index(&source.pack.meta)
+                .filter(|i| (i + 1) * ENTRY_BYTES <= source.pack.index.len() as u64)
+                .ok_or_else(|| {
+                    failed(&source.pack.archive, format!("no index entry for {local_key:?}"))
+                })?;
+            let entry = IndexEntry::parse(&source.pack.index, at)
+                .map_err(|e| failed(&source.pack.archive, e))?;
+            pending.push(PendingTile {
+                merged_key: key,
+                archive: source.pack.archive.clone(),
+                local_key,
+                entry,
+                side: chart.tile_size as usize,
+                transparent: chart.transparent_index,
+            });
+        }
+
+        let payloads: Vec<Vec<u8>> = crate::util::async_join::try_join_all_concurrent(
+            pending
+                .iter()
+                .map(|item| async move {
+                    if item.entry.len == 0 {
+                        Ok(Vec::new())
+                    } else {
+                        let pack_ctx = Request {
+                            client: ctx.client,
+                            base: ctx.base,
+                            status: ctx.status,
+                            archive: &item.archive,
+                        };
+                        range(&pack_ctx, item.entry.offset, u64::from(item.entry.len)).await
+                    }
+                })
+                .collect(),
+        )
+        .await?;
+
+        let archive = ctx.archive.to_owned();
         let opened = opened.clone();
-        crate::io::cpu_work::run_cpu_bound(move || {
-            render(&opened.meta, &output, &plans, &tiles).map_or_else(Vec::new, |rgba| {
-                super::raw_rgba::encode(TILE_PIXELS, TILE_PIXELS, &rgba)
-            })
+        let decoded_cache = self.decoded.clone();
+        crate::io::cpu_work::run_cpu_bound(move || -> Result<Vec<u8>, ChartpackError> {
+            for (item, payload) in pending.into_iter().zip(payloads) {
+                let mut out = vec![0u8; item.side * item.side];
+                maplibre_chartpack::codec::decode_tile(
+                    &item.entry,
+                    &payload,
+                    item.transparent,
+                    &mut out,
+                )
+                .map_err(|e| ChartpackError {
+                    archive: item.archive.clone(),
+                    reason: e.to_string(),
+                })?;
+                let decoded = Arc::<[u8]>::from(out);
+                decoded_cache.insert(&item.archive, item.local_key, decoded.clone());
+                tiles.insert(item.merged_key, decoded);
+            }
+            Ok(
+                render(&opened.meta, &output, &plans, &tiles).map_or_else(Vec::new, |rgba| {
+                    super::raw_rgba::encode(edge, edge, &rgba)
+                }),
+            )
         })
         .await
-        .map_err(|e| failed(ctx.archive, e))
+        .map_err(|e| failed(ctx.archive, e))?
+        .map_err(|e| failed(&archive, e))
     }
 }
 
@@ -241,7 +444,7 @@ fn tile_json(meta: &PackMetadata, archive: &str) -> Vec<u8> {
         "attribution": meta.attribution,
         "tiles": [format!("{SCHEME}{archive}/{{z}}/{{x}}/{{y}}")],
         "minzoom": meta.min_zoom,
-        "maxzoom": meta.max_zoom.saturating_add(1),
+        "maxzoom": meta.max_zoom,
         "bounds": [west.max(-180.0), south.max(-85.0511), east.min(180.0), north.min(85.0511)],
         "tileSize": TILE_PIXELS,
     });

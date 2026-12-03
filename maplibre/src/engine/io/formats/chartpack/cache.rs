@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use maplibre_chartpack::format::TileKey;
 use rustc_hash::FxHashMap;
 
-/// Decoded stored tiles kept at once; 256 tiles of 512² indices is 64 MiB.
-const CAPACITY: usize = 256;
+/// Decoded stored tiles kept at once; 384 tiles of 512² indices is ~96 MiB ceiling.
+const CAPACITY: usize = 384;
 
 /// Decoded indices and the clock tick of their last use, keyed by pack URL and tile.
 type Slots = FxHashMap<(String, TileKey), (Arc<[u8]>, u64)>;
