@@ -63,6 +63,9 @@ pub struct CoveringRequest {
     /// Vertical headroom in metres added above ground when culling view tiles for elevated 3D
     /// volumes or elevated 3D lines (`0.0` for terrain, raster, and non-elevated styles).
     pub headroom_meters: f64,
+    /// Whether this request selects raster layer tiles (whose draped textures on tilted 3D
+    /// terrain should match screen resolution rather than GL JS's pitch foreshortening penalty).
+    pub is_raster: bool,
 }
 
 /// Default deepest zoom view tiles subdivide to, matching GL JS's `transform.maxZoom` (22)
@@ -96,6 +99,7 @@ impl CoveringRequest {
             zoom_range: SourceZoomRange::default(),
             surface: false,
             headroom_meters: 0.0,
+            is_raster: false,
         }
     }
 
@@ -116,6 +120,7 @@ impl CoveringRequest {
             zoom_range,
             surface: false,
             headroom_meters,
+            is_raster: false,
         }
     }
 
@@ -136,6 +141,7 @@ impl CoveringRequest {
             zoom_range,
             surface: false,
             headroom_meters: 0.0,
+            is_raster: true,
         }
     }
 }
@@ -162,6 +168,7 @@ impl CoveringRequest {
             zoom_range,
             surface: true,
             headroom_meters: 0.0,
+            is_raster: false,
         }
     }
 }
@@ -396,18 +403,17 @@ fn globe_view_region(
             LodContext::uniform(request.requested_zoom)
         }
     };
-    let reach = if pose && request.surface {
+    let reach = if pose && (request.surface || (request.is_raster && style.terrain.is_some())) {
         let level_offset = request.requested_zoom - view_state.zoom().value();
-        let lod = if let Some(focal) = view_state.external_lod_focal_pixels() {
-            LodContext::screen_resolution_focal(
-                &camera,
-                focal,
-                level_offset,
-                nadir_ground_elevation(style, world, &camera),
-            )
-        } else {
-            LodContext::screen_resolution(&camera, view_state.height(), level_offset)
-        };
+        let focal = view_state.external_lod_focal_pixels().unwrap_or_else(|| {
+            0.5 * view_state.height() / (0.5 * camera.field_of_view_degrees()).to_radians().tan()
+        });
+        let lod = LodContext::screen_resolution_focal(
+            &camera,
+            focal,
+            level_offset,
+            nadir_ground_elevation(style, world, &camera),
+        );
         (lod, FarPlane::HighestGround)
     } else if request.headroom_meters > 0.0 {
         (

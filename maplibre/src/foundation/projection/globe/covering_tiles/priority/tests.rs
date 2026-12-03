@@ -117,4 +117,30 @@ fn focus_unit_sphere_and_sort_by_focus_work_at_exact_poles_and_antimeridian() {
         f_ext.z > 0.05 && (f_ext.magnitude() - 1.0).abs() < 1e-12,
         "level gaze over pole advances focus along forward azimuth: {f_ext:?}"
     );
+
+    // Orbital / FreeGlobe camera perched on a 2,745 m mountain target at 82 deg tilt must focus on
+    // the elevated target instead of overshooting onto sea level 20 km beyond it.
+    let mountain_lat_lon = LatLon::new(39.18032, -120.26961);
+    let mountain_cam = GlobeCameraState::new(GlobeCameraOptions {
+        width: 1024.0,
+        height: 705.0,
+        field_of_view_degrees: 36.87,
+        center: mountain_lat_lon,
+        world_size: TILE_SIZE * 2_f64.powf(11.0),
+        bearing_degrees: 3.24,
+        pitch_degrees: 82.0,
+        roll_degrees: 0.0,
+        center_offset: Point2::new(0.0, 0.0),
+        body: Body::EARTH,
+        target_elevation_meters: 2_745.0,
+        radius_pixels: None,
+    })
+    .expect("mountain camera");
+    let f_mountain = mountain_cam.focus_unit_sphere();
+    let expected_focus = crate::projection::globe::lat_lon_to_unit_sphere(mountain_lat_lon);
+    let err = (f_mountain - expected_focus).magnitude();
+    assert!(
+        err < 1e-6,
+        "elevated mountain target focus must land on target, err={err}"
+    );
 }

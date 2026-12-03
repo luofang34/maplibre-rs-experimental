@@ -245,7 +245,14 @@ impl GlobeCameraState {
     /// view orientation: the forward view-axis intersection with the unit sphere when the gaze
     /// meets the globe, or the closest point along the forward ray projected onto `S^2`.
     pub fn focus_unit_sphere(&self) -> Vector3<f64> {
-        external::focus_unit_sphere(self.camera_position, &self.view, self.external_eye)
+        let target_radius =
+            1.0 + self.options.target_elevation_meters / self.options.body.radius_meters;
+        external::focus_unit_sphere(
+            self.camera_position,
+            &self.view,
+            self.external_eye,
+            target_radius,
+        )
     }
 
     /// Returns the geographic center used to orient the globe.

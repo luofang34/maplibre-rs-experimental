@@ -187,7 +187,16 @@ fn draw_line_prepared<'w>(
     let tile = item.source_shape.coords();
     if terrain
         .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-            if !super::overlaps(draw_coords, tile) {
+            if !super::overlaps(draw_coords, tile)
+                || super::terrain_tile_has_finer_vector_cover(
+                    tile_view_pattern,
+                    buffer_pool,
+                    item.style_layer,
+                    item.source_shape.wrap,
+                    tile,
+                    draw_coords,
+                )
+            {
                 return Ok(());
             }
             pass.set_bind_group(2, bind_group, &[uniform_offset]);

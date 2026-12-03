@@ -5,7 +5,7 @@ use super::{
     line_mode_for_entry, overlaps, resolve_circle_pipeline, resolve_extrusion_elevation,
     resolve_extrusion_pipeline, resolve_line_dashes, resolve_line_pipeline,
     resolve_pattern_resources, resolve_terrain_active, resolve_terrain_resources,
-    resolve_vector_pipeline, resolve_vector_pool, LineMode,
+    resolve_vector_pipeline, resolve_vector_pool, terrain_tile_has_finer_vector_cover, LineMode,
 };
 use crate::{
     render::{
@@ -185,7 +185,16 @@ fn draw_line_group<'w>(
             let tile = item.source_shape.coords();
             if terrain
                 .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-                    if !overlaps(draw_coords, tile) {
+                    if !overlaps(draw_coords, tile)
+                        || terrain_tile_has_finer_vector_cover(
+                            res.tile_view_pattern,
+                            res.buffer_pool,
+                            item.style_layer,
+                            item.source_shape.wrap,
+                            tile,
+                            draw_coords,
+                        )
+                    {
                         return Ok(());
                     }
                     pass.set_bind_group(2, bind_group, &[uniform_offset]);

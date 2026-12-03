@@ -435,6 +435,40 @@ pub(super) fn overlaps(
     fine.x >> levels == coarse.x && fine.y >> levels == coarse.y
 }
 
+pub(super) fn terrain_tile_has_finer_vector_cover(
+    tile_view_pattern: &WgpuTileViewPattern,
+    buffer_pool: &VectorBufferPool,
+    style_layer: crate::style::StyleLayerId,
+    wrap: i32,
+    tile: crate::coords::WorldTileCoords,
+    draw_coords: crate::coords::WorldTileCoords,
+) -> bool {
+    let (min_z, max_z) = tile_view_pattern.vector_zoom_bounds();
+    if min_z >= max_z || u8::from(tile.z) >= max_z {
+        return false;
+    }
+    let mut covered = false;
+    for view_tile in tile_view_pattern.iter() {
+        view_tile.render_kind(crate::io::tile_sources::TileKind::Vector, |shape| {
+            if !covered
+                && shape.wrap == wrap
+                && shape.coords().z > tile.z
+                && overlaps(draw_coords, shape.coords())
+                && buffer_pool
+                    .as_ref()
+                    .get_layers(shape.coords())
+                    .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == style_layer))
+            {
+                covered = true;
+            }
+        });
+        if covered {
+            break;
+        }
+    }
+    covered
+}
+
 /// Fused command binding the polygon-fill pipeline and drawing the bucket in one query/lookup.
 pub struct DrawVectorTiles;
 impl RenderCommand<LayerItem> for DrawVectorTiles {
