@@ -303,11 +303,11 @@ impl StyleLayer {
         }
         const PERSPECTIVE_FOREGROUND_HEADROOM: f64 = 1.6;
         const PERSPECTIVE_BACKGROUND_HEADROOM: f64 = 3.0;
-        self.minzoom
-            .is_none_or(|minzoom| minzoom <= 0.0 || zoom + PERSPECTIVE_FOREGROUND_HEADROOM >= minzoom)
-            && self
-                .maxzoom
-                .is_none_or(|maxzoom| zoom - PERSPECTIVE_BACKGROUND_HEADROOM < maxzoom)
+        self.minzoom.is_none_or(|minzoom| {
+            minzoom <= 0.0 || zoom + PERSPECTIVE_FOREGROUND_HEADROOM >= minzoom
+        }) && self
+            .maxzoom
+            .is_none_or(|maxzoom| zoom - PERSPECTIVE_BACKGROUND_HEADROOM < maxzoom)
     }
 
     /// Whether a vector worker request for `coords` at `overscaled_zoom` needs to build this layer.

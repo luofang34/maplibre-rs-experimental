@@ -86,7 +86,10 @@ pub(crate) fn drop_undelivered_symbols(world: &mut World, coords: WorldTileCoord
     if omitted.is_empty() {
         return;
     }
-    if let Some(component) = world.tiles.query_mut::<&mut SymbolLayersDataComponent>(coords) {
+    if let Some(component) = world
+        .tiles
+        .query_mut::<&mut SymbolLayersDataComponent>(coords)
+    {
         component.uploaded_stamp = None;
         component.atlas_zoom_q32 = None;
         component

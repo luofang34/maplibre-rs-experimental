@@ -19,6 +19,7 @@ use maplibre_chartpack::format::TileKey;
 
 use crate::custom_layer::{CustomLayerContext, CustomStyleLayer};
 
+mod frame;
 mod gpu;
 mod loader;
 mod mesh;
@@ -195,7 +196,11 @@ pub(super) fn select_eviction_keys(
         .collect();
     by_age.sort_unstable();
     let excess = items.len() - limit;
-    by_age.into_iter().take(excess).map(|(_, key)| key).collect()
+    by_age
+        .into_iter()
+        .take(excess)
+        .map(|(_, key)| key)
+        .collect()
 }
 
 fn collect_descendants_rec(
@@ -369,18 +374,7 @@ impl CustomStyleLayer for ChartpackLayer {
     }
 
     fn prepare(&mut self, ctx: &CustomLayerContext<'_>) {
-        let globe_radius = f64::from(ctx.projection.radius_meters);
-        let pack_radius = self.loader.meta.body.mean_radius_m;
-        if (pack_radius / globe_radius - 1.0).abs() > 0.01 {
-            if !self.wrong_body_reported {
-                tracing::error!(
-                    pack = %self.loader.meta.body.name,
-                    pack_radius,
-                    globe_radius,
-                    "chart pack maps another body than the map; not drawing it"
-                );
-                self.wrong_body_reported = true;
-            }
+        if !self.maps_body_of(ctx) {
             self.draws.clear();
             return;
         }
@@ -389,93 +383,11 @@ impl CustomStyleLayer for ChartpackLayer {
         }
         self.clock = self.clock.wrapping_add(1);
         self.upload_finished(ctx);
-        let wanted = if ctx.projection.transition > 0.0 {
-            select::visible_tiles_globe(&self.loader.meta, ctx)
-        } else {
-            let view = ViewEstimate::new(
-                (ctx.center.latitude, ctx.center.longitude),
-                (metres_per_pixel(ctx), globe_radius),
-                ctx.viewport,
-                (ctx.pitch_deg, ctx.bearing_deg),
-            );
-            select::visible_tiles(&self.loader.meta, &view)
-        };
-        let resident = wanted
-            .iter()
-            .filter(|k| self.tiles.contains_key(k) || self.loader.queue.failed(k))
-            .count();
-        self.progress.wanted.store(
-            u32::try_from(wanted.len()).unwrap_or(u32::MAX),
-            Ordering::Relaxed,
-        );
-        self.progress.resident.store(
-            u32::try_from(resident).unwrap_or(u32::MAX),
-            Ordering::Relaxed,
-        );
-        let waiting: HashSet<TileKey> = self.ready.iter().map(|t| t.key).collect();
-        let mut want_queue: Vec<TileKey> = wanted
-            .iter()
-            .filter(|k| !self.tiles.contains_key(k) && !waiting.contains(k))
-            .copied()
-            .collect();
-        let mut queued_or_wanted: HashSet<TileKey> = want_queue.iter().copied().collect();
-        let mut seen_charts: HashSet<u32> = HashSet::new();
-        for &k in &wanted {
-            if !seen_charts.insert(k.chart) {
-                continue;
-            }
-            let Some(chart) = self.loader.meta.charts.get(k.chart as usize) else {
-                continue;
-            };
-            let Some(coarsest_lvl) = chart
-                .levels
-                .len()
-                .checked_sub(1)
-                .and_then(|l| u8::try_from(l).ok())
-            else {
-                continue;
-            };
-            let Some(level_meta) = chart.levels.get(usize::from(coarsest_lvl)) else {
-                continue;
-            };
-            for row in 0..level_meta.rows {
-                for col in 0..level_meta.cols {
-                    let overview = TileKey {
-                        chart: k.chart,
-                        level: coarsest_lvl,
-                        col,
-                        row,
-                    };
-                    if !self.tiles.contains_key(&overview)
-                        && !waiting.contains(&overview)
-                        && queued_or_wanted.insert(overview)
-                    {
-                        want_queue.push(overview);
-                    }
-                }
-            }
-        }
-        self.loader.want(want_queue);
+        let wanted = self.wanted_tiles(ctx);
+        self.record_progress(&wanted);
+        self.queue_missing(&wanted);
         let opacity = f32::from_bits(self.opacity.load(Ordering::Relaxed)).clamp(0.0, 1.0);
-        let mut draws: Vec<TileKey> = Vec::with_capacity(wanted.len());
-        let mut seen_draws: HashSet<TileKey> = HashSet::with_capacity(wanted.len());
-        let is_resident = |k: TileKey| self.tiles.contains_key(&k);
-        for key in wanted {
-            collect_stand_ins_with(
-                &self.loader.meta,
-                &is_resident,
-                key,
-                opacity,
-                &mut draws,
-                &mut seen_draws,
-            );
-        }
-        draws.sort_by_key(|k| (k.chart, std::cmp::Reverse(k.level)));
-        for key in &draws {
-            if let Some(tile) = self.tiles.get_mut(key) {
-                tile.last_used = self.clock;
-            }
-        }
+        let draws = self.stand_in_draws(wanted, opacity);
         self.evict();
         if let Some(gpu) = &self.gpu {
             gpu.write_frame(

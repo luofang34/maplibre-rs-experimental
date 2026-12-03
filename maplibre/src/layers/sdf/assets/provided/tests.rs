@@ -129,7 +129,10 @@ fn released_awaiting_tile_is_marked_due_for_refresh_when_it_reenters_view() {
         due(&mut world, dropped, RequestKind::Vector),
         "interrupted awaiting tile must be marked due for refresh"
     );
-    assert_eq!(release_unwanted(&mut world, &HashSet::new()), Vec::<u64>::new());
+    assert_eq!(
+        release_unwanted(&mut world, &HashSet::new()),
+        Vec::<u64>::new()
+    );
     assert!(!awaiting(&world));
 }
 
@@ -242,7 +245,12 @@ fn partial_only_sources_refresh_preserves_other_sources_provided_images() {
 
     // Partial refresh on `airport_runways` leaves both `openmaptiles` and `aero_nav_points` intact.
     assert_eq!(
-        restarted(&mut world, coords, 2.0, Some(&["airport_runways".to_owned()])),
+        restarted(
+            &mut world,
+            coords,
+            2.0,
+            Some(&["airport_runways".to_owned()])
+        ),
         None
     );
     loaded(&mut world, coords, 2);

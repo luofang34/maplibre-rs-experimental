@@ -142,14 +142,14 @@ struct SourceSymbolsArgs<'a, C, H: HttpClient> {
     context: C,
     base_request: VectorTileRequest,
     sym_request: VectorTileRequest,
-        source_state: (
-            Option<crate::style::source::PromoteId>,
-            Option<crate::style::feature_state::SourceFeatureState>,
-        ),
-        source_name: String,
-        has_dem_source: bool,
-        pass: SourcePass,
-    }
+    source_state: (
+        Option<crate::style::source::PromoteId>,
+        Option<crate::style::feature_state::SourceFeatureState>,
+    ),
+    source_name: String,
+    has_dem_source: bool,
+    pass: SourcePass,
+}
 
 async fn process_source_with_symbols<
     T: VectorTransferables,

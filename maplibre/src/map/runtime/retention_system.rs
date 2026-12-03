@@ -24,7 +24,7 @@ use crate::{
     render::{
         eventually::{Eventually, Eventually::Initialized},
         memory_budget::{MemoryBudget, MemoryPressure},
-        tile_view_pattern::{WgpuTileViewPattern, DEFAULT_TILE_SIZE},
+        tile_view_pattern::DEFAULT_TILE_SIZE,
         view_state::{ViewState, ViewStatePadding},
     },
     schedule::system::SystemResult,
@@ -35,11 +35,13 @@ use crate::{
 
 mod ancestors;
 mod bytes_cache;
+mod drawn;
 mod gpu;
 mod policy;
 mod summary;
 
 pub(crate) use ancestors::finish_tiles_in_use;
+pub(crate) use drawn::drawn_tiles;
 
 /// Smallest cache, so a tiny viewport still keeps some history for panning back.
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -225,27 +227,6 @@ pub fn retention_system(
         summary::summarize_timings(world);
     }
     Ok(())
-}
-
-/// The tiles the frame draws from, with the tiles whose shapes stand in for them.
-pub(crate) fn drawn_tiles(world: &World) -> FxHashSet<WorldTileCoords> {
-    let mut drawn = FxHashSet::default();
-    if let Some(Initialized(pattern)) = world.resources.get::<Eventually<WgpuTileViewPattern>>() {
-        for view_tile in pattern.iter() {
-            drawn.insert(view_tile.coords());
-            view_tile.render(|shape| {
-                drawn.insert(shape.coords());
-            });
-        }
-    }
-    if let Some(covering) = world
-        .resources
-        .get::<crate::sdf::covering::SymbolCovering>()
-    {
-        drawn.extend(covering.tiles.iter().copied());
-        drawn.extend(covering.held_tiles.iter().copied());
-    }
-    drawn
 }
 
 /// Builds the retained tile set from already-computed `Loose` view and raster coverings.

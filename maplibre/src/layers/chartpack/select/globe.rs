@@ -336,7 +336,14 @@ pub(in crate::layers::chartpack) fn visible_tiles_globe(
         let coarsest_meta = &chart.levels[usize::from(coarsest)];
         for row in 0..coarsest_meta.rows {
             for col in 0..coarsest_meta.cols {
-                descend_tile(chart, chart_index, coarsest, (col, row), &frustum, &mut keys);
+                descend_tile(
+                    chart,
+                    chart_index,
+                    coarsest,
+                    (col, row),
+                    &frustum,
+                    &mut keys,
+                );
             }
         }
     }

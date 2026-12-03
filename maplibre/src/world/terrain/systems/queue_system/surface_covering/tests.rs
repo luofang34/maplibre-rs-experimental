@@ -59,11 +59,13 @@ fn metadata_shortage_defers_whole_textures_instead_of_caching_partial_coverage()
     assert_eq!((needed, clipped), (3, true));
 }
 
+#[cfg(feature = "headless")]
 #[test]
 fn zoom_out_subdivides_over_distant_ancestor_and_falls_back_to_it_for_uncovered_quadrants() {
-    use crate::headless::create_headless_renderer;
-    use crate::render::eventually::Eventually;
-    use crate::terrain::resources::TerrainResources;
+    use crate::{
+        headless::create_headless_renderer, render::eventually::Eventually,
+        terrain::resources::TerrainResources,
+    };
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

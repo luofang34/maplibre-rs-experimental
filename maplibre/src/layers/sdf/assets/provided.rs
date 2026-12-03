@@ -190,9 +190,12 @@ pub(crate) fn is_awaiting(world: &World, coords: WorldTileCoords) -> bool {
 /// Whether the tile's labels draw provided images or still wait for some.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn uses_images(world: &World, coords: WorldTileCoords) -> bool {
-    world.tiles.query::<&TileProvidedImages>(coords).is_some_and(|images| {
-        images.by_source.values().any(|names| !names.is_empty()) || images.awaiting.is_some()
-    })
+    world
+        .tiles
+        .query::<&TileProvidedImages>(coords)
+        .is_some_and(|images| {
+            images.by_source.values().any(|names| !names.is_empty()) || images.awaiting.is_some()
+        })
 }
 
 /// Whether a tile's worker still waits for images, so frames must keep coming to show them.

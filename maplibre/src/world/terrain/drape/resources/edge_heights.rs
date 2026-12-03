@@ -105,11 +105,7 @@ impl TerrainResources {
             .edge_heights
             .uploaded_key
             .is_some_and(|(id, _)| id == cache_id);
-        if generation != 0
-            && same_cache
-            && !dirty_rows.is_empty()
-            && dirty_rows.len() * 2 < count
-        {
+        if generation != 0 && same_cache && !dirty_rows.is_empty() && dirty_rows.len() * 2 < count {
             if let Some(bounded) = edges.get(..count) {
                 self.write_dirty_edge_runs(queue, bounded, dirty_rows);
             }

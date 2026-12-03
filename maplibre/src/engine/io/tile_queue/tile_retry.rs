@@ -352,7 +352,9 @@ pub(crate) fn reschedule_cancelled_kept(
     let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(coords) else {
         return;
     };
-    retries.slot_mut(kind).reschedule_after_cancel(sentinel, now);
+    retries
+        .slot_mut(kind)
+        .reschedule_after_cancel(sentinel, now);
     world
         .resources
         .get_or_init_mut::<index::RetryIndex>()

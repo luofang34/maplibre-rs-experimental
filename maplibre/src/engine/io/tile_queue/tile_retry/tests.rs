@@ -110,7 +110,13 @@ fn cancelled_kept_resident_tile_stays_quiet_offscreen_and_is_due_on_reentry() {
         },
     );
     // Start a partial/full refresh while in view, then pan away and cancel it.
-    started(&mut world, coords, RequestKind::Vector, 2, Some(&["aero_nav_points".into()]));
+    started(
+        &mut world,
+        coords,
+        RequestKind::Vector,
+        2,
+        Some(&["aero_nav_points".into()]),
+    );
     want(&mut world, RequestKind::Vector, &HashSet::new());
     let cancelled = cancel_unwanted_with_kinds(&mut world, &HashSet::new());
     assert_eq!(cancelled, vec![(coords, RequestKind::Vector)]);

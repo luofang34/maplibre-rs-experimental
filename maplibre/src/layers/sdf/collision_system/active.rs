@@ -169,35 +169,9 @@ impl super::CollisionSystem {
                 .record_commit(committed.zoom, committed.has_symbols, followup);
             let sort_budget = (!env.caller_immediate && self.controller.last_dt_non_zero())
                 .then_some((Duration::from_micros(400), 3));
-            let sort_pending = if !env.moving_this_frame && self.draw_sort.might_need_sort(bearing)
-            {
-                let pitch_rad = ctx.view_state.camera().get_pitch().0;
-                let layers = signatures::visible_layers(
-                    &ctx.world,
-                    &ctx.style,
-                    (env.zoom, pitch_rad),
-                    &self.seen,
-                );
-                let pending =
-                    if self
-                        .draw_sort
-                        .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
-                    {
-                        self.draw_sort.follow_bearing(
-                            &ctx.world,
-                            (bearing, env.zoom),
-                            &layers,
-                            sort_budget,
-                        )
-                    } else {
-                        false
-                    };
-                drop(layers);
-                self.draw_sort.flush_runs(&mut ctx.world);
-                pending
-            } else {
-                false
-            };
+            let sort_pending = !env.moving_this_frame
+                && self.draw_sort.might_need_sort(bearing)
+                && self.follow_bearing_sort(ctx, env, bearing, sort_budget);
             if self.initial_boot_loading
                 && !followup
                 && !sort_pending
@@ -234,6 +208,29 @@ impl super::CollisionSystem {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
         }
         Some(Ok(()))
+    }
+
+    /// Re-sorts draw order after the bearing changed, within `sort_budget`; `true` while more
+    /// sorting is pending.
+    fn follow_bearing_sort(
+        &mut self,
+        ctx: &mut MapContext,
+        env: &ActiveStepEnv<'_>,
+        bearing: f64,
+        sort_budget: Option<(Duration, usize)>,
+    ) -> bool {
+        let pitch_rad = ctx.view_state.camera().get_pitch().0;
+        let layers =
+            signatures::visible_layers(&ctx.world, &ctx.style, (env.zoom, pitch_rad), &self.seen);
+        let pending = self
+            .draw_sort
+            .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
+            && self
+                .draw_sort
+                .follow_bearing(&ctx.world, (bearing, env.zoom), &layers, sort_budget);
+        drop(layers);
+        self.draw_sort.flush_runs(&mut ctx.world);
+        pending
     }
 
     pub(super) fn resolve_signatures(

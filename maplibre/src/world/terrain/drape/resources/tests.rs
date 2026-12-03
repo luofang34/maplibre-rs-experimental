@@ -30,11 +30,12 @@ fn a_tile_of_edge_heights_fills_one_row_of_the_edge_texture() {
     assert_eq!(edge_row_capacity(4096), UNIFORM_CAPACITY as u32);
 }
 
+#[cfg(feature = "headless")]
 #[test]
 fn edge_upload_key_distinguishes_slots_sharing_generation_numbers() {
-    use crate::headless::create_headless_renderer;
-    use crate::render::settings::Msaa;
-    use crate::terrain::coverage::EdgeHeights;
+    use crate::{
+        headless::create_headless_renderer, render::settings::Msaa, terrain::coverage::EdgeHeights,
+    };
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
