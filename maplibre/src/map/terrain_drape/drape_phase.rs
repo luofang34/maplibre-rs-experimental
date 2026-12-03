@@ -57,6 +57,13 @@ pub(super) fn drape_metadata_sized(
         );
         let mut target_slots = Vec::with_capacity(spec.shapes.len());
         for shape in &spec.shapes {
+            if shape.vector_layers.is_empty()
+                && shape.raster_layers.is_empty()
+                && shape.empty_raster_source.is_some()
+            {
+                target_slots.push(None);
+                continue;
+            }
             let transform = redraw
                 .then(|| drape_transform(spec.coords, shape.source))
                 .flatten()

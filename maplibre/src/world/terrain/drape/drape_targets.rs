@@ -37,6 +37,10 @@ pub(crate) struct ShapeSpec {
     pub(crate) vector_layers: Vec<VectorLayerSpec>,
     /// Raster and DEM-shaded layers as id, style index and whether the DEM shaders draw it.
     pub(crate) raster_layers: Vec<(String, u32, bool)>,
+    /// Raster source whose tile at [`Self::source`] is intentionally empty (HTTP 204 / empty PNG),
+    /// carrying no GPU texture yet covering its area cleanly.
+    #[cfg_attr(not(feature = "raster"), allow(dead_code))]
+    pub(crate) empty_raster_source: Option<RasterSourceId>,
     /// Whether this raster tile stands in for a set that does not fill the terrain tile because
     /// the rest lies outside the view.
     pub(crate) view_complete: bool,

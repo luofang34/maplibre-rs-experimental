@@ -19,6 +19,20 @@ fn shape(source: WorldTileCoords, layer: &str) -> ShapeSpec {
         is_vector: false,
         vector_layers: Vec::new(),
         raster_layers: vec![(layer.into(), 0, layer != "imagery")],
+        empty_raster_source: None,
+    }
+}
+
+fn empty_shape(source: WorldTileCoords, raster_source: &str) -> ShapeSpec {
+    ShapeSpec {
+        view_complete: false,
+        source,
+        is_vector: false,
+        vector_layers: Vec::new(),
+        raster_layers: Vec::new(),
+        empty_raster_source: Some(crate::io::tile_sources::RasterSourceId::new(Some(
+            raster_source.to_string(),
+        ))),
     }
 }
 
@@ -61,7 +75,115 @@ fn a_finished_vector_shape_cannot_hide_missing_raster_uploads() {
             is_vector: true,
             vector_layers: Vec::new(),
             raster_layers: Vec::new(),
+            empty_raster_source: None,
         }],
     };
     assert!(!ready(&spec, &style(), 12.15, &World::default(), false));
+}
+
+#[tokio::test]
+async fn empty_raster_tiles_satisfy_drape_readiness_without_blocking_partial_coverage() {
+    let instance = wgpu::Instance::default();
+    let Ok(adapter) = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+    else {
+        return;
+    };
+    let Ok((device, _queue)) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+    else {
+        return;
+    };
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(
+            "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }
+             @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }"
+                .into(),
+        ),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let coords = WorldTileCoords::from((2423, 1389, 12_u8.into()));
+    let children = coords.get_children();
+    let multi_source_style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "relief": {"type": "raster", "tiles": ["offline://{z}/{x}/{y}.png"]},
+            "chart_near": {"type": "raster", "tiles": ["offline://{z}/{x}/{y}.png"]},
+            "chart_far": {"type": "raster", "tiles": ["offline://{z}/{x}/{y}.png"]}
+        },
+        "layers": [
+            {"id": "relief", "type": "raster", "source": "relief"},
+            {"id": "chart_near", "type": "raster", "source": "chart_near"},
+            {"id": "chart_far", "type": "raster", "source": "chart_far"}
+        ]
+    }))
+    .expect("style");
+
+    let mut world = World::default();
+    let mut raster_resources = RasterResources::new(
+        crate::render::settings::Msaa { samples: 1 },
+        &device,
+        pipeline,
+    );
+    raster_resources.update_layer_sources(&multi_source_style);
+    world.resources.insert(Eventually::Initialized(raster_resources));
+
+    // All-empty for chart_far, mixed Available + Empty for chart_near: must be ready.
+    let mixed_spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords,
+        shapes: vec![
+            shape(coords, "relief"),
+            shape(children[0], "chart_near"),
+            shape(children[1], "chart_near"),
+            empty_shape(children[2], "chart_near"),
+            empty_shape(children[3], "chart_near"),
+            empty_shape(coords, "chart_far"),
+        ],
+    };
+    assert!(ready(&mixed_spec, &multi_source_style, 12.0, &world, false));
+
+    // Missing one quadrant (not available and not empty): must remain unready.
+    let incomplete_spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords,
+        shapes: vec![
+            shape(coords, "relief"),
+            shape(children[0], "chart_near"),
+            shape(children[1], "chart_near"),
+            empty_shape(children[2], "chart_near"),
+            empty_shape(coords, "chart_far"),
+        ],
+    };
+    assert!(!ready(
+        &incomplete_spec,
+        &multi_source_style,
+        12.0,
+        &world,
+        false
+    ));
 }

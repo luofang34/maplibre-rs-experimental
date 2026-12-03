@@ -60,6 +60,29 @@ fn raster_request_for_source(
     request
 }
 
+fn source_bounds(style: &Style, source: &RasterSourceId) -> Option<(f64, f64, f64, f64)> {
+    match source.name().and_then(|name| style.sources.get(name)) {
+        Some(Source::Raster(source)) => source.bounds,
+        Some(Source::RasterDem(source)) => source.bounds,
+        Some(Source::Image(image)) => image_bounds(image),
+        _ => None,
+    }
+}
+
+fn image_bounds(image: &crate::style::source::ImageSource) -> Option<(f64, f64, f64, f64)> {
+    let longitudes = image.coordinates.map(|[longitude, _]| longitude);
+    let latitudes = image.coordinates.map(|[_, latitude]| latitude);
+    let fold = |values: [f64; 4]| {
+        values
+            .into_iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
+                (lo.min(value), hi.max(value))
+            })
+    };
+    let ((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
+    (west >= -180.0 && east <= 180.0).then_some((west, south, east, north))
+}
+
 fn covering_tiles_for_source(
     style: &Style,
     view_state: &ViewState,
@@ -72,12 +95,17 @@ fn covering_tiles_for_source(
         .resources
         .get::<FrameLodHistory>()
         .and_then(|history| history.raster.get(source));
+    let bounds = source_bounds(style, source);
     let tiles: Vec<_> =
         covering_region_with_history(style, view_state, world, request, padding, history)?
             .map_or_else(Vec::new, |region| {
                 region
                     .iter()
-                    .filter(|coords| coords.build_quad_key().is_some())
+                    .filter(|coords| {
+                        coords.build_quad_key().is_some()
+                            && bounds
+                                .is_none_or(|b| crate::io::tile_sources::tile_in_bounds(*coords, b))
+                    })
                     .collect()
             });
     Ok(tiles)

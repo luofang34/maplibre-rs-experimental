@@ -70,6 +70,7 @@ fn hash_shape_spec(
     hasher: &mut rustc_hash::FxHasher,
 ) {
     shape.source.hash(hasher);
+    shape.empty_raster_source.is_some().hash(hasher);
     for layer in &shape.vector_layers {
         layer.id.hash(hasher);
         layer.index.hash(hasher);

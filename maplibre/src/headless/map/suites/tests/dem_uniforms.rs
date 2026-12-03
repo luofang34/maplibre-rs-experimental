@@ -71,6 +71,7 @@ fn spec(x: i32, layer: &str) -> TargetSpec {
             is_vector: false,
             vector_layers: Vec::new(),
             raster_layers: vec![(layer.into(), 0, true)],
+            empty_raster_source: None,
         }],
     }
 }

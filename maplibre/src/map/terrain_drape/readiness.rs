@@ -20,6 +20,7 @@ pub(super) fn ready(
     !spec.shapes.is_empty()
         && spec.shapes.iter().all(|shape| {
             !shape.raster_layers.is_empty()
+                || shape.empty_raster_source.is_some()
                 || ((!strict || shape.source == spec.coords)
                     && geometry_uploaded(shape.source, world))
         })
@@ -30,20 +31,27 @@ pub(super) fn ready(
                 RASTER_LAYER_TYPES.contains(&layer.type_.as_str()) && layer.is_visible_at(zoom)
             })
             .all(|layer| {
+                #[cfg(feature = "raster")]
+                let layer_source = match world.resources.get::<Eventually<RasterResources>>() {
+                    Some(Initialized(resources)) => resources.layer_source(&layer.id),
+                    _ => None,
+                };
+                #[cfg(not(feature = "raster"))]
+                let layer_source: Option<&crate::io::tile_sources::RasterSourceId> = None;
+
                 let shapes: Vec<_> = spec
                     .shapes
                     .iter()
-                    .filter(|shape| shape.raster_layers.iter().any(|(id, _, _)| id == &layer.id))
+                    .filter(|shape| {
+                        shape.raster_layers.iter().any(|(id, _, _)| id == &layer.id)
+                            || (layer_source.is_some()
+                                && shape.empty_raster_source.as_ref() == layer_source)
+                    })
                     .collect();
                 let sources: Vec<_> = shapes.iter().map(|shape| shape.source).collect();
                 #[cfg(feature = "raster")]
-                let absent = matches!(
-                    world.resources.get::<Eventually<RasterResources>>(),
-                    Some(Initialized(resources))
-                        if resources
-                            .layer_source(&layer.id)
-                            .is_some_and(|source| spec.absent_sources.contains(source))
-                );
+                let absent = layer_source
+                    .is_some_and(|source| spec.absent_sources.contains(source));
                 #[cfg(not(feature = "raster"))]
                 let absent = true;
                 absent

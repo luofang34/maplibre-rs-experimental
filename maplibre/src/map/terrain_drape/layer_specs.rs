@@ -82,7 +82,7 @@ pub(crate) fn collect_layer_specs(
             let raster_ctx = (raster, raster_layers.as_slice());
             #[cfg(not(feature = "raster"))]
             let raster_ctx = ();
-            build_target_spec(coords, shapes, vector, raster_ctx, zoom)
+            build_target_spec(coords, shapes, vector, world, raster_ctx, zoom)
         })
         .collect()
 }
@@ -159,9 +159,12 @@ fn build_target_spec(
     coords: WorldTileCoords,
     shapes: Vec<ShapeSource>,
     vector: Option<&Eventually<VectorBufferPool>>,
+    world: &World,
     raster_ctx: RasterCtx<'_>,
     zoom: f64,
 ) -> TargetSpec {
+    #[cfg(not(feature = "raster"))]
+    let _ = world;
     let absent_sources = if shapes.iter().any(|shape| shape.absent) {
         shapes
             .iter()
@@ -174,15 +177,33 @@ fn build_target_spec(
     let specs = shapes
         .into_iter()
         .filter(|shape| !shape.absent)
-        .map(|shape| ShapeSpec {
-            view_complete: shape.view_complete,
-            source: shape.coords,
-            is_vector: shape.raster_source.is_none(),
-            vector_layers: match (&shape.raster_source, vector) {
-                (None, Some(Initialized(pool))) => vector_layer_specs(pool, shape.coords, zoom),
-                _ => Vec::new(),
-            },
-            raster_layers: shape_raster_layers(&shape, raster_ctx),
+        .map(|shape| {
+            let raster_layers = shape_raster_layers(&shape, raster_ctx);
+            #[cfg(feature = "raster")]
+            let empty_raster_source = shape
+                .raster_source
+                .as_ref()
+                .filter(|src| {
+                    raster_layers.is_empty()
+                        && world
+                            .tiles
+                            .query::<&crate::raster::RasterLayersDataComponent>(shape.coords)
+                            .is_some_and(|data| data.has_empty_source(src))
+                })
+                .cloned();
+            #[cfg(not(feature = "raster"))]
+            let empty_raster_source = None;
+            ShapeSpec {
+                view_complete: shape.view_complete,
+                source: shape.coords,
+                is_vector: shape.raster_source.is_none(),
+                vector_layers: match (&shape.raster_source, vector) {
+                    (None, Some(Initialized(pool))) => vector_layer_specs(pool, shape.coords, zoom),
+                    _ => Vec::new(),
+                },
+                raster_layers,
+                empty_raster_source,
+            }
         })
         .collect();
     TargetSpec {

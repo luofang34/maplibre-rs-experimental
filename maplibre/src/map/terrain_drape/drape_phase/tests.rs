@@ -23,6 +23,7 @@ fn draped_road_width_has_the_same_world_size_at_every_target_lod() {
                 is_vector: true,
                 vector_layers: vec![],
                 raster_layers: vec![],
+                empty_raster_source: None,
             }],
         };
         let (metadata, _) = drape_metadata(&[spec], &[true], 4, view_zoom, DRAPE_SIZE);

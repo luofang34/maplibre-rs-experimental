@@ -48,6 +48,7 @@ fn metadata_shortage_defers_whole_textures_instead_of_caching_partial_coverage()
                     is_vector: true,
                     vector_layers: Vec::new(),
                     raster_layers: Vec::new(),
+                    empty_raster_source: None,
                 })
                 .collect(),
         })

@@ -32,6 +32,7 @@ fn spec(coords: WorldTileCoords, sources: &[WorldTileCoords]) -> TargetSpec {
                     content_revision: 1,
                 }],
                 raster_layers: vec![("osm".to_string(), 1, false)],
+                empty_raster_source: None,
             })
             .collect(),
     }
