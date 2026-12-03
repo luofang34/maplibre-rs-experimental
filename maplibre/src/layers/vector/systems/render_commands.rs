@@ -18,6 +18,7 @@ mod group;
 mod group_state;
 mod line;
 mod pattern;
+mod terrain_cover;
 pub use extrusion::*;
 pub(crate) use group::try_draw_vector_group;
 use group::try_draw_vector_group_with_kind;
@@ -27,6 +28,7 @@ pub use group::{
 };
 pub use line::*;
 pub use pattern::*;
+use terrain_cover::{overlaps, terrain_tile_has_finer_vector_cover};
 
 #[inline(always)]
 pub(super) fn resolve_vector_pool<'w>(
@@ -419,54 +421,6 @@ pub mod extrusion_pass {
     pub const TRANSLUCENT_BACK: u8 = 4;
     /// Front-facing shell of a translucent 3D volume.
     pub const TRANSLUCENT_FRONT: u8 = 5;
-}
-
-/// Where one tile contains the other.
-pub(super) fn overlaps(
-    a: crate::coords::WorldTileCoords,
-    b: crate::coords::WorldTileCoords,
-) -> bool {
-    let (coarse, fine) = if u8::from(a.z) <= u8::from(b.z) {
-        (a, b)
-    } else {
-        (b, a)
-    };
-    let levels = u8::from(fine.z) - u8::from(coarse.z);
-    fine.x >> levels == coarse.x && fine.y >> levels == coarse.y
-}
-
-pub(super) fn terrain_tile_has_finer_vector_cover(
-    tile_view_pattern: &WgpuTileViewPattern,
-    buffer_pool: &VectorBufferPool,
-    style_layer: crate::style::StyleLayerId,
-    wrap: i32,
-    tile: crate::coords::WorldTileCoords,
-    draw_coords: crate::coords::WorldTileCoords,
-) -> bool {
-    let (min_z, max_z) = tile_view_pattern.vector_zoom_bounds();
-    if min_z >= max_z || u8::from(tile.z) >= max_z {
-        return false;
-    }
-    let mut covered = false;
-    for view_tile in tile_view_pattern.iter() {
-        view_tile.render_kind(crate::io::tile_sources::TileKind::Vector, |shape| {
-            if !covered
-                && shape.wrap == wrap
-                && shape.coords().z > tile.z
-                && overlaps(draw_coords, shape.coords())
-                && buffer_pool
-                    .as_ref()
-                    .get_layers(shape.coords())
-                    .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == style_layer))
-            {
-                covered = true;
-            }
-        });
-        if covered {
-            break;
-        }
-    }
-    covered
 }
 
 /// Fused command binding the polygon-fill pipeline and drawing the bucket in one query/lookup.

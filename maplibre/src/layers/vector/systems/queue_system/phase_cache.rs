@@ -344,6 +344,21 @@ impl CompiledStyleRules {
     }
 }
 
+pub(super) fn admit_overlay_line(
+    queued: &mut FxHashSet<(
+        i32,
+        crate::coords::WorldTileCoords,
+        Option<crate::coords::WorldTileCoords>,
+        u32,
+    )>,
+    wrap: i32,
+    coords: crate::coords::WorldTileCoords,
+    within: Option<crate::coords::WorldTileCoords>,
+    layer_index: u32,
+) -> bool {
+    queued.insert((wrap, coords, within, layer_index))
+}
+
 #[derive(Default)]
 pub(super) struct VectorQueueScratch {
     compiled: CompiledStyleRules,
@@ -365,6 +380,12 @@ pub(super) struct VectorQueueScratch {
     pub(super) has_visible_heatmap: bool,
     pub(super) active_unclipped_3d_shapes: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    pub(super) queued_overlay_lines: FxHashSet<(
+        i32,
+        crate::coords::WorldTileCoords,
+        Option<crate::coords::WorldTileCoords>,
+        u32,
+    )>,
     pub(super) extrusion_colors: Vec<LayerItem>,
     pub(super) extrusion_clears: Vec<LayerItem>,
     pub(super) translucent_fronts: Vec<LayerItem>,

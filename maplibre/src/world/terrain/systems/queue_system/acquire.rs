@@ -218,8 +218,14 @@ fn finish_acquire_drapes(
         }
     }
     let mut deferred = false;
-    for ((spec, state), drawn) in specs.iter().zip(&states).zip(&redraw) {
-        if !matches!(state, DrapeState::Unchanged | DrapeState::Withheld) && !drawn {
+    for (((spec, state), &is_prefetch), drawn) in
+        specs.iter().zip(&states).zip(prefetch).zip(&redraw)
+    {
+        if *state == DrapeState::Withheld {
+            if !is_prefetch {
+                deferred = true;
+            }
+        } else if *state != DrapeState::Unchanged && !drawn {
             terrain.defer_drape(spec.coords, *state);
             deferred = true;
         }

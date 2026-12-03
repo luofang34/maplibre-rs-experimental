@@ -63,19 +63,16 @@ pub(crate) fn target_specs_arc(
         return Ok(std::sync::Arc::new(Vec::new()));
     };
     let (tiles, uniform_globe) = select_frame_drape_tiles(style, view_state, world, &view_region);
-    // Progressive OverStandIn lets nadir AND tilted terrain drapes paint each arriving high-res
-    // chart tile immediately over the coarse stand-in without stalling on slow sibling tiles.
-    let arrivals_over_standin = true;
+    let pitched_terrain = view_state.camera().get_pitch().0.to_degrees() >= 15.0
+        || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 15.0);
+    let arrivals_over_standin =
+        view_state.has_external_view() || view_state.pose_view().is_some() || pitched_terrain;
     let (fresh_prefetch, prefetch_plan) = plan_prefetch_drapes(
         style,
         view_state,
         world,
         &tiles,
-        uniform_globe
-            || view_state.has_external_view()
-            || view_state.pose_view().is_some()
-            || view_state.camera().get_pitch().0.to_degrees() >= 15.0
-            || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 15.0),
+        uniform_globe || arrivals_over_standin,
     );
     let mut digests = build_frame_digests(style, view_state, world, &tiles, &fresh_prefetch);
     let loose_raster_digest = prefetch_plan.as_ref().map_or(0, |(_, loose)| {
@@ -234,7 +231,10 @@ fn select_frame_drape_tiles(
     let allowance = crate::terrain::drape_share::allowance(world, memory, surface_tiles.len());
     let tiles: Vec<_> = if uniform_globe {
         cohort::targets(world, &surface_tiles, allowance.textures)
-    } else if view_state.has_external_view() || view_state.pose_view().is_some() {
+    } else if view_state.has_external_view()
+        || view_state.pose_view().is_some()
+        || surface_tiles.len() > allowance.targets
+    {
         let focus = covering::focus_for_view(style, view_state);
         covering::for_frame(world, surface_tiles.clone(), allowance.targets, focus)
     } else {

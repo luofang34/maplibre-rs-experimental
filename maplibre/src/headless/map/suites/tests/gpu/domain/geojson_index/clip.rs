@@ -125,3 +125,69 @@ fn a_tile_inside_a_large_polygon_tessellates_to_its_own_area_on_the_globe() {
         "{indices} indices for one tile's square"
     );
 }
+
+fn line_coords(bytes: &[u8]) -> Vec<Vec<(i32, i32)>> {
+    let zigzag = |value: u32| ((value >> 1) as i32) ^ -((value & 1) as i32);
+    let mut tile = Tile::decode(bytes).expect("tile");
+    let Some(layer) = tile.layers.pop() else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    let mut cursor = (0, 0);
+    for feature in &layer.features {
+        assert_eq!(feature.r#type, Some(GeomType::Linestring as i32));
+        let mut commands = feature.geometry.iter().copied();
+        while let Some(command) = commands.next() {
+            let (id, count) = (command & 7, command >> 3);
+            if id == 1 {
+                lines.push(Vec::new());
+            }
+            for _ in 0..count {
+                let dx = zigzag(commands.next().expect("dx"));
+                let dy = zigzag(commands.next().expect("dy"));
+                cursor = (cursor.0 + dx, cursor.1 + dy);
+                lines.last_mut().expect("line").push(cursor);
+            }
+        }
+    }
+    lines
+}
+
+fn y_at_vertical_seam(lines: &[Vec<(i32, i32)>], seam_x: i32) -> f64 {
+    for line in lines {
+        for pair in line.windows(2) {
+            let (x0, y0) = pair[0];
+            let (x1, y1) = pair[1];
+            let crosses = (x0 <= seam_x && seam_x <= x1) || (x1 <= seam_x && seam_x <= x0);
+            if crosses && x0 != x1 {
+                let t = f64::from(seam_x - x0) / f64::from(x1 - x0);
+                return f64::from(y0) + t * f64::from(y1 - y0);
+            }
+        }
+    }
+    panic!("no segment crosses x={seam_x} in {lines:?}");
+}
+
+#[test]
+fn great_circle_line_matches_across_shared_tile_seams() {
+    let arc: Vec<[f64; 2]> = (0..=48)
+        .map(|i| {
+            let t = f64::from(i) / 48.0;
+            let lon = -120.1322 + (-74.1687 + 120.1322) * t;
+            let lat = 39.1803 + (40.6895 - 39.1803) * t + 4.2 * (std::f64::consts::PI * t).sin();
+            [lon, lat]
+        })
+        .collect();
+    let index = index(json!({"type": "LineString", "coordinates": arc}));
+    let extent = EXTENT as i32;
+    for (z, left_x, y) in [(2, 0, 1), (3, 1, 2), (4, 3, 5)] {
+        let left = line_coords(&index.tile(tile(z, left_x, y)));
+        let right = line_coords(&index.tile(tile(z, left_x + 1, y)));
+        let left_y = y_at_vertical_seam(&left, extent);
+        let right_y = y_at_vertical_seam(&right, 0);
+        assert!(
+            (left_y - right_y).abs() <= 1.5,
+            "seam mismatch at z={z}: left_y={left_y} vs right_y={right_y}"
+        );
+    }
+}

@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 
-use super::{has_active_ancestor, has_active_descendant};
+use super::{has_active_ancestor, has_active_descendant, phase_cache::admit_overlay_line};
 use crate::coords::{WorldTileCoords, ZoomLevel};
 
 #[test]
@@ -54,4 +54,27 @@ fn descendant_suppresses_coarse_ancestor_only_for_matching_layer() {
     // And the overview itself must never suppress the fine child.
     active.insert((0, overview, 7));
     assert!(!has_active_descendant(&active, 0, fine_z10, 7));
+}
+
+#[test]
+fn overlay_line_keeps_distinct_within_subquadrants_of_same_coarse_tile() {
+    let coarse = WorldTileCoords {
+        x: 0,
+        y: 0,
+        z: ZoomLevel::new(0),
+    };
+    let quad_a = WorldTileCoords {
+        x: 0,
+        y: 0,
+        z: ZoomLevel::new(1),
+    };
+    let quad_b = WorldTileCoords {
+        x: 1,
+        y: 0,
+        z: ZoomLevel::new(1),
+    };
+    let mut queued = FxHashSet::default();
+    assert!(admit_overlay_line(&mut queued, 0, coarse, Some(quad_a), 4));
+    assert!(admit_overlay_line(&mut queued, 0, coarse, Some(quad_b), 4));
+    assert!(!admit_overlay_line(&mut queued, 0, coarse, Some(quad_a), 4));
 }

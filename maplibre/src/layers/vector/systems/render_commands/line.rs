@@ -185,15 +185,18 @@ fn draw_line_prepared<'w>(
         return RenderCommandResult::Failure;
     };
     let tile = item.source_shape.coords();
+    let within = item.source_shape.within_tile();
+    let active_tile = within.unwrap_or(tile);
     if terrain
         .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-            if !super::overlaps(draw_coords, tile)
+            if !super::overlaps(draw_coords, active_tile)
                 || super::terrain_tile_has_finer_vector_cover(
                     tile_view_pattern,
                     buffer_pool,
                     item.style_layer,
                     item.source_shape.wrap,
                     tile,
+                    within,
                     draw_coords,
                 )
             {

@@ -27,8 +27,8 @@ pub(super) const WASM_CACHE_BYTES_PER_VIEW_TILE: usize = 2_816 << 10;
 pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
 pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
-pub(super) const NATIVE_CACHE_BYTES: usize = 12 << 20;
-pub(super) const NATIVE_LOW_CACHE_BYTES: usize = NATIVE_CACHE_BYTES / 2;
+pub(super) const NATIVE_CACHE_BYTES: usize = 64 << 20;
+pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
 
 pub(super) fn effective_bytes_budget(
     budget_bytes: usize,

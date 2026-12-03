@@ -183,15 +183,18 @@ fn draw_line_group<'w>(
             };
             state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
             let tile = item.source_shape.coords();
+            let within = item.source_shape.within_tile();
+            let active_tile = within.unwrap_or(tile);
             if terrain
                 .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-                    if !overlaps(draw_coords, tile)
+                    if !overlaps(draw_coords, active_tile)
                         || terrain_tile_has_finer_vector_cover(
                             res.tile_view_pattern,
                             res.buffer_pool,
                             item.style_layer,
                             item.source_shape.wrap,
                             tile,
+                            within,
                             draw_coords,
                         )
                     {

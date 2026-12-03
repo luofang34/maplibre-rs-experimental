@@ -132,6 +132,7 @@ pub fn queue_system(
         has_visible_heatmap,
         active_unclipped_3d_shapes,
         queued_unclipped_3d,
+        queued_overlay_lines,
         extrusion_colors,
         extrusion_clears,
         translucent_fronts,
@@ -169,6 +170,7 @@ pub fn queue_system(
     extrusion_clears.clear();
     translucent_fronts.clear();
     queued_unclipped_3d.clear();
+    queued_overlay_lines.clear();
     for view_tile in tile_view_pattern.iter() {
         let coords = &view_tile.coords();
         tracing::trace!("Drawing tile at {coords}");
@@ -247,7 +249,13 @@ pub fn queue_system(
                             shape_key.2,
                         ) || !queued_unclipped_3d.insert(shape_key)
                     } else if is_terrain_overlay {
-                        !queued_unclipped_3d.insert(shape_key)
+                        !phase_cache::admit_overlay_line(
+                            queued_overlay_lines,
+                            source_shape.wrap,
+                            source_shape.coords(),
+                            source_shape.within_tile(),
+                            layer_entry.style_layer.index,
+                        )
                     } else {
                         false
                     };
