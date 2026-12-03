@@ -451,3 +451,4 @@ use sight::{ground_marks, Mark};
 
 /// The same marks, answered by the depth probes and by the CPU line of sight.
 mod occlusion;
+mod tilted_symbols;

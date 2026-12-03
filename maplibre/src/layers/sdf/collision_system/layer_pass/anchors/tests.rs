@@ -153,3 +153,110 @@ fn perspective_density_layer_admits_pitched_foreground_and_orders_closest_first(
         "closer foreground feature must place before equal-priority horizon feature"
     );
 }
+
+#[test]
+fn coarse_ancestor_does_not_outrank_or_duplicate_finer_tile_when_pitched() {
+    use crate::{
+        euclid::{Box2D, Point2D},
+        render::resource::OverAlignedVertexBuffer,
+        sdf::{Feature, SymbolLayerData},
+        style::StyleLayerId,
+    };
+
+    let view = ViewState::new(
+        PhysicalSize::new(1024, 705).expect("viewport"),
+        WorldCoords::from_lat_lon(LatLon::new(39.3584, -120.2356), Zoom::new(10.5)),
+        Zoom::new(10.5),
+        cgmath::Deg(3.24),
+        cgmath::Rad(81.86_f64.to_radians()),
+    );
+    let flat_style = Style::default();
+    let projection = projection_data_for_view(&flat_style, &view).expect("projection");
+
+    let fine_coords = WorldTileCoords::from((169, 390, ZoomLevel::new(10)));
+    let coarse_coords = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
+
+    let make_feat = |name: &str, sort_key: f32, x: f32, y: f32| {
+        let mut feat = Feature {
+            parts: [None; 3],
+            data: Default::default(),
+            bbox: Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(1.0, 1.0)),
+            indices: 0..0,
+            text_anchor: Point2D::new(x, y),
+            anchor_shifts: Vec::new(),
+            text_sets: Vec::new(),
+            anchor_sets: Vec::new(),
+            text_colors: Vec::new(),
+            fallback: false,
+            repeat_key: None,
+            str: name.into(),
+            line: None,
+        };
+        feat.data.sort_key = sort_key;
+        feat
+    };
+
+    // In fine tile (169, 390, z10), exact SWR is at tile center (2048, 2048).
+    // Its z0 quantized copy at (676 + 1, 1560 + 2) is inside (169, 390, z10) (norm_x=677/4096 ->
+    // 169.25 -> tile 169) and rounded south (+y, closer to camera -> smaller clip.w / eff_key).
+    // A second border feature quantized across C's east edge into unloaded (170, 390, z10)
+    // (x=680, y=1563 -> closer to camera) must still sort strictly AFTER fine_tile.
+    // A third uncovered feature far south-east (x=720, y=1620) must be preserved.
+    let fine_layer = SymbolLayerData {
+        atlas: None,
+        coords: fine_coords,
+        source_layer: String::new(),
+        style_layer_id: "aero-point-navaids".into(),
+        buffer: OverAlignedVertexBuffer::empty(),
+        features: vec![make_feat("SWR_EXACT", 228.0, 2048.0, 2048.0)],
+    };
+    let coarse_layer = SymbolLayerData {
+        atlas: None,
+        coords: coarse_coords,
+        source_layer: String::new(),
+        style_layer_id: "aero-point-navaids".into(),
+        buffer: OverAlignedVertexBuffer::empty(),
+        features: vec![
+            make_feat("SWR_HIJACK", 228.0, 677.0, 1562.0),
+            make_feat("BORDER_SNAP", 228.0, 680.0, 1563.0),
+            make_feat("UNCOVERED", 228.0, 720.0, 1620.0),
+        ],
+    };
+
+    let history = super::super::super::temporal::PlacementHistory::default();
+    let projectors = [None, None];
+    let layers = [&fine_layer, &coarse_layer];
+    let layer_id = StyleLayerId::intern("aero-point-navaids");
+
+    let ordered_pitched = super::ordered_features(
+        &layers,
+        layer_id,
+        &[false, false],
+        &history,
+        Some((&view, &projection, &projectors)),
+    );
+    let pitched_names: Vec<&str> = ordered_pitched
+        .iter()
+        .map(|(_, _, f, _)| f.str.as_ref())
+        .collect();
+    assert!(
+        !pitched_names.contains(&"SWR_HIJACK"),
+        "covered coarse feature inside finer tile domain must be masked: {pitched_names:?}"
+    );
+    assert_eq!(
+        pitched_names.first().copied(),
+        Some("SWR_EXACT"),
+        "finer leaf tile must place strictly before covered coarse ancestor: {pitched_names:?}"
+    );
+    assert!(
+        pitched_names.contains(&"BORDER_SNAP") && pitched_names.contains(&"UNCOVERED"),
+        "uncovered coarse fallback features should remain available: {pitched_names:?}"
+    );
+
+    let ordered_plain = super::ordered_features(&layers, layer_id, &[false, false], &history, None);
+    let plain_names: Vec<&str> = ordered_plain
+        .iter()
+        .map(|(_, _, f, _)| f.str.as_ref())
+        .collect();
+    assert_eq!(plain_names, vec!["SWR_EXACT", "BORDER_SNAP", "UNCOVERED"]);
+}
