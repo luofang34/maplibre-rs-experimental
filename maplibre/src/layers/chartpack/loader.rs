@@ -78,6 +78,7 @@ struct Shared {
 pub(super) struct WorkQueue {
     state: Mutex<QueueState>,
     changed: Condvar,
+    progress: Arc<super::LoadProgress>,
 }
 
 #[derive(Default)]
@@ -90,6 +91,14 @@ struct QueueState {
 }
 
 impl WorkQueue {
+    fn with_progress(progress: Arc<super::LoadProgress>) -> Self {
+        Self {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            progress,
+        }
+    }
+
     fn replace(&self, keys: Vec<TileKey>) {
         let mut state = crate::util::sync::lock_unpoisoned(&self.state);
         let todo: VecDeque<TileKey> = keys
@@ -129,6 +138,7 @@ impl WorkQueue {
         } else {
             state.failed.insert(key);
         }
+        self.progress.set_delivered(state.delivered.len());
         self.changed.notify_all();
     }
 
@@ -137,6 +147,7 @@ impl WorkQueue {
         for key in keys {
             state.delivered.remove(key);
         }
+        self.progress.set_delivered(state.delivered.len());
     }
 
     /// Whether `key` could not be read; such a tile is never pending.
@@ -264,7 +275,10 @@ fn merge(files: &[PackFile]) -> Result<(PackMetadata, Vec<(usize, u32)>), OpenEr
 
 impl Loader {
     /// Opens the packs at `paths` as one set and starts decoding workers.
-    pub(super) fn open(paths: &[&Path]) -> Result<Self, OpenError> {
+    pub(super) fn open(
+        paths: &[&Path],
+        progress: Arc<super::LoadProgress>,
+    ) -> Result<Self, OpenError> {
         let files = paths
             .iter()
             .map(|p| open_file(p))
@@ -273,7 +287,7 @@ impl Loader {
         let meta = Arc::new(meta);
         let shared = Arc::new(Shared { files, place });
         let (result_tx, result_rx) = channel::<LoadedTile>();
-        let queue = Arc::new(WorkQueue::default());
+        let queue = Arc::new(WorkQueue::with_progress(progress));
         let workers = std::thread::available_parallelism()
             .map_or(1, |n| n.get().saturating_sub(1))
             .clamp(1, MAX_WORKERS);
@@ -374,5 +388,37 @@ mod tests {
         // Re-requesting all four must only enqueue k_fresh.
         queue.replace(vec![k_inflight, k_delivered, k_failed, k_fresh]);
         assert_eq!(queue.next(), Some(k_fresh));
+    }
+
+    #[test]
+    fn load_progress_has_ready_work_tracks_delivered_and_drained_tiles() {
+        let progress = Arc::new(super::super::LoadProgress::default());
+        let queue = WorkQueue::with_progress(progress.clone());
+        let key = TileKey {
+            chart: 0,
+            level: 0,
+            col: 0,
+            row: 0,
+        };
+        assert!(!progress.has_ready_work());
+
+        queue.replace(vec![key]);
+        assert_eq!(queue.next(), Some(key));
+        assert!(
+            !progress.has_ready_work(),
+            "in-flight background decode alone must not spin render loop"
+        );
+
+        queue.done(key, true);
+        assert!(
+            progress.has_ready_work(),
+            "delivered tile waiting to drain must report ready work"
+        );
+
+        queue.drained(&[key]);
+        assert!(
+            !progress.has_ready_work(),
+            "draining all delivered tiles clears ready work"
+        );
     }
 }

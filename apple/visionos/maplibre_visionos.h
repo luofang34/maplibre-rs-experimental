@@ -161,6 +161,11 @@ uint32_t maplibre_visionos_chartpack_pending(const MaplibreVisionOSMap *map, con
 // pending terrain drapes, awaited images, or chart-pack decoding). Returns false when settled.
 bool maplibre_visionos_needs_redraw(const MaplibreVisionOSMap *map);
 
+// Whether the map has immediately actionable work ready to render (dirty/animating state, moved
+// camera, due retries, arrived worker results, or decoded chart-pack tiles awaiting upload),
+// staying false while fetches/decodes merely wait in flight.
+bool maplibre_visionos_has_ready_work(const MaplibreVisionOSMap *map);
+
 // Sets the opacity (0.0..1.0) of a layer added by maplibre_visionos_add_chartpack_layer.
 bool maplibre_visionos_set_chartpack_opacity(MaplibreVisionOSMap *map, const char *layer_id,
                                              float opacity);

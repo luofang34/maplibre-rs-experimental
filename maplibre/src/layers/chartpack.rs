@@ -62,6 +62,8 @@ pub struct ChartpackLayer {
 pub struct LoadProgress {
     wanted: AtomicU32,
     resident: AtomicU32,
+    delivered: AtomicU32,
+    queued_uploads: AtomicU32,
 }
 
 impl LoadProgress {
@@ -76,15 +78,33 @@ impl LoadProgress {
             .load(Ordering::Relaxed)
             .saturating_sub(self.resident.load(Ordering::Relaxed))
     }
+
+    /// Whether decoded tiles have arrived from background workers or wait in the upload queue
+    /// (excluding background decodes still in flight).
+    pub fn has_ready_work(&self) -> bool {
+        self.delivered.load(Ordering::Relaxed) > 0
+            || self.queued_uploads.load(Ordering::Relaxed) > 0
+    }
+
+    pub(super) fn set_delivered(&self, count: usize) {
+        self.delivered
+            .store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::Relaxed);
+    }
+
+    pub(super) fn set_queued_uploads(&self, count: usize) {
+        self.queued_uploads
+            .store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::Relaxed);
+    }
 }
 
 impl ChartpackLayer {
     /// Opens the packs at `paths` as one chart set for the style layer `id` (`"type": "custom"`);
     /// charts draw in the order the files and their charts come.
     pub fn open(id: impl Into<String>, paths: &[&Path]) -> Result<Self, OpenError> {
+        let progress: Arc<LoadProgress> = Arc::default();
         Ok(Self {
             id: id.into(),
-            loader: Loader::open(paths)?,
+            loader: Loader::open(paths, progress.clone())?,
             gpu: None,
             tiles: HashMap::new(),
             ready: VecDeque::new(),
@@ -92,7 +112,7 @@ impl ChartpackLayer {
             clock: 0,
             wrong_body_reported: false,
             opacity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
-            progress: Arc::default(),
+            progress,
         })
     }
 
@@ -135,6 +155,7 @@ impl ChartpackLayer {
                 self.tiles.insert(loaded.key, tile);
             }
         }
+        self.progress.set_queued_uploads(self.ready.len());
     }
 
     /// The tile to draw for `key`: itself when resident, else its nearest resident ancestor.

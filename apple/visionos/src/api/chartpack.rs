@@ -24,6 +24,11 @@ impl Controls {
     pub(crate) fn pending(&self) -> u32 {
         self.progress.pending()
     }
+
+    /// Whether decoded tiles have arrived from background workers or await upload.
+    pub(crate) fn has_ready_work(&self) -> bool {
+        self.progress.has_ready_work()
+    }
 }
 
 /// Draws the chart packs at `paths` (`count` entries) as one chart set in the style layer

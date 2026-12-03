@@ -135,6 +135,25 @@ pub unsafe extern "C" fn maplibre_visionos_needs_redraw(map: *const MaplibreVisi
         || map.chart_layers.values().any(|c| c.pending() > 0)
 }
 
+/// Whether the map has immediately actionable work ready to render (dirty/animating state, moved
+/// camera, due retry deadline, backpressure-ready deferred request, arrived worker tile results,
+/// or decoded chart-pack tiles waiting for upload), excluding idle network/disk waits.
+///
+/// # Safety
+///
+/// `map` must be a live map created by this library, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maplibre_visionos_has_ready_work(
+    map: *const MaplibreVisionOSMap,
+) -> bool {
+    if map.is_null() {
+        return false;
+    }
+    // SAFETY: the caller upholds the map contract documented above.
+    let map = unsafe { &*map };
+    map.map.has_ready_work() || map.chart_layers.values().any(|c| c.has_ready_work())
+}
+
 /// Writes a line of the host's into the renderer's log, so a host's frame and memory
 /// figures sit next to the renderer's own in the file a device keeps.
 ///
