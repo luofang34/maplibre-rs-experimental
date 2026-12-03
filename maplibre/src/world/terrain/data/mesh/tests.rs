@@ -279,3 +279,29 @@ fn assert_skirts_attach_to_boundary(mesh: &super::TerrainMesh, faces: &[&[u32]],
 fn ordered_edge(a: (i16, i16), b: (i16, i16)) -> ((i16, i16), (i16, i16)) {
     (a.min(b), a.max(b))
 }
+
+/// The terrain vertex shader carries its own copies of the cap's edge colatitude and blend span;
+/// CPU queries and the drawn cap agree only while they match these.
+#[test]
+fn the_vertex_shader_blends_the_cap_as_the_cpu_does() {
+    let shader = include_str!("../../../../engine/render/gpu/shaders/terrain.vertex.wgsl");
+    let colatitude: f64 = shader
+        .split("const POLAR_CAP_COLATITUDE: f32 = ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .and_then(|value| value.trim().parse().ok())
+        .expect("the shader declares POLAR_CAP_COLATITUDE");
+    assert!((colatitude - super::polar_cap_colatitude_radians(0.0)).abs() < 1e-8);
+    assert!(
+        shader.contains(&format!(
+            "smoothstep(0.0, {}, radial_t)",
+            super::POLAR_CAP_BLEND_SPAN
+        )),
+        "the shader eases the cap over POLAR_CAP_BLEND_SPAN"
+    );
+    let blend = |cap_t: f64| super::polar_cap_blend(cap_t);
+    assert_eq!(blend(0.0), 0.0);
+    assert_eq!(blend(1.0), 1.0);
+    let ramp_end = 1.0 - (1.0 - super::POLAR_CAP_BLEND_SPAN).sqrt();
+    assert!((blend(ramp_end) - 1.0).abs() < 1e-12);
+}

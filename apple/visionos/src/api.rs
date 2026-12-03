@@ -3,6 +3,7 @@ mod chartpack;
 mod diagnostics;
 mod frame;
 mod metal_texture;
+mod terrain;
 use std::{
     ffi::{c_char, c_void, CStr},
     ptr,
@@ -36,6 +37,7 @@ use maplibre::{
     style::Style,
     RenderPlugin,
 };
+pub use terrain::{maplibre_visionos_set_pole_elevations, maplibre_visionos_terrain_elevation};
 
 /// The format the map renders in: the linear twin of the compositor's `bgra8Unorm_srgb`, so
 /// a frame can be drawn straight into a linear view of the drawable, or copied into it.
@@ -145,9 +147,7 @@ pub unsafe extern "C" fn maplibre_visionos_needs_redraw(map: *const MaplibreVisi
 ///
 /// `map` must be a live map created by this library, or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn maplibre_visionos_has_ready_work(
-    map: *const MaplibreVisionOSMap,
-) -> bool {
+pub unsafe extern "C" fn maplibre_visionos_has_ready_work(map: *const MaplibreVisionOSMap) -> bool {
     if map.is_null() {
         return false;
     }
@@ -308,30 +308,6 @@ pub unsafe extern "C" fn maplibre_visionos_command_queue(
 /// of a metre near puts the far plane a million kilometres out, where the gap between the
 /// flat map's edge and the horizon is a hundredth of a pixel from any height a viewer stands.
 const FAR_OVER_NEAR: f64 = 1.0e10;
-
-/// Terrain elevation in metres at a location, from the DEM tiles the map has loaded; NaN
-/// without terrain or before a tile covering the location arrived. A host anchors the scene
-/// on the terrain with it, so a height above the anchor is a height above the ground.
-///
-/// # Safety
-///
-/// `map` must come from [`maplibre_visionos_create`] and not have been destroyed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn maplibre_visionos_terrain_elevation(
-    map: *const MaplibreVisionOSMap,
-    latitude: f64,
-    longitude: f64,
-) -> f32 {
-    // SAFETY: the caller upholds the handle contract documented above.
-    unsafe { map.as_ref() }
-        .and_then(|handle| {
-            handle
-                .map
-                .context()
-                .loaded_ground_cached(LatLon::new(latitude, longitude))
-        })
-        .map_or(f32::NAN, |elevation| elevation as f32)
-}
 
 /// Width in pixels of the texture the map renders into.
 ///

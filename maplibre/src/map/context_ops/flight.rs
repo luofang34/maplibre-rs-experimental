@@ -138,5 +138,6 @@ fn destination_elevation(context: &MapContext, flight: &Flight) -> f64 {
         return context.view_state.center_altitude();
     }
     let (center, zoom) = flight.path.destination();
-    crate::terrain::elevation::ground_under(&context.world, center, zoom).unwrap_or(0.0)
+    crate::terrain::elevation::ground_under(&context.world, center, zoom, context.view_state.body())
+        .unwrap_or(0.0)
 }
