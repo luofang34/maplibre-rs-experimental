@@ -87,24 +87,6 @@ impl LodContext {
         .with_pitch_terms()
     }
 
-    /// The level whose texels match the screen's pixels where the view meets each tile, seen
-    /// from where `camera` actually stands, for a viewport `viewport_height` pixels tall.
-    /// `level_offset` shifts every level, as a source's tile size shifts its request.
-    ///
-    /// A free-globe pose takes this instead of GL JS's pitch rule: a gaze at the horizon
-    /// derives a pitch near ninety degrees, at which that rule drops every distant tile
-    /// several levels for foreshortening, though a horizon's silhouette runs across the
-    /// line of sight and needs the full detail its pixels resolve.
-    pub(crate) fn screen_resolution(
-        camera: &GlobeCameraState,
-        viewport_height: f64,
-        level_offset: f64,
-    ) -> Self {
-        let focal =
-            0.5 * viewport_height / (0.5 * camera.field_of_view_degrees()).to_radians().tan();
-        Self::screen_resolution_focal(camera, focal, level_offset, 0.0)
-    }
-
     /// Screen-pixel texel resolution using an explicit focal length in pixels (such as an
     /// [`ExternalView`](crate::render::view_state::ExternalView)'s `lod_focal_pixels`) and local
     /// ground elevation beneath the eye.

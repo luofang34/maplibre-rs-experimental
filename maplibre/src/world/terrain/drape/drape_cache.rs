@@ -243,35 +243,44 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
         coords: &K,
         fingerprint: u64,
         (may_create, shown): (bool, bool),
-        has_reusable_free: bool,
         keep_existing: &impl Fn(&T) -> bool,
-    ) -> Option<DrapeState> {
+    ) -> Result<DrapeState, bool> {
         if let Some(entry) = self.entries.get_mut(coords) {
             if !shown && entry.has_content {
-                return Some(DrapeState::Unchanged);
+                return Ok(DrapeState::Unchanged);
             }
-            if keep_existing(&entry.texture) || (!may_create && !has_reusable_free) {
+            if keep_existing(&entry.texture) {
                 entry.shown |= shown;
-                return Some(entry.acquire(fingerprint));
+                return Ok(entry.acquire(fingerprint));
             }
             if let Some(old) = self.entries.remove(coords) {
-                self.recycle_to_free(old.texture);
+                if may_create && self.total_textures() < HARD_MAX_DRAPE_TEXTURES {
+                    self.recycle_to_free(old.texture);
+                    return Err(false);
+                }
+                drop(old);
+                return Err(true);
             }
-            return None;
+            return Err(false);
         }
-        let index = self
-            .parked
-            .iter()
-            .position(|(parked, _)| parked == coords)?;
-        let (_, mut entry) = self.parked.remove(index)?;
-        if keep_existing(&entry.texture) || (!may_create && !has_reusable_free) {
+        let Some(index) = self.parked.iter().position(|(parked, _)| parked == coords) else {
+            return Err(false);
+        };
+        let Some((_, mut entry)) = self.parked.remove(index) else {
+            return Err(false);
+        };
+        if (!shown && entry.has_content) || keep_existing(&entry.texture) {
             entry.shown |= shown;
             let state = entry.acquire(fingerprint);
             self.entries.insert(*coords, entry);
-            return Some(state);
+            return Ok(state);
         }
-        self.recycle_to_free(entry.texture);
-        None
+        if may_create && self.total_textures() < HARD_MAX_DRAPE_TEXTURES {
+            self.recycle_to_free(entry.texture);
+            return Err(false);
+        }
+        drop(entry);
+        Err(true)
     }
 
     fn take_reusable_texture(&mut self, reusable: &impl Fn(&T) -> bool) -> Option<T> {
@@ -291,16 +300,15 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
         reusable: impl Fn(&T) -> bool,
         create: impl FnOnce() -> T,
     ) -> DrapeState {
-        let has_reusable_free = self.free.iter().any(&reusable);
-        if let Some(state) = self.reuse_or_evict_existing(
+        let replaced_evicted = match self.reuse_or_evict_existing(
             &coords,
             fingerprint,
             (may_create, shown),
-            has_reusable_free,
             &keep_existing,
         ) {
-            return state;
-        }
+            Ok(state) => return state,
+            Err(evicted) => evicted,
+        };
         // A matching spare texture first, then a new one while the budget allows. Past the budget
         // a view takes the texture of a drape prepared ahead of it that none has shown, then the
         // one parked longest ago; a drape prepared ahead takes neither, and a tile that finds none
@@ -312,7 +320,7 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
             .map(|idx| self.free.swap_remove(idx));
         let texture = match matching_free {
             Some(texture) => texture,
-            None if may_create => {
+            None if may_create || replaced_evicted => {
                 self.make_room_for_create();
                 if self.total_textures() < HARD_MAX_DRAPE_TEXTURES {
                     create()
@@ -427,6 +435,22 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
     pub fn holds_shown(&self, coords: K) -> bool {
         self.entries.get(&coords).is_some_and(|entry| entry.shown)
             || self.parked.iter().any(|(parked, _)| *parked == coords)
+    }
+
+    /// Whether `coords` already holds valid content matching `fingerprint` and `keep_existing`
+    /// (so acquiring it this frame will return `DrapeState::Unchanged` with zero redraw).
+    pub fn matches(&self, coords: K, fingerprint: u64, keep_existing: impl Fn(&T) -> bool) -> bool {
+        let matches_entry = |entry: &Entry<T>| {
+            entry.has_content
+                && entry.fingerprint == Some(fingerprint)
+                && keep_existing(&entry.texture)
+        };
+        self.entries.get(&coords).is_some_and(matches_entry)
+            || self
+                .parked
+                .iter()
+                .find(|(parked, _)| *parked == coords)
+                .is_some_and(|(_, entry)| matches_entry(entry))
     }
 
     /// Texture of a view tile, if it has one.

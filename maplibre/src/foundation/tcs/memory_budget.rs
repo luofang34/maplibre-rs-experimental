@@ -19,11 +19,14 @@ pub const CRITICAL_MEMORY_BYTES: u64 = 512 << 20;
 pub const DRAPE_TEXTURE_LIMIT: usize = 64;
 /// Drape textures the terrain may still hold while memory is low: the nearest tiles keep
 /// their own, the rest draw with an ancestor's.
-pub const DRAPE_TEXTURES_WHEN_LOW: usize = 32;
+pub const DRAPE_TEXTURES_WHEN_LOW: usize = 40;
 /// Drape textures the terrain may still hold while memory is critical.
-pub const DRAPE_TEXTURES_WHEN_CRITICAL: usize = 12;
+pub const DRAPE_TEXTURES_WHEN_CRITICAL: usize = 24;
 /// Tiles in flight while memory is low.
-pub const TILES_IN_FLIGHT_WHEN_LOW: usize = 4;
+pub const TILES_IN_FLIGHT_WHEN_LOW: usize = 8;
+/// Minimum tiles in flight kept flowing even while memory is critical, preventing
+/// visible terrain/chart loads and retry loops from starving indefinitely.
+pub const TILES_IN_FLIGHT_WHEN_CRITICAL: usize = 4;
 const WASM_BOOT_UPLOADS_PER_FRAME: usize = 6;
 const WASM_BOOT_GEOMETRY_UPLOAD_BYTES: usize = 5 << 20;
 const NATIVE_UPLOADS_PER_FRAME: usize = 8;
@@ -109,7 +112,7 @@ impl MemoryBudget {
         match self.pressure() {
             MemoryPressure::Comfortable => comfortable,
             MemoryPressure::Low => TILES_IN_FLIGHT_WHEN_LOW.min(comfortable),
-            MemoryPressure::Critical => 0,
+            MemoryPressure::Critical => TILES_IN_FLIGHT_WHEN_CRITICAL.min(comfortable),
         }
     }
 

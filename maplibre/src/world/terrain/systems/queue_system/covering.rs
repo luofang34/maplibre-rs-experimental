@@ -18,7 +18,9 @@ pub(crate) fn focus_for_view(style: &Style, view_state: &ViewState) -> CoveringF
     });
     if uses_globe {
         if let Ok(globe) = crate::render::projection::globe_camera_for_view(view_state) {
-            return CoveringFocus::Spherical(globe.focus_unit_sphere());
+            return CoveringFocus::Spherical(
+                crate::projection::globe::covering_tiles::priority_focus_unit_sphere(&globe),
+            );
         }
     }
     let world_size = TILE_SIZE * 2_f64.powf(view_state.zoom().value());

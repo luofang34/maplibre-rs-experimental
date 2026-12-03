@@ -154,3 +154,34 @@ fn zoom_out_keeps_fine_child_drapes_when_only_distant_globe_ancestor_is_present(
         "distant (>2 levels coarser) ancestor must not evict active child drapes during zoom-out"
     );
 }
+
+#[test]
+fn critical_memory_allowance_coarsens_excess_tiles_with_zero_holes() {
+    use crate::{
+        projection::tile_covering::CoveringFocus,
+        render::memory_budget::{MemoryBudget, CRITICAL_MEMORY_BYTES},
+        tcs::world::World,
+        terrain::drape_share::allowance,
+    };
+    let mut world = World::default();
+    let tiles: Vec<_> = (0..8)
+        .flat_map(|y| {
+            (0..8).map(move |x| WorldTileCoords::from((184 + x, 384 + y, ZoomLevel::new(10))))
+        })
+        .collect();
+    let budget = MemoryBudget {
+        available_bytes: Some(CRITICAL_MEMORY_BYTES - 1),
+    };
+    let grant = allowance(&mut world, budget, tiles.len());
+    assert!(grant.targets < tiles.len());
+    let focus = CoveringFocus::Spherical(cgmath::Vector3::new(0.0, 0.5, 0.8660254));
+    let kept = super::for_frame(&mut world, tiles.clone(), grant.targets, focus);
+    assert!(kept.len() <= grant.targets);
+    for tile in &tiles {
+        assert_eq!(
+            kept.iter().filter(|parent| covers(**parent, *tile)).count(),
+            1,
+            "tile {tile:?} lost drape coverage under critical memory coarsening"
+        );
+    }
+}

@@ -84,10 +84,24 @@ fn collect_drape_states(
                     return DrapeState::Withheld;
                 }
                 let may_create = memory.allows_drape_texture(terrain.drape_texture_total());
+                let tight_memory = memory.is_tight();
                 let state = if *prefetch {
-                    terrain.acquire_ahead_drape(device, spec.coords, *print, may_create)
+                    terrain.acquire_ahead_drape_with_pressure(
+                        device,
+                        spec.coords,
+                        *print,
+                        may_create,
+                        tight_memory,
+                    )
                 } else {
-                    terrain.acquire_drape_ranked(device, spec.coords, rank, *print, may_create)
+                    terrain.acquire_drape_ranked_with_pressure(
+                        device,
+                        spec.coords,
+                        rank,
+                        *print,
+                        may_create,
+                        tight_memory,
+                    )
                 };
                 if state == DrapeState::New {
                     held_drapes = if may_create {
@@ -204,8 +218,14 @@ fn finish_acquire_drapes(
         }
     }
     let mut deferred = false;
-    for ((spec, state), drawn) in specs.iter().zip(&states).zip(&redraw) {
-        if !matches!(state, DrapeState::Unchanged | DrapeState::Withheld) && !drawn {
+    for (((spec, state), &is_prefetch), drawn) in
+        specs.iter().zip(&states).zip(prefetch).zip(&redraw)
+    {
+        if *state == DrapeState::Withheld {
+            if !is_prefetch {
+                deferred = true;
+            }
+        } else if *state != DrapeState::Unchanged && !drawn {
             terrain.defer_drape(spec.coords, *state);
             deferred = true;
         }

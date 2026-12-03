@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic)]
 use cgmath::{InnerSpace, Matrix3, Point2, Vector3};
 
-use super::{add_padding, sort_by_center, sort_by_focus};
+use super::{add_padding, priority_focus_unit_sphere, sort_by_center, sort_by_focus};
 use crate::{
     coords::{LatLon, WorldTileCoords, ZoomLevel, TILE_SIZE},
     projection::{
@@ -117,4 +117,81 @@ fn focus_unit_sphere_and_sort_by_focus_work_at_exact_poles_and_antimeridian() {
         f_ext.z > 0.05 && (f_ext.magnitude() - 1.0).abs() < 1e-12,
         "level gaze over pole advances focus along forward azimuth: {f_ext:?}"
     );
+
+    // Orbital / FreeGlobe camera perched on a 2,745 m mountain target at 82 deg tilt must focus on
+    // the elevated target instead of overshooting onto sea level 20 km beyond it.
+    let mountain_lat_lon = LatLon::new(39.18032, -120.26961);
+    let mountain_cam = GlobeCameraState::new(GlobeCameraOptions {
+        width: 1024.0,
+        height: 705.0,
+        field_of_view_degrees: 36.87,
+        center: mountain_lat_lon,
+        world_size: TILE_SIZE * 2_f64.powf(11.0),
+        bearing_degrees: 3.24,
+        pitch_degrees: 82.0,
+        roll_degrees: 0.0,
+        center_offset: Point2::new(0.0, 0.0),
+        body: Body::EARTH,
+        target_elevation_meters: 2_745.0,
+        radius_pixels: None,
+    })
+    .expect("mountain camera");
+    let f_mountain = mountain_cam.focus_unit_sphere();
+    let expected_focus = crate::projection::globe::lat_lon_to_unit_sphere(mountain_lat_lon);
+    let err = (f_mountain - expected_focus).magnitude();
+    assert!(
+        err < 1e-6,
+        "elevated mountain target focus must land on target, err={err}"
+    );
+}
+
+#[test]
+fn steep_pitch_priority_focus_pulls_toward_foreground_eye() {
+    let focus_lat = (std::f64::consts::PI * (1.0 - 2.0 * 775.5 / 2048.0))
+        .sinh()
+        .atan()
+        .to_degrees();
+    let focus_lon = 375.5 / 2048.0 * 360.0 - 180.0;
+    let focus = LatLon::new(focus_lat, focus_lon);
+    let cam = GlobeCameraState::new(GlobeCameraOptions {
+        width: 1024.0,
+        height: 768.0,
+        field_of_view_degrees: 36.87,
+        center: focus,
+        world_size: TILE_SIZE * 2_f64.powf(11.0),
+        bearing_degrees: 0.0,
+        pitch_degrees: 82.0,
+        roll_degrees: 0.0,
+        center_offset: Point2::new(0.0, 0.0),
+        body: Body::EARTH,
+        target_elevation_meters: 0.0,
+        radius_pixels: None,
+    })
+    .expect("steep pitch camera");
+
+    let eye_hat = cam.camera_position().normalize();
+    let raw_focus = cam.focus_unit_sphere();
+    let blended = priority_focus_unit_sphere(&cam);
+    assert!(
+        blended.dot(eye_hat) > raw_focus.dot(eye_hat),
+        "steep pitch focus must shift toward camera eye: blended={} raw={}",
+        blended.dot(eye_hat),
+        raw_focus.dot(eye_hat)
+    );
+
+    // At 82° looking north (bearing 0°), the eye sits south of focus, so the equidistant
+    // foreground tile south of focus (y = 776) must outrank the horizon tile north (y = 774).
+    let south_foreground = WorldTileCoords {
+        x: 375,
+        y: 776,
+        z: ZoomLevel::new(11),
+    };
+    let north_horizon = WorldTileCoords {
+        x: 375,
+        y: 774,
+        z: ZoomLevel::new(11),
+    };
+    let mut tiles = vec![north_horizon, south_foreground];
+    sort_by_focus(&mut tiles, blended);
+    assert_eq!(tiles[0], south_foreground);
 }

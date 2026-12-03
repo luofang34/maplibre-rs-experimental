@@ -48,7 +48,7 @@ pub type RasterCoverings = [(RasterSourceId, Vec<WorldTileCoords>)];
 pub const DEFAULT_TILE_VIEW_PATTERN_SIZE: wgpu::BufferAddress = 1024;
 /// Initial backing capacity of a tile-view pattern buffer (in entries).
 #[cfg(not(target_arch = "wasm32"))]
-pub const DEFAULT_TILE_VIEW_PATTERN_SIZE: wgpu::BufferAddress = 2048;
+pub const DEFAULT_TILE_VIEW_PATTERN_SIZE: wgpu::BufferAddress = 8192;
 use super::coverage::COMPLETE_CHILDREN_SEARCH_DEPTH;
 
 /// Maximum descendant depth used when no complete source coverage is loaded.

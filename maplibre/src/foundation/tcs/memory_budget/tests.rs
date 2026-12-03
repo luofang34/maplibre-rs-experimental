@@ -1,6 +1,7 @@
 use super::{
     MemoryBudget, MemoryPressure, CRITICAL_MEMORY_BYTES, DRAPE_TEXTURES_WHEN_CRITICAL,
-    DRAPE_TEXTURES_WHEN_LOW, DRAPE_TEXTURE_LIMIT, LOW_MEMORY_BYTES, TILES_IN_FLIGHT_WHEN_LOW,
+    DRAPE_TEXTURES_WHEN_LOW, DRAPE_TEXTURE_LIMIT, LOW_MEMORY_BYTES, TILES_IN_FLIGHT_WHEN_CRITICAL,
+    TILES_IN_FLIGHT_WHEN_LOW,
 };
 
 #[test]
@@ -30,12 +31,15 @@ fn a_low_budget_allows_no_new_texture_and_a_few_tiles_in_flight() {
 }
 
 #[test]
-fn a_critical_budget_allows_nothing_in_flight() {
+fn a_critical_budget_keeps_minimum_tiles_in_flight_without_starving() {
     let budget = MemoryBudget {
         available_bytes: Some(CRITICAL_MEMORY_BYTES - 1),
     };
     assert_eq!(budget.pressure(), MemoryPressure::Critical);
-    assert_eq!(budget.tiles_in_flight_allowed(24), 0);
+    assert_eq!(
+        budget.tiles_in_flight_allowed(24),
+        TILES_IN_FLIGHT_WHEN_CRITICAL
+    );
     assert!(budget.allows_drape_texture(DRAPE_TEXTURES_WHEN_CRITICAL - 1));
     assert!(!budget.allows_drape_texture(DRAPE_TEXTURES_WHEN_CRITICAL));
 }
@@ -47,7 +51,7 @@ fn oscillating_host_reports_cannot_switch_drape_covering_each_frame() {
     for megabytes in [990, 1046, 981, 1100, 997, 1200, 1041] {
         let budget = tracker.update(Some(megabytes << 20));
         assert_eq!(budget.pressure(), MemoryPressure::Low);
-        assert_eq!(budget.drape_textures_allowed(), 32);
+        assert_eq!(budget.drape_textures_allowed(), DRAPE_TEXTURES_WHEN_LOW);
     }
     assert_eq!(
         tracker.update(Some(1600 << 20)).drape_textures_allowed(),

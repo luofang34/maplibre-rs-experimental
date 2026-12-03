@@ -1,7 +1,8 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 use super::{
-    dem_request_budget, request_budget, tiles_in_flight, vector_request_budget, MAX_TILES_IN_FLIGHT,
+    dem_request_budget, has_ready_deferred_requests, request_budget, set_raster_deferred,
+    tiles_in_flight, vector_request_budget, MAX_TILES_IN_FLIGHT,
 };
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
@@ -9,7 +10,8 @@ use crate::{
         completed, next_attempt, started, RequestDisposition, RequestKind, TileRequestOutcome,
     },
     render::memory_budget::{
-        MemoryBudget, CRITICAL_MEMORY_BYTES, LOW_MEMORY_BYTES, TILES_IN_FLIGHT_WHEN_LOW,
+        MemoryBudget, CRITICAL_MEMORY_BYTES, LOW_MEMORY_BYTES, TILES_IN_FLIGHT_WHEN_CRITICAL,
+        TILES_IN_FLIGHT_WHEN_LOW,
     },
     tcs::world::World,
 };
@@ -66,7 +68,7 @@ fn the_budget_counts_every_unfinished_request_and_saturates_at_zero() {
 }
 
 #[test]
-fn few_tiles_are_requested_while_memory_is_low_and_none_while_it_is_critical() {
+fn few_tiles_are_requested_while_memory_is_low_or_critical() {
     let mut world = World::default();
     world.resources.insert(MemoryBudget {
         available_bytes: Some(LOW_MEMORY_BYTES - 1),
@@ -75,7 +77,9 @@ fn few_tiles_are_requested_while_memory_is_low_and_none_while_it_is_critical() {
     world.resources.insert(MemoryBudget {
         available_bytes: Some(CRITICAL_MEMORY_BYTES - 1),
     });
-    assert_eq!(request_budget(&world), 0);
+    assert_eq!(request_budget(&world), TILES_IN_FLIGHT_WHEN_CRITICAL);
+    set_raster_deferred(&mut world, true);
+    assert!(has_ready_deferred_requests(&world));
     world.resources.insert(MemoryBudget {
         available_bytes: Some(LOW_MEMORY_BYTES),
     });

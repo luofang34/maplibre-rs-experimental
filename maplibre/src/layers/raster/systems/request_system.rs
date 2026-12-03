@@ -303,19 +303,14 @@ fn record_wanted_source(
     }
 }
 
-/// The terrain tiles an eye's drapes are drawn into, nearest first; none for the map's own
-/// camera, whose drapes are as fine as its view tiles and need no coarser stand-in.
+/// The terrain tiles whose coarse stand-ins are queued first whenever terrain is active,
+/// ensuring both nadir and pitched views always hold full imagery while fine detail streams in.
 fn drape_stand_ins(
     style: &Style,
-    view_state: &crate::render::view_state::ViewState,
+    _view_state: &crate::render::view_state::ViewState,
     world: &crate::tcs::world::World,
 ) -> Vec<WorldTileCoords> {
-    let pitched_terrain = style.terrain.is_some()
-        && (view_state.camera().get_pitch().0.to_degrees() >= 15.0
-            || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 15.0));
-    if style.terrain.is_none()
-        || !(view_state.has_external_view() || view_state.pose_view().is_some() || pitched_terrain)
-    {
+    if style.terrain.is_none() {
         return Vec::new();
     }
     world

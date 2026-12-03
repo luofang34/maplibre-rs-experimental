@@ -124,12 +124,15 @@ pub fn queue_system(
         elevation_extrusion_layers,
         translucent_extrusion_layers,
         unclipped_3d_layers,
+        unclipped_fine_first_layers,
+        overlay_line_layers,
         zero_opacity_layers,
         drapeable_layers,
         extrusion_handoff_fill_layers,
         has_visible_heatmap,
         active_unclipped_3d_shapes,
         queued_unclipped_3d,
+        queued_overlay_lines,
         extrusion_colors,
         extrusion_clears,
         translucent_fronts,
@@ -167,6 +170,7 @@ pub fn queue_system(
     extrusion_clears.clear();
     translucent_fronts.clear();
     queued_unclipped_3d.clear();
+    queued_overlay_lines.clear();
     for view_tile in tile_view_pattern.iter() {
         let coords = &view_tile.coords();
         tracing::trace!("Drawing tile at {coords}");
@@ -222,22 +226,43 @@ pub fn queue_system(
                     }
                     let layer_id = layer_entry.style_layer_id;
                     let entry_slot = u16::try_from(slot_idx).unwrap_or(UNSET_ENTRY_SLOT);
-                    let is_unclipped_3d = unclipped_3d_layers.contains(&layer_id);
-                    if is_unclipped_3d
-                        && (has_active_ancestor(
+                    let is_translucent = translucent_extrusion_layers.contains(&layer_id);
+                    let is_fine_first = unclipped_fine_first_layers.contains(&layer_id);
+                    let is_terrain_overlay = skip_draped && overlay_line_layers.contains(&layer_id);
+                    let shape_key = (
+                        source_shape.wrap,
+                        source_shape.coords(),
+                        layer_entry.style_layer.index,
+                    );
+                    let skip_unclipped = if is_translucent {
+                        has_active_ancestor(
                             active_unclipped_3d_shapes,
+                            shape_key.0,
+                            shape_key.1,
+                            shape_key.2,
+                        ) || !queued_unclipped_3d.insert(shape_key)
+                    } else if is_fine_first {
+                        has_active_descendant(
+                            active_unclipped_3d_shapes,
+                            shape_key.0,
+                            shape_key.1,
+                            shape_key.2,
+                        ) || !queued_unclipped_3d.insert(shape_key)
+                    } else if is_terrain_overlay {
+                        !phase_cache::admit_overlay_line(
+                            queued_overlay_lines,
                             source_shape.wrap,
                             source_shape.coords(),
+                            source_shape.within_tile(),
                             layer_entry.style_layer.index,
-                        ) || !queued_unclipped_3d.insert((
-                            source_shape.wrap,
-                            source_shape.coords(),
-                            layer_entry.style_layer.index,
-                        )))
-                    {
+                        )
+                    } else {
+                        false
+                    };
+                    if skip_unclipped {
                         continue;
                     }
-                    let mask_group = if is_unclipped_3d {
+                    let mask_group = if is_translucent || is_fine_first || is_terrain_overlay {
                         MaskGroup::Unmasked
                     } else {
                         MaskGroup::Vector
@@ -360,7 +385,9 @@ pub fn queue_system(
                         .then(|| buffer_pool.sort_runs_by_id(layer_entry.coords, layer_id))
                         .flatten();
                     if let Some(runs) = runs.filter(|runs| !runs.is_empty()) {
-                        ensure_mask(mask_phase);
+                        if mask_group == MaskGroup::Vector {
+                            ensure_mask(mask_phase);
+                        }
                         for (key, range) in runs {
                             layer_item_phase.add(LayerItem {
                                 projection: ProjectionBinding::View,
@@ -373,7 +400,7 @@ pub fn queue_system(
                                     coords: layer_entry.coords,
                                 },
                                 source_shape: shape_data,
-                                mask_group: MaskGroup::Vector,
+                                mask_group,
                                 draw_kind: LayerDrawKind::VectorCircle,
                                 run: Some(SortedRun {
                                     key: *key,
@@ -444,37 +471,21 @@ fn has_active_ancestor(
     false
 }
 
-#[cfg(test)]
-mod tests {
-    use rustc_hash::FxHashSet;
-
-    use super::has_active_ancestor;
-    use crate::coords::{WorldTileCoords, ZoomLevel};
-
-    #[test]
-    fn ancestor_without_matching_3d_layer_never_blanks_descendant_airspace() {
-        let overview = WorldTileCoords {
-            x: 0,
-            y: 0,
-            z: ZoomLevel::new(0),
-        };
-        let parent_z8 = WorldTileCoords {
-            x: 75,
-            y: 96,
-            z: ZoomLevel::new(8),
-        };
-        let child_z10 = WorldTileCoords {
-            x: 300,
-            y: 384,
-            z: ZoomLevel::new(10),
-        };
-        let mut active = FxHashSet::default();
-        // Overview 0/0/0 only holds layer 1 (e.g. coastline/ice), NOT layer 9 (3D airspace).
-        active.insert((0, overview, 1));
-        assert!(!has_active_ancestor(&active, 0, child_z10, 9));
-
-        // When parent z8 actively draws the same 3D layer 9, child z10 yields to avoid double alpha.
-        active.insert((0, parent_z8, 9));
-        assert!(has_active_ancestor(&active, 0, child_z10, 9));
-    }
+fn has_active_descendant(
+    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    wrap: i32,
+    coords: crate::coords::WorldTileCoords,
+    layer_index: u32,
+) -> bool {
+    let parent_z = u8::from(coords.z);
+    active.iter().any(|&(w, cand, idx)| {
+        if w != wrap || idx != layer_index || u8::from(cand.z) <= parent_z {
+            return false;
+        }
+        let dz = u8::from(cand.z) - parent_z;
+        (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
+    })
 }
+
+#[cfg(test)]
+mod tests;

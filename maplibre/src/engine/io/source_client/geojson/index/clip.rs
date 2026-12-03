@@ -5,22 +5,33 @@
 
 use geo_types::{Coord, Rect};
 
-use super::{Geometry, Point, Ring};
+use super::{simplify, Geometry, Point, Ring};
 use crate::coords::clip::{line_within, ring_within};
 
 impl Geometry {
-    /// The parts of the geometry within `bounds`, `[west, north, east, south]` in world units.
-    pub(super) fn within(&self, bounds: [f64; 4]) -> Self {
+    /// Global pre-clip simplification at `sq_tol`, followed by cutting to `[west, north, east, south]`.
+    pub(super) fn simplified_within(
+        &self,
+        weights: &simplify::GeometryWeights,
+        sq_tol: f64,
+        bounds: [f64; 4],
+    ) -> Self {
         let [west, north, east, south] = bounds;
         let area = Rect::new(Coord { x: west, y: north }, Coord { x: east, y: south });
         let polygons = self
             .polygons
             .iter()
-            .filter_map(|rings| {
-                let mut cut = rings
-                    .iter()
-                    .map(|ring| ring_within(&coords(ring), area))
-                    .map(|ring| (ring.len() >= 4).then(|| points(&ring)));
+            .enumerate()
+            .filter_map(|(poly_idx, rings)| {
+                let poly_weights = weights.polygons.get(poly_idx);
+                let mut cut = rings.iter().enumerate().map(|(ring_idx, ring)| {
+                    let ring_weights = poly_weights
+                        .and_then(|pw| pw.get(ring_idx))
+                        .map_or(&[][..], Vec::as_slice);
+                    let simplified = simplify::filter_by_importance(ring, ring_weights, sq_tol);
+                    let clipped = ring_within(&coords(&simplified), area);
+                    (clipped.len() >= 4).then(|| points(&clipped))
+                });
                 // Without its exterior ring a polygon has nothing for its holes to cut into.
                 let exterior = cut.next()??;
                 Some(std::iter::once(exterior).chain(cut.flatten()).collect())
@@ -29,7 +40,12 @@ impl Geometry {
         let lines = self
             .lines
             .iter()
-            .flat_map(|line| line_within(coords(line), area))
+            .enumerate()
+            .flat_map(|(idx, line)| {
+                let line_weights = weights.lines.get(idx).map_or(&[][..], Vec::as_slice);
+                let simplified = simplify::filter_by_importance(line, line_weights, sq_tol);
+                line_within(coords(&simplified), area)
+            })
             .map(|run| points(&run))
             .collect();
         let points = self

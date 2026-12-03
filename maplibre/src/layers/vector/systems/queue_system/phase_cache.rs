@@ -41,6 +41,8 @@ struct CompiledLayerRule {
     is_elevation_color_extrusion: bool,
     is_translucent_extrusion: bool,
     is_unclipped_3d: bool,
+    is_unclipped_fine_first: bool,
+    is_overlay_line: bool,
     is_drapeable: bool,
     is_heatmap: bool,
     is_extrusion_handoff_base: bool,
@@ -52,6 +54,7 @@ struct CompiledLayerRule {
 
 impl CompiledLayerRule {
     fn from_layer(layer: &StyleLayer, style: &Style) -> Self {
+        let structure_kind = crate::vector::structures::kind(layer);
         let is_translucent_extrusion = matches!(
             &layer.paint,
             Some(LayerPaint::FillExtrusion(paint)) if paint.fill_extrusion_translucent == Some(true)
@@ -60,14 +63,21 @@ impl CompiledLayerRule {
             &layer.paint,
             Some(LayerPaint::FillExtrusion(paint)) if paint.uses_elevation_color()
         );
-        let is_unclipped_3d = is_translucent_extrusion
-            || matches!(
-                crate::vector::structures::kind(layer),
-                Some(crate::vector::structures::StructureKind::ElevatedLine)
-            );
+        let is_unclipped_fine_first = matches!(
+            structure_kind,
+            Some(
+                crate::vector::structures::StructureKind::Marker
+                    | crate::vector::structures::StructureKind::ElevatedLine
+            )
+        );
+        let is_overlay_line = matches!(
+            structure_kind,
+            Some(crate::vector::structures::StructureKind::Overlay)
+        );
+        let is_unclipped_3d = is_translucent_extrusion || is_unclipped_fine_first;
         let is_drapeable = crate::terrain::is_drapeable(&layer.type_)
             && layer.layer_blend().is_normal()
-            && crate::vector::structures::kind(layer).is_none();
+            && structure_kind.is_none();
         let is_heatmap = layer.type_ == "heatmap";
         let is_extrusion_handoff_base =
             crate::style::layer::classify::is_extrusion_handoff_base(layer, &style.layers);
@@ -105,6 +115,8 @@ impl CompiledLayerRule {
             is_elevation_color_extrusion,
             is_translucent_extrusion,
             is_unclipped_3d,
+            is_unclipped_fine_first,
+            is_overlay_line,
             is_drapeable,
             is_heatmap,
             is_extrusion_handoff_base,
@@ -176,6 +188,8 @@ struct StyleSetsMut<'a> {
     elevation_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
     translucent_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
     unclipped_3d_layers: &'a mut FxHashSet<StyleLayerId>,
+    unclipped_fine_first_layers: &'a mut FxHashSet<StyleLayerId>,
+    overlay_line_layers: &'a mut FxHashSet<StyleLayerId>,
     zero_opacity_layers: &'a mut FxHashSet<StyleLayerId>,
     drapeable_layers: &'a mut FxHashSet<StyleLayerId>,
     extrusion_handoff_fill_layers: &'a mut FxHashSet<StyleLayerId>,
@@ -246,6 +260,8 @@ impl CompiledStyleRules {
                 bits,
                 keep_handoff_base,
                 rule.is_elevation_color_extrusion,
+                rule.is_unclipped_fine_first,
+                rule.is_overlay_line,
             )
                 .hash(&mut hasher);
         }
@@ -266,6 +282,8 @@ impl CompiledStyleRules {
         sets.elevation_extrusion_layers.clear();
         sets.translucent_extrusion_layers.clear();
         sets.unclipped_3d_layers.clear();
+        sets.unclipped_fine_first_layers.clear();
+        sets.overlay_line_layers.clear();
         sets.zero_opacity_layers.clear();
         sets.drapeable_layers.clear();
         sets.extrusion_handoff_fill_layers.clear();
@@ -285,6 +303,12 @@ impl CompiledStyleRules {
             }
             if rule.is_unclipped_3d {
                 sets.unclipped_3d_layers.insert(rule.id);
+            }
+            if rule.is_unclipped_fine_first {
+                sets.unclipped_fine_first_layers.insert(rule.id);
+            }
+            if rule.is_overlay_line {
+                sets.overlay_line_layers.insert(rule.id);
             }
             if rule.is_zero_opacity(style_zoom, transitions) {
                 sets.zero_opacity_layers.insert(rule.id);
@@ -320,6 +344,21 @@ impl CompiledStyleRules {
     }
 }
 
+pub(super) fn admit_overlay_line(
+    queued: &mut FxHashSet<(
+        i32,
+        crate::coords::WorldTileCoords,
+        Option<crate::coords::WorldTileCoords>,
+        u32,
+    )>,
+    wrap: i32,
+    coords: crate::coords::WorldTileCoords,
+    within: Option<crate::coords::WorldTileCoords>,
+    layer_index: u32,
+) -> bool {
+    queued.insert((wrap, coords, within, layer_index))
+}
+
 #[derive(Default)]
 pub(super) struct VectorQueueScratch {
     compiled: CompiledStyleRules,
@@ -333,12 +372,20 @@ pub(super) struct VectorQueueScratch {
     pub(super) elevation_extrusion_layers: FxHashSet<StyleLayerId>,
     pub(super) translucent_extrusion_layers: FxHashSet<StyleLayerId>,
     pub(super) unclipped_3d_layers: FxHashSet<StyleLayerId>,
+    pub(super) unclipped_fine_first_layers: FxHashSet<StyleLayerId>,
+    pub(super) overlay_line_layers: FxHashSet<StyleLayerId>,
     pub(super) zero_opacity_layers: FxHashSet<StyleLayerId>,
     pub(super) drapeable_layers: FxHashSet<StyleLayerId>,
     pub(super) extrusion_handoff_fill_layers: FxHashSet<StyleLayerId>,
     pub(super) has_visible_heatmap: bool,
     pub(super) active_unclipped_3d_shapes: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    pub(super) queued_overlay_lines: FxHashSet<(
+        i32,
+        crate::coords::WorldTileCoords,
+        Option<crate::coords::WorldTileCoords>,
+        u32,
+    )>,
     pub(super) extrusion_colors: Vec<LayerItem>,
     pub(super) extrusion_clears: Vec<LayerItem>,
     pub(super) translucent_fronts: Vec<LayerItem>,
@@ -396,6 +443,8 @@ impl VectorQueueScratch {
                 elevation_extrusion_layers: &mut self.elevation_extrusion_layers,
                 translucent_extrusion_layers: &mut self.translucent_extrusion_layers,
                 unclipped_3d_layers: &mut self.unclipped_3d_layers,
+                unclipped_fine_first_layers: &mut self.unclipped_fine_first_layers,
+                overlay_line_layers: &mut self.overlay_line_layers,
                 zero_opacity_layers: &mut self.zero_opacity_layers,
                 drapeable_layers: &mut self.drapeable_layers,
                 extrusion_handoff_fill_layers: &mut self.extrusion_handoff_fill_layers,

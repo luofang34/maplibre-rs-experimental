@@ -21,7 +21,7 @@ pub use pattern::{
 pub(crate) use crate::render::tile_availability::SourceTiles;
 pub use crate::render::tile_availability::{HasTile, KindSources, QueryHasTile, ViewTileSources};
 use crate::{
-    coords::{WorldTileCoords, Zoom},
+    coords::{WorldTileCoords, Zoom, ZoomLevel},
     io::tile_sources::{RasterSourceId, TileKind},
     render::resource::vertex_buffer::formats::ShaderTileMetadata,
 };
@@ -256,24 +256,40 @@ impl TileShape {
         self.coords == other.coords && self.transform == other.transform
     }
 
+    /// Target sub-tile clip region when drawing a coarse fallback across child tiles.
+    #[inline]
+    pub fn within_tile(&self) -> Option<WorldTileCoords> {
+        self.within
+    }
+
     /// Extracts the compact `Copy` [`ShapeDrawData`] needed by render-phase items.
     #[inline]
     pub fn draw_data(&self) -> ShapeDrawData {
         let (buffer_start, buffer_len, has_buffer_range) = match &self.buffer_range {
-            Some(range) => (
-                range.start,
-                u32::try_from(range.end.saturating_sub(range.start)).unwrap_or(u32::MAX),
-                true,
-            ),
+            Some(range) => {
+                let len = range.end.saturating_sub(range.start);
+                match (u32::try_from(range.start), u16::try_from(len)) {
+                    (Ok(start), Ok(len)) => (start, len, true),
+                    _ => (0, 0, false),
+                }
+            }
             None => (0, 0, false),
         };
+        let (within_x, within_y, within_z) = match self.within {
+            Some(tile) => (tile.x, tile.y, u8::from(tile.z)),
+            None => (0, 0, u8::MAX),
+        };
         ShapeDrawData {
+            coords_x: self.coords.x,
+            coords_y: self.coords.y,
+            within_x,
+            within_y,
             buffer_start,
-            coords: self.coords,
             wrap: self.wrap,
             buffer_len,
+            coords_z: u8::from(self.coords.z),
+            within_z,
             stencil_reference: self.stencil_reference,
-            within_another: self.within.is_some(),
             has_buffer_range,
         }
     }
@@ -283,16 +299,38 @@ impl TileShape {
 ///
 /// Drops [`TileShape`]'s 128-byte CPU `Matrix4<f64>` transform once its GPU metadata slot has
 /// been uploaded, shrinking phase items onto a single cache line with zero `Drop` glue.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeDrawData {
-    buffer_start: wgpu::BufferAddress,
-    coords: WorldTileCoords,
+    coords_x: i32,
+    coords_y: i32,
+    within_x: i32,
+    within_y: i32,
+    buffer_start: u32,
     /// How many worlds from the tile's own this shape is drawn, for a copy of the world.
     pub(crate) wrap: i32,
-    buffer_len: u32,
+    buffer_len: u16,
+    coords_z: u8,
+    within_z: u8,
     stencil_reference: u8,
-    within_another: bool,
     has_buffer_range: bool,
+}
+
+impl Default for ShapeDrawData {
+    fn default() -> Self {
+        Self {
+            coords_x: 0,
+            coords_y: 0,
+            within_x: 0,
+            within_y: 0,
+            buffer_start: 0,
+            wrap: 0,
+            buffer_len: 0,
+            coords_z: 0,
+            within_z: u8::MAX,
+            stencil_reference: 0,
+            has_buffer_range: false,
+        }
+    }
 }
 
 impl ShapeDrawData {
@@ -303,22 +341,45 @@ impl ShapeDrawData {
         coords: WorldTileCoords,
         buffer_range: Range<wgpu::BufferAddress>,
     ) -> Self {
+        let len = buffer_range.end.saturating_sub(buffer_range.start);
+        let (buffer_start, buffer_len, has_buffer_range) =
+            match (u32::try_from(buffer_range.start), u16::try_from(len)) {
+                (Ok(start), Ok(len)) => (start, len, true),
+                _ => (0, 0, false),
+            };
         Self {
-            buffer_start: buffer_range.start,
-            coords,
+            coords_x: coords.x,
+            coords_y: coords.y,
+            within_x: 0,
+            within_y: 0,
+            buffer_start,
             wrap: 0,
-            buffer_len: u32::try_from(buffer_range.end.saturating_sub(buffer_range.start))
-                .unwrap_or(u32::MAX),
+            buffer_len,
+            coords_z: u8::from(coords.z),
+            within_z: u8::MAX,
             stencil_reference: coords.stencil_reference_value_3d(),
-            within_another: false,
-            has_buffer_range: true,
+            has_buffer_range,
         }
     }
 
     /// Tile coordinate represented by this entry.
     #[inline]
     pub fn coords(&self) -> WorldTileCoords {
-        self.coords
+        WorldTileCoords {
+            x: self.coords_x,
+            y: self.coords_y,
+            z: ZoomLevel::new(self.coords_z),
+        }
+    }
+
+    /// Target sub-tile clip region when drawing a coarse fallback across child tiles.
+    #[inline]
+    pub fn within_tile(&self) -> Option<WorldTileCoords> {
+        (self.within_z != u8::MAX).then(|| WorldTileCoords {
+            x: self.within_x,
+            y: self.within_y,
+            z: ZoomLevel::new(self.within_z),
+        })
     }
 
     /// Active 7-bit stencil reference (`0..=123`) for clipping this shape's draws.
@@ -330,14 +391,15 @@ impl ShapeDrawData {
     /// Whether the shape is drawn within another tile's mask and so needs none of its own.
     #[inline]
     pub fn is_drawn_within_another(&self) -> bool {
-        self.within_another
+        self.within_z != u8::MAX
     }
 
     /// Byte range populated by the latest upload, or `None` before upload or on overflow.
     #[inline]
     pub fn buffer_range(&self) -> Option<Range<wgpu::BufferAddress>> {
-        self.has_buffer_range
-            .then_some(self.buffer_start..self.buffer_start + u64::from(self.buffer_len))
+        self.has_buffer_range.then_some(
+            u64::from(self.buffer_start)..u64::from(self.buffer_start) + u64::from(self.buffer_len),
+        )
     }
 
     /// Element index inside [`WgpuTileViewPattern::buffer`] for whole-buffer `first_instance` draws.
@@ -346,7 +408,7 @@ impl ShapeDrawData {
         if !self.has_buffer_range {
             return None;
         }
-        u32::try_from(self.buffer_start / size_of::<ShaderTileMetadata>() as u64).ok()
+        u32::try_from(u64::from(self.buffer_start) / size_of::<ShaderTileMetadata>() as u64).ok()
     }
 }
 

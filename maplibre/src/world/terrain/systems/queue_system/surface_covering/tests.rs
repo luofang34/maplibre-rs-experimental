@@ -59,6 +59,33 @@ fn metadata_shortage_defers_whole_textures_instead_of_caching_partial_coverage()
     assert_eq!((needed, clipped), (3, true));
 }
 
+#[test]
+fn unchanged_cached_drapes_do_not_consume_metadata_capacity() {
+    let source = tile(0, 0, 0);
+    let specs: Vec<_> = [4, 4, 2]
+        .into_iter()
+        .map(|count| TargetSpec {
+            absent_sources: Vec::new(),
+            coords: source,
+            shapes: (0..count)
+                .map(|_| ShapeSpec {
+                    view_complete: false,
+                    source,
+                    is_vector: true,
+                    vector_layers: Vec::new(),
+                    raster_layers: Vec::new(),
+                    empty_raster_source: None,
+                })
+                .collect(),
+        })
+        .collect();
+    let mut ready = vec![true; 3];
+    let needs_redraw = vec![false, false, true];
+    let (needed, clipped) = fit_metadata_with_redraw(&specs, &mut ready, &needs_redraw, 2);
+    assert_eq!(ready, [true, true, true]);
+    assert_eq!((needed, clipped), (2, false));
+}
+
 #[cfg(feature = "headless")]
 #[test]
 fn zoom_out_subdivides_over_distant_ancestor_and_falls_back_to_it_for_uncovered_quadrants() {

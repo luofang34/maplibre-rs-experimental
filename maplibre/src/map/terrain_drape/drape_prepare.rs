@@ -323,6 +323,31 @@ fn build_prep_key(
     })
 }
 
+fn drape_needs_redraw(specs: &[TargetSpec], prints: &[u64], world: &World) -> Vec<bool> {
+    let tight_memory = world
+        .resources
+        .get::<MemoryBudget>()
+        .copied()
+        .unwrap_or_default()
+        .is_tight();
+    let terrain_res = match world.resources.get::<Eventually<TerrainResources>>() {
+        Some(Initialized(terrain)) => Some(terrain),
+        _ => None,
+    };
+    let prefetch_set = world.resources.get::<targets::PrefetchDrapes>();
+    specs
+        .iter()
+        .zip(prints)
+        .enumerate()
+        .map(|(rank, (spec, print))| {
+            let is_prefetch = prefetch_set.is_some_and(|ahead| ahead.0.contains(&spec.coords));
+            !terrain_res.is_some_and(|terrain| {
+                terrain.holds_matching_drape(spec.coords, rank, *print, is_prefetch, tight_memory)
+            })
+        })
+        .collect()
+}
+
 fn compute_or_reuse_drape_prep(
     specs: &[TargetSpec],
     style: &Style,
@@ -370,15 +395,20 @@ fn compute_or_reuse_drape_prep(
         .iter()
         .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
         .collect();
-    let (needed_shapes, clipped) = surface_covering::fit_metadata(specs, &mut ready, capacity);
+    let needs_redraw = drape_needs_redraw(specs, &prints, world);
+    let (needed_shapes, clipped) =
+        surface_covering::fit_metadata_with_redraw(specs, &mut ready, &needs_redraw, capacity);
+    if clipped {
+        crate::render::frame_signals::keep_animating(world);
+    }
     world
         .resources
         .get_or_init_mut::<spec_cache::DrapePrepareCache>()
         .commit_prep(
-            prep_key,
+            if clipped { None } else { prep_key },
             prints,
             ready,
-            (needed_shapes, clipped.then_some(capacity)),
+            (needed_shapes, None),
         )
 }
 

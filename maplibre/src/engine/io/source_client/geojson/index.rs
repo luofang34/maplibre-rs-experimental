@@ -54,6 +54,7 @@ struct Geometry {
 struct IndexedFeature {
     id: Option<u64>,
     geometry: Geometry,
+    weights: simplify::GeometryWeights,
     is_line_string: bool,
     properties: Vec<(String, Value)>,
 }
@@ -157,10 +158,12 @@ impl<'a> IndexBuilder<'a> {
             self.source.generate_id.then_some(index),
         );
         let is_line_string = geometry.get("type").and_then(Value::as_str) == Some("LineString");
+        let weights = simplify::GeometryWeights::of(&parsed);
         if self.source.cluster && is_single_point(geometry, &parsed) {
             self.points.push(IndexedFeature {
                 id,
                 geometry: parsed,
+                weights,
                 is_line_string: false,
                 properties,
             });
@@ -179,6 +182,7 @@ impl<'a> IndexBuilder<'a> {
         self.features.push(IndexedFeature {
             id,
             geometry: parsed,
+            weights,
             is_line_string,
             properties,
         });
@@ -369,12 +373,17 @@ impl GeoJsonIndex {
                 continue;
             };
             if self.line_metrics && feature.is_line_string {
-                for line in &feature.geometry.lines {
-                    for run in line_metrics::clip_line_with_metrics(line, bounds) {
-                        let simplified = simplify::simplify_points(&run.points, sq_tol);
+                for (line_idx, line) in feature.geometry.lines.iter().enumerate() {
+                    let line_weights = feature
+                        .weights
+                        .lines
+                        .get(line_idx)
+                        .map_or(&[][..], Vec::as_slice);
+                    let simplified = simplify::filter_by_importance(line, line_weights, sq_tol);
+                    for run in line_metrics::clip_line_with_metrics(&simplified, bounds) {
                         encoder.metric_line(
                             feature,
-                            &simplified,
+                            &run.points,
                             run.start_fraction,
                             run.end_fraction,
                             &to_tile,
@@ -382,8 +391,9 @@ impl GeoJsonIndex {
                     }
                 }
             } else {
-                let mut clipped = feature.geometry.within(bounds);
-                simplify::simplify_geometry(&mut clipped, self.tolerance, zoom);
+                let clipped = feature
+                    .geometry
+                    .simplified_within(&feature.weights, sq_tol, bounds);
                 encoder.feature(feature, &clipped, &to_tile);
             }
         }
@@ -397,6 +407,7 @@ impl GeoJsonIndex {
                             points: vec![position],
                             ..Geometry::default()
                         },
+                        weights: simplify::GeometryWeights::default(),
                         is_line_string: false,
                         properties,
                     }),

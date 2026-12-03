@@ -61,6 +61,7 @@ impl MapContext {
         signals.dirty
             || retry_due
             || deferred_ready
+            || self.has_pending_drapes()
             || signals.cameras.get(eye_index(&self.world)) != Some(&camera_of(&self.view_state))
     }
 

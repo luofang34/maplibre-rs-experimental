@@ -136,10 +136,17 @@ pub(super) fn focus_unit_sphere(
     eye: Vector3<f64>,
     view: &Matrix4<f64>,
     external_eye: bool,
+    target_radius: f64,
 ) -> Vector3<f64> {
     let forward_raw = -Vector3::new(view.x.z, view.y.z, view.z.z);
     let len2 = forward_raw.magnitude2();
-    if len2 <= super::MIN_DIRECTION_LENGTH_SQUARED || eye.magnitude2() <= 1.0 {
+    let r = if target_radius.is_finite() && target_radius > 0.0 {
+        target_radius
+    } else {
+        1.0
+    };
+    let r2 = r * r;
+    if len2 <= super::MIN_DIRECTION_LENGTH_SQUARED || eye.magnitude2() <= r2 {
         return if eye.magnitude2() > super::MIN_DIRECTION_LENGTH_SQUARED {
             eye.normalize()
         } else {
@@ -151,7 +158,7 @@ pub(super) fn focus_unit_sphere(
         return external_focus_unit_sphere(eye, forward);
     }
     let b = eye.dot(forward);
-    let disc = b * b - (eye.magnitude2() - 1.0);
+    let disc = b * b - (eye.magnitude2() - r2);
     let t = if b < 0.0 && disc >= 0.0 {
         -b - disc.sqrt()
     } else {

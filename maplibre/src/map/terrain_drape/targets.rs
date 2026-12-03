@@ -231,7 +231,10 @@ fn select_frame_drape_tiles(
     let allowance = crate::terrain::drape_share::allowance(world, memory, surface_tiles.len());
     let tiles: Vec<_> = if uniform_globe {
         cohort::targets(world, &surface_tiles, allowance.textures)
-    } else if view_state.has_external_view() || view_state.pose_view().is_some() {
+    } else if view_state.has_external_view()
+        || view_state.pose_view().is_some()
+        || surface_tiles.len() > allowance.targets
+    {
         let focus = covering::focus_for_view(style, view_state);
         covering::for_frame(world, surface_tiles.clone(), allowance.targets, focus)
     } else {

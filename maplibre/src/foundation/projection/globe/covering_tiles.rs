@@ -157,6 +157,34 @@ pub(crate) fn covering_tiles_with_history(
         .map(|(tiles, _, _)| tiles)
 }
 
+/// Focus point on the unit sphere used to rank and coarsen visible globe tiles.
+///
+/// At steep pitches (`> 35°`), `focus_unit_sphere()` moves toward the horizon while foreground
+/// terrain directly below the camera eye sits much closer on screen. Blending halfway toward
+/// `eye_hat` keeps near-eye foreground tiles in the highest-priority ranks (`0..5`) so
+/// foreground terrain and charts never lose detail or get withheld behind distant horizon tiles.
+pub(crate) fn priority_focus_unit_sphere(camera: &GlobeCameraState) -> Vector3<f64> {
+    let focus = camera.focus_unit_sphere();
+    let pitch = camera.pitch_degrees();
+    if pitch <= 35.0 || camera.is_external_eye() {
+        return focus;
+    }
+    let pos = camera.camera_position();
+    let len = pos.magnitude();
+    if len <= f64::EPSILON {
+        return focus;
+    }
+    let eye_hat = pos / len;
+    let blend = 0.5 * ((pitch - 35.0) / 45.0).clamp(0.0, 1.0);
+    let combined = focus * (1.0 - blend) + eye_hat * blend;
+    let combined_len = combined.magnitude();
+    if combined_len > f64::EPSILON {
+        combined / combined_len
+    } else {
+        focus
+    }
+}
+
 /// Selects the tiles as [`covering_tiles_with_history`] does and also returns the camera's
 /// [`GlobeFrustum`] and strict geometric [`CoveringMargins`] certifying when the tile set
 /// remains unchanged for nearby camera poses.
@@ -182,7 +210,7 @@ pub(crate) fn covering_tiles_with_margins(
     if options.max_tiles == 0 {
         return Ok((Vec::new(), frustum, margins));
     }
-    let focus_unit = camera.focus_unit_sphere();
+    let focus_unit = priority_focus_unit_sphere(camera);
     let inspect = |tile: WorldTileCoords, fully_visible| {
         inspect_covering_tile(
             camera,
