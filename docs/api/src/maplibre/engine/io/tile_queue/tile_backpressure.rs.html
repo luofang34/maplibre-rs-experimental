@@ -130,15 +130,46 @@
 <a href=#130 id=130 data-nosnippet>130</a>
 <a href=#131 id=131 data-nosnippet>131</a><span class="doccomment">/// Shares available requests with the raster and DEM passes without starving vector tiles under pressure.
 <a href=#132 id=132 data-nosnippet>132</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>vector_request_budget(world: <span class="kw-2">&amp;</span>World, has_dem_or_raster: bool) -&gt; usize {
-<a href=#133 id=133 data-nosnippet>133</a>    reserve_budget(request_budget(world), has_dem_or_raster, <span class="number">2</span>, <span class="number">4</span>)
-<a href=#134 id=134 data-nosnippet>134</a>}
-<a href=#135 id=135 data-nosnippet>135</a>
-<a href=#136 id=136 data-nosnippet>136</a><span class="doccomment">/// Shares available requests with the raster pass so slow remote DEM fetches never starve
-<a href=#137 id=137 data-nosnippet>137</a>/// local or draped raster tiles.
-<a href=#138 id=138 data-nosnippet>138</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>dem_request_budget(world: <span class="kw-2">&amp;</span>World, has_raster: bool) -&gt; usize {
-<a href=#139 id=139 data-nosnippet>139</a>    reserve_budget(request_budget(world), has_raster, <span class="number">3</span>, <span class="number">8</span>)
-<a href=#140 id=140 data-nosnippet>140</a>}
-<a href=#141 id=141 data-nosnippet>141</a>
-<a href=#142 id=142 data-nosnippet>142</a><span class="attr">#[cfg(test)]
-<a href=#143 id=143 data-nosnippet>143</a></span><span class="kw">mod </span>tests;
+<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">let </span>available = request_budget(world);
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">if </span>!has_dem_or_raster || available == <span class="number">0 </span>{
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">return </span>available;
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">let </span>deferred = backpressure_deferred(world);
+<a href=#138 id=138 data-nosnippet>138</a>    <span class="kw">let </span>other_deferred = [
+<a href=#139 id=139 data-nosnippet>139</a>        deferred
+<a href=#140 id=140 data-nosnippet>140</a>            .raster
+<a href=#141 id=141 data-nosnippet>141</a>            .then(|| tile_load::loading_count_for_kind(world, tile_load::RequestKind::Raster)),
+<a href=#142 id=142 data-nosnippet>142</a>        deferred
+<a href=#143 id=143 data-nosnippet>143</a>            .dem
+<a href=#144 id=144 data-nosnippet>144</a>            .then(|| tile_load::loading_count_for_kind(world, tile_load::RequestKind::Dem)),
+<a href=#145 id=145 data-nosnippet>145</a>    ]
+<a href=#146 id=146 data-nosnippet>146</a>    .into_iter()
+<a href=#147 id=147 data-nosnippet>147</a>    .flatten()
+<a href=#148 id=148 data-nosnippet>148</a>    .min();
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(other) = other_deferred
+<a href=#150 id=150 data-nosnippet>150</a>        &amp;&amp; tile_load::loading_count_for_kind(world, tile_load::RequestKind::Vector) &gt; other
+<a href=#151 id=151 data-nosnippet>151</a>    {
+<a href=#152 id=152 data-nosnippet>152</a>        <span class="kw">return </span>available.saturating_sub(available.div_ceil(<span class="number">2</span>).max(<span class="number">1</span>));
+<a href=#153 id=153 data-nosnippet>153</a>    }
+<a href=#154 id=154 data-nosnippet>154</a>    reserve_budget(available, <span class="bool-val">true</span>, <span class="number">2</span>, <span class="number">8</span>)
+<a href=#155 id=155 data-nosnippet>155</a>}
+<a href=#156 id=156 data-nosnippet>156</a>
+<a href=#157 id=157 data-nosnippet>157</a><span class="doccomment">/// Shares available requests with the raster pass so slow remote DEM fetches never starve
+<a href=#158 id=158 data-nosnippet>158</a>/// local or draped raster tiles.
+<a href=#159 id=159 data-nosnippet>159</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>dem_request_budget(world: <span class="kw-2">&amp;</span>World, has_raster: bool) -&gt; usize {
+<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">let </span>available = request_budget(world);
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">if </span>!has_raster || available == <span class="number">0 </span>{
+<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">return </span>available;
+<a href=#163 id=163 data-nosnippet>163</a>    }
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">if </span>has_raster_deferred(world)
+<a href=#165 id=165 data-nosnippet>165</a>        &amp;&amp; tile_load::loading_count_for_kind(world, tile_load::RequestKind::Dem)
+<a href=#166 id=166 data-nosnippet>166</a>            &gt; tile_load::loading_count_for_kind(world, tile_load::RequestKind::Raster)
+<a href=#167 id=167 data-nosnippet>167</a>    {
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">return </span>available.saturating_sub(available.div_ceil(<span class="number">2</span>).max(<span class="number">1</span>));
+<a href=#169 id=169 data-nosnippet>169</a>    }
+<a href=#170 id=170 data-nosnippet>170</a>    reserve_budget(available, <span class="bool-val">true</span>, <span class="number">3</span>, <span class="number">8</span>)
+<a href=#171 id=171 data-nosnippet>171</a>}
+<a href=#172 id=172 data-nosnippet>172</a>
+<a href=#173 id=173 data-nosnippet>173</a><span class="attr">#[cfg(test)]
+<a href=#174 id=174 data-nosnippet>174</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ProjectionBinding"],"fn":["projection_data_for_view","sort_tiles_center_out"],"mod":["covering"],"struct":["ProjectionGpuResources"]};
+window.SIDEBAR_ITEMS = {"enum":["ProjectionBinding"],"fn":["projection_data_for_view"],"mod":["covering"],"struct":["ProjectionGpuResources"]};

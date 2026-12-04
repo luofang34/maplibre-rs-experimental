@@ -253,4 +253,42 @@
 <a href=#253 id=253 data-nosnippet>253</a>    }
 <a href=#254 id=254 data-nosnippet>254</a>    <span class="bool-val">false
 <a href=#255 id=255 data-nosnippet>255</a></span>}
+<a href=#256 id=256 data-nosnippet>256</a>
+<a href=#257 id=257 data-nosnippet>257</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>finalize_wanted_order(acc: <span class="kw-2">&amp;mut </span>WantedTilesAcc) {
+<a href=#258 id=258 data-nosnippet>258</a>    acc.coarse_ancestors
+<a href=#259 id=259 data-nosnippet>259</a>        .retain(|ancestor| acc.needed_coarse.contains(ancestor));
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">if </span>!acc.coarse_ancestors.is_empty() {
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="comment">// Bracket the local terrain with one coarse raster overview tile first, then fine
+<a href=#262 id=262 data-nosnippet>262</a>        // tiles, then any remaining coarse ancestors, matching DEM `request_order`.
+<a href=#263 id=263 data-nosnippet>263</a>        </span><span class="kw">let </span>remaining = acc
+<a href=#264 id=264 data-nosnippet>264</a>            .coarse_ancestors
+<a href=#265 id=265 data-nosnippet>265</a>            .split_off(acc.coarse_ancestors.len().min(<span class="number">2</span>));
+<a href=#266 id=266 data-nosnippet>266</a>        acc.coarse_ancestors.append(<span class="kw-2">&amp;mut </span>acc.wanted);
+<a href=#267 id=267 data-nosnippet>267</a>        acc.coarse_ancestors.extend(remaining);
+<a href=#268 id=268 data-nosnippet>268</a>        acc.stand_ins.append(<span class="kw-2">&amp;mut </span>acc.coarse_ancestors);
+<a href=#269 id=269 data-nosnippet>269</a>        std::mem::swap(<span class="kw-2">&amp;mut </span>acc.stand_ins, <span class="kw-2">&amp;mut </span>acc.wanted);
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">return</span>;
+<a href=#271 id=271 data-nosnippet>271</a>    }
+<a href=#272 id=272 data-nosnippet>272</a>    acc.stand_ins.append(<span class="kw-2">&amp;mut </span>acc.wanted);
+<a href=#273 id=273 data-nosnippet>273</a>    std::mem::swap(<span class="kw-2">&amp;mut </span>acc.stand_ins, <span class="kw-2">&amp;mut </span>acc.wanted);
+<a href=#274 id=274 data-nosnippet>274</a>}
+<a href=#275 id=275 data-nosnippet>275</a>
+<a href=#276 id=276 data-nosnippet>276</a><span class="doccomment">/// The bounds `(west, south, east, north)` of an image's corners, so tiles it cannot reach are
+<a href=#277 id=277 data-nosnippet>277</a>/// not requested; none for a picture that reaches past the antimeridian, whose copies across it
+<a href=#278 id=278 data-nosnippet>278</a>/// a tile may show.
+<a href=#279 id=279 data-nosnippet>279</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>image_bounds(
+<a href=#280 id=280 data-nosnippet>280</a>    image: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::source::ImageSource,
+<a href=#281 id=281 data-nosnippet>281</a>) -&gt; <span class="prelude-ty">Option</span>&lt;(f64, f64, f64, f64)&gt; {
+<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">let </span>longitudes = image.coordinates.map(|[longitude, <span class="kw">_</span>]| longitude);
+<a href=#283 id=283 data-nosnippet>283</a>    <span class="kw">let </span>latitudes = image.coordinates.map(|[<span class="kw">_</span>, latitude]| latitude);
+<a href=#284 id=284 data-nosnippet>284</a>    <span class="kw">let </span>fold = |values: [f64; <span class="number">4</span>]| {
+<a href=#285 id=285 data-nosnippet>285</a>        values
+<a href=#286 id=286 data-nosnippet>286</a>            .into_iter()
+<a href=#287 id=287 data-nosnippet>287</a>            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
+<a href=#288 id=288 data-nosnippet>288</a>                (lo.min(value), hi.max(value))
+<a href=#289 id=289 data-nosnippet>289</a>            })
+<a href=#290 id=290 data-nosnippet>290</a>    };
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">let </span>((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
+<a href=#292 id=292 data-nosnippet>292</a>    (west &gt;= -<span class="number">180.0 </span>&amp;&amp; east &lt;= <span class="number">180.0</span>).then_some((west, south, east, north))
+<a href=#293 id=293 data-nosnippet>293</a>}
 </code></pre></div></section></main></body></html>
