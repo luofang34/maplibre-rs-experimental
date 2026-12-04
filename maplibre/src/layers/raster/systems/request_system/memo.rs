@@ -253,3 +253,41 @@ pub(super) fn has_ready_raster_ancestor(
     }
     false
 }
+
+pub(super) fn finalize_wanted_order(acc: &mut WantedTilesAcc) {
+    acc.coarse_ancestors
+        .retain(|ancestor| acc.needed_coarse.contains(ancestor));
+    if !acc.coarse_ancestors.is_empty() {
+        // Bracket the local terrain with one coarse raster overview tile first, then fine
+        // tiles, then any remaining coarse ancestors, matching DEM `request_order`.
+        let remaining = acc
+            .coarse_ancestors
+            .split_off(acc.coarse_ancestors.len().min(2));
+        acc.coarse_ancestors.append(&mut acc.wanted);
+        acc.coarse_ancestors.extend(remaining);
+        acc.stand_ins.append(&mut acc.coarse_ancestors);
+        std::mem::swap(&mut acc.stand_ins, &mut acc.wanted);
+        return;
+    }
+    acc.stand_ins.append(&mut acc.wanted);
+    std::mem::swap(&mut acc.stand_ins, &mut acc.wanted);
+}
+
+/// The bounds `(west, south, east, north)` of an image's corners, so tiles it cannot reach are
+/// not requested; none for a picture that reaches past the antimeridian, whose copies across it
+/// a tile may show.
+pub(super) fn image_bounds(
+    image: &crate::style::source::ImageSource,
+) -> Option<(f64, f64, f64, f64)> {
+    let longitudes = image.coordinates.map(|[longitude, _]| longitude);
+    let latitudes = image.coordinates.map(|[_, latitude]| latitude);
+    let fold = |values: [f64; 4]| {
+        values
+            .into_iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
+                (lo.min(value), hi.max(value))
+            })
+    };
+    let ((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
+    (west >= -180.0 && east <= 180.0).then_some((west, south, east, north))
+}

@@ -124,14 +124,6 @@ fn resolve_regions(
         ViewStatePadding::Loose
     };
     let computed = raster_source_regions(style, view_state, world, request_padding)?;
-    let sorted: Vec<_> = computed
-        .iter()
-        .map(|(source, tiles)| {
-            let mut ordered = tiles.clone();
-            crate::render::projection::sort_tiles_center_out(&mut ordered, view_state);
-            (source.clone(), ordered)
-        })
-        .collect();
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
     let terrain_key = crate::render::eye_covering::terrain_index_key(world);
     let cache = world
@@ -140,8 +132,8 @@ fn resolve_regions(
     if cache.host_frame != host_frame {
         *cache = crate::render::eye_covering::FrameLooseCovering::for_host_frame(host_frame);
     }
-    cache.raster_regions = Some((computed, request_padding, terrain_key));
-    Ok((sorted, request_padding, terrain_key))
+    cache.raster_regions = Some((computed.clone(), request_padding, terrain_key));
+    Ok((computed, request_padding, terrain_key))
 }
 
 impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
@@ -353,7 +345,9 @@ fn wanted_tiles(
 
 use memo::WantedTilesAcc;
 
-type SourceTileConstraints = (u8, Option<(f64, f64, f64, f64)>, u8);
+type RasterBounds = Option<(f64, f64, f64, f64)>;
+type SourceTileConstraints = (u8, RasterBounds, u8);
+type WantedTileFilter = (u8, RasterBounds, bool);
 
 fn source_tile_constraints(
     source: &RasterSourceId,
@@ -367,7 +361,7 @@ fn source_tile_constraints(
     .unwrap_or(0);
     let bounds = match source.name().and_then(|name| style.sources.get(name)) {
         Some(crate::style::source::Source::Raster(source)) => source.bounds,
-        Some(crate::style::source::Source::Image(image)) => image_bounds(image),
+        Some(crate::style::source::Source::Image(image)) => memo::image_bounds(image),
         _ => None,
     };
     let maxzoom = match source.name().and_then(|name| style.sources.get(name)) {
@@ -379,57 +373,38 @@ fn source_tile_constraints(
     (minzoom, bounds, maxzoom)
 }
 
-fn collect_source_wanted_tiles(
+fn push_source_wanted_tile(
     acc: &mut WantedTilesAcc,
     source: &RasterSourceId,
-    tiles: &[WorldTileCoords],
-    drape_targets: &[WorldTileCoords],
-    style: &crate::style::Style,
+    coords: WorldTileCoords,
+    (minzoom, bounds, is_terrain): WantedTileFilter,
     world: &crate::tcs::world::World,
 ) {
-    let is_terrain = style.terrain.is_some();
-    let (minzoom, bounds, maxzoom) = source_tile_constraints(source, style);
-    if !tiles.is_empty() {
-        for coords in drape_targets
-            .iter()
-            .filter_map(|target| stand_in_tile(*target, minzoom, maxzoom))
-            .filter(|coords| {
-                bounds.is_none_or(|bounds| crate::io::tile_sources::tile_in_bounds(*coords, bounds))
-            })
-        {
-            record_wanted_source(&mut acc.sources_by_coord, coords, source);
-            if acc.seen_stand_ins.insert(coords) {
-                acc.stand_ins.push(coords);
-            }
+    // Tiles outside the source's declared bounds are never requested.
+    if bounds.is_some_and(|bounds| !crate::io::tile_sources::tile_in_bounds(coords, bounds)) {
+        return;
+    }
+    if let Some(ancestor) = memo::coarse_raster_ancestor(coords, minzoom) {
+        if acc.seen_coarse.insert(ancestor) {
+            acc.coarse_ancestors.push(ancestor);
+        }
+        let needs_coarse = !source_ready_at(world, source, coords)
+            && (is_terrain || !memo::has_ready_raster_ancestor(world, source, coords, minzoom));
+        if needs_coarse {
+            acc.needed_coarse.insert(ancestor);
+            record_wanted_source(&mut acc.sources_by_coord, ancestor, source);
         }
     }
-    for &coords in tiles {
-        // Tiles outside the source's declared bounds are never requested.
-        if bounds.is_some_and(|bounds| !crate::io::tile_sources::tile_in_bounds(coords, bounds)) {
-            continue;
-        }
-        if let Some(ancestor) = memo::coarse_raster_ancestor(coords, minzoom) {
-            if acc.seen_coarse.insert(ancestor) {
-                acc.coarse_ancestors.push(ancestor);
-            }
-            let needs_coarse = !source_ready_at(world, source, coords)
-                && (is_terrain || !memo::has_ready_raster_ancestor(world, source, coords, minzoom));
-            if needs_coarse {
-                acc.needed_coarse.insert(ancestor);
-                record_wanted_source(&mut acc.sources_by_coord, ancestor, source);
-            }
-        }
-        record_wanted_source(&mut acc.sources_by_coord, coords, source);
-        acc.wanted.push(coords);
-        if let Some(parent) = missing_tile_fallback(coords, minzoom, |coords| {
-            world
-                .tiles
-                .query::<&RasterLayersDataComponent>(coords)
-                .is_some_and(|component| component.source_is_missing(source))
-        }) {
-            record_wanted_source(&mut acc.sources_by_coord, parent, source);
-            acc.wanted.push(parent);
-        }
+    record_wanted_source(&mut acc.sources_by_coord, coords, source);
+    acc.wanted.push(coords);
+    if let Some(parent) = missing_tile_fallback(coords, minzoom, |coords| {
+        world
+            .tiles
+            .query::<&RasterLayersDataComponent>(coords)
+            .is_some_and(|component| component.source_is_missing(source))
+    }) {
+        record_wanted_source(&mut acc.sources_by_coord, parent, source);
+        acc.wanted.push(parent);
     }
 }
 
@@ -442,45 +417,49 @@ fn wanted_tiles_with_sources_into(
     skip_media: bool,
 ) {
     acc.reset();
-    for (source, tiles) in regions {
-        if skip_media && crate::raster::media_source::is_media_source(style, source.name()) {
-            continue;
+    let is_terrain = style.terrain.is_some();
+    let active: Vec<_> = regions
+        .iter()
+        .filter(|(source, _)| {
+            !skip_media || !crate::raster::media_source::is_media_source(style, source.name())
+        })
+        .map(|(source, tiles)| {
+            (
+                source,
+                tiles.as_slice(),
+                source_tile_constraints(source, style),
+            )
+        })
+        .collect();
+    for target in &drape_targets {
+        for &(source, tiles, (minzoom, bounds, maxzoom)) in &active {
+            if tiles.is_empty() {
+                continue;
+            }
+            if let Some(coords) = stand_in_tile(*target, minzoom, maxzoom)
+                && bounds.is_none_or(|b| crate::io::tile_sources::tile_in_bounds(coords, b))
+            {
+                record_wanted_source(&mut acc.sources_by_coord, coords, source);
+                if acc.seen_stand_ins.insert(coords) {
+                    acc.stand_ins.push(coords);
+                }
+            }
         }
-        collect_source_wanted_tiles(acc, source, tiles, &drape_targets, style, world);
     }
-    acc.coarse_ancestors
-        .retain(|ancestor| acc.needed_coarse.contains(ancestor));
-    if !acc.coarse_ancestors.is_empty() {
-        // Bracket the local terrain with one coarse raster overview tile first, then fine
-        // tiles, then any remaining coarse ancestors, matching DEM `request_order`.
-        let remaining = acc
-            .coarse_ancestors
-            .split_off(acc.coarse_ancestors.len().min(2));
-        acc.coarse_ancestors.append(&mut acc.wanted);
-        acc.coarse_ancestors.extend(remaining);
-        acc.stand_ins.append(&mut acc.coarse_ancestors);
-        std::mem::swap(&mut acc.stand_ins, &mut acc.wanted);
-        return;
+    let max_len = active
+        .iter()
+        .map(|(_, tiles, _)| tiles.len())
+        .max()
+        .unwrap_or(0);
+    for rank in 0..max_len {
+        for &(source, tiles, (minzoom, bounds, _)) in &active {
+            let Some(&coords) = tiles.get(rank) else {
+                continue;
+            };
+            push_source_wanted_tile(acc, source, coords, (minzoom, bounds, is_terrain), world);
+        }
     }
-    acc.stand_ins.append(&mut acc.wanted);
-    std::mem::swap(&mut acc.stand_ins, &mut acc.wanted);
-}
-
-/// The bounds `(west, south, east, north)` of an image's corners, so tiles it cannot reach are
-/// not requested; none for a picture that reaches past the antimeridian, whose copies across it
-/// a tile may show.
-fn image_bounds(image: &crate::style::source::ImageSource) -> Option<(f64, f64, f64, f64)> {
-    let longitudes = image.coordinates.map(|[longitude, _]| longitude);
-    let latitudes = image.coordinates.map(|[_, latitude]| latitude);
-    let fold = |values: [f64; 4]| {
-        values
-            .into_iter()
-            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
-                (lo.min(value), hi.max(value))
-            })
-    };
-    let ((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
-    (west >= -180.0 && east <= 180.0).then_some((west, south, east, north))
+    memo::finalize_wanted_order(acc);
 }
 
 mod fetch;

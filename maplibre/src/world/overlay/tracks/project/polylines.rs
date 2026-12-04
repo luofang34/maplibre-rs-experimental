@@ -82,8 +82,8 @@ impl<'a> Projector<'a> {
     ) {
         let p0 = self.world_point(u0, h0, alt_mode);
         let p1 = self.world_point(u1, h1, alt_mode);
-        let occ0 = self.is_occluded(p0);
-        let occ1 = self.is_occluded(p1);
+        let occ0 = self.is_occluded(p0, alt_mode);
+        let occ1 = self.is_occluded(p1, alt_mode);
         if occ0 && occ1 {
             flush_chain(chains, active_chain);
             return;
@@ -172,7 +172,7 @@ impl<'a> Projector<'a> {
             let um = slerp_unit(u0, u1, mid);
             let hm = h0 + (h1 - h0) * mid;
             let pm = self.world_point(um, hm, alt_mode);
-            let mid_occ = self.is_occluded(pm);
+            let mid_occ = self.is_occluded(pm, alt_mode);
             if mid_occ == start_occluded {
                 lo = mid;
             } else {

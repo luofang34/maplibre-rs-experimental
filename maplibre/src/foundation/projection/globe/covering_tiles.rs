@@ -159,14 +159,15 @@ pub(crate) fn covering_tiles_with_history(
 
 /// Focus point on the unit sphere used to rank and coarsen visible globe tiles.
 ///
-/// At steep pitches (`> 35°`), `focus_unit_sphere()` moves toward the horizon while foreground
-/// terrain directly below the camera eye sits much closer on screen. Blending halfway toward
-/// `eye_hat` keeps near-eye foreground tiles in the highest-priority ranks (`0..5`) so
-/// foreground terrain and charts never lose detail or get withheld behind distant horizon tiles.
+/// At oblique pitches (`> 15°`), `focus_unit_sphere()` moves toward the horizon while foreground
+/// terrain directly below the camera eye sits much closer on screen. Blending smoothly toward
+/// `eye_hat` (up to `0.65` at `>= 70°`) keeps near-eye foreground tiles in the highest-priority
+/// ranks (`0..5`) so foreground terrain and charts never lose detail or get withheld behind distant
+/// horizon tiles.
 pub(crate) fn priority_focus_unit_sphere(camera: &GlobeCameraState) -> Vector3<f64> {
     let focus = camera.focus_unit_sphere();
     let pitch = camera.pitch_degrees();
-    if pitch <= 35.0 || camera.is_external_eye() {
+    if pitch <= 15.0 || camera.is_external_eye() {
         return focus;
     }
     let pos = camera.camera_position();
@@ -175,7 +176,7 @@ pub(crate) fn priority_focus_unit_sphere(camera: &GlobeCameraState) -> Vector3<f
         return focus;
     }
     let eye_hat = pos / len;
-    let blend = 0.5 * ((pitch - 35.0) / 45.0).clamp(0.0, 1.0);
+    let blend = 0.65 * ((pitch - 15.0) / 55.0).clamp(0.0, 1.0);
     let combined = focus * (1.0 - blend) + eye_hat * blend;
     let combined_len = combined.magnitude();
     if combined_len > f64::EPSILON {

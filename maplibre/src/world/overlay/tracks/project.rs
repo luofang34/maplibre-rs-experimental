@@ -158,22 +158,33 @@ impl<'a> Projector<'a> {
         }
     }
 
-    fn is_occluded(&self, world_pt: Vector3<f64>) -> bool {
+    fn is_occluded(&self, world_pt: Vector3<f64>, mode: AltitudeMode) -> bool {
         let ProjectionBackend::Globe {
             eye, core_radius, ..
         } = &self.backend
         else {
             return false;
         };
-        let to_pt = world_pt - *eye;
-        let len_sq = to_pt.magnitude2();
-        if len_sq < 1e-24 {
-            return false;
+        match mode {
+            AltitudeMode::ClampToGround | AltitudeMode::ClampToDatum => {
+                // Exact front-hemisphere horizon test on the sphere passing through `world_pt`,
+                // avoiding false self-occlusion when low-zoom coarse terrain triangle chords sag
+                // inward below the unit sphere (`|world_pt| < core_radius`).
+                world_pt.dot(*eye - world_pt) < 0.0
+            }
+            AltitudeMode::AbsoluteMeters => {
+                let to_pt = world_pt - *eye;
+                let len_sq = to_pt.magnitude2();
+                if len_sq < 1e-24 {
+                    return false;
+                }
+                let len = len_sq.sqrt();
+                let dir = to_pt / len;
+                let effective_core = core_radius.min(world_pt.magnitude() - 1e-5).max(0.0);
+                ray_sphere_intersection(*eye, dir, effective_core)
+                    .is_some_and(|hit| hit.t_min > 0.0 && hit.t_min < len * (1.0 - 1e-6))
+            }
         }
-        let len = len_sq.sqrt();
-        let dir = to_pt / len;
-        ray_sphere_intersection(*eye, dir, *core_radius)
-            .is_some_and(|hit| hit.t_min > 0.0 && hit.t_min < len * (1.0 - 1e-6))
     }
 
     fn world_point(&self, unit: Vector3<f64>, alt_m: f64, mode: AltitudeMode) -> Vector3<f64> {
@@ -327,7 +338,7 @@ impl<'a> Projector<'a> {
             ProjectionBackend::Globe { .. } => {
                 let unit = lat_lon_to_unit_sphere(LatLon::new(lat, lon));
                 let wp = self.world_point(unit, alt, m.altitude_mode);
-                if self.is_occluded(wp) {
+                if self.is_occluded(wp, m.altitude_mode) {
                     return None;
                 }
                 let clip = self.project_clip_globe(wp)?;
