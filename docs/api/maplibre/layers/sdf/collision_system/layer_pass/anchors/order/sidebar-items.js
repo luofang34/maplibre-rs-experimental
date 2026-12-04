@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MVT_EXTENT"],"enum":["AncestorMask"],"fn":["ordered_features","perspective_ordered","plain_ordered","unmasked_features"],"type":["OrderedFeature"]};

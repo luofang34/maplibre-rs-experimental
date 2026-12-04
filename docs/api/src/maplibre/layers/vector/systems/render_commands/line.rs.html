@@ -185,28 +185,40 @@
 <a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">return </span>RenderCommandResult::Failure;
 <a href=#186 id=186 data-nosnippet>186</a>    };
 <a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">let </span>tile = item.source_shape.coords();
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="kw">if </span>terrain
-<a href=#189 id=189 data-nosnippet>189</a>        .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">if </span>!<span class="kw">super</span>::overlaps(draw_coords, tile) {
-<a href=#191 id=191 data-nosnippet>191</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#192 id=192 data-nosnippet>192</a>            }
-<a href=#193 id=193 data-nosnippet>193</a>            pass.set_bind_group(<span class="number">2</span>, bind_group, <span class="kw-2">&amp;</span>[uniform_offset]);
-<a href=#194 id=194 data-nosnippet>194</a>            <span class="kw">if let </span>RenderCommandResult::Failure = DrawVectorTile::&lt;<span class="bool-val">true</span>&gt;::draw_prepared(
-<a href=#195 id=195 data-nosnippet>195</a>                world,
-<a href=#196 id=196 data-nosnippet>196</a>                buffer_pool,
-<a href=#197 id=197 data-nosnippet>197</a>                tile_view_pattern,
-<a href=#198 id=198 data-nosnippet>198</a>                entry,
-<a href=#199 id=199 data-nosnippet>199</a>                item,
-<a href=#200 id=200 data-nosnippet>200</a>                pass,
-<a href=#201 id=201 data-nosnippet>201</a>            ) {
-<a href=#202 id=202 data-nosnippet>202</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(());
-<a href=#203 id=203 data-nosnippet>203</a>            }
-<a href=#204 id=204 data-nosnippet>204</a>            <span class="prelude-val">Ok</span>(())
-<a href=#205 id=205 data-nosnippet>205</a>        })
-<a href=#206 id=206 data-nosnippet>206</a>        .is_err()
-<a href=#207 id=207 data-nosnippet>207</a>    {
-<a href=#208 id=208 data-nosnippet>208</a>        <span class="kw">return </span>RenderCommandResult::Failure;
-<a href=#209 id=209 data-nosnippet>209</a>    }
-<a href=#210 id=210 data-nosnippet>210</a>    RenderCommandResult::Success
-<a href=#211 id=211 data-nosnippet>211</a>}
+<a href=#188 id=188 data-nosnippet>188</a>    <span class="kw">let </span>within = item.source_shape.within_tile();
+<a href=#189 id=189 data-nosnippet>189</a>    <span class="kw">let </span>active_tile = within.unwrap_or(tile);
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">if </span>terrain
+<a href=#191 id=191 data-nosnippet>191</a>        .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">if </span>!<span class="kw">super</span>::overlaps(draw_coords, active_tile)
+<a href=#193 id=193 data-nosnippet>193</a>                || <span class="kw">super</span>::terrain_tile_has_finer_vector_cover(
+<a href=#194 id=194 data-nosnippet>194</a>                    tile_view_pattern,
+<a href=#195 id=195 data-nosnippet>195</a>                    buffer_pool,
+<a href=#196 id=196 data-nosnippet>196</a>                    item.style_layer,
+<a href=#197 id=197 data-nosnippet>197</a>                    item.source_shape.wrap,
+<a href=#198 id=198 data-nosnippet>198</a>                    tile,
+<a href=#199 id=199 data-nosnippet>199</a>                    within,
+<a href=#200 id=200 data-nosnippet>200</a>                    draw_coords,
+<a href=#201 id=201 data-nosnippet>201</a>                )
+<a href=#202 id=202 data-nosnippet>202</a>            {
+<a href=#203 id=203 data-nosnippet>203</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#204 id=204 data-nosnippet>204</a>            }
+<a href=#205 id=205 data-nosnippet>205</a>            pass.set_bind_group(<span class="number">2</span>, bind_group, <span class="kw-2">&amp;</span>[uniform_offset]);
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="kw">if let </span>RenderCommandResult::Failure = DrawVectorTile::&lt;<span class="bool-val">true</span>&gt;::draw_prepared(
+<a href=#207 id=207 data-nosnippet>207</a>                world,
+<a href=#208 id=208 data-nosnippet>208</a>                buffer_pool,
+<a href=#209 id=209 data-nosnippet>209</a>                tile_view_pattern,
+<a href=#210 id=210 data-nosnippet>210</a>                entry,
+<a href=#211 id=211 data-nosnippet>211</a>                item,
+<a href=#212 id=212 data-nosnippet>212</a>                pass,
+<a href=#213 id=213 data-nosnippet>213</a>            ) {
+<a href=#214 id=214 data-nosnippet>214</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(());
+<a href=#215 id=215 data-nosnippet>215</a>            }
+<a href=#216 id=216 data-nosnippet>216</a>            <span class="prelude-val">Ok</span>(())
+<a href=#217 id=217 data-nosnippet>217</a>        })
+<a href=#218 id=218 data-nosnippet>218</a>        .is_err()
+<a href=#219 id=219 data-nosnippet>219</a>    {
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw">return </span>RenderCommandResult::Failure;
+<a href=#221 id=221 data-nosnippet>221</a>    }
+<a href=#222 id=222 data-nosnippet>222</a>    RenderCommandResult::Success
+<a href=#223 id=223 data-nosnippet>223</a>}
 </code></pre></div></section></main></body></html>

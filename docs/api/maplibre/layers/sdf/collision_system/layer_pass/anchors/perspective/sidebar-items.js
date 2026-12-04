@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["beyond_perspective_cutoff_with_clip","local_zoom_visible_from_clip","perspective_horizon_fade","perspective_local_zoom_offset"]};

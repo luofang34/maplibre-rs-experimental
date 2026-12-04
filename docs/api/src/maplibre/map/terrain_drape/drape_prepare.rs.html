@@ -323,87 +323,117 @@
 <a href=#323 id=323 data-nosnippet>323</a>    })
 <a href=#324 id=324 data-nosnippet>324</a>}
 <a href=#325 id=325 data-nosnippet>325</a>
-<a href=#326 id=326 data-nosnippet>326</a><span class="kw">fn </span>compute_or_reuse_drape_prep(
-<a href=#327 id=327 data-nosnippet>327</a>    specs: <span class="kw-2">&amp;</span>[TargetSpec],
-<a href=#328 id=328 data-nosnippet>328</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#329 id=329 data-nosnippet>329</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#330 id=330 data-nosnippet>330</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#331 id=331 data-nosnippet>331</a>    clear_color: wgpu::Color,
-<a href=#332 id=332 data-nosnippet>332</a>    drape_zoom: f64,
-<a href=#333 id=333 data-nosnippet>333</a>) -&gt; std::sync::Arc&lt;spec_cache::CachedPrep&gt; {
-<a href=#334 id=334 data-nosnippet>334</a>    <span class="comment">// A tile whose vector sources are finished but not yet in the buffer pool would drape
-<a href=#335 id=335 data-nosnippet>335</a>    // blank; it shows an ancestor's drape until they are.
-<a href=#336 id=336 data-nosnippet>336</a>    </span><span class="kw">let </span>strict = world
-<a href=#337 id=337 data-nosnippet>337</a>        .resources
-<a href=#338 id=338 data-nosnippet>338</a>        .get::&lt;cohort::TextureCohort&gt;()
-<a href=#339 id=339 data-nosnippet>339</a>        .is_some_and(|state| state.enabled);
-<a href=#340 id=340 data-nosnippet>340</a>    <span class="kw">let </span>capacity = <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;WgpuTileViewPattern&gt;&gt;() {
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="prelude-val">Some</span>(Initialized(pattern)) =&gt; pattern.remaining_metadata_capacity(),
-<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
-<a href=#343 id=343 data-nosnippet>343</a>    };
-<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span>prep_key = build_prep_key(
-<a href=#346 id=346 data-nosnippet>346</a>        specs,
-<a href=#347 id=347 data-nosnippet>347</a>        style,
-<a href=#348 id=348 data-nosnippet>348</a>        style_zoom,
-<a href=#349 id=349 data-nosnippet>349</a>        world,
-<a href=#350 id=350 data-nosnippet>350</a>        clear_color,
-<a href=#351 id=351 data-nosnippet>351</a>        drape_zoom,
-<a href=#352 id=352 data-nosnippet>352</a>        strict,
-<a href=#353 id=353 data-nosnippet>353</a>    );
-<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = prep_key.as_ref().and_then(|key| {
-<a href=#355 id=355 data-nosnippet>355</a>        world
-<a href=#356 id=356 data-nosnippet>356</a>            .resources
-<a href=#357 id=357 data-nosnippet>357</a>            .get::&lt;spec_cache::DrapePrepareCache&gt;()
-<a href=#358 id=358 data-nosnippet>358</a>            .and_then(|cache| cache.get_prep(key, capacity))
-<a href=#359 id=359 data-nosnippet>359</a>    }) {
-<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">return </span>cached;
-<a href=#361 id=361 data-nosnippet>361</a>    }
-<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>prints: Vec&lt;u64&gt; = {
-<a href=#363 id=363 data-nosnippet>363</a>        <span class="kw">let </span>content = loaded_content(world);
-<a href=#364 id=364 data-nosnippet>364</a>        specs
-<a href=#365 id=365 data-nosnippet>365</a>            .iter()
-<a href=#366 id=366 data-nosnippet>366</a>            .map(|spec| fingerprint(spec, <span class="kw-2">&amp;</span>content, clear_color, drape_zoom))
-<a href=#367 id=367 data-nosnippet>367</a>            .collect()
+<a href=#326 id=326 data-nosnippet>326</a><span class="kw">fn </span>drape_needs_redraw(specs: <span class="kw-2">&amp;</span>[TargetSpec], prints: <span class="kw-2">&amp;</span>[u64], world: <span class="kw-2">&amp;</span>World) -&gt; Vec&lt;bool&gt; {
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="kw">let </span>tight_memory = world
+<a href=#328 id=328 data-nosnippet>328</a>        .resources
+<a href=#329 id=329 data-nosnippet>329</a>        .get::&lt;MemoryBudget&gt;()
+<a href=#330 id=330 data-nosnippet>330</a>        .copied()
+<a href=#331 id=331 data-nosnippet>331</a>        .unwrap_or_default()
+<a href=#332 id=332 data-nosnippet>332</a>        .is_tight();
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span>terrain_res = <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;TerrainResources&gt;&gt;() {
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="prelude-val">Some</span>(Initialized(terrain)) =&gt; <span class="prelude-val">Some</span>(terrain),
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#336 id=336 data-nosnippet>336</a>    };
+<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">let </span>prefetch_set = world.resources.get::&lt;targets::PrefetchDrapes&gt;();
+<a href=#338 id=338 data-nosnippet>338</a>    specs
+<a href=#339 id=339 data-nosnippet>339</a>        .iter()
+<a href=#340 id=340 data-nosnippet>340</a>        .zip(prints)
+<a href=#341 id=341 data-nosnippet>341</a>        .enumerate()
+<a href=#342 id=342 data-nosnippet>342</a>        .map(|(rank, (spec, print))| {
+<a href=#343 id=343 data-nosnippet>343</a>            <span class="kw">let </span>is_prefetch = prefetch_set.is_some_and(|ahead| ahead.<span class="number">0</span>.contains(<span class="kw-2">&amp;</span>spec.coords));
+<a href=#344 id=344 data-nosnippet>344</a>            !terrain_res.is_some_and(|terrain| {
+<a href=#345 id=345 data-nosnippet>345</a>                terrain.holds_matching_drape(spec.coords, rank, <span class="kw-2">*</span>print, is_prefetch, tight_memory)
+<a href=#346 id=346 data-nosnippet>346</a>            })
+<a href=#347 id=347 data-nosnippet>347</a>        })
+<a href=#348 id=348 data-nosnippet>348</a>        .collect()
+<a href=#349 id=349 data-nosnippet>349</a>}
+<a href=#350 id=350 data-nosnippet>350</a>
+<a href=#351 id=351 data-nosnippet>351</a><span class="kw">fn </span>compute_or_reuse_drape_prep(
+<a href=#352 id=352 data-nosnippet>352</a>    specs: <span class="kw-2">&amp;</span>[TargetSpec],
+<a href=#353 id=353 data-nosnippet>353</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#354 id=354 data-nosnippet>354</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#355 id=355 data-nosnippet>355</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#356 id=356 data-nosnippet>356</a>    clear_color: wgpu::Color,
+<a href=#357 id=357 data-nosnippet>357</a>    drape_zoom: f64,
+<a href=#358 id=358 data-nosnippet>358</a>) -&gt; std::sync::Arc&lt;spec_cache::CachedPrep&gt; {
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="comment">// A tile whose vector sources are finished but not yet in the buffer pool would drape
+<a href=#360 id=360 data-nosnippet>360</a>    // blank; it shows an ancestor's drape until they are.
+<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">let </span>strict = world
+<a href=#362 id=362 data-nosnippet>362</a>        .resources
+<a href=#363 id=363 data-nosnippet>363</a>        .get::&lt;cohort::TextureCohort&gt;()
+<a href=#364 id=364 data-nosnippet>364</a>        .is_some_and(|state| state.enabled);
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">let </span>capacity = <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;WgpuTileViewPattern&gt;&gt;() {
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="prelude-val">Some</span>(Initialized(pattern)) =&gt; pattern.remaining_metadata_capacity(),
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
 <a href=#368 id=368 data-nosnippet>368</a>    };
-<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">let </span><span class="kw-2">mut </span>ready: Vec&lt;bool&gt; = specs
-<a href=#370 id=370 data-nosnippet>370</a>        .iter()
-<a href=#371 id=371 data-nosnippet>371</a>        .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
-<a href=#372 id=372 data-nosnippet>372</a>        .collect();
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="kw">let </span>(needed_shapes, clipped) = surface_covering::fit_metadata(specs, <span class="kw-2">&amp;mut </span>ready, capacity);
-<a href=#374 id=374 data-nosnippet>374</a>    world
-<a href=#375 id=375 data-nosnippet>375</a>        .resources
-<a href=#376 id=376 data-nosnippet>376</a>        .get_or_init_mut::&lt;spec_cache::DrapePrepareCache&gt;()
-<a href=#377 id=377 data-nosnippet>377</a>        .commit_prep(
-<a href=#378 id=378 data-nosnippet>378</a>            prep_key,
-<a href=#379 id=379 data-nosnippet>379</a>            prints,
-<a href=#380 id=380 data-nosnippet>380</a>            ready,
-<a href=#381 id=381 data-nosnippet>381</a>            (needed_shapes, clipped.then_some(capacity)),
-<a href=#382 id=382 data-nosnippet>382</a>        )
-<a href=#383 id=383 data-nosnippet>383</a>}
-<a href=#384 id=384 data-nosnippet>384</a>
-<a href=#385 id=385 data-nosnippet>385</a><span class="kw">fn </span>drape_frame_budget(world: <span class="kw-2">&amp;</span>World, view_state: <span class="kw-2">&amp;</span>ViewState, camera_moved: bool) -&gt; (usize, usize) {
-<a href=#386 id=386 data-nosnippet>386</a>    <span class="kw">let </span>budget = world
-<a href=#387 id=387 data-nosnippet>387</a>        .resources
-<a href=#388 id=388 data-nosnippet>388</a>        .get::&lt;DrapeBudget&gt;()
-<a href=#389 id=389 data-nosnippet>389</a>        .copied()
-<a href=#390 id=390 data-nosnippet>390</a>        .unwrap_or_default();
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>limit = <span class="kw">if </span>view_state.has_external_view() {
-<a href=#392 id=392 data-nosnippet>392</a>        budget.per_eye_frame
-<a href=#393 id=393 data-nosnippet>393</a>    } <span class="kw">else </span>{
-<a href=#394 id=394 data-nosnippet>394</a>        budget.per_frame
-<a href=#395 id=395 data-nosnippet>395</a>    };
-<a href=#396 id=396 data-nosnippet>396</a>    <span class="comment">// A moving view draws what fits its time; the view at rest draws the rest at full pace.
-<a href=#397 id=397 data-nosnippet>397</a>    </span><span class="kw">let </span>effective = <span class="kw">if </span>camera_moved {
-<a href=#398 id=398 data-nosnippet>398</a>        world
-<a href=#399 id=399 data-nosnippet>399</a>            .resources
-<a href=#400 id=400 data-nosnippet>400</a>            .get::&lt;<span class="kw">crate</span>::terrain::drape_timing::DrapeCost&gt;()
-<a href=#401 id=401 data-nosnippet>401</a>            .copied()
-<a href=#402 id=402 data-nosnippet>402</a>            .unwrap_or_default()
-<a href=#403 id=403 data-nosnippet>403</a>            .drapes_within(budget.moving_time, limit)
-<a href=#404 id=404 data-nosnippet>404</a>    } <span class="kw">else </span>{
-<a href=#405 id=405 data-nosnippet>405</a>        limit
-<a href=#406 id=406 data-nosnippet>406</a>    };
-<a href=#407 id=407 data-nosnippet>407</a>    (effective, limit)
-<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
+<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">let </span>prep_key = build_prep_key(
+<a href=#371 id=371 data-nosnippet>371</a>        specs,
+<a href=#372 id=372 data-nosnippet>372</a>        style,
+<a href=#373 id=373 data-nosnippet>373</a>        style_zoom,
+<a href=#374 id=374 data-nosnippet>374</a>        world,
+<a href=#375 id=375 data-nosnippet>375</a>        clear_color,
+<a href=#376 id=376 data-nosnippet>376</a>        drape_zoom,
+<a href=#377 id=377 data-nosnippet>377</a>        strict,
+<a href=#378 id=378 data-nosnippet>378</a>    );
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = prep_key.as_ref().and_then(|key| {
+<a href=#380 id=380 data-nosnippet>380</a>        world
+<a href=#381 id=381 data-nosnippet>381</a>            .resources
+<a href=#382 id=382 data-nosnippet>382</a>            .get::&lt;spec_cache::DrapePrepareCache&gt;()
+<a href=#383 id=383 data-nosnippet>383</a>            .and_then(|cache| cache.get_prep(key, capacity))
+<a href=#384 id=384 data-nosnippet>384</a>    }) {
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">return </span>cached;
+<a href=#386 id=386 data-nosnippet>386</a>    }
+<a href=#387 id=387 data-nosnippet>387</a>    <span class="kw">let </span>prints: Vec&lt;u64&gt; = {
+<a href=#388 id=388 data-nosnippet>388</a>        <span class="kw">let </span>content = loaded_content(world);
+<a href=#389 id=389 data-nosnippet>389</a>        specs
+<a href=#390 id=390 data-nosnippet>390</a>            .iter()
+<a href=#391 id=391 data-nosnippet>391</a>            .map(|spec| fingerprint(spec, <span class="kw-2">&amp;</span>content, clear_color, drape_zoom))
+<a href=#392 id=392 data-nosnippet>392</a>            .collect()
+<a href=#393 id=393 data-nosnippet>393</a>    };
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="kw">let </span><span class="kw-2">mut </span>ready: Vec&lt;bool&gt; = specs
+<a href=#395 id=395 data-nosnippet>395</a>        .iter()
+<a href=#396 id=396 data-nosnippet>396</a>        .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
+<a href=#397 id=397 data-nosnippet>397</a>        .collect();
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span>needs_redraw = drape_needs_redraw(specs, <span class="kw-2">&amp;</span>prints, world);
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="kw">let </span>(needed_shapes, clipped) =
+<a href=#400 id=400 data-nosnippet>400</a>        surface_covering::fit_metadata_with_redraw(specs, <span class="kw-2">&amp;mut </span>ready, <span class="kw-2">&amp;</span>needs_redraw, capacity);
+<a href=#401 id=401 data-nosnippet>401</a>    <span class="kw">if </span>clipped {
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw">crate</span>::render::frame_signals::keep_animating(world);
+<a href=#403 id=403 data-nosnippet>403</a>    }
+<a href=#404 id=404 data-nosnippet>404</a>    world
+<a href=#405 id=405 data-nosnippet>405</a>        .resources
+<a href=#406 id=406 data-nosnippet>406</a>        .get_or_init_mut::&lt;spec_cache::DrapePrepareCache&gt;()
+<a href=#407 id=407 data-nosnippet>407</a>        .commit_prep(
+<a href=#408 id=408 data-nosnippet>408</a>            <span class="kw">if </span>clipped { <span class="prelude-val">None </span>} <span class="kw">else </span>{ prep_key },
+<a href=#409 id=409 data-nosnippet>409</a>            prints,
+<a href=#410 id=410 data-nosnippet>410</a>            ready,
+<a href=#411 id=411 data-nosnippet>411</a>            (needed_shapes, <span class="prelude-val">None</span>),
+<a href=#412 id=412 data-nosnippet>412</a>        )
+<a href=#413 id=413 data-nosnippet>413</a>}
+<a href=#414 id=414 data-nosnippet>414</a>
+<a href=#415 id=415 data-nosnippet>415</a><span class="kw">fn </span>drape_frame_budget(world: <span class="kw-2">&amp;</span>World, view_state: <span class="kw-2">&amp;</span>ViewState, camera_moved: bool) -&gt; (usize, usize) {
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw">let </span>budget = world
+<a href=#417 id=417 data-nosnippet>417</a>        .resources
+<a href=#418 id=418 data-nosnippet>418</a>        .get::&lt;DrapeBudget&gt;()
+<a href=#419 id=419 data-nosnippet>419</a>        .copied()
+<a href=#420 id=420 data-nosnippet>420</a>        .unwrap_or_default();
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="kw">let </span>limit = <span class="kw">if </span>view_state.has_external_view() {
+<a href=#422 id=422 data-nosnippet>422</a>        budget.per_eye_frame
+<a href=#423 id=423 data-nosnippet>423</a>    } <span class="kw">else </span>{
+<a href=#424 id=424 data-nosnippet>424</a>        budget.per_frame
+<a href=#425 id=425 data-nosnippet>425</a>    };
+<a href=#426 id=426 data-nosnippet>426</a>    <span class="comment">// A moving view draws what fits its time; the view at rest draws the rest at full pace.
+<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">let </span>effective = <span class="kw">if </span>camera_moved {
+<a href=#428 id=428 data-nosnippet>428</a>        world
+<a href=#429 id=429 data-nosnippet>429</a>            .resources
+<a href=#430 id=430 data-nosnippet>430</a>            .get::&lt;<span class="kw">crate</span>::terrain::drape_timing::DrapeCost&gt;()
+<a href=#431 id=431 data-nosnippet>431</a>            .copied()
+<a href=#432 id=432 data-nosnippet>432</a>            .unwrap_or_default()
+<a href=#433 id=433 data-nosnippet>433</a>            .drapes_within(budget.moving_time, limit)
+<a href=#434 id=434 data-nosnippet>434</a>    } <span class="kw">else </span>{
+<a href=#435 id=435 data-nosnippet>435</a>        limit
+<a href=#436 id=436 data-nosnippet>436</a>    };
+<a href=#437 id=437 data-nosnippet>437</a>    (effective, limit)
+<a href=#438 id=438 data-nosnippet>438</a>}
 </code></pre></div></section></main></body></html>

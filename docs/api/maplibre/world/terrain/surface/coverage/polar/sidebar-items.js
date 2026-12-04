@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["SOUTH_EDGE_Y"],"fn":["on_chord"]};

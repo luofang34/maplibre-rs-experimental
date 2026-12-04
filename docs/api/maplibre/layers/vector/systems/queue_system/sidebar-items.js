@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["has_active_ancestor","queue_system"],"mod":["phase_cache"]};
+window.SIDEBAR_ITEMS = {"fn":["has_active_ancestor","has_active_descendant","queue_system"],"mod":["phase_cache"]};

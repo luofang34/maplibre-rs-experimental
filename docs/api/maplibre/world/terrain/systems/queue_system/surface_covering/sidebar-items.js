@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["coords_for_frame","expand_zoom_out_surfaces","fit_metadata","has_descendant_drape","map_sources","subdivide_to_descendant_drapes"],"struct":["SurfaceCopies"]};
+window.SIDEBAR_ITEMS = {"fn":["coords_for_frame","expand_zoom_out_surfaces","fit_metadata","fit_metadata_with_redraw","has_descendant_drape","map_sources","subdivide_to_descendant_drapes"],"struct":["SurfaceCopies"]};

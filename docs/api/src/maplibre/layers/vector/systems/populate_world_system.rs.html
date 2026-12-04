@@ -232,40 +232,52 @@
 <a href=#232 id=232 data-nosnippet>232</a>        .tiles
 <a href=#233 id=233 data-nosnippet>233</a>        .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::vector::content::LayerReplacements&gt;(message.coords())
 <a href=#234 id=234 data-nosnippet>234</a>        .is_some_and(|pending| pending.keep_vector);
-<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">let </span>keep_symbols = world
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">let </span>(keep_symbols, has_requested_symbols, has_delivered_symbols) = world
 <a href=#236 id=236 data-nosnippet>236</a>        .tiles
 <a href=#237 id=237 data-nosnippet>237</a>        .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::SymbolLayerReplacements&gt;(message.coords())
-<a href=#238 id=238 data-nosnippet>238</a>        .is_some_and(|pending| pending.keep_symbols);
-<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">let </span><span class="kw-2">mut </span>touched_vector = <span class="bool-val">false</span>;
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(component) = world
-<a href=#241 id=241 data-nosnippet>241</a>        .tiles
-<a href=#242 id=242 data-nosnippet>242</a>        .query_mut::&lt;<span class="kw-2">&amp;mut </span>VectorLayerBucketComponent&gt;(message.coords())
-<a href=#243 id=243 data-nosnippet>243</a>    {
-<a href=#244 id=244 data-nosnippet>244</a>        <span class="kw">let </span>usable = component.done &amp;&amp; !component.failed;
-<a href=#245 id=245 data-nosnippet>245</a>        component.done = <span class="bool-val">true</span>;
-<a href=#246 id=246 data-nosnippet>246</a>        component.failed = message.failed() &amp;&amp; !keep_vector &amp;&amp; !usable;
-<a href=#247 id=247 data-nosnippet>247</a>        component.uploaded_stamp = <span class="prelude-val">None</span>;
-<a href=#248 id=248 data-nosnippet>248</a>        touched_vector = <span class="bool-val">true</span>;
-<a href=#249 id=249 data-nosnippet>249</a>    }
-<a href=#250 id=250 data-nosnippet>250</a>    <span class="kw">if </span>touched_vector {
-<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">crate</span>::vector::bump_upload_stamp_epoch(world);
-<a href=#252 id=252 data-nosnippet>252</a>    }
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(component) = world
-<a href=#254 id=254 data-nosnippet>254</a>        .tiles
-<a href=#255 id=255 data-nosnippet>255</a>        .query_mut::&lt;<span class="kw-2">&amp;mut </span><span class="kw">crate</span>::sdf::SymbolLayersDataComponent&gt;(message.coords())
-<a href=#256 id=256 data-nosnippet>256</a>    {
-<a href=#257 id=257 data-nosnippet>257</a>        component.pending_assets = message.pending_symbols() &amp;&amp; !keep_symbols;
-<a href=#258 id=258 data-nosnippet>258</a>        component.uploaded_stamp = <span class="prelude-val">None</span>;
-<a href=#259 id=259 data-nosnippet>259</a>        component.atlas_zoom_q32 = <span class="prelude-val">None</span>;
-<a href=#260 id=260 data-nosnippet>260</a>    }
-<a href=#261 id=261 data-nosnippet>261</a>    <span class="comment">// A request that could not read its data says nothing about which layers are empty.
-<a href=#262 id=262 data-nosnippet>262</a>    </span><span class="kw">if </span>!message.failed() {
-<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw">crate</span>::vector::content::drop_undelivered(world, message.coords());
-<a href=#264 id=264 data-nosnippet>264</a>    }
-<a href=#265 id=265 data-nosnippet>265</a>}
-<a href=#266 id=266 data-nosnippet>266</a>
-<a href=#267 id=267 data-nosnippet>267</a><span class="kw">mod </span>shared_keys;
-<a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a><span class="attr">#[cfg(test)]
-<a href=#270 id=270 data-nosnippet>270</a></span><span class="kw">mod </span>tests;
+<a href=#238 id=238 data-nosnippet>238</a>        .map_or((<span class="bool-val">false</span>, <span class="bool-val">false</span>, <span class="bool-val">false</span>), |pending| {
+<a href=#239 id=239 data-nosnippet>239</a>            (
+<a href=#240 id=240 data-nosnippet>240</a>                pending.keep_symbols,
+<a href=#241 id=241 data-nosnippet>241</a>                !pending.requested.is_empty(),
+<a href=#242 id=242 data-nosnippet>242</a>                !pending.delivered.is_empty(),
+<a href=#243 id=243 data-nosnippet>243</a>            )
+<a href=#244 id=244 data-nosnippet>244</a>        });
+<a href=#245 id=245 data-nosnippet>245</a>    <span class="kw">let </span><span class="kw-2">mut </span>touched_vector = <span class="bool-val">false</span>;
+<a href=#246 id=246 data-nosnippet>246</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(component) = world
+<a href=#247 id=247 data-nosnippet>247</a>        .tiles
+<a href=#248 id=248 data-nosnippet>248</a>        .query_mut::&lt;<span class="kw-2">&amp;mut </span>VectorLayerBucketComponent&gt;(message.coords())
+<a href=#249 id=249 data-nosnippet>249</a>    {
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw">let </span>usable = component.done &amp;&amp; !component.failed;
+<a href=#251 id=251 data-nosnippet>251</a>        component.done = <span class="bool-val">true</span>;
+<a href=#252 id=252 data-nosnippet>252</a>        component.failed = message.failed() &amp;&amp; !keep_vector &amp;&amp; !usable;
+<a href=#253 id=253 data-nosnippet>253</a>        component.uploaded_stamp = <span class="prelude-val">None</span>;
+<a href=#254 id=254 data-nosnippet>254</a>        touched_vector = <span class="bool-val">true</span>;
+<a href=#255 id=255 data-nosnippet>255</a>    }
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">if </span>touched_vector {
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">crate</span>::vector::bump_upload_stamp_epoch(world);
+<a href=#258 id=258 data-nosnippet>258</a>    }
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">if </span>(has_requested_symbols || has_delivered_symbols)
+<a href=#260 id=260 data-nosnippet>260</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(component) = world
+<a href=#261 id=261 data-nosnippet>261</a>            .tiles
+<a href=#262 id=262 data-nosnippet>262</a>            .query_mut::&lt;<span class="kw-2">&amp;mut </span><span class="kw">crate</span>::sdf::SymbolLayersDataComponent&gt;(message.coords())
+<a href=#263 id=263 data-nosnippet>263</a>    {
+<a href=#264 id=264 data-nosnippet>264</a>        component.pending_assets = message.pending_symbols() &amp;&amp; !keep_symbols;
+<a href=#265 id=265 data-nosnippet>265</a>        component.uploaded_stamp = <span class="prelude-val">None</span>;
+<a href=#266 id=266 data-nosnippet>266</a>        component.atlas_zoom_q32 = <span class="prelude-val">None</span>;
+<a href=#267 id=267 data-nosnippet>267</a>    }
+<a href=#268 id=268 data-nosnippet>268</a>    <span class="comment">// A request that could not read its data says nothing about which layers are empty, and
+<a href=#269 id=269 data-nosnippet>269</a>    // one whose labels still wait for glyphs or images, or could not get them, has not
+<a href=#270 id=270 data-nosnippet>270</a>    // delivered its symbols.
+<a href=#271 id=271 data-nosnippet>271</a>    </span><span class="kw">if </span>!message.failed() {
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">crate</span>::vector::content::drop_undelivered(world, message.coords());
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">if </span>!message.pending_symbols() &amp;&amp; !message.symbols_unavailable() {
+<a href=#274 id=274 data-nosnippet>274</a>            <span class="kw">crate</span>::sdf::drop_undelivered_symbols(world, message.coords());
+<a href=#275 id=275 data-nosnippet>275</a>        }
+<a href=#276 id=276 data-nosnippet>276</a>    }
+<a href=#277 id=277 data-nosnippet>277</a>}
+<a href=#278 id=278 data-nosnippet>278</a>
+<a href=#279 id=279 data-nosnippet>279</a><span class="kw">mod </span>shared_keys;
+<a href=#280 id=280 data-nosnippet>280</a>
+<a href=#281 id=281 data-nosnippet>281</a><span class="attr">#[cfg(test)]
+<a href=#282 id=282 data-nosnippet>282</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

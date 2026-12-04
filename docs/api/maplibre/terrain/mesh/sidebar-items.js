@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["POLAR_CAP_RINGS","TERRAIN_MESH_SIZE"],"fn":["create_terrain_mesh","polar_cap_colatitude_radians"],"struct":["TerrainMesh","TerrainVertex"]};
+window.SIDEBAR_ITEMS = {"constant":["POLAR_CAP_BLEND_SPAN","POLAR_CAP_RINGS","TERRAIN_MESH_SIZE"],"fn":["create_terrain_mesh","polar_cap_blend","polar_cap_colatitude_radians","polar_cap_rings_around"],"struct":["TerrainMesh","TerrainVertex"]};

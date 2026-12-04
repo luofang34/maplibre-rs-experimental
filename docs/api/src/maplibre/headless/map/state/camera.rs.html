@@ -144,82 +144,92 @@
 <a href=#144 id=144 data-nosnippet>144</a>        <span class="self">self</span>.map_context.restore_globe_pose(pose)
 <a href=#145 id=145 data-nosnippet>145</a>    }
 <a href=#146 id=146 data-nosnippet>146</a>
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="doccomment">/// Sets the full vertical field of view, as the GL JS `verticalFieldOfView` map option.
-<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">pub fn </span>set_vertical_field_of_view(<span class="kw-2">&amp;mut </span><span class="self">self</span>, field_of_view: cgmath::Deg&lt;f64&gt;) {
-<a href=#149 id=149 data-nosnippet>149</a>        <span class="self">self</span>.map_context
-<a href=#150 id=150 data-nosnippet>150</a>            .view_state
-<a href=#151 id=151 data-nosnippet>151</a>            .set_field_of_view(cgmath::Rad::from(field_of_view));
-<a href=#152 id=152 data-nosnippet>152</a>    }
-<a href=#153 id=153 data-nosnippet>153</a>
-<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// Sets the planetary body whose radius and ground elevation bounds govern the globe,
-<a href=#155 id=155 data-nosnippet>155</a>    /// terrain, and atmosphere.
-<a href=#156 id=156 data-nosnippet>156</a>    </span><span class="kw">pub fn </span>set_body(<span class="kw-2">&amp;mut </span><span class="self">self</span>, body: <span class="kw">crate</span>::projection::body::Body) {
-<a href=#157 id=157 data-nosnippet>157</a>        <span class="kw">if </span><span class="self">self</span>.map_context.view_state.body() != body {
-<a href=#158 id=158 data-nosnippet>158</a>            <span class="self">self</span>.map_context.view_state.set_body(body);
-<a href=#159 id=159 data-nosnippet>159</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
-<a href=#160 id=160 data-nosnippet>160</a>        }
-<a href=#161 id=161 data-nosnippet>161</a>    }
-<a href=#162 id=162 data-nosnippet>162</a>
-<a href=#163 id=163 data-nosnippet>163</a>    <span class="doccomment">/// Asks for an opaque environment: on a full globe without atmosphere the style's sky
-<a href=#164 id=164 data-nosnippet>164</a>    /// then fills everything the globe does not cover, as it does for a
-<a href=#165 id=165 data-nosnippet>165</a>    /// [`crate::headless::MultiViewFrame`] that asks the same.
-<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub fn </span>set_opaque_environment(<span class="kw-2">&amp;mut </span><span class="self">self</span>, opaque: bool) {
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="self">self</span>.map_context.view_state.set_opaque_environment(opaque);
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
-<a href=#169 id=169 data-nosnippet>169</a>    }
-<a href=#170 id=170 data-nosnippet>170</a>
-<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// Drags a free-globe camera so the ground under `from` moves under `to`, as
-<a href=#172 id=172 data-nosnippet>172</a>    /// [`crate::render::view_state::ViewState::drag_free_globe`] does, and marks the map for
-<a href=#173 id=173 data-nosnippet>173</a>    /// redraw when it moved. Returns whether it moved.
-<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">pub fn </span>drag_globe(<span class="kw-2">&amp;mut </span><span class="self">self</span>, from: cgmath::Point2&lt;f64&gt;, to: cgmath::Point2&lt;f64&gt;) -&gt; bool {
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">let </span>moved = <span class="self">self</span>.map_context.view_state.drag_free_globe(from, to);
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="kw">if </span>moved {
-<a href=#177 id=177 data-nosnippet>177</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
-<a href=#178 id=178 data-nosnippet>178</a>        }
-<a href=#179 id=179 data-nosnippet>179</a>        moved
-<a href=#180 id=180 data-nosnippet>180</a>    }
-<a href=#181 id=181 data-nosnippet>181</a>
-<a href=#182 id=182 data-nosnippet>182</a>    <span class="doccomment">/// Zooms a free-globe camera by `zoom_delta` about the ground under `pixel`, as
-<a href=#183 id=183 data-nosnippet>183</a>    /// [`crate::render::view_state::ViewState::zoom_free_globe`] does, and marks the map for
-<a href=#184 id=184 data-nosnippet>184</a>    /// redraw when it moved. Returns whether it moved.
-<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="kw">pub fn </span>zoom_globe(<span class="kw-2">&amp;mut </span><span class="self">self</span>, pixel: cgmath::Point2&lt;f64&gt;, zoom_delta: f64) -&gt; bool {
-<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>moved = <span class="self">self
-<a href=#187 id=187 data-nosnippet>187</a>            </span>.map_context
-<a href=#188 id=188 data-nosnippet>188</a>            .view_state
-<a href=#189 id=189 data-nosnippet>189</a>            .zoom_free_globe(pixel, zoom_delta);
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="kw">if </span>moved {
-<a href=#191 id=191 data-nosnippet>191</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
-<a href=#192 id=192 data-nosnippet>192</a>        }
-<a href=#193 id=193 data-nosnippet>193</a>        moved
-<a href=#194 id=194 data-nosnippet>194</a>    }
-<a href=#195 id=195 data-nosnippet>195</a>
-<a href=#196 id=196 data-nosnippet>196</a>    <span class="doccomment">/// The sea-level location under a viewport pixel of the globe camera, or `None` where the
-<a href=#197 id=197 data-nosnippet>197</a>    /// pixel shows space beyond the limb or the view has no globe camera.
-<a href=#198 id=198 data-nosnippet>198</a>    </span><span class="kw">pub fn </span>screen_to_globe_lat_lon(
-<a href=#199 id=199 data-nosnippet>199</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#200 id=200 data-nosnippet>200</a>        pixel: cgmath::Point2&lt;f64&gt;,
-<a href=#201 id=201 data-nosnippet>201</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::coords::LatLon&gt; {
-<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">let </span>camera =
-<a href=#203 id=203 data-nosnippet>203</a>            <span class="kw">crate</span>::render::projection::globe_camera_for_view(<span class="kw-2">&amp;</span><span class="self">self</span>.map_context.view_state).ok()<span class="question-mark">?</span>;
-<a href=#204 id=204 data-nosnippet>204</a>        camera
-<a href=#205 id=205 data-nosnippet>205</a>            .is_point_on_map_surface(pixel)
-<a href=#206 id=206 data-nosnippet>206</a>            .then(|| camera.screen_point_to_location(pixel))
-<a href=#207 id=207 data-nosnippet>207</a>            .flatten()
-<a href=#208 id=208 data-nosnippet>208</a>    }
-<a href=#209 id=209 data-nosnippet>209</a>
-<a href=#210 id=210 data-nosnippet>210</a>    <span class="doccomment">/// Where the globe camera draws `location` raised `elevation_meters`, in viewport pixels,
-<a href=#211 id=211 data-nosnippet>211</a>    /// and whether the planet hides it; `None` when the view has no globe camera.
-<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">pub fn </span>globe_lat_lon_to_screen(
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#214 id=214 data-nosnippet>214</a>        location: <span class="kw">crate</span>::coords::LatLon,
-<a href=#215 id=215 data-nosnippet>215</a>        elevation_meters: f64,
-<a href=#216 id=216 data-nosnippet>216</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;(cgmath::Point2&lt;f64&gt;, bool)&gt; {
-<a href=#217 id=217 data-nosnippet>217</a>        <span class="kw">let </span>camera =
-<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">crate</span>::render::projection::globe_camera_for_view(<span class="kw-2">&amp;</span><span class="self">self</span>.map_context.view_state).ok()<span class="question-mark">?</span>;
-<a href=#219 id=219 data-nosnippet>219</a>        <span class="prelude-val">Some</span>((
-<a href=#220 id=220 data-nosnippet>220</a>            camera.location_to_screen(location, elevation_meters),
-<a href=#221 id=221 data-nosnippet>221</a>            camera.is_location_occluded(location),
-<a href=#222 id=222 data-nosnippet>222</a>        ))
-<a href=#223 id=223 data-nosnippet>223</a>    }
-<a href=#224 id=224 data-nosnippet>224</a>}
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="doccomment">/// Orbits a free-globe pose about its target by `(bearing, pitch)` radians.
+<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">pub fn </span>orbit_globe_pose(
+<a href=#149 id=149 data-nosnippet>149</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#150 id=150 data-nosnippet>150</a>        from: <span class="kw">crate</span>::render::view_state::GlobePose,
+<a href=#151 id=151 data-nosnippet>151</a>        bearing: cgmath::Rad&lt;f64&gt;,
+<a href=#152 id=152 data-nosnippet>152</a>        pitch: cgmath::Rad&lt;f64&gt;,
+<a href=#153 id=153 data-nosnippet>153</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::render::view_state::NavigationError&gt; {
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="self">self</span>.map_context.orbit_globe_pose(from, bearing, pitch)
+<a href=#155 id=155 data-nosnippet>155</a>    }
+<a href=#156 id=156 data-nosnippet>156</a>
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// Sets the full vertical field of view, as the GL JS `verticalFieldOfView` map option.
+<a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">pub fn </span>set_vertical_field_of_view(<span class="kw-2">&amp;mut </span><span class="self">self</span>, field_of_view: cgmath::Deg&lt;f64&gt;) {
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="self">self</span>.map_context
+<a href=#160 id=160 data-nosnippet>160</a>            .view_state
+<a href=#161 id=161 data-nosnippet>161</a>            .set_field_of_view(cgmath::Rad::from(field_of_view));
+<a href=#162 id=162 data-nosnippet>162</a>    }
+<a href=#163 id=163 data-nosnippet>163</a>
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="doccomment">/// Sets the planetary body whose radius and ground elevation bounds govern the globe,
+<a href=#165 id=165 data-nosnippet>165</a>    /// terrain, and atmosphere.
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub fn </span>set_body(<span class="kw-2">&amp;mut </span><span class="self">self</span>, body: <span class="kw">crate</span>::projection::body::Body) {
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">if </span><span class="self">self</span>.map_context.view_state.body() != body {
+<a href=#168 id=168 data-nosnippet>168</a>            <span class="self">self</span>.map_context.view_state.set_body(body);
+<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
+<a href=#170 id=170 data-nosnippet>170</a>        }
+<a href=#171 id=171 data-nosnippet>171</a>    }
+<a href=#172 id=172 data-nosnippet>172</a>
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// Asks for an opaque environment: on a full globe without atmosphere the style's sky
+<a href=#174 id=174 data-nosnippet>174</a>    /// then fills everything the globe does not cover, as it does for a
+<a href=#175 id=175 data-nosnippet>175</a>    /// [`crate::headless::MultiViewFrame`] that asks the same.
+<a href=#176 id=176 data-nosnippet>176</a>    </span><span class="kw">pub fn </span>set_opaque_environment(<span class="kw-2">&amp;mut </span><span class="self">self</span>, opaque: bool) {
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="self">self</span>.map_context.view_state.set_opaque_environment(opaque);
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
+<a href=#179 id=179 data-nosnippet>179</a>    }
+<a href=#180 id=180 data-nosnippet>180</a>
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="doccomment">/// Drags a free-globe camera so the ground under `from` moves under `to`, as
+<a href=#182 id=182 data-nosnippet>182</a>    /// [`crate::render::view_state::ViewState::drag_free_globe`] does, and marks the map for
+<a href=#183 id=183 data-nosnippet>183</a>    /// redraw when it moved. Returns whether it moved.
+<a href=#184 id=184 data-nosnippet>184</a>    </span><span class="kw">pub fn </span>drag_globe(<span class="kw-2">&amp;mut </span><span class="self">self</span>, from: cgmath::Point2&lt;f64&gt;, to: cgmath::Point2&lt;f64&gt;) -&gt; bool {
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span>moved = <span class="self">self</span>.map_context.view_state.drag_free_globe(from, to);
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">if </span>moved {
+<a href=#187 id=187 data-nosnippet>187</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
+<a href=#188 id=188 data-nosnippet>188</a>        }
+<a href=#189 id=189 data-nosnippet>189</a>        moved
+<a href=#190 id=190 data-nosnippet>190</a>    }
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a>    <span class="doccomment">/// Zooms a free-globe camera by `zoom_delta` about the ground under `pixel`, as
+<a href=#193 id=193 data-nosnippet>193</a>    /// [`crate::render::view_state::ViewState::zoom_free_globe`] does, and marks the map for
+<a href=#194 id=194 data-nosnippet>194</a>    /// redraw when it moved. Returns whether it moved.
+<a href=#195 id=195 data-nosnippet>195</a>    </span><span class="kw">pub fn </span>zoom_globe(<span class="kw-2">&amp;mut </span><span class="self">self</span>, pixel: cgmath::Point2&lt;f64&gt;, zoom_delta: f64) -&gt; bool {
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span>moved = <span class="self">self
+<a href=#197 id=197 data-nosnippet>197</a>            </span>.map_context
+<a href=#198 id=198 data-nosnippet>198</a>            .view_state
+<a href=#199 id=199 data-nosnippet>199</a>            .zoom_free_globe(pixel, zoom_delta);
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">if </span>moved {
+<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
+<a href=#202 id=202 data-nosnippet>202</a>        }
+<a href=#203 id=203 data-nosnippet>203</a>        moved
+<a href=#204 id=204 data-nosnippet>204</a>    }
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a>    <span class="doccomment">/// The sea-level location under a viewport pixel of the globe camera, or `None` where the
+<a href=#207 id=207 data-nosnippet>207</a>    /// pixel shows space beyond the limb or the view has no globe camera.
+<a href=#208 id=208 data-nosnippet>208</a>    </span><span class="kw">pub fn </span>screen_to_globe_lat_lon(
+<a href=#209 id=209 data-nosnippet>209</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#210 id=210 data-nosnippet>210</a>        pixel: cgmath::Point2&lt;f64&gt;,
+<a href=#211 id=211 data-nosnippet>211</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::coords::LatLon&gt; {
+<a href=#212 id=212 data-nosnippet>212</a>        <span class="kw">let </span>camera =
+<a href=#213 id=213 data-nosnippet>213</a>            <span class="kw">crate</span>::render::projection::globe_camera_for_view(<span class="kw-2">&amp;</span><span class="self">self</span>.map_context.view_state).ok()<span class="question-mark">?</span>;
+<a href=#214 id=214 data-nosnippet>214</a>        camera
+<a href=#215 id=215 data-nosnippet>215</a>            .is_point_on_map_surface(pixel)
+<a href=#216 id=216 data-nosnippet>216</a>            .then(|| camera.screen_point_to_location(pixel))
+<a href=#217 id=217 data-nosnippet>217</a>            .flatten()
+<a href=#218 id=218 data-nosnippet>218</a>    }
+<a href=#219 id=219 data-nosnippet>219</a>
+<a href=#220 id=220 data-nosnippet>220</a>    <span class="doccomment">/// Where the globe camera draws `location` raised `elevation_meters`, in viewport pixels,
+<a href=#221 id=221 data-nosnippet>221</a>    /// and whether the planet hides it; `None` when the view has no globe camera.
+<a href=#222 id=222 data-nosnippet>222</a>    </span><span class="kw">pub fn </span>globe_lat_lon_to_screen(
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#224 id=224 data-nosnippet>224</a>        location: <span class="kw">crate</span>::coords::LatLon,
+<a href=#225 id=225 data-nosnippet>225</a>        elevation_meters: f64,
+<a href=#226 id=226 data-nosnippet>226</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;(cgmath::Point2&lt;f64&gt;, bool)&gt; {
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span>camera =
+<a href=#228 id=228 data-nosnippet>228</a>            <span class="kw">crate</span>::render::projection::globe_camera_for_view(<span class="kw-2">&amp;</span><span class="self">self</span>.map_context.view_state).ok()<span class="question-mark">?</span>;
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="prelude-val">Some</span>((
+<a href=#230 id=230 data-nosnippet>230</a>            camera.location_to_screen(location, elevation_meters),
+<a href=#231 id=231 data-nosnippet>231</a>            camera.is_location_occluded(location),
+<a href=#232 id=232 data-nosnippet>232</a>        ))
+<a href=#233 id=233 data-nosnippet>233</a>    }
+<a href=#234 id=234 data-nosnippet>234</a>}
 </code></pre></div></section></main></body></html>

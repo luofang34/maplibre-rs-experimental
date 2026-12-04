@@ -138,6 +138,7 @@
 <a href=#138 id=138 data-nosnippet>138</a>        <span class="kw">return </span>context.view_state.center_altitude();
 <a href=#139 id=139 data-nosnippet>139</a>    }
 <a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">let </span>(center, zoom) = flight.path.destination();
-<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">crate</span>::terrain::elevation::ground_under(<span class="kw-2">&amp;</span>context.world, center, zoom).unwrap_or(<span class="number">0.0</span>)
-<a href=#142 id=142 data-nosnippet>142</a>}
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">crate</span>::terrain::elevation::ground_under(<span class="kw-2">&amp;</span>context.world, center, zoom, context.view_state.body())
+<a href=#142 id=142 data-nosnippet>142</a>        .unwrap_or(<span class="number">0.0</span>)
+<a href=#143 id=143 data-nosnippet>143</a>}
 </code></pre></div></section></main></body></html>

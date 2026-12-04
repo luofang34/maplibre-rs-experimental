@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["finer_cover_covers_target","overlaps","terrain_tile_has_finer_vector_cover"]};

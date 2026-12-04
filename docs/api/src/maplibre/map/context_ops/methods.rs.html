@@ -115,5 +115,17 @@
 <a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">crate</span>::terrain::elevation::ground_center(<span class="kw-2">&amp;mut </span><span class="self">self</span>.view_state, <span class="kw-2">&amp;</span><span class="self">self</span>.world);
 <a href=#116 id=116 data-nosnippet>116</a>        <span class="prelude-val">Ok</span>(())
 <a href=#117 id=117 data-nosnippet>117</a>    }
-<a href=#118 id=118 data-nosnippet>118</a>}
+<a href=#118 id=118 data-nosnippet>118</a>
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="doccomment">/// Orbits a free-globe pose about its target by `(bearing, pitch)` radians.
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub fn </span>orbit_globe_pose(
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#122 id=122 data-nosnippet>122</a>        from: <span class="kw">crate</span>::render::view_state::GlobePose,
+<a href=#123 id=123 data-nosnippet>123</a>        bearing: cgmath::Rad&lt;f64&gt;,
+<a href=#124 id=124 data-nosnippet>124</a>        pitch: cgmath::Rad&lt;f64&gt;,
+<a href=#125 id=125 data-nosnippet>125</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::render::view_state::NavigationError&gt; {
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.view_state.orbit_globe_pose(from, bearing, pitch)<span class="question-mark">?</span>;
+<a href=#127 id=127 data-nosnippet>127</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world);
+<a href=#128 id=128 data-nosnippet>128</a>        <span class="prelude-val">Ok</span>(())
+<a href=#129 id=129 data-nosnippet>129</a>    }
+<a href=#130 id=130 data-nosnippet>130</a>}
 </code></pre></div></section></main></body></html>

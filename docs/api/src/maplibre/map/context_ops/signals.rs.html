@@ -61,30 +61,31 @@
 <a href=#61 id=61 data-nosnippet>61</a>        signals.dirty
 <a href=#62 id=62 data-nosnippet>62</a>            || retry_due
 <a href=#63 id=63 data-nosnippet>63</a>            || deferred_ready
-<a href=#64 id=64 data-nosnippet>64</a>            || signals.cameras.get(eye_index(<span class="kw-2">&amp;</span><span class="self">self</span>.world)) != <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>camera_of(<span class="kw-2">&amp;</span><span class="self">self</span>.view_state))
-<a href=#65 id=65 data-nosnippet>65</a>    }
-<a href=#66 id=66 data-nosnippet>66</a>
-<a href=#67 id=67 data-nosnippet>67</a>    <span class="doccomment">/// Changes whenever a frame draws the camera somewhere other than the frame before, from a
-<a href=#68 id=68 data-nosnippet>68</a>    /// gesture, a jump or a move; a host watching the camera compares it with the one it saw.
-<a href=#69 id=69 data-nosnippet>69</a>    </span><span class="kw">pub fn </span>camera_revision(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
-<a href=#70 id=70 data-nosnippet>70</a>        <span class="self">self</span>.world
-<a href=#71 id=71 data-nosnippet>71</a>            .resources
-<a href=#72 id=72 data-nosnippet>72</a>            .get::&lt;FrameSignals&gt;()
-<a href=#73 id=73 data-nosnippet>73</a>            .map_or(<span class="number">0</span>, |signals| signals.camera_revision)
-<a href=#74 id=74 data-nosnippet>74</a>    }
-<a href=#75 id=75 data-nosnippet>75</a>
-<a href=#76 id=76 data-nosnippet>76</a>    <span class="doccomment">/// The statistics of the last finished frame.
-<a href=#77 id=77 data-nosnippet>77</a>    </span><span class="kw">pub fn </span>last_frame_stats(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FrameStats {
-<a href=#78 id=78 data-nosnippet>78</a>        <span class="self">self</span>.world
-<a href=#79 id=79 data-nosnippet>79</a>            .resources
-<a href=#80 id=80 data-nosnippet>80</a>            .get::&lt;FrameSignals&gt;()
-<a href=#81 id=81 data-nosnippet>81</a>            .map(|signals| signals.last.clone())
-<a href=#82 id=82 data-nosnippet>82</a>            .unwrap_or_default()
-<a href=#83 id=83 data-nosnippet>83</a>    }
-<a href=#84 id=84 data-nosnippet>84</a>
-<a href=#85 id=85 data-nosnippet>85</a>    <span class="doccomment">/// The resources that became ready since the last call.
-<a href=#86 id=86 data-nosnippet>86</a>    </span><span class="kw">pub fn </span>take_ready_resources(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;ResourceReady&gt; {
-<a href=#87 id=87 data-nosnippet>87</a>        std::mem::take(<span class="kw-2">&amp;mut </span>signals(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world).events)
-<a href=#88 id=88 data-nosnippet>88</a>    }
-<a href=#89 id=89 data-nosnippet>89</a>}
+<a href=#64 id=64 data-nosnippet>64</a>            || <span class="self">self</span>.has_pending_drapes()
+<a href=#65 id=65 data-nosnippet>65</a>            || signals.cameras.get(eye_index(<span class="kw-2">&amp;</span><span class="self">self</span>.world)) != <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>camera_of(<span class="kw-2">&amp;</span><span class="self">self</span>.view_state))
+<a href=#66 id=66 data-nosnippet>66</a>    }
+<a href=#67 id=67 data-nosnippet>67</a>
+<a href=#68 id=68 data-nosnippet>68</a>    <span class="doccomment">/// Changes whenever a frame draws the camera somewhere other than the frame before, from a
+<a href=#69 id=69 data-nosnippet>69</a>    /// gesture, a jump or a move; a host watching the camera compares it with the one it saw.
+<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">pub fn </span>camera_revision(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="self">self</span>.world
+<a href=#72 id=72 data-nosnippet>72</a>            .resources
+<a href=#73 id=73 data-nosnippet>73</a>            .get::&lt;FrameSignals&gt;()
+<a href=#74 id=74 data-nosnippet>74</a>            .map_or(<span class="number">0</span>, |signals| signals.camera_revision)
+<a href=#75 id=75 data-nosnippet>75</a>    }
+<a href=#76 id=76 data-nosnippet>76</a>
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// The statistics of the last finished frame.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">pub fn </span>last_frame_stats(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FrameStats {
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="self">self</span>.world
+<a href=#80 id=80 data-nosnippet>80</a>            .resources
+<a href=#81 id=81 data-nosnippet>81</a>            .get::&lt;FrameSignals&gt;()
+<a href=#82 id=82 data-nosnippet>82</a>            .map(|signals| signals.last.clone())
+<a href=#83 id=83 data-nosnippet>83</a>            .unwrap_or_default()
+<a href=#84 id=84 data-nosnippet>84</a>    }
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a>    <span class="doccomment">/// The resources that became ready since the last call.
+<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="kw">pub fn </span>take_ready_resources(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;ResourceReady&gt; {
+<a href=#88 id=88 data-nosnippet>88</a>        std::mem::take(<span class="kw-2">&amp;mut </span>signals(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world).events)
+<a href=#89 id=89 data-nosnippet>89</a>    }
+<a href=#90 id=90 data-nosnippet>90</a>}
 </code></pre></div></section></main></body></html>

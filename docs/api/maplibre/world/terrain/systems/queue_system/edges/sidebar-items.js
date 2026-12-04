@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["N"],"fn":["sources_digest","touches"],"mod":["sample"],"struct":["EdgeCache","TileHasher"],"type":["EdgeSourceKey","FastTileMap","Signature"]};
+window.SIDEBAR_ITEMS = {"constant":["N"],"fn":["sources_digest","touches"],"mod":["sample"],"static":["NEXT_EDGE_CACHE_ID"],"struct":["EdgeCache","TileHasher"],"type":["EdgeSourceKey","FastTileMap","Signature"]};
