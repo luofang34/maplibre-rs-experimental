@@ -271,6 +271,51 @@ bool maplibre_visionos_register_image_provider(MaplibreVisionOSMap *map, const c
 /** Forget a namespace's images and request again the tiles that drew one; returns their count. */
 size_t maplibre_visionos_invalidate_images(MaplibreVisionOSMap *map, const char *namespace_);
 
+// Non-tiled geodesic/orbital polyline rendered in OVERLAY_PASS (no MVT tiling or drape churn).
+// altitude_mode: 0 = ClampToGround, 1 = ClampToDatum, 2 = AbsoluteMeters.
+// interpolation: 0 = Geodesic (SLERP), 1 = Piecewise.
+typedef struct {
+    uint64_t id;
+    const double *points_lat_lon_alt;
+    uint32_t point_count;
+    uint32_t altitude_mode;
+    uint32_t interpolation;
+    float color_rgba[4];
+    float casing_rgba[4];
+    float width_px;
+    float casing_width_px;
+    float dash_px;
+    float gap_px;
+    float dash_phase_px;
+    int32_t z_order;
+} MaplibreVisionOSTrackPolyline;
+
+// Non-tiled waypoint or ground-track marker rendered above polylines and below map symbols.
+typedef struct {
+    uint64_t id;
+    double latitude;
+    double longitude;
+    double altitude_meters;
+    uint32_t altitude_mode;
+    float radius_px;
+    float fill_rgba[4];
+    float stroke_rgba[4];
+    float stroke_width_px;
+    float outer_ring_radius_px;
+    int32_t z_order;
+} MaplibreVisionOSTrackMarker;
+
+/** Replaces all non-tiled geodesic polylines and markers rendered in OVERLAY_PASS without
+ * mutating style layers or invalidating terrain drapes. */
+void maplibre_visionos_set_tracks(MaplibreVisionOSMap *map,
+                                  const MaplibreVisionOSTrackPolyline *polylines,
+                                  uint32_t polyline_count,
+                                  const MaplibreVisionOSTrackMarker *markers,
+                                  uint32_t marker_count);
+
+/** Clears all non-tiled geodesic polylines and markers rendered in OVERLAY_PASS. */
+void maplibre_visionos_clear_tracks(MaplibreVisionOSMap *map);
+
 
 #ifdef __cplusplus
 }

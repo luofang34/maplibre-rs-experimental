@@ -245,7 +245,7 @@ impl DrapePrepareCache {
     }
 
     pub(super) fn cached_draw_after_layer_index(&mut self, style: &Style) -> u32 {
-        let rev = style.revision();
+        let rev = style.drape_revision();
         if let Some((cached_rev, index)) = self.draw_after_layer_cache
             && cached_rev == rev
         {
@@ -263,7 +263,7 @@ impl DrapePrepareCache {
     }
 
     pub(super) fn style_visibility_digest_cached(&mut self, style: &Style, zoom: f64) -> u64 {
-        let key = (style.revision(), zoom.to_bits());
+        let key = (style.drape_revision(), zoom.to_bits());
         if let Some((rev, zoom_bits, digest)) = self.style_vis_cache
             && rev == key.0
             && zoom_bits == key.1

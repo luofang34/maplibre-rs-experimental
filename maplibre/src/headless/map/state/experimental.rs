@@ -1,5 +1,5 @@
 use super::super::HeadlessMap;
-use crate::overlay::{DepthProbe, HostOverlay, OverlayMesh, ProbeResults};
+use crate::overlay::{DepthProbe, HostOverlay, HostTracks, OverlayMesh, ProbeResults, TrackScene};
 
 impl HeadlessMap {
     /// Asks which of `probes` lie in sight; see [`HostOverlay::set_probes`](crate::overlay::HostOverlay::set_probes).
@@ -34,5 +34,34 @@ impl HeadlessMap {
             .get_or_init_mut::<HostOverlay>()
             .set(mesh);
         crate::render::frame_signals::mark_dirty(&mut self.map_context.world);
+    }
+
+    /// Replaces the non-tiled geodesic polylines and waypoint/nadir markers drawn in
+    /// [`OVERLAY_PASS`](crate::overlay::OVERLAY_PASS). Does not modify `Style` or invalidate
+    /// terrain drapes, and only marks the map dirty when `scene` changed.
+    pub fn set_tracks(&mut self, scene: TrackScene) {
+        let changed = self
+            .map_context
+            .world
+            .resources
+            .get_or_init_mut::<HostTracks>()
+            .set(scene);
+        if changed {
+            crate::render::frame_signals::mark_dirty(&mut self.map_context.world);
+        }
+    }
+
+    /// Clears all host track polylines and markers rendered in `OVERLAY_PASS`.
+    pub fn clear_tracks(&mut self) {
+        if let Some(tracks) = self.map_context.world.resources.get_mut::<HostTracks>() {
+            if tracks.clear() {
+                crate::render::frame_signals::mark_dirty(&mut self.map_context.world);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn style_revision(&self) -> u64 {
+        self.map_context.style.revision()
     }
 }

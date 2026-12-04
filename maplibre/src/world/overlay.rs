@@ -32,6 +32,7 @@
 mod pass;
 mod pipeline;
 mod probes;
+pub mod tracks;
 
 use std::rc::Rc;
 
@@ -42,6 +43,9 @@ pub use pipeline::DEPTH_BIAS;
 #[cfg(feature = "headless")]
 pub(crate) use probes::ProbeGpu;
 pub use probes::{DEPTH_PROBE_PASS, MAX_PROBES};
+pub use tracks::{
+    AltitudeMode, HostTracks, PathInterpolation, TrackMarker, TrackPolyline, TrackScene,
+};
 
 use crate::{
     environment::Environment,
@@ -171,6 +175,7 @@ impl<E: Environment> Plugin<E> for OverlayPlugin {
         renderer: &mut crate::render::Renderer,
     ) -> Result<(), crate::plugin::PluginError> {
         world.resources.init::<HostOverlay>();
+        world.resources.init::<HostTracks>();
         world
             .resources
             .insert(Eventually::<pipeline::OverlayGpu>::Uninitialized);

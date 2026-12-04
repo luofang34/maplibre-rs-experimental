@@ -24,6 +24,24 @@ pub(crate) fn vector_arrival_epoch(world: &World) -> u64 {
         .map_or(0, |epoch| epoch.0)
 }
 
+/// Monotonic epoch bumped whenever SDF symbol worker results commit.
+#[derive(Default)]
+pub(crate) struct SymbolArrivalEpoch(pub u64);
+
+/// Bumps the symbol arrival epoch after committing SDF symbol worker results.
+pub(crate) fn bump_symbol_arrival_epoch(world: &mut World) {
+    let epoch = world.resources.get_or_init_mut::<SymbolArrivalEpoch>();
+    epoch.0 = next_epoch(epoch.0);
+}
+
+/// Returns the current symbol arrival epoch.
+pub(crate) fn symbol_arrival_epoch(world: &World) -> u64 {
+    world
+        .resources
+        .get::<SymbolArrivalEpoch>()
+        .map_or(0, |epoch| epoch.0)
+}
+
 /// Monotonic epoch bumped whenever any tile's vector `uploaded_stamp` changes.
 #[derive(Default)]
 pub(crate) struct VectorUploadStampEpoch(pub u64);

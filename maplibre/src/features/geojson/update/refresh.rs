@@ -76,31 +76,46 @@ impl GeoJsonVersions {
                 &tiles,
                 std::slice::from_ref(name),
             );
-            // Evict stale symbol buckets owned by this GeoJSON source on out-of-view tiles so
-            // rapid zoom-out cannot display orphaned dense descendant tiles while awaiting parent
-            // tile updates. In-view tiles stay untouched until replacements land.
-            let out_of_view_tiles: Vec<WorldTileCoords> = tiles
-                .iter()
-                .copied()
-                .filter(|coords| tile_retry::is_out_of_view(world, RequestKind::Vector, *coords))
-                .collect();
-            if !out_of_view_tiles.is_empty() {
-                let symbol_layer_ids: Vec<String> = style
-                    .layers
-                    .iter()
-                    .filter(|layer| {
-                        layer.type_ == "symbol" && layer.source.as_deref() == Some(name.as_str())
-                    })
-                    .map(|layer| layer.id.clone())
-                    .collect();
-                if !symbol_layer_ids.is_empty() {
-                    crate::sdf::purge_symbol_layers_on_tiles(
-                        world,
-                        &out_of_view_tiles,
-                        &symbol_layer_ids,
-                    );
-                }
-            }
+            purge_out_of_view_geojson_layers(style, world, name, &tiles);
+        }
+    }
+}
+
+/// Evicts stale symbol and vector buckets owned by `source_name` on out-of-view tiles so
+/// rapid zoom-out cannot display orphaned dense descendant slices while awaiting parent
+/// tile updates. In-view tiles stay untouched until replacements land.
+fn purge_out_of_view_geojson_layers(
+    style: &Style,
+    world: &mut World,
+    source_name: &str,
+    tiles: &[WorldTileCoords],
+) {
+    let out_of_view_tiles: Vec<WorldTileCoords> = tiles
+        .iter()
+        .copied()
+        .filter(|coords| tile_retry::is_out_of_view(world, RequestKind::Vector, *coords))
+        .collect();
+    if out_of_view_tiles.is_empty() {
+        return;
+    }
+    let mut symbol_layer_ids = Vec::new();
+    let mut vector_layer_ids = Vec::new();
+    for layer in &style.layers {
+        if layer.source.as_deref() != Some(source_name) {
+            continue;
+        }
+        if layer.type_ == "symbol" {
+            symbol_layer_ids.push(layer.id.clone());
+        } else {
+            vector_layer_ids.push(layer.id.clone());
+        }
+    }
+    if !symbol_layer_ids.is_empty() {
+        crate::sdf::purge_symbol_layers_on_tiles(world, &out_of_view_tiles, &symbol_layer_ids);
+    }
+    if !vector_layer_ids.is_empty() {
+        for coords in &out_of_view_tiles {
+            crate::vector::content::purge_vector_layers(world, *coords, &vector_layer_ids);
         }
     }
 }

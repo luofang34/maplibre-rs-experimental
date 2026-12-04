@@ -248,7 +248,7 @@ fn resolve_prep_digests(
 ) -> Option<(u64, PrepDigests)> {
     let cache = world.resources.get::<spec_cache::DrapePrepareCache>()?;
     let specs_gen = cache.specs_gen_for(specs)?;
-    if let Some(d) = cache.matching_digests(host_frame, specs, style.revision()) {
+    if let Some(d) = cache.matching_digests(host_frame, specs, style.drape_revision()) {
         return Some((
             specs_gen,
             PrepDigests {
@@ -270,7 +270,7 @@ fn resolve_prep_digests(
         spec_cache::target_coords_vector_digest(specs.iter().map(|spec| spec.coords), world);
     let relevant_tiles_len = spec_cache::relevant_tiles_len(world);
     let raster_gen = spec_cache::raster_mutation_gen(world);
-    let style_rev = style.revision();
+    let style_rev = style.drape_revision();
     let style_vis_digest = world
         .resources
         .get_or_init_mut::<spec_cache::DrapePrepareCache>()

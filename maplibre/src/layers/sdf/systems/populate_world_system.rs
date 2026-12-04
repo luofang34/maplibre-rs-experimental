@@ -98,7 +98,7 @@ impl<E: Environment, T: SymbolTransferables> System for PopulateWorldSystem<E, T
             Ok(())
         })?;
         if handled {
-            crate::tcs::tile_epochs::bump_vector_arrival_epoch(world);
+            crate::tcs::tile_epochs::bump_symbol_arrival_epoch(world);
         }
 
         Ok(())

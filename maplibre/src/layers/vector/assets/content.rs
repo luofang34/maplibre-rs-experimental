@@ -404,23 +404,31 @@ pub(crate) fn purge_layers(world: &mut World, removed: &[String]) {
 }
 
 /// Drops the buckets, pending replacements and GPU buffers of the non-symbol `layers` in one tile.
-fn purge_vector_layers(world: &mut World, at: WorldTileCoords, layers: &[String]) {
+pub(crate) fn purge_vector_layers(world: &mut World, at: WorldTileCoords, layers: &[String]) {
+    let mut modified = false;
     if let Some(component) = world.tiles.query_mut::<&mut VectorLayerBucketComponent>(at) {
-        component.uploaded_stamp = None;
+        let before_len = component.layers.len();
         component.layers.retain(|layer| match layer {
             VectorLayerBucket::AvailableLayer(bucket) => !layers.contains(&bucket.style_layer_id),
             VectorLayerBucket::Missing(_) => true,
         });
+        if component.layers.len() != before_len || component.uploaded_stamp.take().is_some() {
+            modified = true;
+        }
     }
     if let Some(pending) = world.tiles.query_mut::<&mut LayerReplacements>(at) {
+        let before_len = pending.vector.len();
         pending
             .vector
             .retain(|layer| !layers.contains(&layer.style_layer_id));
+        if pending.vector.len() != before_len {
+            modified = true;
+        }
     }
     if let Some(paint_store) = world.tiles.query_mut::<&mut TileFeaturePaintComponent>(at) {
         for id in layers {
-            paint_store.committed.remove(id);
-            paint_store.pending.remove(id);
+            modified |= paint_store.committed.remove(id).is_some();
+            modified |= paint_store.pending.remove(id).is_some();
         }
     }
     if let Some(Eventually::Initialized(pool)) =
@@ -429,5 +437,8 @@ fn purge_vector_layers(world: &mut World, at: WorldTileCoords, layers: &[String]
         for id in layers {
             pool.remove_layer(at, id);
         }
+    }
+    if modified {
+        crate::vector::bump_upload_stamp_epoch(world);
     }
 }

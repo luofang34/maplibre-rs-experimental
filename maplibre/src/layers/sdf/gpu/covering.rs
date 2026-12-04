@@ -15,7 +15,7 @@ use crate::{
     tcs::world::World,
 };
 
-type SelectionKey = (u64, u64, u64, u64, u64, u64, usize);
+type SelectionKey = (u64, u64, u64, u64, u64, (u64, u64), usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CoveringViewKey {
@@ -296,7 +296,10 @@ fn covering_selection_key(world: &World, style: &Style, visible_hash: u64) -> Se
         pool_evict ^ placed_ver.rotate_left(19),
         style.revision(),
         visible_hash,
-        crate::tcs::tile_epochs::vector_arrival_epoch(world),
+        (
+            crate::tcs::tile_epochs::vector_arrival_epoch(world),
+            crate::tcs::tile_epochs::symbol_arrival_epoch(world),
+        ),
         world.tiles.len(),
     )
 }

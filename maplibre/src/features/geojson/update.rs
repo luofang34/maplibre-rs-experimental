@@ -202,6 +202,7 @@ impl Style {
         source_name: &str,
         data: GeoJsonData,
     ) -> Result<(), SourceUpdateError> {
+        let affects_drape = self.source_affects_drape(source_name);
         let source = self.geojson_source_mut(source_name)?;
         let next_gen = fresh_generation();
         if let GeoJsonData::Inline(document) = &data {
@@ -216,7 +217,11 @@ impl Style {
         super::store::evict_primed_geojson_index(source.generation);
         source.data = data;
         source.generation = next_gen;
-        self.bump_revision();
+        if affects_drape {
+            self.bump_revision();
+        } else {
+            self.bump_non_drape_revision();
+        }
         Ok(())
     }
 
@@ -258,8 +263,21 @@ impl Style {
         super::store::evict_primed_geojson_index(source.generation);
         source.data = GeoJsonData::Inline(Arc::new(updated));
         source.generation = next_gen;
-        self.bump_revision();
+        if self.source_affects_drape(source_name) {
+            self.bump_revision();
+        } else {
+            self.bump_non_drape_revision();
+        }
         Ok(())
+    }
+
+    fn source_affects_drape(&self, source_name: &str) -> bool {
+        self.layers.iter().any(|layer| {
+            layer.source.as_deref() == Some(source_name)
+                && crate::terrain::is_drapeable(&layer.type_)
+                && layer.layer_blend().is_normal()
+                && crate::vector::structures::kind(layer).is_none()
+        })
     }
 
     fn geojson_source_mut(&mut self, name: &str) -> Result<&mut GeoJsonSource, SourceUpdateError> {

@@ -282,3 +282,74 @@ fn refreshing_geojson_evicts_its_symbols_on_out_of_view_tiles_only() {
         .collect();
     assert_eq!(out_view_layers, ["city-labels"]);
 }
+
+#[test]
+fn refreshing_geojson_evicts_its_vector_buckets_on_out_of_view_tiles_only() {
+    use std::collections::HashSet;
+
+    use crate::render::resource::OverAlignedVertexBuffer;
+    use crate::vector::{VectorLayerBucket, VectorLayerBucketComponent};
+
+    let (in_view, out_of_view) = (tile(0, 0, 0), tile(2, 2, 2));
+    let mut world = loaded(&[in_view, out_of_view]);
+    let wanted: HashSet<WorldTileCoords> = [in_view].into_iter().collect();
+    tile_retry::want(&mut world, RequestKind::Vector, &wanted);
+
+    for coords in [in_view, out_of_view] {
+        let mut comp = VectorLayerBucketComponent::default();
+        comp.layers.push(VectorLayerBucket::AvailableLayer(
+            crate::vector::AvailableVectorLayerBucket {
+                coords,
+                source_layer: String::new(),
+                style_layer_id: "route-line".to_string(),
+                buffer: OverAlignedVertexBuffer::empty(),
+                feature_indices: Vec::new(),
+                feature_colors: Vec::new(),
+                feature_sort_keys: Vec::new(),
+            },
+        ));
+        comp.layers.push(VectorLayerBucket::AvailableLayer(
+            crate::vector::AvailableVectorLayerBucket {
+                coords,
+                source_layer: "water".to_string(),
+                style_layer_id: "base-water".to_string(),
+                buffer: OverAlignedVertexBuffer::empty(),
+                feature_indices: Vec::new(),
+                feature_colors: Vec::new(),
+                feature_sort_keys: Vec::new(),
+            },
+        ));
+        world.tiles.spawn_mut(coords).expect("tile").insert(comp);
+    }
+
+    let mut style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": {
+            "route": inline(json!([point(1, [10.0, -10.0])])),
+            "openmaptiles": { "type": "vector", "tiles": [] }
+        },
+        "layers": [
+            { "id": "route-line", "type": "line", "source": "route" },
+            { "id": "base-water", "type": "fill", "source": "openmaptiles", "source-layer": "water" }
+        ]
+    }))
+    .expect("style");
+
+    set(&mut style, &mut world, collection(json!([])));
+
+    let layer_ids = |coords: WorldTileCoords| -> Vec<String> {
+        world
+            .tiles
+            .query::<&VectorLayerBucketComponent>(coords)
+            .expect("vector component")
+            .layers
+            .iter()
+            .filter_map(|layer| match layer {
+                VectorLayerBucket::AvailableLayer(b) => Some(b.style_layer_id.clone()),
+                VectorLayerBucket::Missing(_) => None,
+            })
+            .collect()
+    };
+    assert_eq!(layer_ids(in_view), ["route-line", "base-water"]);
+    assert_eq!(layer_ids(out_of_view), ["base-water"]);
+}

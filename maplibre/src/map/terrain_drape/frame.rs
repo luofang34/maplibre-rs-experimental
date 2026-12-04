@@ -35,7 +35,7 @@ pub(super) fn set_frame(world: &mut World, frame: TerrainFrame) {
     }
 }
 
-/// Caches the style's drapeable layer IDs by `style.revision()` so terrain frames do not
+/// Caches the style's drapeable layer IDs by `style.drape_revision()` so terrain frames do not
 /// rebuild the filter set repeatedly.
 #[derive(Default)]
 struct DrapeableLayersCache {
@@ -45,7 +45,7 @@ struct DrapeableLayersCache {
 
 impl DrapeableLayersCache {
     fn layers(&mut self, style: &Style) -> &FxHashSet<StyleLayerId> {
-        let rev = style.revision();
+        let rev = style.drape_revision();
         if self.style_rev != Some(rev) {
             self.style_rev = Some(rev);
             self.layers.clear();
