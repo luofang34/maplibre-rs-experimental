@@ -189,3 +189,119 @@ async fn empty_raster_tiles_satisfy_drape_readiness_without_blocking_partial_cov
         false
     ));
 }
+
+#[tokio::test]
+async fn unsettled_high_minzoom_overlay_does_not_block_covered_base_sectional_drape() {
+    let instance = wgpu::Instance::default();
+    let Ok(adapter) = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+    else {
+        return;
+    };
+    let Ok((device, _queue)) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+    else {
+        return;
+    };
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(
+            "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }
+             @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }"
+                .into(),
+        ),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let chart_style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "vfr_sectional": {
+                "type": "raster",
+                "tiles": ["offline://sec/{z}/{x}/{y}.png"],
+                "tileSize": 128,
+                "minzoom": 0,
+                "maxzoom": 12
+            },
+            "vfr_terminal": {
+                "type": "raster",
+                "tiles": ["offline://tac/{z}/{x}/{y}.png"],
+                "tileSize": 128,
+                "minzoom": 10,
+                "maxzoom": 12
+            }
+        },
+        "layers": [
+            {"id": "vfr-sectional-drape", "type": "raster", "source": "vfr_sectional", "minzoom": 0},
+            {"id": "vfr-terminal-drape", "type": "raster", "source": "vfr_terminal", "minzoom": 9.6}
+        ]
+    }))
+    .expect("style");
+
+    let mut world = World::default();
+    let mut raster_resources = RasterResources::new(
+        crate::render::settings::Msaa { samples: 1 },
+        &device,
+        pipeline,
+    );
+    raster_resources.update_layer_sources(&chart_style);
+    world
+        .resources
+        .insert(Eventually::Initialized(raster_resources));
+
+    // Coarse terrain tile z=7 (21, 48) over Carson/Fallon MOA at style zoom 12.5:
+    // vfr_sectional (minzoom=0) already covers z=7, while vfr_terminal (minzoom=10 > 7)
+    // still has no shapes in flight. Base sectional drape must be ready immediately.
+    let target_z7 = WorldTileCoords::from((21, 48, 7_u8.into()));
+    let covered_spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords: target_z7,
+        shapes: vec![shape(target_z7, "vfr-sectional-drape")],
+    };
+    assert!(
+        ready(&covered_spec, &chart_style, 12.5, &world, false),
+        "covered base vfr_sectional drape must not wait for minzoom=10 overlay on z=7 tile"
+    );
+
+    // If base vfr_sectional has not covered z=7 yet (still pending, not absent), readiness
+    // must remain false even when high-minzoom vfr_terminal has 0 shapes.
+    let loading_base_spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords: target_z7,
+        shapes: vec![empty_shape(target_z7, "vfr_terminal")],
+    };
+    assert!(
+        !ready(&loading_base_spec, &chart_style, 12.5, &world, false),
+        "must not mark ready while base sectional is still loading"
+    );
+    let no_cover_spec = TargetSpec {
+        absent_sources: vec![crate::io::tile_sources::RasterSourceId::from(
+            "vfr_sectional",
+        )],
+        coords: target_z7,
+        shapes: Vec::new(),
+    };
+    assert!(!ready(&no_cover_spec, &chart_style, 12.5, &world, false));
+}

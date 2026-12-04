@@ -26,6 +26,7 @@ struct Candidate {
     refinement: Refinement,
     distance: f64,
     rank: usize,
+    below_min_zoom: bool,
 }
 
 impl Candidate {
@@ -47,8 +48,9 @@ impl PartialOrd for Candidate {
 }
 impl Ord for Candidate {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.rank
-            .cmp(&other.rank)
+        self.below_min_zoom
+            .cmp(&other.below_min_zoom)
+            .then_with(|| self.rank.cmp(&other.rank))
             .then_with(|| other.distance.total_cmp(&self.distance))
             .then_with(|| self.tile.cmp(&other.tile))
     }
@@ -125,7 +127,7 @@ fn bounded_by<E>(
     for wrap in -world_copies..=world_copies {
         let root = WorldTileCoords::from((wrap, 0, ZoomLevel::new(0)));
         if let Some(refinement) = inspect(root, false)? {
-            roots.push(candidate(root, refinement, focus, &rank));
+            roots.push(candidate(root, refinement, focus, min_zoom, &rank));
         }
     }
     if roots.is_empty() {
@@ -147,7 +149,7 @@ fn bounded_by<E>(
         children.clear();
         for tile in parent.tile.get_children() {
             if let Some(refinement) = inspect(tile, parent.refinement.fully_visible)? {
-                children.push(candidate(tile, refinement, focus, &rank));
+                children.push(candidate(tile, refinement, focus, min_zoom, &rank));
             }
         }
         if visible.len() + pending.len() + children.len() <= limit {
@@ -186,17 +188,20 @@ fn candidate(
     tile: WorldTileCoords,
     refinement: Refinement,
     focus: CoveringFocus,
+    min_zoom: u8,
     rank: &impl Fn(WorldTileCoords, &Refinement) -> usize,
 ) -> Candidate {
     let distance = match focus {
         CoveringFocus::Spherical(focus_unit) => spherical_tile_distance(tile, focus_unit),
         CoveringFocus::Planar(focus_2d) => planar_tile_distance_squared(tile, focus_2d),
     };
+    let below_min_zoom = u8::from(tile.z) < min_zoom && u8::from(refinement.target) >= min_zoom;
     Candidate {
         rank: rank(tile, &refinement),
         tile,
         refinement,
         distance,
+        below_min_zoom,
     }
 }
 

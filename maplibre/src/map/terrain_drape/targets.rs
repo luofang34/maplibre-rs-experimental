@@ -179,12 +179,23 @@ fn build_or_reuse_specs(
     } else {
         Arrivals::Together
     };
-    let mut targets = select_targets_as(tiles.iter().copied(), world, raster_coverings, arrivals);
+    let mut targets = select_targets_as(
+        tiles.iter().copied(),
+        style,
+        world,
+        raster_coverings,
+        arrivals,
+    );
     let mut prefetch_drapes = rustc_hash::FxHashSet::default();
     if let Some((fresh, loose_raster)) = prefetch_plan {
         if !fresh.is_empty() {
             prefetch_drapes = fresh.iter().copied().collect();
-            targets.extend(select_targets(fresh.into_iter(), world, &loose_raster));
+            targets.extend(select_targets(
+                fresh.into_iter(),
+                style,
+                world,
+                &loose_raster,
+            ));
         }
     }
     let specs = std::sync::Arc::new(collect_layer_specs(targets, style, world, style_zoom));

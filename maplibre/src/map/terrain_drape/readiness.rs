@@ -10,6 +10,27 @@ use crate::{
     render::eventually::{Eventually, Eventually::Initialized},
 };
 
+#[cfg(feature = "raster")]
+fn source_min_zoom(style: &Style, source: Option<&crate::io::tile_sources::RasterSourceId>) -> u8 {
+    match source
+        .and_then(|s| s.name())
+        .and_then(|name| style.sources.get(name))
+    {
+        Some(crate::style::source::Source::Raster(source)) => source.minzoom,
+        Some(crate::style::source::Source::RasterDem(source)) => source.minzoom,
+        _ => None,
+    }
+    .unwrap_or(0)
+}
+
+#[cfg(not(feature = "raster"))]
+fn source_min_zoom(
+    _style: &Style,
+    _source: Option<&crate::io::tile_sources::RasterSourceId>,
+) -> u8 {
+    0
+}
+
 pub(super) fn ready(
     spec: &TargetSpec,
     style: &Style,
@@ -17,47 +38,57 @@ pub(super) fn ready(
     world: &World,
     strict: bool,
 ) -> bool {
-    !spec.shapes.is_empty()
+    let shapes_uploaded = !spec.shapes.is_empty()
         && spec.shapes.iter().all(|shape| {
             !shape.raster_layers.is_empty()
                 || shape.empty_raster_source.is_some()
                 || ((!strict || shape.source == spec.coords)
                     && geometry_uploaded(shape.source, world))
-        })
-        && style
-            .layers
-            .iter()
-            .filter(|layer| {
-                RASTER_LAYER_TYPES.contains(&layer.type_.as_str()) && layer.is_visible_at(zoom)
-            })
-            .all(|layer| {
-                #[cfg(feature = "raster")]
-                let layer_source = match world.resources.get::<Eventually<RasterResources>>() {
-                    Some(Initialized(resources)) => resources.layer_source(&layer.id),
-                    _ => None,
-                };
-                #[cfg(not(feature = "raster"))]
-                let layer_source: Option<&crate::io::tile_sources::RasterSourceId> = None;
+        });
+    if !shapes_uploaded {
+        return false;
+    }
 
-                let shapes: Vec<_> = spec
-                    .shapes
-                    .iter()
-                    .filter(|shape| {
-                        shape.raster_layers.iter().any(|(id, _, _)| id == &layer.id)
-                            || (layer_source.is_some()
-                                && shape.empty_raster_source.as_ref() == layer_source)
-                    })
-                    .collect();
-                let sources: Vec<_> = shapes.iter().map(|shape| shape.source).collect();
-                #[cfg(feature = "raster")]
-                let absent =
-                    layer_source.is_some_and(|source| spec.absent_sources.contains(source));
-                #[cfg(not(feature = "raster"))]
-                let absent = true;
-                absent
-                    || covers_target(spec.coords, &sources)
-                    || (!shapes.is_empty() && shapes.iter().all(|shape| shape.view_complete))
+    let mut has_base_raster_cover = false;
+    let mut layer_statuses: Vec<(bool, bool)> = Vec::new();
+    for layer in style.layers.iter().filter(|layer| {
+        RASTER_LAYER_TYPES.contains(&layer.type_.as_str()) && layer.is_visible_at(zoom)
+    }) {
+        #[cfg(feature = "raster")]
+        let layer_source = match world.resources.get::<Eventually<RasterResources>>() {
+            Some(Initialized(resources)) => resources.layer_source(&layer.id),
+            _ => None,
+        };
+        #[cfg(not(feature = "raster"))]
+        let layer_source: Option<&crate::io::tile_sources::RasterSourceId> = None;
+
+        let shapes: Vec<_> = spec
+            .shapes
+            .iter()
+            .filter(|shape| {
+                shape.raster_layers.iter().any(|(id, _, _)| id == &layer.id)
+                    || (layer_source.is_some()
+                        && shape.empty_raster_source.as_ref() == layer_source)
             })
+            .collect();
+        let sources: Vec<_> = shapes.iter().map(|shape| shape.source).collect();
+        #[cfg(feature = "raster")]
+        let absent = layer_source.is_some_and(|source| spec.absent_sources.contains(source));
+        #[cfg(not(feature = "raster"))]
+        let absent = true;
+        let has_loaded_cover = !absent
+            && (covers_target(spec.coords, &sources)
+                || (!shapes.is_empty() && shapes.iter().all(|shape| shape.view_complete)));
+        has_base_raster_cover |= has_loaded_cover;
+        let covered = absent || has_loaded_cover;
+        let deferrable_high_minzoom =
+            shapes.is_empty() && source_min_zoom(style, layer_source) > u8::from(spec.coords.z);
+        layer_statuses.push((covered, deferrable_high_minzoom));
+    }
+
+    layer_statuses
+        .into_iter()
+        .all(|(covered, deferrable)| covered || (has_base_raster_cover && deferrable))
 }
 
 #[cfg(all(test, feature = "raster"))]
