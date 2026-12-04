@@ -24,15 +24,17 @@ use crate::{
 /// Pairs every view tile with the source tiles that hold its data, checking raster missing state.
 pub(crate) fn select_targets(
     coords: impl Iterator<Item = WorldTileCoords>,
+    style: &Style,
     world: &World,
     raster_coverings: &RasterCoverings,
 ) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
-    select_targets_as(coords, world, raster_coverings, Arrivals::Together)
+    select_targets_as(coords, style, world, raster_coverings, Arrivals::Together)
 }
 
 /// [`select_targets`] with the say over how a loading raster set shows.
 pub(crate) fn select_targets_as(
     coords: impl Iterator<Item = WorldTileCoords>,
+    style: &Style,
     world: &World,
     raster_coverings: &RasterCoverings,
     arrivals: Arrivals,
@@ -43,7 +45,17 @@ pub(crate) fn select_targets_as(
         raster_coverings,
         arrivals,
         &source_tile_missing,
+        &|source| source_min_zoom(style, source),
     )
+}
+
+fn source_min_zoom(style: &Style, source: &RasterSourceId) -> u8 {
+    match source.name().and_then(|name| style.sources.get(name)) {
+        Some(crate::style::source::Source::Raster(source)) => source.minzoom,
+        Some(crate::style::source::Source::RasterDem(source)) => source.minzoom,
+        _ => None,
+    }
+    .unwrap_or(0)
 }
 
 fn source_tile_missing(source: &RasterSourceId, coords: WorldTileCoords, world: &World) -> bool {
@@ -305,6 +317,7 @@ mod tests {
 
         let pending_shapes: Vec<_> = select_targets(
             std::iter::once(target),
+            &Style::default(),
             &world,
             &[(src.clone(), children.to_vec())],
         )
@@ -336,14 +349,18 @@ mod tests {
         world
             .resources
             .insert(LoadedTiles([ancestor].into_iter().collect()));
-        let settled_shapes: Vec<_> =
-            select_targets(std::iter::once(target), &world, &[(src, children.to_vec())])
-                .pop()
-                .expect("target")
-                .1
-                .into_iter()
-                .filter(|shape| shape.raster_source.is_some())
-                .collect();
+        let settled_shapes: Vec<_> = select_targets(
+            std::iter::once(target),
+            &Style::default(),
+            &world,
+            &[(src, children.to_vec())],
+        )
+        .pop()
+        .expect("target")
+        .1
+        .into_iter()
+        .filter(|shape| shape.raster_source.is_some())
+        .collect();
         assert_eq!(settled_shapes.len(), 1);
         assert_eq!(settled_shapes[0].coords, ancestor);
         assert!(settled_shapes[0].view_complete);

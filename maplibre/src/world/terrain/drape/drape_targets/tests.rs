@@ -40,6 +40,7 @@ fn selected_as(
         &[("relief".into(), covering)],
         arrivals,
         &|_, _, _| false,
+        &|_| 0,
     )
     .pop()
     .expect("target")
@@ -189,4 +190,51 @@ fn an_eyes_partial_children_without_an_ancestor_wait_for_complete_coverage() {
         Arrivals::OverStandIn
     )
     .is_empty());
+}
+
+#[test]
+fn missing_high_minzoom_overlay_settles_at_source_minzoom_and_marks_absent() {
+    let target = WorldTileCoords::from((173, 390, 10_u8.into()));
+    let covering: Vec<WorldTileCoords> = target
+        .get_children()
+        .into_iter()
+        .flat_map(|c| c.get_children())
+        .collect();
+    let vfr_terminal = RasterSourceId::from("vfr_terminal");
+    let mut missing = HashSet::new();
+    for z12 in &covering {
+        missing.insert(*z12);
+    }
+    for z11 in target.get_children() {
+        missing.insert(z11);
+    }
+    // `request_system` stops missing_tile_fallback at source.minzoom (10), so z9 is never requested.
+    missing.insert(target);
+
+    let mut world = World::default();
+    let mut sources = ViewTileSources::default();
+    sources.add_resource_query::<&LoadedTiles>(TileKind::Raster);
+    world.resources.insert(sources);
+    world.resources.insert(LoadedTiles::default());
+
+    let shapes: Vec<_> = select_targets_as_with(
+        std::iter::once(target),
+        &world,
+        &[(vfr_terminal.clone(), covering)],
+        Arrivals::OverStandIn,
+        &|src, coords, _| src == &vfr_terminal && missing.contains(&coords),
+        &|src| if src == &vfr_terminal { 10 } else { 0 },
+    )
+    .pop()
+    .expect("target")
+    .1
+    .into_iter()
+    .filter(|s| s.raster_source.as_ref() == Some(&vfr_terminal))
+    .collect();
+
+    assert_eq!(shapes.len(), 1);
+    assert!(
+        shapes[0].absent,
+        "high-minzoom overlay whose z10..12 chain is missing must settle as absent without waiting for z9"
+    );
 }

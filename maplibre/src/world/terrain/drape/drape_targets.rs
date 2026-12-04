@@ -74,7 +74,14 @@ pub(crate) fn select_vector_targets(
     coords: impl Iterator<Item = WorldTileCoords>,
     world: &World,
 ) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
-    select_targets_as_with(coords, world, &[], Arrivals::Together, &|_, _, _| false)
+    select_targets_as_with(
+        coords,
+        world,
+        &[],
+        Arrivals::Together,
+        &|_, _, _| false,
+        &|_| 0,
+    )
 }
 
 /// When the raster tiles a view wants under a terrain tile show in its drape while some of
@@ -96,6 +103,7 @@ pub(crate) fn select_targets_as_with(
     raster_coverings: &RasterCoverings,
     arrivals: Arrivals,
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
+    source_minzoom: &impl Fn(&RasterSourceId) -> u8,
 ) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
     let Some(sources) = world.resources.get::<ViewTileSources>() else {
         return Vec::new();
@@ -118,7 +126,7 @@ pub(crate) fn select_targets_as_with(
             for (source_id, covering) in raster_coverings {
                 shapes.extend(raster_shapes(
                     coords,
-                    (source_id, covering),
+                    (source_id, covering, source_minzoom(source_id)),
                     sources.of_kind(TileKind::Raster),
                     world,
                     arrivals,
@@ -139,7 +147,7 @@ pub(crate) fn select_targets_as_with(
 /// loaded ancestors and tiles are drawn as final, or it is absent when it has none.
 fn raster_shapes<H: HasTile>(
     coords: WorldTileCoords,
-    (source_id, covering): (&RasterSourceId, &[WorldTileCoords]),
+    (source_id, covering, minzoom): (&RasterSourceId, &[WorldTileCoords], u8),
     availability: H,
     world: &World,
     arrivals: Arrivals,
@@ -182,9 +190,14 @@ fn raster_shapes<H: HasTile>(
     // so an ancestor goes underneath it; the set itself is what the view needs
     // over this terrain tile.
     let all_loaded = loaded.len() == wanted.len();
-    let settled = wanted
-        .iter()
-        .all(|tile| tile_settled(source_id, *tile, &raster_sources, world, is_raster_missing));
+    let settled = wanted.iter().all(|tile| {
+        tile_settled(
+            (source_id, *tile, minzoom),
+            &raster_sources,
+            world,
+            is_raster_missing,
+        )
+    });
     let complete = coverage::complete_cover(coords, loaded.clone());
     let (under, over, view_complete) = match complete {
         Some(complete) => (Vec::new(), complete, false),
@@ -204,11 +217,7 @@ fn raster_shapes<H: HasTile>(
     if settled && !all_loaded && under.is_empty() && over.is_empty() {
         return absent();
     }
-    let under_complete = if over.is_empty() {
-        view_complete
-    } else {
-        false
-    };
+    let under_complete = over.is_empty() && view_complete;
     under
         .into_iter()
         .map(|source| shape(source, under_complete))
@@ -218,8 +227,7 @@ fn raster_shapes<H: HasTile>(
 
 /// Whether `tile` has either loaded or exhausted its missing-tile ancestor fallback chain.
 fn tile_settled(
-    source_id: &RasterSourceId,
-    tile: WorldTileCoords,
+    (source_id, tile, minzoom): (&RasterSourceId, WorldTileCoords, u8),
     raster_sources: &impl HasTile,
     world: &World,
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
@@ -227,10 +235,13 @@ fn tile_settled(
     if raster_sources.has_tile(tile, world) {
         return true;
     }
+    if u8::from(tile.z) < minzoom {
+        return true;
+    }
     if !is_raster_missing(source_id, tile, world) {
         return false;
     }
-    match missing_tile_fallback(tile, 0, |coords| {
+    match missing_tile_fallback(tile, minzoom, |coords| {
         is_raster_missing(source_id, coords, world)
     }) {
         Some(fallback) => raster_sources.has_tile(fallback, world),
