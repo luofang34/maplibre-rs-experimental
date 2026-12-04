@@ -50,7 +50,7 @@
 <a href=#50 id=50 data-nosnippet>50</a>    sampler: <span class="prelude-ty">Option</span>&lt;wgpu::Sampler&gt;,
 <a href=#51 id=51 data-nosnippet>51</a>    <span class="doccomment">/// Tiles whose labels gained an atlas since the last drain.
 <a href=#52 id=52 data-nosnippet>52</a>    </span>bound: Vec&lt;WorldTileCoords&gt;,
-<a href=#53 id=53 data-nosnippet>53</a>    last_retain_key: <span class="prelude-ty">Option</span>&lt;(u64, usize, u64)&gt;,
+<a href=#53 id=53 data-nosnippet>53</a>    last_retain_key: <span class="prelude-ty">Option</span>&lt;(u64, usize, (u64, u64))&gt;,
 <a href=#54 id=54 data-nosnippet>54</a>}
 <a href=#55 id=55 data-nosnippet>55</a>
 <a href=#56 id=56 data-nosnippet>56</a><span class="kw">impl </span>SymbolTextures {
@@ -58,7 +58,7 @@
 <a href=#58 id=58 data-nosnippet>58</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
 <a href=#59 id=59 data-nosnippet>59</a>        tiles: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tcs::tiles::Tiles,
 <a href=#60 id=60 data-nosnippet>60</a>        style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
-<a href=#61 id=61 data-nosnippet>61</a>        eviction_epoch: u64,
+<a href=#61 id=61 data-nosnippet>61</a>        eviction_epoch: (u64, u64),
 <a href=#62 id=62 data-nosnippet>62</a>    ) {
 <a href=#63 id=63 data-nosnippet>63</a>        <span class="kw">let </span>key = (style.revision(), tiles.len(), eviction_epoch);
 <a href=#64 id=64 data-nosnippet>64</a>        <span class="kw">if </span><span class="self">self</span>.last_retain_key == <span class="prelude-val">Some</span>(key) {

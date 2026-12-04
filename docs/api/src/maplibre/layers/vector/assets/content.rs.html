@@ -404,31 +404,42 @@
 <a href=#404 id=404 data-nosnippet>404</a>}
 <a href=#405 id=405 data-nosnippet>405</a>
 <a href=#406 id=406 data-nosnippet>406</a><span class="doccomment">/// Drops the buckets, pending replacements and GPU buffers of the non-symbol `layers` in one tile.
-<a href=#407 id=407 data-nosnippet>407</a></span><span class="kw">fn </span>purge_vector_layers(world: <span class="kw-2">&amp;mut </span>World, at: WorldTileCoords, layers: <span class="kw-2">&amp;</span>[String]) {
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(component) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>VectorLayerBucketComponent&gt;(at) {
-<a href=#409 id=409 data-nosnippet>409</a>        component.uploaded_stamp = <span class="prelude-val">None</span>;
-<a href=#410 id=410 data-nosnippet>410</a>        component.layers.retain(|layer| <span class="kw">match </span>layer {
-<a href=#411 id=411 data-nosnippet>411</a>            VectorLayerBucket::AvailableLayer(bucket) =&gt; !layers.contains(<span class="kw-2">&amp;</span>bucket.style_layer_id),
-<a href=#412 id=412 data-nosnippet>412</a>            VectorLayerBucket::Missing(<span class="kw">_</span>) =&gt; <span class="bool-val">true</span>,
-<a href=#413 id=413 data-nosnippet>413</a>        });
-<a href=#414 id=414 data-nosnippet>414</a>    }
-<a href=#415 id=415 data-nosnippet>415</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(pending) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>LayerReplacements&gt;(at) {
-<a href=#416 id=416 data-nosnippet>416</a>        pending
-<a href=#417 id=417 data-nosnippet>417</a>            .vector
-<a href=#418 id=418 data-nosnippet>418</a>            .retain(|layer| !layers.contains(<span class="kw-2">&amp;</span>layer.style_layer_id));
-<a href=#419 id=419 data-nosnippet>419</a>    }
-<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(paint_store) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>TileFeaturePaintComponent&gt;(at) {
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">for </span>id <span class="kw">in </span>layers {
-<a href=#422 id=422 data-nosnippet>422</a>            paint_store.committed.remove(id);
-<a href=#423 id=423 data-nosnippet>423</a>            paint_store.pending.remove(id);
-<a href=#424 id=424 data-nosnippet>424</a>        }
-<a href=#425 id=425 data-nosnippet>425</a>    }
-<a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Eventually::Initialized(pool)) =
-<a href=#427 id=427 data-nosnippet>427</a>        world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;()
-<a href=#428 id=428 data-nosnippet>428</a>    {
+<a href=#407 id=407 data-nosnippet>407</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>purge_vector_layers(world: <span class="kw-2">&amp;mut </span>World, at: WorldTileCoords, layers: <span class="kw-2">&amp;</span>[String]) {
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">let </span><span class="kw-2">mut </span>modified = <span class="bool-val">false</span>;
+<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(component) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>VectorLayerBucketComponent&gt;(at) {
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>before_len = component.layers.len();
+<a href=#411 id=411 data-nosnippet>411</a>        component.layers.retain(|layer| <span class="kw">match </span>layer {
+<a href=#412 id=412 data-nosnippet>412</a>            VectorLayerBucket::AvailableLayer(bucket) =&gt; !layers.contains(<span class="kw-2">&amp;</span>bucket.style_layer_id),
+<a href=#413 id=413 data-nosnippet>413</a>            VectorLayerBucket::Missing(<span class="kw">_</span>) =&gt; <span class="bool-val">true</span>,
+<a href=#414 id=414 data-nosnippet>414</a>        });
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="kw">if </span>component.layers.len() != before_len || component.uploaded_stamp.take().is_some() {
+<a href=#416 id=416 data-nosnippet>416</a>            modified = <span class="bool-val">true</span>;
+<a href=#417 id=417 data-nosnippet>417</a>        }
+<a href=#418 id=418 data-nosnippet>418</a>    }
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(pending) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>LayerReplacements&gt;(at) {
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">let </span>before_len = pending.vector.len();
+<a href=#421 id=421 data-nosnippet>421</a>        pending
+<a href=#422 id=422 data-nosnippet>422</a>            .vector
+<a href=#423 id=423 data-nosnippet>423</a>            .retain(|layer| !layers.contains(<span class="kw-2">&amp;</span>layer.style_layer_id));
+<a href=#424 id=424 data-nosnippet>424</a>        <span class="kw">if </span>pending.vector.len() != before_len {
+<a href=#425 id=425 data-nosnippet>425</a>            modified = <span class="bool-val">true</span>;
+<a href=#426 id=426 data-nosnippet>426</a>        }
+<a href=#427 id=427 data-nosnippet>427</a>    }
+<a href=#428 id=428 data-nosnippet>428</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(paint_store) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>TileFeaturePaintComponent&gt;(at) {
 <a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">for </span>id <span class="kw">in </span>layers {
-<a href=#430 id=430 data-nosnippet>430</a>            pool.remove_layer(at, id);
-<a href=#431 id=431 data-nosnippet>431</a>        }
-<a href=#432 id=432 data-nosnippet>432</a>    }
-<a href=#433 id=433 data-nosnippet>433</a>}
+<a href=#430 id=430 data-nosnippet>430</a>            modified |= paint_store.committed.remove(id).is_some();
+<a href=#431 id=431 data-nosnippet>431</a>            modified |= paint_store.pending.remove(id).is_some();
+<a href=#432 id=432 data-nosnippet>432</a>        }
+<a href=#433 id=433 data-nosnippet>433</a>    }
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Eventually::Initialized(pool)) =
+<a href=#435 id=435 data-nosnippet>435</a>        world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;()
+<a href=#436 id=436 data-nosnippet>436</a>    {
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">for </span>id <span class="kw">in </span>layers {
+<a href=#438 id=438 data-nosnippet>438</a>            pool.remove_layer(at, id);
+<a href=#439 id=439 data-nosnippet>439</a>        }
+<a href=#440 id=440 data-nosnippet>440</a>    }
+<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">if </span>modified {
+<a href=#442 id=442 data-nosnippet>442</a>        <span class="kw">crate</span>::vector::bump_upload_stamp_epoch(world);
+<a href=#443 id=443 data-nosnippet>443</a>    }
+<a href=#444 id=444 data-nosnippet>444</a>}
 </code></pre></div></section></main></body></html>

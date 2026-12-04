@@ -304,7 +304,7 @@
 <a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">return </span><span class="prelude-val">Some</span>(cached);
 <a href=#305 id=305 data-nosnippet>305</a>    }
 <a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span>vp_bits = <span class="kw">crate</span>::render::eye_covering::frame_view_proj_bits(world, style, view_state);
-<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">let </span>cache_key = (vp_bits, terrain_key, style.revision());
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">let </span>cache_key = (vp_bits, terrain_key, style.drape_revision());
 <a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = world
 <a href=#309 id=309 data-nosnippet>309</a>        .resources
 <a href=#310 id=310 data-nosnippet>310</a>        .get::&lt;<span class="kw">super</span>::spec_cache::DrapePrepareCache&gt;()
@@ -394,7 +394,7 @@
 <a href=#394 id=394 data-nosnippet>394</a>        target_tiles_digest,
 <a href=#395 id=395 data-nosnippet>395</a>        relevant_tiles_len,
 <a href=#396 id=396 data-nosnippet>396</a>        raster_gen,
-<a href=#397 id=397 data-nosnippet>397</a>        style_rev: style.revision(),
+<a href=#397 id=397 data-nosnippet>397</a>        style_rev: style.drape_revision(),
 <a href=#398 id=398 data-nosnippet>398</a>        style_vis_digest,
 <a href=#399 id=399 data-nosnippet>399</a>    }
 <a href=#400 id=400 data-nosnippet>400</a>}
