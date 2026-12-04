@@ -2,16 +2,19 @@
 
 use cgmath::{InnerSpace, Matrix4, Point2, Vector3, Vector4};
 
+mod key;
 mod polylines;
-use polylines::clip_segment_w_and_near;
+
+use key::physical_pixel_ratio;
+pub(crate) use key::TrackViewKey;
+use polylines::{clip_segment_2d, clip_segment_clip_space};
 
 use super::{
-    tessellate::{tessellate_scene, PolylineStyle, ProjectedMarker, ScreenPoint},
+    tessellate::{tessellate_scene, PolylineStyle, ProjectedMarker, ScreenPoint, TrackMeshes},
     AltitudeMode, HostTracks, TrackMarker,
 };
 use crate::{
     coords::{LatLon, WorldCoords, TILE_SIZE},
-    overlay::OverlayMesh,
     projection::{
         body::Body,
         globe::{
@@ -28,75 +31,20 @@ use crate::{
 
 const MAX_COARSE_STEP_RAD: f64 = 1.5_f64 * std::f64::consts::PI / 180.0;
 const MAX_COARSE_SUBSTEPS: usize = 128;
-const MAX_TERRAIN_SUBDIV_DEPTH: u8 = 4;
-const TARGET_TERRAIN_PX: f64 = 28.0;
+const MAX_TERRAIN_SUBDIV_DEPTH: u8 = 14;
+const MAX_CURVE_SUBDIV_DEPTH: u8 = 10;
+const TARGET_TERRAIN_PX: f64 = 8.0;
+const TARGET_CURVE_PX: f64 = 32.0;
+const CULL_PADDING_PX: f32 = 384.0;
+const EMIT_CLIP_PADDING_PX: f32 = 64.0;
 const SCREEN_CULL_MARGIN_PX: f64 = 192.0;
 
-/// Cache key distinguishing when [`HostTracks`] must re-project onto the viewport.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct TrackViewKey {
-    pub(crate) tracks_rev: u64,
-    pub(crate) style_rev: u64,
-    pub(crate) dem_epoch: u64,
-    pub(crate) surface: (u32, u32),
-    pub(crate) vp_bits: [[u64; 4]; 4],
-    pub(crate) eye_bits: [u64; 3],
-    pub(crate) pixel_ratio_bits: u32,
-}
-
-impl TrackViewKey {
-    /// Captures the exact camera, viewport, and terrain revision key for caching.
-    pub(crate) fn capture(
-        tracks_rev: u64,
-        style: &Style,
-        view_state: &ViewState,
-        world: &World,
-        surface: PhysicalSize,
-    ) -> Self {
-        let vp_bits = globe_or_flat_vp_bits(style, view_state);
-        let eye_bits = crate::render::projection::globe_camera_for_view(view_state)
-            .map(|c| {
-                let p = c.camera_position();
-                [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]
-            })
-            .unwrap_or([0; 3]);
-        Self {
-            tracks_rev,
-            style_rev: style.revision(),
-            dem_epoch: crate::tcs::tile_epochs::dem_arrival_epoch(world),
-            surface: (surface.width(), surface.height()),
-            vp_bits,
-            eye_bits,
-            pixel_ratio_bits: physical_pixel_ratio(world, view_state, surface).to_bits(),
-        }
-    }
-}
-
-fn globe_or_flat_vp_bits(style: &Style, view_state: &ViewState) -> [[u64; 4]; 4] {
-    let uses_globe = style.projection.as_ref().is_some_and(|p| {
-        p.projection_type
-            .globe_transition(view_state.zoom().value())
-            > 0.0
-    });
-    let mat: Matrix4<f64> = if uses_globe {
-        crate::render::projection::globe_camera_for_view(view_state)
-            .map(|c| c.wgpu_view_projection())
-            .unwrap_or_else(|_| view_state.view_projection().0)
-    } else {
-        view_state.view_projection().0
-    };
-    let raw: [[f64; 4]; 4] = mat.into();
-    raw.map(|col| col.map(f64::to_bits))
-}
-
-#[inline]
-fn physical_pixel_ratio(world: &World, view_state: &ViewState, surface: PhysicalSize) -> f32 {
-    let sx = surface.width() as f64 / view_state.width().max(1.0);
-    world
-        .resources
-        .get::<crate::sdf::provided::DisplayPixelRatio>()
-        .map_or(sx as f32, |r| r.0)
-        .max(0.5)
+pub(super) struct ProjectedGlobeSegment {
+    pub(super) raw_s0: ScreenPoint,
+    pub(super) raw_s1: ScreenPoint,
+    pub(super) vis0: ScreenPoint,
+    pub(super) vis1: ScreenPoint,
+    pub(super) clipped_clip_space: bool,
 }
 
 enum ProjectionBackend<'a> {
@@ -104,6 +52,7 @@ enum ProjectionBackend<'a> {
         cam: Box<GlobeCameraState>,
         vp: Matrix4<f64>,
         eye: Vector3<f64>,
+        target_dist: f64,
         core_radius: f64,
         scale_xy: (f64, f64),
         bounds: (f64, f64),
@@ -157,9 +106,12 @@ impl<'a> Projector<'a> {
         let backend = if transition >= 0.5 {
             if let Ok(cam) = crate::render::projection::globe_camera_for_view(view_state) {
                 let min_elev = terrain.map_or(0.0, |t| t.index.min_elevation().min(0.0));
+                let eye = cam.camera_position();
+                let target_dist = (cam.target() - eye).magnitude().max(1e-6);
                 ProjectionBackend::Globe {
                     vp: cam.wgpu_view_projection(),
-                    eye: cam.camera_position(),
+                    eye,
+                    target_dist,
                     core_radius: body.unit_radius_at(min_elev) - 1e-5,
                     cam: Box::new(cam),
                     scale_xy,
@@ -245,7 +197,7 @@ impl<'a> Projector<'a> {
         }
     }
 
-    fn clip_to_screen(&self, clip: Vector4<f64>) -> Option<ScreenPoint> {
+    fn clip_to_screen(&self, clip: Vector4<f64>, width_scale: f32) -> Option<ScreenPoint> {
         let ProjectionBackend::Globe { cam, scale_xy, .. } = &self.backend else {
             return None;
         };
@@ -253,7 +205,7 @@ impl<'a> Projector<'a> {
             return None;
         }
         let ndc = clip.truncate() / clip.w;
-        if !(0.0..=1.0).contains(&ndc.z) {
+        if !(-1e-4..=1.0 + 1e-4).contains(&ndc.z) {
             return None;
         }
         let logical = cam.ndc_to_pixel(Point2::new(ndc.x, ndc.y));
@@ -263,7 +215,29 @@ impl<'a> Projector<'a> {
                 (logical.y * scale_xy.1) as f32,
             ],
             depth: (ndc.z as f32).clamp(0.0, 1.0),
+            width_scale,
         })
+    }
+
+    fn width_scale_for_world(&self, world_pt: Vector3<f64>) -> f32 {
+        let ProjectionBackend::Globe {
+            eye, target_dist, ..
+        } = &self.backend
+        else {
+            return 1.0;
+        };
+        let dist = (world_pt - *eye).magnitude().max(1e-6);
+        ((*target_dist / dist).clamp(0.68, 1.08)) as f32
+    }
+
+    #[inline]
+    fn screen_rect(&self, pad: f32) -> (f32, f32, f32, f32) {
+        let (w, h) = match self.backend {
+            ProjectionBackend::Globe { bounds, .. } | ProjectionBackend::Flat { bounds, .. } => {
+                bounds
+            }
+        };
+        (-pad, w as f32 + pad, -pad, h as f32 + pad)
     }
 
     fn inside_padded_screen(&self, pt: ScreenPoint) -> bool {
@@ -280,20 +254,26 @@ impl<'a> Projector<'a> {
             && y <= h + SCREEN_CULL_MARGIN_PX
     }
 
-    fn project_segment_globe(
+    pub(super) fn project_segment_globe(
         &self,
         p0: Vector3<f64>,
         p1: Vector3<f64>,
-    ) -> Option<(ScreenPoint, ScreenPoint)> {
+    ) -> Option<ProjectedGlobeSegment> {
+        let ws0 = self.width_scale_for_world(p0);
+        let ws1 = self.width_scale_for_world(p1);
         let c0 = self.project_clip_globe(p0)?;
         let c1 = self.project_clip_globe(p1)?;
-        let (c0, c1) = clip_segment_w_and_near(c0, c1)?;
-        let s0 = self.clip_to_screen(c0)?;
-        let s1 = self.clip_to_screen(c1)?;
-        if !self.inside_padded_screen(s0) && !self.inside_padded_screen(s1) {
-            return None;
-        }
-        Some((s0, s1))
+        let clipped = clip_segment_clip_space(c0, ws0, c1, ws1)?;
+        let raw_s0 = self.clip_to_screen(clipped.c0, clipped.ws0)?;
+        let raw_s1 = self.clip_to_screen(clipped.c1, clipped.ws1)?;
+        let (vis0, vis1) = clip_segment_2d(raw_s0, raw_s1, self.screen_rect(CULL_PADDING_PX))?;
+        Some(ProjectedGlobeSegment {
+            raw_s0,
+            raw_s1,
+            vis0,
+            vis1,
+            clipped_clip_space: clipped.clipped,
+        })
     }
 
     fn project_point_flat(
@@ -334,6 +314,7 @@ impl<'a> Projector<'a> {
         Some(ScreenPoint {
             pos: [px as f32, py as f32],
             depth: 1.0,
+            width_scale: 1.0,
         })
     }
 
@@ -350,7 +331,7 @@ impl<'a> Projector<'a> {
                     return None;
                 }
                 let clip = self.project_clip_globe(wp)?;
-                self.clip_to_screen(clip)?
+                self.clip_to_screen(clip, 1.0)?
             }
             ProjectionBackend::Flat { .. } => {
                 self.project_point_flat(lat, lon, alt, m.altitude_mode, 0.0)?
@@ -386,17 +367,17 @@ fn flat_backend<'a>(
     }
 }
 
-/// Projects and tessellates `tracks` into an [`OverlayMesh`] at physical pixel resolution.
-pub(crate) fn collect_track_mesh(
+/// Projects and tessellates `tracks` into [`TrackMeshes`] at physical pixel resolution.
+pub(crate) fn collect_track_meshes(
     tracks: &HostTracks,
     style: &Style,
     view_state: &ViewState,
     world: &World,
     surface: PhysicalSize,
-) -> OverlayMesh {
+) -> TrackMeshes {
     let scene = tracks.scene();
     if scene.is_empty() {
-        return OverlayMesh::default();
+        return TrackMeshes::default();
     }
     let ratio = physical_pixel_ratio(world, view_state, surface);
     let projector = Projector::new(style, view_state, world, surface);
@@ -407,6 +388,7 @@ pub(crate) fn collect_track_mesh(
             strips.push((
                 PolylineStyle {
                     z_order: poly.z_order,
+                    emit_occluded: poly.altitude_mode == AltitudeMode::ClampToGround,
                     core_color: poly.color,
                     casing_color: poly.casing_color,
                     core_width_px: poly.width_px * ratio,

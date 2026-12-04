@@ -1,8 +1,9 @@
 use cgmath::{InnerSpace, Vector3, Vector4};
 
 use super::{
-    ProjectionBackend, Projector, MAX_COARSE_STEP_RAD, MAX_COARSE_SUBSTEPS,
-    MAX_TERRAIN_SUBDIV_DEPTH, TARGET_TERRAIN_PX,
+    ProjectedGlobeSegment, ProjectionBackend, Projector, EMIT_CLIP_PADDING_PX, MAX_COARSE_STEP_RAD,
+    MAX_COARSE_SUBSTEPS, MAX_CURVE_SUBDIV_DEPTH, MAX_TERRAIN_SUBDIV_DEPTH, TARGET_CURVE_PX,
+    TARGET_TERRAIN_PX,
 };
 use crate::{
     coords::LatLon,
@@ -100,44 +101,59 @@ impl<'a> Projector<'a> {
             (u0, h0, p0, u1, h1, p1)
         };
 
-        let Some((s0, s1)) = self.project_segment_globe(eff_p0, eff_p1) else {
+        let Some(ProjectedGlobeSegment {
+            raw_s0,
+            raw_s1,
+            vis0,
+            vis1,
+            clipped_clip_space,
+        }) = self.project_segment_globe(eff_p0, eff_p1)
+        else {
             flush_chain(chains, active_chain);
             return;
         };
 
-        let refine_terrain = depth < MAX_TERRAIN_SUBDIV_DEPTH
-            && alt_mode == AltitudeMode::ClampToGround
-            && self.terrain.is_some()
-            && interp == PathInterpolation::Geodesic;
-        if refine_terrain {
-            let px_len = f64::from((s1.pos[0] - s0.pos[0]).hypot(s1.pos[1] - s0.pos[1]));
-            if px_len > TARGET_TERRAIN_PX {
-                let um = slerp_unit(eff_u0, eff_u1, 0.5);
-                let hm = (eff_h0 + eff_h1) * 0.5;
-                self.emit_terrain_refined_arc(
-                    (eff_u0, eff_h0),
-                    (um, hm),
-                    alt_mode,
-                    interp,
-                    depth + 1,
-                    chains,
-                    active_chain,
-                );
-                self.emit_terrain_refined_arc(
-                    (um, hm),
-                    (eff_u1, eff_h1),
-                    alt_mode,
-                    interp,
-                    depth + 1,
-                    chains,
-                    active_chain,
-                );
-                return;
+        let (max_depth, target_px) = if interp == PathInterpolation::Geodesic {
+            if alt_mode == AltitudeMode::ClampToGround && self.terrain.is_some() {
+                (MAX_TERRAIN_SUBDIV_DEPTH, TARGET_TERRAIN_PX)
+            } else {
+                (MAX_CURVE_SUBDIV_DEPTH, TARGET_CURVE_PX)
             }
+        } else {
+            (0, f64::INFINITY)
+        };
+        let px_len = f64::from((vis1.pos[0] - vis0.pos[0]).hypot(vis1.pos[1] - vis0.pos[1]));
+        if depth < max_depth && (clipped_clip_space || px_len > target_px) {
+            let um = slerp_unit(eff_u0, eff_u1, 0.5);
+            let hm = (eff_h0 + eff_h1) * 0.5;
+            self.emit_terrain_refined_arc(
+                (eff_u0, eff_h0),
+                (um, hm),
+                alt_mode,
+                interp,
+                depth + 1,
+                chains,
+                active_chain,
+            );
+            self.emit_terrain_refined_arc(
+                (um, hm),
+                (eff_u1, eff_h1),
+                alt_mode,
+                interp,
+                depth + 1,
+                chains,
+                active_chain,
+            );
+            return;
         }
 
-        push_segment_to_chain(chains, active_chain, s0, s1);
-        if occ1 {
+        let emit_rect = self.screen_rect(EMIT_CLIP_PADDING_PX);
+        if let Some((e0, e1)) = clip_segment_2d(raw_s0, raw_s1, emit_rect) {
+            push_segment_to_chain(chains, active_chain, e0, e1);
+            if occ1 {
+                flush_chain(chains, active_chain);
+            }
+        } else {
             flush_chain(chains, active_chain);
         }
     }
@@ -259,37 +275,114 @@ fn slerp_unit(a: Vector3<f64>, b: Vector3<f64>, t: f64) -> Vector3<f64> {
     (a * wa + b * wb).normalize()
 }
 
-/// Clips a 4D clip-space segment against positive `w` (`w >= 1e-6`) and near plane (`z <= w`).
-pub(super) fn clip_segment_w_and_near(
-    mut a: Vector4<f64>,
-    mut b: Vector4<f64>,
-) -> Option<(Vector4<f64>, Vector4<f64>)> {
-    let w_eps = 1e-6;
-    let mut da = a.w - w_eps;
-    let mut db = b.w - w_eps;
-    if da < 0.0 && db < 0.0 {
-        return None;
-    }
-    if da < 0.0 {
-        let t = da / (da - db);
-        a = a + (b - a) * t;
-    } else if db < 0.0 {
-        let t = da / (da - db);
-        b = a + (b - a) * t;
-    }
+pub(super) struct ClippedClipSegment {
+    pub(super) c0: Vector4<f64>,
+    pub(super) ws0: f32,
+    pub(super) c1: Vector4<f64>,
+    pub(super) ws1: f32,
+    pub(super) clipped: bool,
+}
 
-    // Reversed-Z near plane: clip.w - clip.z >= 0 (ndc.z <= 1.0).
-    da = a.w - a.z;
-    db = b.w - b.z;
+#[inline]
+fn clip_halfspace(
+    a: &mut Vector4<f64>,
+    ws_a: &mut f32,
+    b: &mut Vector4<f64>,
+    ws_b: &mut f32,
+    clipped: &mut bool,
+    eval: impl Fn(Vector4<f64>) -> f64,
+) -> bool {
+    let da = eval(*a);
+    let db = eval(*b);
     if da < 0.0 && db < 0.0 {
-        return None;
+        return false;
     }
     if da < 0.0 {
         let t = da / (da - db);
-        a = a + (b - a) * t;
+        *a = *a + (*b - *a) * t;
+        *ws_a += (*ws_b - *ws_a) * (t as f32);
+        *clipped = true;
     } else if db < 0.0 {
         let t = da / (da - db);
-        b = a + (b - a) * t;
+        *b = *a + (*b - *a) * t;
+        *ws_b = *ws_a + (*ws_b - *ws_a) * (t as f32);
+        *clipped = true;
     }
-    Some((a, b))
+    true
+}
+
+/// Clips a 4D clip-space segment against `w >= 1e-6`, reversed-Z near (`w - z >= 0`), and
+/// reversed-Z far (`z >= 0`), returning whether any endpoint was clipped.
+pub(super) fn clip_segment_clip_space(
+    mut a: Vector4<f64>,
+    mut ws_a: f32,
+    mut b: Vector4<f64>,
+    mut ws_b: f32,
+) -> Option<ClippedClipSegment> {
+    let mut clipped = false;
+    let w_eps = 1e-6;
+    if !clip_halfspace(&mut a, &mut ws_a, &mut b, &mut ws_b, &mut clipped, |v| {
+        v.w - w_eps
+    }) {
+        return None;
+    }
+    if !clip_halfspace(&mut a, &mut ws_a, &mut b, &mut ws_b, &mut clipped, |v| {
+        v.w - v.z
+    }) {
+        return None;
+    }
+    if !clip_halfspace(&mut a, &mut ws_a, &mut b, &mut ws_b, &mut clipped, |v| v.z) {
+        return None;
+    }
+    Some(ClippedClipSegment {
+        c0: a,
+        ws0: ws_a,
+        c1: b,
+        ws1: ws_b,
+        clipped,
+    })
+}
+
+/// Liang-Barsky 2D segment-vs-rectangle clip interpolating depth and `width_scale`.
+pub(super) fn clip_segment_2d(
+    a: ScreenPoint,
+    b: ScreenPoint,
+    (min_x, max_x, min_y, max_y): (f32, f32, f32, f32),
+) -> Option<(ScreenPoint, ScreenPoint)> {
+    let dx = b.pos[0] - a.pos[0];
+    let dy = b.pos[1] - a.pos[1];
+    let mut t0 = 0.0_f32;
+    let mut t1 = 1.0_f32;
+
+    for (p, q) in [
+        (-dx, a.pos[0] - min_x),
+        (dx, max_x - a.pos[0]),
+        (-dy, a.pos[1] - min_y),
+        (dy, max_y - a.pos[1]),
+    ] {
+        if p.abs() < 1e-6 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                t0 = t0.max(r);
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                t1 = t1.min(r);
+            }
+        }
+    }
+    let lerp = |t: f32| ScreenPoint {
+        pos: [a.pos[0] + dx * t, a.pos[1] + dy * t],
+        depth: a.depth + (b.depth - a.depth) * t,
+        width_scale: a.width_scale + (b.width_scale - a.width_scale) * t,
+    };
+    Some((lerp(t0), lerp(t1)))
 }

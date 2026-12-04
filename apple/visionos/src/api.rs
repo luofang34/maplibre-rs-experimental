@@ -261,13 +261,13 @@ fn create(
         >::default()),
         Box::new(maplibre::hillshade::HillshadePlugin),
         Box::new(maplibre::heatmap::HeatmapPlugin),
-        Box::new(maplibre::overlay::OverlayPlugin),
     ];
     if has_terrain {
         plugins.push(Box::new(maplibre::map::TerrainPlugin::<
             maplibre::terrain::DefaultDemTransferables,
         >::default()));
     }
+    plugins.push(Box::new(maplibre::overlay::OverlayPlugin));
     let symbol_visibility = crate::symbols::visibility(&style);
     let map = {
         let _runtime = runtime.enter();
