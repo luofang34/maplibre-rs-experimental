@@ -135,3 +135,38 @@ fn non_terrain_raster_requests_coarse_overview_until_ancestor_or_target_loads() 
         vec![child_a, child_b],
     );
 }
+
+#[test]
+fn multiple_raster_sources_interleave_by_foreground_tile_rank() {
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "a": { "type": "raster", "tiles": ["offline://a"], "minzoom": 10 },
+            "b": { "type": "raster", "tiles": ["offline://b"], "minzoom": 10 }
+        },
+        "layers": [
+            { "id": "a", "type": "raster", "source": "a" },
+            { "id": "b", "type": "raster", "source": "b" }
+        ]
+    }))
+    .expect("style");
+    let world = World::default();
+    let t0 = WorldTileCoords::from((100, 100, 10_u8.into()));
+    let t1 = WorldTileCoords::from((101, 100, 10_u8.into()));
+    let t2 = WorldTileCoords::from((102, 100, 10_u8.into()));
+    let b0 = WorldTileCoords::from((200, 200, 10_u8.into()));
+    let b1 = WorldTileCoords::from((201, 200, 10_u8.into()));
+    let b2 = WorldTileCoords::from((202, 200, 10_u8.into()));
+    assert_eq!(
+        wanted_tiles(
+            vec![
+                ("a".into(), vec![t0, t1, t2]),
+                ("b".into(), vec![b0, b1, b2])
+            ],
+            Vec::new(),
+            &style,
+            &world,
+        ),
+        vec![t0, b0, t1, b1, t2, b2],
+    );
+}

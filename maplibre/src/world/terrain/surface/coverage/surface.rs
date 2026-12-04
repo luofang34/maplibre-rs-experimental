@@ -32,7 +32,11 @@ pub(crate) fn draw_order_key_with_resolved(
     }
     let mode = resolved
         .and_then(|rv| rv.globe_camera())
-        .map(|camera| OrderMode::Spherical(camera.focus_unit_sphere()))
+        .map(|camera| {
+            OrderMode::Spherical(
+                crate::projection::globe::covering_tiles::priority_focus_unit_sphere(camera),
+            )
+        })
         .or_else(|| {
             let uses_globe = style.projection.as_ref().is_some_and(|p| {
                 p.projection_type
@@ -42,7 +46,13 @@ pub(crate) fn draw_order_key_with_resolved(
                 .then(|| {
                     crate::render::projection::globe_camera_for_view(view_state)
                         .ok()
-                        .map(|globe| OrderMode::Spherical(globe.focus_unit_sphere()))
+                        .map(|globe| {
+                            OrderMode::Spherical(
+                                crate::projection::globe::covering_tiles::priority_focus_unit_sphere(
+                                    &globe,
+                                ),
+                            )
+                        })
                 })
                 .flatten()
         })

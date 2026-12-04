@@ -130,13 +130,44 @@ fn reserve_budget(available: usize, enabled: bool, divisor: usize, cap: usize) -
 
 /// Shares available requests with the raster and DEM passes without starving vector tiles under pressure.
 pub(crate) fn vector_request_budget(world: &World, has_dem_or_raster: bool) -> usize {
-    reserve_budget(request_budget(world), has_dem_or_raster, 2, 4)
+    let available = request_budget(world);
+    if !has_dem_or_raster || available == 0 {
+        return available;
+    }
+    let deferred = backpressure_deferred(world);
+    let other_deferred = [
+        deferred
+            .raster
+            .then(|| tile_load::loading_count_for_kind(world, tile_load::RequestKind::Raster)),
+        deferred
+            .dem
+            .then(|| tile_load::loading_count_for_kind(world, tile_load::RequestKind::Dem)),
+    ]
+    .into_iter()
+    .flatten()
+    .min();
+    if let Some(other) = other_deferred
+        && tile_load::loading_count_for_kind(world, tile_load::RequestKind::Vector) > other
+    {
+        return available.saturating_sub(available.div_ceil(2).max(1));
+    }
+    reserve_budget(available, true, 2, 8)
 }
 
 /// Shares available requests with the raster pass so slow remote DEM fetches never starve
 /// local or draped raster tiles.
 pub(crate) fn dem_request_budget(world: &World, has_raster: bool) -> usize {
-    reserve_budget(request_budget(world), has_raster, 3, 8)
+    let available = request_budget(world);
+    if !has_raster || available == 0 {
+        return available;
+    }
+    if has_raster_deferred(world)
+        && tile_load::loading_count_for_kind(world, tile_load::RequestKind::Dem)
+            > tile_load::loading_count_for_kind(world, tile_load::RequestKind::Raster)
+    {
+        return available.saturating_sub(available.div_ceil(2).max(1));
+    }
+    reserve_budget(available, true, 3, 8)
 }
 
 #[cfg(test)]

@@ -134,3 +134,51 @@ fn vector_budget_reserves_headroom_when_raster_or_dem_is_present() {
     let shared = vector_request_budget(&world, true);
     assert!(shared > 0 && shared < MAX_TILES_IN_FLIGHT);
 }
+
+#[test]
+fn deferred_raster_receives_freed_slot_when_vector_and_dem_hold_in_flight() {
+    let mut world = World::default();
+    let vec_attempts: Vec<_> = (0..10)
+        .map(|x| request(&mut world, coords(x, 0, 10), RequestKind::Vector))
+        .collect();
+    for x in 0..6 {
+        request(&mut world, coords(x, 1, 10), RequestKind::Dem);
+    }
+    assert_eq!(request_budget(&world), 0);
+    set_raster_deferred(&mut world, true);
+
+    complete(
+        &mut world,
+        coords(0, 0, 10),
+        RequestKind::Vector,
+        vec_attempts[0],
+    );
+    assert_eq!(request_budget(&world), 1);
+    assert_eq!(vector_request_budget(&world, true), 0);
+    assert_eq!(dem_request_budget(&world, true), 0);
+}
+
+#[test]
+fn critical_memory_does_not_starve_deferred_raster() {
+    let mut world = World::default();
+    world.resources.insert(MemoryBudget {
+        available_bytes: Some(CRITICAL_MEMORY_BYTES - 1),
+    });
+    let vec_attempts = [
+        request(&mut world, coords(0, 0, 10), RequestKind::Vector),
+        request(&mut world, coords(1, 0, 10), RequestKind::Vector),
+    ];
+    request(&mut world, coords(0, 1, 10), RequestKind::Dem);
+    request(&mut world, coords(1, 1, 10), RequestKind::Dem);
+    set_raster_deferred(&mut world, true);
+
+    complete(
+        &mut world,
+        coords(0, 0, 10),
+        RequestKind::Vector,
+        vec_attempts[0],
+    );
+    assert_eq!(request_budget(&world), 1);
+    assert_eq!(vector_request_budget(&world, true), 0);
+    assert_eq!(dem_request_budget(&world, true), 0);
+}

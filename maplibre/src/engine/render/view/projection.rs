@@ -186,6 +186,7 @@ pub fn projection_data_for_view(
 
 /// Orders `tiles` from nearest to the camera center outward so stalled request budgets fill
 /// central viewport tiles before edge quadrants.
+#[cfg(test)]
 pub(crate) fn sort_tiles_center_out(
     tiles: &mut [crate::coords::WorldTileCoords],
     view_state: &ViewState,

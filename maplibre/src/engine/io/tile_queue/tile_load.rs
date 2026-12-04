@@ -187,6 +187,22 @@ pub(crate) fn loading_count(world: &World) -> usize {
     })
 }
 
+/// Tiles with an in-flight request for `kind`.
+pub(crate) fn loading_count_for_kind(world: &World, kind: RequestKind) -> usize {
+    world.resources.get::<LoadingTiles>().map_or(0, |loading| {
+        loading
+            .tiles
+            .iter()
+            .filter(|coords| {
+                world
+                    .tiles
+                    .query::<&TileLoad>(**coords)
+                    .is_some_and(|load| load.state(kind).is_loading())
+            })
+            .count()
+    })
+}
+
 /// Cumulative count of tile requests admitted across all families in `world`.
 pub(crate) fn total_issued(world: &World) -> u64 {
     world

@@ -294,7 +294,12 @@ pub(crate) fn covering_region_with_history(
                     ViewStatePadding::Tight,
                     history,
                 )?;
-                region = union_regions(region, apron_region, request.level, PREFETCH_MAX_TILES);
+                let apron_cap = region
+                    .as_ref()
+                    .map_or(0, |r| r.iter().count())
+                    .saturating_add(apron_region.as_ref().map_or(0, |r| r.iter().count()))
+                    .min(512);
+                region = union_regions(region, apron_region, request.level, apron_cap);
             }
         }
         if let Some(ahead) = world
