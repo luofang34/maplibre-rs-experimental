@@ -179,279 +179,290 @@
 <a href=#179 id=179 data-nosnippet>179</a>    } <span class="kw">else </span>{
 <a href=#180 id=180 data-nosnippet>180</a>        Arrivals::Together
 <a href=#181 id=181 data-nosnippet>181</a>    };
-<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">let </span><span class="kw-2">mut </span>targets = select_targets_as(tiles.iter().copied(), world, raster_coverings, arrivals);
-<a href=#183 id=183 data-nosnippet>183</a>    <span class="kw">let </span><span class="kw-2">mut </span>prefetch_drapes = rustc_hash::FxHashSet::default();
-<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((fresh, loose_raster)) = prefetch_plan {
-<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">if </span>!fresh.is_empty() {
-<a href=#186 id=186 data-nosnippet>186</a>            prefetch_drapes = fresh.iter().copied().collect();
-<a href=#187 id=187 data-nosnippet>187</a>            targets.extend(select_targets(fresh.into_iter(), world, <span class="kw-2">&amp;</span>loose_raster));
-<a href=#188 id=188 data-nosnippet>188</a>        }
-<a href=#189 id=189 data-nosnippet>189</a>    }
-<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span>specs = std::sync::Arc::new(collect_layer_specs(targets, style, world, style_zoom));
-<a href=#191 id=191 data-nosnippet>191</a>    digests.specs_ptr = std::sync::Arc::as_ptr(<span class="kw-2">&amp;</span>specs) <span class="kw">as </span>usize;
-<a href=#192 id=192 data-nosnippet>192</a>    <span class="kw">let </span>specs_key = spec_cache::TargetSpecsKey {
-<a href=#193 id=193 data-nosnippet>193</a>        tiles,
-<a href=#194 id=194 data-nosnippet>194</a>        prefetch_fresh: fresh_prefetch,
-<a href=#195 id=195 data-nosnippet>195</a>        arrivals_over_standin,
-<a href=#196 id=196 data-nosnippet>196</a>        uniform_globe,
-<a href=#197 id=197 data-nosnippet>197</a>        raster_coverings_digest,
-<a href=#198 id=198 data-nosnippet>198</a>        loose_raster_digest,
-<a href=#199 id=199 data-nosnippet>199</a>        vector_pool_state: digests.vector_pool_state,
-<a href=#200 id=200 data-nosnippet>200</a>        vector_arrival_epoch: digests.vector_arrival_epoch,
-<a href=#201 id=201 data-nosnippet>201</a>        raster_arrival_epoch: digests.raster_arrival_epoch,
-<a href=#202 id=202 data-nosnippet>202</a>        target_tiles_digest: digests.target_tiles_digest,
-<a href=#203 id=203 data-nosnippet>203</a>        relevant_tiles_len: digests.relevant_tiles_len,
-<a href=#204 id=204 data-nosnippet>204</a>        raster_gen: digests.raster_gen,
-<a href=#205 id=205 data-nosnippet>205</a>        style_rev: digests.style_rev,
-<a href=#206 id=206 data-nosnippet>206</a>        style_vis_digest: digests.style_vis_digest,
-<a href=#207 id=207 data-nosnippet>207</a>    };
-<a href=#208 id=208 data-nosnippet>208</a>    (specs, <span class="prelude-val">Some</span>((prefetch_drapes, <span class="prelude-val">Some</span>(specs_key))))
-<a href=#209 id=209 data-nosnippet>209</a>}
-<a href=#210 id=210 data-nosnippet>210</a>
-<a href=#211 id=211 data-nosnippet>211</a><span class="kw">fn </span>select_frame_drape_tiles(
-<a href=#212 id=212 data-nosnippet>212</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#213 id=213 data-nosnippet>213</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#214 id=214 data-nosnippet>214</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#215 id=215 data-nosnippet>215</a>    view_region: <span class="kw-2">&amp;</span><span class="kw">crate</span>::coords::ViewRegion,
-<a href=#216 id=216 data-nosnippet>216</a>) -&gt; (Vec&lt;WorldTileCoords&gt;, bool) {
-<a href=#217 id=217 data-nosnippet>217</a>    <span class="kw">let </span>memory = world
-<a href=#218 id=218 data-nosnippet>218</a>        .resources
-<a href=#219 id=219 data-nosnippet>219</a>        .get::&lt;MemoryBudget&gt;()
-<a href=#220 id=220 data-nosnippet>220</a>        .copied()
-<a href=#221 id=221 data-nosnippet>221</a>        .unwrap_or_default();
-<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">let </span>surface_tiles: Vec&lt;<span class="kw">_</span>&gt; = view_region.iter().collect();
-<a href=#223 id=223 data-nosnippet>223</a>    world
-<a href=#224 id=224 data-nosnippet>224</a>        .resources
-<a href=#225 id=225 data-nosnippet>225</a>        .insert(surface_covering::SurfaceCopies::of(view_region.copies()));
-<a href=#226 id=226 data-nosnippet>226</a>    <span class="kw">let </span>uniform_globe = uses_uniform_texture_covering(view_state);
-<a href=#227 id=227 data-nosnippet>227</a>    world
-<a href=#228 id=228 data-nosnippet>228</a>        .resources
-<a href=#229 id=229 data-nosnippet>229</a>        .get_or_init_mut::&lt;cohort::TextureCohort&gt;()
-<a href=#230 id=230 data-nosnippet>230</a>        .enabled = uniform_globe;
-<a href=#231 id=231 data-nosnippet>231</a>    <span class="kw">let </span>allowance = <span class="kw">crate</span>::terrain::drape_share::allowance(world, memory, surface_tiles.len());
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = <span class="kw">if </span>uniform_globe {
-<a href=#233 id=233 data-nosnippet>233</a>        cohort::targets(world, <span class="kw-2">&amp;</span>surface_tiles, allowance.textures)
-<a href=#234 id=234 data-nosnippet>234</a>    } <span class="kw">else if </span>view_state.has_external_view()
-<a href=#235 id=235 data-nosnippet>235</a>        || view_state.pose_view().is_some()
-<a href=#236 id=236 data-nosnippet>236</a>        || surface_tiles.len() &gt; allowance.targets
-<a href=#237 id=237 data-nosnippet>237</a>    {
-<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">let </span>focus = covering::focus_for_view(style, view_state);
-<a href=#239 id=239 data-nosnippet>239</a>        covering::for_frame(world, surface_tiles.clone(), allowance.targets, focus)
-<a href=#240 id=240 data-nosnippet>240</a>    } <span class="kw">else </span>{
-<a href=#241 id=241 data-nosnippet>241</a>        surface_tiles.clone()
-<a href=#242 id=242 data-nosnippet>242</a>    };
-<a href=#243 id=243 data-nosnippet>243</a>    world
-<a href=#244 id=244 data-nosnippet>244</a>        .resources
-<a href=#245 id=245 data-nosnippet>245</a>        .insert(surface_covering::SurfaceTiles(surface_tiles));
-<a href=#246 id=246 data-nosnippet>246</a>    prefetch::prepare(
-<a href=#247 id=247 data-nosnippet>247</a>        style,
-<a href=#248 id=248 data-nosnippet>248</a>        view_state,
-<a href=#249 id=249 data-nosnippet>249</a>        world,
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw-2">&amp;</span>tiles,
-<a href=#251 id=251 data-nosnippet>251</a>        (memory, allowance.targets),
-<a href=#252 id=252 data-nosnippet>252</a>    );
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">let </span>(changed, had_new_drape) = <span class="kw">match </span>world
-<a href=#254 id=254 data-nosnippet>254</a>        .resources
-<a href=#255 id=255 data-nosnippet>255</a>        .get::&lt;<span class="kw">crate</span>::terrain::request_system::DrapeRequests&gt;()
-<a href=#256 id=256 data-nosnippet>256</a>    {
-<a href=#257 id=257 data-nosnippet>257</a>        <span class="prelude-val">Some</span>(prev) =&gt; (
-<a href=#258 id=258 data-nosnippet>258</a>            !<span class="kw">crate</span>::terrain::coverage::same_tile_set(<span class="kw-2">&amp;</span>prev.<span class="number">0</span>, <span class="kw-2">&amp;</span>tiles),
-<a href=#259 id=259 data-nosnippet>259</a>            tiles.iter().any(|tile| !prev.<span class="number">0</span>.contains(tile)),
-<a href=#260 id=260 data-nosnippet>260</a>        ),
-<a href=#261 id=261 data-nosnippet>261</a>        <span class="prelude-val">None </span>=&gt; (<span class="bool-val">true</span>, !tiles.is_empty()),
-<a href=#262 id=262 data-nosnippet>262</a>    };
-<a href=#263 id=263 data-nosnippet>263</a>    <span class="kw">if </span>had_new_drape {
-<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">crate</span>::render::frame_signals::keep_animating(world);
-<a href=#265 id=265 data-nosnippet>265</a>    }
-<a href=#266 id=266 data-nosnippet>266</a>    <span class="kw">if </span>changed {
-<a href=#267 id=267 data-nosnippet>267</a>        world
-<a href=#268 id=268 data-nosnippet>268</a>            .resources
-<a href=#269 id=269 data-nosnippet>269</a>            .insert(<span class="kw">crate</span>::terrain::request_system::DrapeRequests(tiles.clone()));
-<a href=#270 id=270 data-nosnippet>270</a>    }
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">if </span>world
-<a href=#272 id=272 data-nosnippet>272</a>        .resources
-<a href=#273 id=273 data-nosnippet>273</a>        .get::&lt;PrefetchDrapes&gt;()
-<a href=#274 id=274 data-nosnippet>274</a>        .is_none_or(|p| !p.<span class="number">0</span>.is_empty())
-<a href=#275 id=275 data-nosnippet>275</a>    {
-<a href=#276 id=276 data-nosnippet>276</a>        world.resources.insert(PrefetchDrapes::default());
-<a href=#277 id=277 data-nosnippet>277</a>    }
-<a href=#278 id=278 data-nosnippet>278</a>    (tiles, uniform_globe)
-<a href=#279 id=279 data-nosnippet>279</a>}
-<a href=#280 id=280 data-nosnippet>280</a>
-<a href=#281 id=281 data-nosnippet>281</a><span class="kw">type </span>PrefetchPlan = (
-<a href=#282 id=282 data-nosnippet>282</a>    Vec&lt;WorldTileCoords&gt;,
-<a href=#283 id=283 data-nosnippet>283</a>    <span class="kw">crate</span>::render::eye_covering::RasterCoverings,
-<a href=#284 id=284 data-nosnippet>284</a>);
-<a href=#285 id=285 data-nosnippet>285</a>
-<a href=#286 id=286 data-nosnippet>286</a><span class="kw">fn </span>cached_loose_raster_regions(
-<a href=#287 id=287 data-nosnippet>287</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#288 id=288 data-nosnippet>288</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#289 id=289 data-nosnippet>289</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#290 id=290 data-nosnippet>290</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::render::eye_covering::RasterCoverings&gt; {
-<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">let </span>host_frame = <span class="kw">crate</span>::render::frame_signals::host_frame_in_progress(world);
-<a href=#292 id=292 data-nosnippet>292</a>    <span class="kw">let </span>terrain_key = <span class="kw">crate</span>::render::eye_covering::terrain_index_key(world);
-<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = world
-<a href=#294 id=294 data-nosnippet>294</a>        .resources
-<a href=#295 id=295 data-nosnippet>295</a>        .get::&lt;<span class="kw">crate</span>::render::eye_covering::FrameLooseCovering&gt;()
-<a href=#296 id=296 data-nosnippet>296</a>        .filter(|cache| cache.host_frame == host_frame)
-<a href=#297 id=297 data-nosnippet>297</a>        .and_then(|cache| cache.raster_regions.as_ref())
-<a href=#298 id=298 data-nosnippet>298</a>        .filter(|(<span class="kw">_</span>, padding, cached_terrain)| {
-<a href=#299 id=299 data-nosnippet>299</a>            <span class="kw-2">*</span>padding == <span class="kw">crate</span>::render::view_state::ViewStatePadding::Loose
-<a href=#300 id=300 data-nosnippet>300</a>                &amp;&amp; <span class="kw-2">*</span>cached_terrain == terrain_key
-<a href=#301 id=301 data-nosnippet>301</a>        })
-<a href=#302 id=302 data-nosnippet>302</a>        .map(|(regions, <span class="kw">_</span>, <span class="kw">_</span>)| regions.clone())
-<a href=#303 id=303 data-nosnippet>303</a>    {
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">return </span><span class="prelude-val">Some</span>(cached);
-<a href=#305 id=305 data-nosnippet>305</a>    }
-<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span>vp_bits = <span class="kw">crate</span>::render::eye_covering::frame_view_proj_bits(world, style, view_state);
-<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">let </span>cache_key = (vp_bits, terrain_key, style.drape_revision());
-<a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = world
-<a href=#309 id=309 data-nosnippet>309</a>        .resources
-<a href=#310 id=310 data-nosnippet>310</a>        .get::&lt;<span class="kw">super</span>::spec_cache::DrapePrepareCache&gt;()
-<a href=#311 id=311 data-nosnippet>311</a>        .and_then(|cache| cache.get_loose_raster(cache_key))
-<a href=#312 id=312 data-nosnippet>312</a>    {
-<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">return </span><span class="prelude-val">Some</span>(cached);
-<a href=#314 id=314 data-nosnippet>314</a>    }
-<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">let </span>loose_raster = <span class="kw">crate</span>::render::eye_covering::raster_source_regions(
-<a href=#316 id=316 data-nosnippet>316</a>        style,
-<a href=#317 id=317 data-nosnippet>317</a>        view_state,
-<a href=#318 id=318 data-nosnippet>318</a>        world,
-<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">crate</span>::render::view_state::ViewStatePadding::Loose,
-<a href=#320 id=320 data-nosnippet>320</a>    )
-<a href=#321 id=321 data-nosnippet>321</a>    .ok()<span class="question-mark">?</span>;
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="prelude-val">Some</span>(
-<a href=#323 id=323 data-nosnippet>323</a>        world
-<a href=#324 id=324 data-nosnippet>324</a>            .resources
-<a href=#325 id=325 data-nosnippet>325</a>            .get_or_init_mut::&lt;<span class="kw">super</span>::spec_cache::DrapePrepareCache&gt;()
-<a href=#326 id=326 data-nosnippet>326</a>            .commit_loose_raster(cache_key, loose_raster),
-<a href=#327 id=327 data-nosnippet>327</a>    )
-<a href=#328 id=328 data-nosnippet>328</a>}
-<a href=#329 id=329 data-nosnippet>329</a>
-<a href=#330 id=330 data-nosnippet>330</a><span class="kw">fn </span>plan_prefetch_drapes(
-<a href=#331 id=331 data-nosnippet>331</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#332 id=332 data-nosnippet>332</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#333 id=333 data-nosnippet>333</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#334 id=334 data-nosnippet>334</a>    tiles: <span class="kw-2">&amp;</span>[WorldTileCoords],
-<a href=#335 id=335 data-nosnippet>335</a>    skip: bool,
-<a href=#336 id=336 data-nosnippet>336</a>) -&gt; (Vec&lt;WorldTileCoords&gt;, <span class="prelude-ty">Option</span>&lt;PrefetchPlan&gt;) {
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">if </span>skip {
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw">return </span>(Vec::new(), <span class="prelude-val">None</span>);
-<a href=#339 id=339 data-nosnippet>339</a>    }
-<a href=#340 id=340 data-nosnippet>340</a>    <span class="kw">let </span>prefetch_tiles = world
-<a href=#341 id=341 data-nosnippet>341</a>        .resources
-<a href=#342 id=342 data-nosnippet>342</a>        .get::&lt;<span class="kw">crate</span>::terrain::request_system::DrapePrefetchRequests&gt;()
-<a href=#343 id=343 data-nosnippet>343</a>        .map(|requests| requests.<span class="number">0</span>.clone())
-<a href=#344 id=344 data-nosnippet>344</a>        .unwrap_or_default();
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">if </span>prefetch_tiles.is_empty() {
-<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw">return </span>(Vec::new(), <span class="prelude-val">None</span>);
-<a href=#347 id=347 data-nosnippet>347</a>    }
-<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(loose_raster) = cached_loose_raster_regions(style, view_state, world) <span class="kw">else </span>{
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">let </span><span class="kw-2">mut </span>targets = select_targets_as(
+<a href=#183 id=183 data-nosnippet>183</a>        tiles.iter().copied(),
+<a href=#184 id=184 data-nosnippet>184</a>        style,
+<a href=#185 id=185 data-nosnippet>185</a>        world,
+<a href=#186 id=186 data-nosnippet>186</a>        raster_coverings,
+<a href=#187 id=187 data-nosnippet>187</a>        arrivals,
+<a href=#188 id=188 data-nosnippet>188</a>    );
+<a href=#189 id=189 data-nosnippet>189</a>    <span class="kw">let </span><span class="kw-2">mut </span>prefetch_drapes = rustc_hash::FxHashSet::default();
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((fresh, loose_raster)) = prefetch_plan {
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">if </span>!fresh.is_empty() {
+<a href=#192 id=192 data-nosnippet>192</a>            prefetch_drapes = fresh.iter().copied().collect();
+<a href=#193 id=193 data-nosnippet>193</a>            targets.extend(select_targets(
+<a href=#194 id=194 data-nosnippet>194</a>                fresh.into_iter(),
+<a href=#195 id=195 data-nosnippet>195</a>                style,
+<a href=#196 id=196 data-nosnippet>196</a>                world,
+<a href=#197 id=197 data-nosnippet>197</a>                <span class="kw-2">&amp;</span>loose_raster,
+<a href=#198 id=198 data-nosnippet>198</a>            ));
+<a href=#199 id=199 data-nosnippet>199</a>        }
+<a href=#200 id=200 data-nosnippet>200</a>    }
+<a href=#201 id=201 data-nosnippet>201</a>    <span class="kw">let </span>specs = std::sync::Arc::new(collect_layer_specs(targets, style, world, style_zoom));
+<a href=#202 id=202 data-nosnippet>202</a>    digests.specs_ptr = std::sync::Arc::as_ptr(<span class="kw-2">&amp;</span>specs) <span class="kw">as </span>usize;
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="kw">let </span>specs_key = spec_cache::TargetSpecsKey {
+<a href=#204 id=204 data-nosnippet>204</a>        tiles,
+<a href=#205 id=205 data-nosnippet>205</a>        prefetch_fresh: fresh_prefetch,
+<a href=#206 id=206 data-nosnippet>206</a>        arrivals_over_standin,
+<a href=#207 id=207 data-nosnippet>207</a>        uniform_globe,
+<a href=#208 id=208 data-nosnippet>208</a>        raster_coverings_digest,
+<a href=#209 id=209 data-nosnippet>209</a>        loose_raster_digest,
+<a href=#210 id=210 data-nosnippet>210</a>        vector_pool_state: digests.vector_pool_state,
+<a href=#211 id=211 data-nosnippet>211</a>        vector_arrival_epoch: digests.vector_arrival_epoch,
+<a href=#212 id=212 data-nosnippet>212</a>        raster_arrival_epoch: digests.raster_arrival_epoch,
+<a href=#213 id=213 data-nosnippet>213</a>        target_tiles_digest: digests.target_tiles_digest,
+<a href=#214 id=214 data-nosnippet>214</a>        relevant_tiles_len: digests.relevant_tiles_len,
+<a href=#215 id=215 data-nosnippet>215</a>        raster_gen: digests.raster_gen,
+<a href=#216 id=216 data-nosnippet>216</a>        style_rev: digests.style_rev,
+<a href=#217 id=217 data-nosnippet>217</a>        style_vis_digest: digests.style_vis_digest,
+<a href=#218 id=218 data-nosnippet>218</a>    };
+<a href=#219 id=219 data-nosnippet>219</a>    (specs, <span class="prelude-val">Some</span>((prefetch_drapes, <span class="prelude-val">Some</span>(specs_key))))
+<a href=#220 id=220 data-nosnippet>220</a>}
+<a href=#221 id=221 data-nosnippet>221</a>
+<a href=#222 id=222 data-nosnippet>222</a><span class="kw">fn </span>select_frame_drape_tiles(
+<a href=#223 id=223 data-nosnippet>223</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#224 id=224 data-nosnippet>224</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#225 id=225 data-nosnippet>225</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#226 id=226 data-nosnippet>226</a>    view_region: <span class="kw-2">&amp;</span><span class="kw">crate</span>::coords::ViewRegion,
+<a href=#227 id=227 data-nosnippet>227</a>) -&gt; (Vec&lt;WorldTileCoords&gt;, bool) {
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="kw">let </span>memory = world
+<a href=#229 id=229 data-nosnippet>229</a>        .resources
+<a href=#230 id=230 data-nosnippet>230</a>        .get::&lt;MemoryBudget&gt;()
+<a href=#231 id=231 data-nosnippet>231</a>        .copied()
+<a href=#232 id=232 data-nosnippet>232</a>        .unwrap_or_default();
+<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">let </span>surface_tiles: Vec&lt;<span class="kw">_</span>&gt; = view_region.iter().collect();
+<a href=#234 id=234 data-nosnippet>234</a>    world
+<a href=#235 id=235 data-nosnippet>235</a>        .resources
+<a href=#236 id=236 data-nosnippet>236</a>        .insert(surface_covering::SurfaceCopies::of(view_region.copies()));
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="kw">let </span>uniform_globe = uses_uniform_texture_covering(view_state);
+<a href=#238 id=238 data-nosnippet>238</a>    world
+<a href=#239 id=239 data-nosnippet>239</a>        .resources
+<a href=#240 id=240 data-nosnippet>240</a>        .get_or_init_mut::&lt;cohort::TextureCohort&gt;()
+<a href=#241 id=241 data-nosnippet>241</a>        .enabled = uniform_globe;
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">let </span>allowance = <span class="kw">crate</span>::terrain::drape_share::allowance(world, memory, surface_tiles.len());
+<a href=#243 id=243 data-nosnippet>243</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = <span class="kw">if </span>uniform_globe {
+<a href=#244 id=244 data-nosnippet>244</a>        cohort::targets(world, <span class="kw-2">&amp;</span>surface_tiles, allowance.textures)
+<a href=#245 id=245 data-nosnippet>245</a>    } <span class="kw">else if </span>view_state.has_external_view()
+<a href=#246 id=246 data-nosnippet>246</a>        || view_state.pose_view().is_some()
+<a href=#247 id=247 data-nosnippet>247</a>        || surface_tiles.len() &gt; allowance.targets
+<a href=#248 id=248 data-nosnippet>248</a>    {
+<a href=#249 id=249 data-nosnippet>249</a>        <span class="kw">let </span>focus = covering::focus_for_view(style, view_state);
+<a href=#250 id=250 data-nosnippet>250</a>        covering::for_frame(world, surface_tiles.clone(), allowance.targets, focus)
+<a href=#251 id=251 data-nosnippet>251</a>    } <span class="kw">else </span>{
+<a href=#252 id=252 data-nosnippet>252</a>        surface_tiles.clone()
+<a href=#253 id=253 data-nosnippet>253</a>    };
+<a href=#254 id=254 data-nosnippet>254</a>    world
+<a href=#255 id=255 data-nosnippet>255</a>        .resources
+<a href=#256 id=256 data-nosnippet>256</a>        .insert(surface_covering::SurfaceTiles(surface_tiles));
+<a href=#257 id=257 data-nosnippet>257</a>    prefetch::prepare(
+<a href=#258 id=258 data-nosnippet>258</a>        style,
+<a href=#259 id=259 data-nosnippet>259</a>        view_state,
+<a href=#260 id=260 data-nosnippet>260</a>        world,
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw-2">&amp;</span>tiles,
+<a href=#262 id=262 data-nosnippet>262</a>        (memory, allowance.targets),
+<a href=#263 id=263 data-nosnippet>263</a>    );
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span>(changed, had_new_drape) = <span class="kw">match </span>world
+<a href=#265 id=265 data-nosnippet>265</a>        .resources
+<a href=#266 id=266 data-nosnippet>266</a>        .get::&lt;<span class="kw">crate</span>::terrain::request_system::DrapeRequests&gt;()
+<a href=#267 id=267 data-nosnippet>267</a>    {
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="prelude-val">Some</span>(prev) =&gt; (
+<a href=#269 id=269 data-nosnippet>269</a>            !<span class="kw">crate</span>::terrain::coverage::same_tile_set(<span class="kw-2">&amp;</span>prev.<span class="number">0</span>, <span class="kw-2">&amp;</span>tiles),
+<a href=#270 id=270 data-nosnippet>270</a>            tiles.iter().any(|tile| !prev.<span class="number">0</span>.contains(tile)),
+<a href=#271 id=271 data-nosnippet>271</a>        ),
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="prelude-val">None </span>=&gt; (<span class="bool-val">true</span>, !tiles.is_empty()),
+<a href=#273 id=273 data-nosnippet>273</a>    };
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">if </span>had_new_drape {
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">crate</span>::render::frame_signals::keep_animating(world);
+<a href=#276 id=276 data-nosnippet>276</a>    }
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="kw">if </span>changed {
+<a href=#278 id=278 data-nosnippet>278</a>        world
+<a href=#279 id=279 data-nosnippet>279</a>            .resources
+<a href=#280 id=280 data-nosnippet>280</a>            .insert(<span class="kw">crate</span>::terrain::request_system::DrapeRequests(tiles.clone()));
+<a href=#281 id=281 data-nosnippet>281</a>    }
+<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">if </span>world
+<a href=#283 id=283 data-nosnippet>283</a>        .resources
+<a href=#284 id=284 data-nosnippet>284</a>        .get::&lt;PrefetchDrapes&gt;()
+<a href=#285 id=285 data-nosnippet>285</a>        .is_none_or(|p| !p.<span class="number">0</span>.is_empty())
+<a href=#286 id=286 data-nosnippet>286</a>    {
+<a href=#287 id=287 data-nosnippet>287</a>        world.resources.insert(PrefetchDrapes::default());
+<a href=#288 id=288 data-nosnippet>288</a>    }
+<a href=#289 id=289 data-nosnippet>289</a>    (tiles, uniform_globe)
+<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a><span class="kw">type </span>PrefetchPlan = (
+<a href=#293 id=293 data-nosnippet>293</a>    Vec&lt;WorldTileCoords&gt;,
+<a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">crate</span>::render::eye_covering::RasterCoverings,
+<a href=#295 id=295 data-nosnippet>295</a>);
+<a href=#296 id=296 data-nosnippet>296</a>
+<a href=#297 id=297 data-nosnippet>297</a><span class="kw">fn </span>cached_loose_raster_regions(
+<a href=#298 id=298 data-nosnippet>298</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#299 id=299 data-nosnippet>299</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#300 id=300 data-nosnippet>300</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#301 id=301 data-nosnippet>301</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::render::eye_covering::RasterCoverings&gt; {
+<a href=#302 id=302 data-nosnippet>302</a>    <span class="kw">let </span>host_frame = <span class="kw">crate</span>::render::frame_signals::host_frame_in_progress(world);
+<a href=#303 id=303 data-nosnippet>303</a>    <span class="kw">let </span>terrain_key = <span class="kw">crate</span>::render::eye_covering::terrain_index_key(world);
+<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = world
+<a href=#305 id=305 data-nosnippet>305</a>        .resources
+<a href=#306 id=306 data-nosnippet>306</a>        .get::&lt;<span class="kw">crate</span>::render::eye_covering::FrameLooseCovering&gt;()
+<a href=#307 id=307 data-nosnippet>307</a>        .filter(|cache| cache.host_frame == host_frame)
+<a href=#308 id=308 data-nosnippet>308</a>        .and_then(|cache| cache.raster_regions.as_ref())
+<a href=#309 id=309 data-nosnippet>309</a>        .filter(|(<span class="kw">_</span>, padding, cached_terrain)| {
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="kw-2">*</span>padding == <span class="kw">crate</span>::render::view_state::ViewStatePadding::Loose
+<a href=#311 id=311 data-nosnippet>311</a>                &amp;&amp; <span class="kw-2">*</span>cached_terrain == terrain_key
+<a href=#312 id=312 data-nosnippet>312</a>        })
+<a href=#313 id=313 data-nosnippet>313</a>        .map(|(regions, <span class="kw">_</span>, <span class="kw">_</span>)| regions.clone())
+<a href=#314 id=314 data-nosnippet>314</a>    {
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">return </span><span class="prelude-val">Some</span>(cached);
+<a href=#316 id=316 data-nosnippet>316</a>    }
+<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">let </span>vp_bits = <span class="kw">crate</span>::render::eye_covering::frame_view_proj_bits(world, style, view_state);
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">let </span>cache_key = (vp_bits, terrain_key, style.drape_revision());
+<a href=#319 id=319 data-nosnippet>319</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(cached) = world
+<a href=#320 id=320 data-nosnippet>320</a>        .resources
+<a href=#321 id=321 data-nosnippet>321</a>        .get::&lt;<span class="kw">super</span>::spec_cache::DrapePrepareCache&gt;()
+<a href=#322 id=322 data-nosnippet>322</a>        .and_then(|cache| cache.get_loose_raster(cache_key))
+<a href=#323 id=323 data-nosnippet>323</a>    {
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">return </span><span class="prelude-val">Some</span>(cached);
+<a href=#325 id=325 data-nosnippet>325</a>    }
+<a href=#326 id=326 data-nosnippet>326</a>    <span class="kw">let </span>loose_raster = <span class="kw">crate</span>::render::eye_covering::raster_source_regions(
+<a href=#327 id=327 data-nosnippet>327</a>        style,
+<a href=#328 id=328 data-nosnippet>328</a>        view_state,
+<a href=#329 id=329 data-nosnippet>329</a>        world,
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">crate</span>::render::view_state::ViewStatePadding::Loose,
+<a href=#331 id=331 data-nosnippet>331</a>    )
+<a href=#332 id=332 data-nosnippet>332</a>    .ok()<span class="question-mark">?</span>;
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="prelude-val">Some</span>(
+<a href=#334 id=334 data-nosnippet>334</a>        world
+<a href=#335 id=335 data-nosnippet>335</a>            .resources
+<a href=#336 id=336 data-nosnippet>336</a>            .get_or_init_mut::&lt;<span class="kw">super</span>::spec_cache::DrapePrepareCache&gt;()
+<a href=#337 id=337 data-nosnippet>337</a>            .commit_loose_raster(cache_key, loose_raster),
+<a href=#338 id=338 data-nosnippet>338</a>    )
+<a href=#339 id=339 data-nosnippet>339</a>}
+<a href=#340 id=340 data-nosnippet>340</a>
+<a href=#341 id=341 data-nosnippet>341</a><span class="kw">fn </span>plan_prefetch_drapes(
+<a href=#342 id=342 data-nosnippet>342</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#343 id=343 data-nosnippet>343</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#344 id=344 data-nosnippet>344</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#345 id=345 data-nosnippet>345</a>    tiles: <span class="kw-2">&amp;</span>[WorldTileCoords],
+<a href=#346 id=346 data-nosnippet>346</a>    skip: bool,
+<a href=#347 id=347 data-nosnippet>347</a>) -&gt; (Vec&lt;WorldTileCoords&gt;, <span class="prelude-ty">Option</span>&lt;PrefetchPlan&gt;) {
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">if </span>skip {
 <a href=#349 id=349 data-nosnippet>349</a>        <span class="kw">return </span>(Vec::new(), <span class="prelude-val">None</span>);
-<a href=#350 id=350 data-nosnippet>350</a>    };
-<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">let </span>draped: rustc_hash::FxHashSet&lt;WorldTileCoords&gt; = tiles.iter().copied().collect();
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">let </span>held =
-<a href=#353 id=353 data-nosnippet>353</a>        |coords: <span class="kw-2">&amp;</span>WorldTileCoords| <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;TerrainResources&gt;&gt;() {
-<a href=#354 id=354 data-nosnippet>354</a>            <span class="prelude-val">Some</span>(Eventually::Initialized(terrain)) =&gt; terrain.holds_shown_drape(<span class="kw-2">*</span>coords),
-<a href=#355 id=355 data-nosnippet>355</a>            <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
-<a href=#356 id=356 data-nosnippet>356</a>        };
-<a href=#357 id=357 data-nosnippet>357</a>    <span class="kw">let </span>fresh_prefetch: Vec&lt;<span class="kw">_</span>&gt; = prefetch_tiles
-<a href=#358 id=358 data-nosnippet>358</a>        .into_iter()
-<a href=#359 id=359 data-nosnippet>359</a>        .filter(|coords| !draped.contains(coords) &amp;&amp; !held(coords))
-<a href=#360 id=360 data-nosnippet>360</a>        .collect();
-<a href=#361 id=361 data-nosnippet>361</a>    <span class="kw">let </span>plan = <span class="prelude-val">Some</span>((fresh_prefetch.clone(), loose_raster));
-<a href=#362 id=362 data-nosnippet>362</a>    (fresh_prefetch, plan)
-<a href=#363 id=363 data-nosnippet>363</a>}
-<a href=#364 id=364 data-nosnippet>364</a>
-<a href=#365 id=365 data-nosnippet>365</a><span class="kw">fn </span>build_frame_digests(
-<a href=#366 id=366 data-nosnippet>366</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#367 id=367 data-nosnippet>367</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#368 id=368 data-nosnippet>368</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#369 id=369 data-nosnippet>369</a>    tiles: <span class="kw-2">&amp;</span>[WorldTileCoords],
-<a href=#370 id=370 data-nosnippet>370</a>    fresh_prefetch: <span class="kw-2">&amp;</span>[WorldTileCoords],
-<a href=#371 id=371 data-nosnippet>371</a>) -&gt; <span class="kw">super</span>::spec_cache::FrameTerrainDigests {
-<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">use </span><span class="kw">super</span>::spec_cache;
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
-<a href=#374 id=374 data-nosnippet>374</a>    <span class="kw">let </span>target_tiles_digest = spec_cache::target_coords_vector_digest(
-<a href=#375 id=375 data-nosnippet>375</a>        tiles.iter().chain(fresh_prefetch.iter()).copied(),
-<a href=#376 id=376 data-nosnippet>376</a>        world,
-<a href=#377 id=377 data-nosnippet>377</a>    );
-<a href=#378 id=378 data-nosnippet>378</a>    <span class="kw">let </span>vector_pool_state = spec_cache::vector_pool_state(world);
-<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">let </span>vector_arrival_epoch = <span class="kw">crate</span>::vector::arrival_epoch(world);
-<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">let </span>raster_arrival_epoch = <span class="kw">crate</span>::tcs::tile_epochs::raster_arrival_epoch(world);
-<a href=#381 id=381 data-nosnippet>381</a>    <span class="kw">let </span>relevant_tiles_len = spec_cache::relevant_tiles_len(world);
-<a href=#382 id=382 data-nosnippet>382</a>    <span class="kw">let </span>raster_gen = spec_cache::raster_mutation_gen(world);
-<a href=#383 id=383 data-nosnippet>383</a>    <span class="kw">let </span>host_frame = <span class="kw">crate</span>::render::frame_signals::host_frame_in_progress(world);
-<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span>style_vis_digest = world
-<a href=#385 id=385 data-nosnippet>385</a>        .resources
-<a href=#386 id=386 data-nosnippet>386</a>        .get_or_init_mut::&lt;spec_cache::DrapePrepareCache&gt;()
-<a href=#387 id=387 data-nosnippet>387</a>        .style_visibility_digest_cached(style, style_zoom);
-<a href=#388 id=388 data-nosnippet>388</a>    spec_cache::FrameTerrainDigests {
-<a href=#389 id=389 data-nosnippet>389</a>        host_frame,
-<a href=#390 id=390 data-nosnippet>390</a>        specs_ptr: <span class="number">0</span>,
-<a href=#391 id=391 data-nosnippet>391</a>        vector_pool_state,
-<a href=#392 id=392 data-nosnippet>392</a>        vector_arrival_epoch,
-<a href=#393 id=393 data-nosnippet>393</a>        raster_arrival_epoch,
-<a href=#394 id=394 data-nosnippet>394</a>        target_tiles_digest,
-<a href=#395 id=395 data-nosnippet>395</a>        relevant_tiles_len,
-<a href=#396 id=396 data-nosnippet>396</a>        raster_gen,
-<a href=#397 id=397 data-nosnippet>397</a>        style_rev: style.drape_revision(),
-<a href=#398 id=398 data-nosnippet>398</a>        style_vis_digest,
-<a href=#399 id=399 data-nosnippet>399</a>    }
-<a href=#400 id=400 data-nosnippet>400</a>}
-<a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a><span class="doccomment">/// Selects pure 3D DEM surface tile coordinates for
-<a href=#403 id=403 data-nosnippet>403</a>/// [`crate::render::settings::TerrainDrapeMode::ProceduralRelief`] without computing 2D drapes.
-<a href=#404 id=404 data-nosnippet>404</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>procedural_tiles(
-<a href=#405 id=405 data-nosnippet>405</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#406 id=406 data-nosnippet>406</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#407 id=407 data-nosnippet>407</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#408 id=408 data-nosnippet>408</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, SystemError&gt; {
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(dem) = <span class="kw">crate</span>::terrain::source::dem_source(style) <span class="kw">else </span>{
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
-<a href=#411 id=411 data-nosnippet>411</a>    };
-<a href=#412 id=412 data-nosnippet>412</a>    <span class="kw">let </span>view_region = <span class="kw">crate</span>::terrain::coverage::take_or_compute_tight_terrain_region(
-<a href=#413 id=413 data-nosnippet>413</a>        style,
-<a href=#414 id=414 data-nosnippet>414</a>        view_state,
-<a href=#415 id=415 data-nosnippet>415</a>        world,
-<a href=#416 id=416 data-nosnippet>416</a>        dem.tile_size,
-<a href=#417 id=417 data-nosnippet>417</a>    )
-<a href=#418 id=418 data-nosnippet>418</a>    .map_err(|error| {
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="macro">tracing::error!</span>(%error, <span class="string">"unable to select procedural terrain tiles"</span>);
-<a href=#420 id=420 data-nosnippet>420</a>        SystemError::Setup
-<a href=#421 id=421 data-nosnippet>421</a>    })<span class="question-mark">?</span>;
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(view_region) = view_region <span class="kw">else </span>{
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
-<a href=#424 id=424 data-nosnippet>424</a>    };
-<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = view_region.iter().collect();
-<a href=#426 id=426 data-nosnippet>426</a>    world
-<a href=#427 id=427 data-nosnippet>427</a>        .resources
-<a href=#428 id=428 data-nosnippet>428</a>        .insert(surface_covering::SurfaceTiles(tiles.clone()));
-<a href=#429 id=429 data-nosnippet>429</a>    world
-<a href=#430 id=430 data-nosnippet>430</a>        .resources
-<a href=#431 id=431 data-nosnippet>431</a>        .insert(surface_covering::SurfaceCopies::of(view_region.copies()));
-<a href=#432 id=432 data-nosnippet>432</a>    world
-<a href=#433 id=433 data-nosnippet>433</a>        .resources
-<a href=#434 id=434 data-nosnippet>434</a>        .get_or_init_mut::&lt;cohort::TextureCohort&gt;()
-<a href=#435 id=435 data-nosnippet>435</a>        .enabled = <span class="bool-val">false</span>;
-<a href=#436 id=436 data-nosnippet>436</a>    world
-<a href=#437 id=437 data-nosnippet>437</a>        .resources
-<a href=#438 id=438 data-nosnippet>438</a>        .insert(<span class="kw">crate</span>::terrain::request_system::DrapePrefetchRequests::default());
-<a href=#439 id=439 data-nosnippet>439</a>    world
-<a href=#440 id=440 data-nosnippet>440</a>        .resources
-<a href=#441 id=441 data-nosnippet>441</a>        .insert(<span class="kw">crate</span>::terrain::request_system::DrapeRequests::default());
-<a href=#442 id=442 data-nosnippet>442</a>    <span class="prelude-val">Ok</span>(tiles)
-<a href=#443 id=443 data-nosnippet>443</a>}
-<a href=#444 id=444 data-nosnippet>444</a>
-<a href=#445 id=445 data-nosnippet>445</a><span class="doccomment">/// The key terrain tiles are drawn by, smallest first: `1.0 - c_hat.dot(focus_unit)` on `S^2`
-<a href=#446 id=446 data-nosnippet>446</a>/// under Globe rendering, and GL JS's planar `(dx, dy)` squared distance at the nominal level
-<a href=#447 id=447 data-nosnippet>447</a>/// under explicit 2D Mercator rendering. With translucent drapes the order decides which skirts
-<a href=#448 id=448 data-nosnippet>448</a>/// show through.
-<a href=#449 id=449 data-nosnippet>449</a></span><span class="attr">#[cfg(test)]
-<a href=#450 id=450 data-nosnippet>450</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>draw_order_key(
-<a href=#451 id=451 data-nosnippet>451</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#452 id=452 data-nosnippet>452</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#453 id=453 data-nosnippet>453</a>    dem_tile_size: f64,
-<a href=#454 id=454 data-nosnippet>454</a>) -&gt; <span class="kw">impl </span>Fn(<span class="kw-2">&amp;</span>WorldTileCoords) -&gt; f64 + <span class="kw">use</span>&lt;&gt; {
-<a href=#455 id=455 data-nosnippet>455</a>    <span class="kw">crate</span>::terrain::coverage::draw_order_key_with_resolved(<span class="prelude-val">None</span>, style, view_state, dem_tile_size)
-<a href=#456 id=456 data-nosnippet>456</a>}
+<a href=#350 id=350 data-nosnippet>350</a>    }
+<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">let </span>prefetch_tiles = world
+<a href=#352 id=352 data-nosnippet>352</a>        .resources
+<a href=#353 id=353 data-nosnippet>353</a>        .get::&lt;<span class="kw">crate</span>::terrain::request_system::DrapePrefetchRequests&gt;()
+<a href=#354 id=354 data-nosnippet>354</a>        .map(|requests| requests.<span class="number">0</span>.clone())
+<a href=#355 id=355 data-nosnippet>355</a>        .unwrap_or_default();
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">if </span>prefetch_tiles.is_empty() {
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">return </span>(Vec::new(), <span class="prelude-val">None</span>);
+<a href=#358 id=358 data-nosnippet>358</a>    }
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(loose_raster) = cached_loose_raster_regions(style, view_state, world) <span class="kw">else </span>{
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">return </span>(Vec::new(), <span class="prelude-val">None</span>);
+<a href=#361 id=361 data-nosnippet>361</a>    };
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>draped: rustc_hash::FxHashSet&lt;WorldTileCoords&gt; = tiles.iter().copied().collect();
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>held =
+<a href=#364 id=364 data-nosnippet>364</a>        |coords: <span class="kw-2">&amp;</span>WorldTileCoords| <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;TerrainResources&gt;&gt;() {
+<a href=#365 id=365 data-nosnippet>365</a>            <span class="prelude-val">Some</span>(Eventually::Initialized(terrain)) =&gt; terrain.holds_shown_drape(<span class="kw-2">*</span>coords),
+<a href=#366 id=366 data-nosnippet>366</a>            <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#367 id=367 data-nosnippet>367</a>        };
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">let </span>fresh_prefetch: Vec&lt;<span class="kw">_</span>&gt; = prefetch_tiles
+<a href=#369 id=369 data-nosnippet>369</a>        .into_iter()
+<a href=#370 id=370 data-nosnippet>370</a>        .filter(|coords| !draped.contains(coords) &amp;&amp; !held(coords))
+<a href=#371 id=371 data-nosnippet>371</a>        .collect();
+<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">let </span>plan = <span class="prelude-val">Some</span>((fresh_prefetch.clone(), loose_raster));
+<a href=#373 id=373 data-nosnippet>373</a>    (fresh_prefetch, plan)
+<a href=#374 id=374 data-nosnippet>374</a>}
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a><span class="kw">fn </span>build_frame_digests(
+<a href=#377 id=377 data-nosnippet>377</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#378 id=378 data-nosnippet>378</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#379 id=379 data-nosnippet>379</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#380 id=380 data-nosnippet>380</a>    tiles: <span class="kw-2">&amp;</span>[WorldTileCoords],
+<a href=#381 id=381 data-nosnippet>381</a>    fresh_prefetch: <span class="kw-2">&amp;</span>[WorldTileCoords],
+<a href=#382 id=382 data-nosnippet>382</a>) -&gt; <span class="kw">super</span>::spec_cache::FrameTerrainDigests {
+<a href=#383 id=383 data-nosnippet>383</a>    <span class="kw">use </span><span class="kw">super</span>::spec_cache;
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">let </span>target_tiles_digest = spec_cache::target_coords_vector_digest(
+<a href=#386 id=386 data-nosnippet>386</a>        tiles.iter().chain(fresh_prefetch.iter()).copied(),
+<a href=#387 id=387 data-nosnippet>387</a>        world,
+<a href=#388 id=388 data-nosnippet>388</a>    );
+<a href=#389 id=389 data-nosnippet>389</a>    <span class="kw">let </span>vector_pool_state = spec_cache::vector_pool_state(world);
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">let </span>vector_arrival_epoch = <span class="kw">crate</span>::vector::arrival_epoch(world);
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>raster_arrival_epoch = <span class="kw">crate</span>::tcs::tile_epochs::raster_arrival_epoch(world);
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>relevant_tiles_len = spec_cache::relevant_tiles_len(world);
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">let </span>raster_gen = spec_cache::raster_mutation_gen(world);
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="kw">let </span>host_frame = <span class="kw">crate</span>::render::frame_signals::host_frame_in_progress(world);
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>style_vis_digest = world
+<a href=#396 id=396 data-nosnippet>396</a>        .resources
+<a href=#397 id=397 data-nosnippet>397</a>        .get_or_init_mut::&lt;spec_cache::DrapePrepareCache&gt;()
+<a href=#398 id=398 data-nosnippet>398</a>        .style_visibility_digest_cached(style, style_zoom);
+<a href=#399 id=399 data-nosnippet>399</a>    spec_cache::FrameTerrainDigests {
+<a href=#400 id=400 data-nosnippet>400</a>        host_frame,
+<a href=#401 id=401 data-nosnippet>401</a>        specs_ptr: <span class="number">0</span>,
+<a href=#402 id=402 data-nosnippet>402</a>        vector_pool_state,
+<a href=#403 id=403 data-nosnippet>403</a>        vector_arrival_epoch,
+<a href=#404 id=404 data-nosnippet>404</a>        raster_arrival_epoch,
+<a href=#405 id=405 data-nosnippet>405</a>        target_tiles_digest,
+<a href=#406 id=406 data-nosnippet>406</a>        relevant_tiles_len,
+<a href=#407 id=407 data-nosnippet>407</a>        raster_gen,
+<a href=#408 id=408 data-nosnippet>408</a>        style_rev: style.drape_revision(),
+<a href=#409 id=409 data-nosnippet>409</a>        style_vis_digest,
+<a href=#410 id=410 data-nosnippet>410</a>    }
+<a href=#411 id=411 data-nosnippet>411</a>}
+<a href=#412 id=412 data-nosnippet>412</a>
+<a href=#413 id=413 data-nosnippet>413</a><span class="doccomment">/// Selects pure 3D DEM surface tile coordinates for
+<a href=#414 id=414 data-nosnippet>414</a>/// [`crate::render::settings::TerrainDrapeMode::ProceduralRelief`] without computing 2D drapes.
+<a href=#415 id=415 data-nosnippet>415</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>procedural_tiles(
+<a href=#416 id=416 data-nosnippet>416</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#417 id=417 data-nosnippet>417</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#418 id=418 data-nosnippet>418</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#419 id=419 data-nosnippet>419</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, SystemError&gt; {
+<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(dem) = <span class="kw">crate</span>::terrain::source::dem_source(style) <span class="kw">else </span>{
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
+<a href=#422 id=422 data-nosnippet>422</a>    };
+<a href=#423 id=423 data-nosnippet>423</a>    <span class="kw">let </span>view_region = <span class="kw">crate</span>::terrain::coverage::take_or_compute_tight_terrain_region(
+<a href=#424 id=424 data-nosnippet>424</a>        style,
+<a href=#425 id=425 data-nosnippet>425</a>        view_state,
+<a href=#426 id=426 data-nosnippet>426</a>        world,
+<a href=#427 id=427 data-nosnippet>427</a>        dem.tile_size,
+<a href=#428 id=428 data-nosnippet>428</a>    )
+<a href=#429 id=429 data-nosnippet>429</a>    .map_err(|error| {
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="macro">tracing::error!</span>(%error, <span class="string">"unable to select procedural terrain tiles"</span>);
+<a href=#431 id=431 data-nosnippet>431</a>        SystemError::Setup
+<a href=#432 id=432 data-nosnippet>432</a>    })<span class="question-mark">?</span>;
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(view_region) = view_region <span class="kw">else </span>{
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
+<a href=#435 id=435 data-nosnippet>435</a>    };
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = view_region.iter().collect();
+<a href=#437 id=437 data-nosnippet>437</a>    world
+<a href=#438 id=438 data-nosnippet>438</a>        .resources
+<a href=#439 id=439 data-nosnippet>439</a>        .insert(surface_covering::SurfaceTiles(tiles.clone()));
+<a href=#440 id=440 data-nosnippet>440</a>    world
+<a href=#441 id=441 data-nosnippet>441</a>        .resources
+<a href=#442 id=442 data-nosnippet>442</a>        .insert(surface_covering::SurfaceCopies::of(view_region.copies()));
+<a href=#443 id=443 data-nosnippet>443</a>    world
+<a href=#444 id=444 data-nosnippet>444</a>        .resources
+<a href=#445 id=445 data-nosnippet>445</a>        .get_or_init_mut::&lt;cohort::TextureCohort&gt;()
+<a href=#446 id=446 data-nosnippet>446</a>        .enabled = <span class="bool-val">false</span>;
+<a href=#447 id=447 data-nosnippet>447</a>    world
+<a href=#448 id=448 data-nosnippet>448</a>        .resources
+<a href=#449 id=449 data-nosnippet>449</a>        .insert(<span class="kw">crate</span>::terrain::request_system::DrapePrefetchRequests::default());
+<a href=#450 id=450 data-nosnippet>450</a>    world
+<a href=#451 id=451 data-nosnippet>451</a>        .resources
+<a href=#452 id=452 data-nosnippet>452</a>        .insert(<span class="kw">crate</span>::terrain::request_system::DrapeRequests::default());
+<a href=#453 id=453 data-nosnippet>453</a>    <span class="prelude-val">Ok</span>(tiles)
+<a href=#454 id=454 data-nosnippet>454</a>}
+<a href=#455 id=455 data-nosnippet>455</a>
+<a href=#456 id=456 data-nosnippet>456</a><span class="doccomment">/// The key terrain tiles are drawn by, smallest first: `1.0 - c_hat.dot(focus_unit)` on `S^2`
+<a href=#457 id=457 data-nosnippet>457</a>/// under Globe rendering, and GL JS's planar `(dx, dy)` squared distance at the nominal level
+<a href=#458 id=458 data-nosnippet>458</a>/// under explicit 2D Mercator rendering. With translucent drapes the order decides which skirts
+<a href=#459 id=459 data-nosnippet>459</a>/// show through.
+<a href=#460 id=460 data-nosnippet>460</a></span><span class="attr">#[cfg(test)]
+<a href=#461 id=461 data-nosnippet>461</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>draw_order_key(
+<a href=#462 id=462 data-nosnippet>462</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#463 id=463 data-nosnippet>463</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#464 id=464 data-nosnippet>464</a>    dem_tile_size: f64,
+<a href=#465 id=465 data-nosnippet>465</a>) -&gt; <span class="kw">impl </span>Fn(<span class="kw-2">&amp;</span>WorldTileCoords) -&gt; f64 + <span class="kw">use</span>&lt;&gt; {
+<a href=#466 id=466 data-nosnippet>466</a>    <span class="kw">crate</span>::terrain::coverage::draw_order_key_with_resolved(<span class="prelude-val">None</span>, style, view_state, dem_tile_size)
+<a href=#467 id=467 data-nosnippet>467</a>}
 </code></pre></div></section></main></body></html>
