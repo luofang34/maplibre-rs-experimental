@@ -19,7 +19,9 @@ pub use selection::{maplibre_visionos_query_symbols, maplibre_visionos_set_opaqu
 
 mod symbols;
 mod trace;
+mod tracks;
 pub use trace::*;
+pub use tracks::*;
 
 // Compile-time guard: `maplibre-visionos` MUST link `maplibre` with `native-io` enabled so
 // `HeadlessEnvironment` schedules vector, raster, and DEM tile requests on `TokioScheduler`

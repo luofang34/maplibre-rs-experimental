@@ -8,6 +8,61 @@ mod globe_pose;
 use anchor::{solve_anchor_to_screen, AnchorCamera};
 pub use globe_pose::*;
 
+#[inline]
+pub(crate) fn norm_f64_bits(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0_f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrbitCameraKey {
+    lat_bits: u64,
+    lon_bits: u64,
+    zoom_bits: u64,
+    pitch_bits: u64,
+    bearing_bits: u64,
+    roll_bits: u64,
+}
+
+impl OrbitCameraKey {
+    pub(crate) fn new(
+        lat: f64,
+        lon: f64,
+        zoom: f64,
+        pitch_deg: f64,
+        bearing_deg: f64,
+        roll_deg: f64,
+    ) -> Self {
+        Self {
+            lat_bits: norm_f64_bits(lat),
+            lon_bits: norm_f64_bits(lon),
+            zoom_bits: norm_f64_bits(zoom),
+            pitch_bits: norm_f64_bits(pitch_deg),
+            bearing_bits: norm_f64_bits(bearing_deg),
+            roll_bits: norm_f64_bits(roll_deg),
+        }
+    }
+}
+
+impl MaplibreVisionOSMap {
+    #[inline]
+    pub(crate) fn invalidate_camera_cache(&mut self) {
+        self.last_orbit_camera = None;
+        self.last_globe_pose = None;
+    }
+
+    #[inline]
+    pub(crate) fn sync_opaque_environment_if_changed(&mut self) {
+        if self.last_opaque_environment != Some(self.opaque_environment) {
+            self.map.set_opaque_environment(self.opaque_environment);
+            self.last_opaque_environment = Some(self.opaque_environment);
+        }
+    }
+}
+
 /// Draws every eye of a frame and returns the Metal texture (`id<MTLTexture>`) the map draws
 /// into when an eye has no colour texture of its own, owned by the map and valid until the
 /// next call; null when the frame could not be drawn. Depth textures are written before this
@@ -117,6 +172,8 @@ pub unsafe extern "C" fn maplibre_visionos_render_frame(
         request_overscan: f64::from(request_overscan),
         prefetch,
     };
+    handle.invalidate_camera_cache();
+    handle.last_opaque_environment = Some(handle.opaque_environment);
     {
         let _runtime = handle.runtime.enter();
         if let Err(error) = handle.map.run_xr_frame(frame) {
@@ -174,25 +231,37 @@ pub unsafe extern "C" fn maplibre_visionos_render_orbit(
     let Some(handle) = (unsafe { map.as_mut() }) else {
         return ptr::null();
     };
-    handle.map.clear_external_view();
-    handle.map.set_opaque_environment(handle.opaque_environment);
-    handle
-        .map
-        .set_navigation_mode(maplibre::render::view_state::NavigationMode::FreeGlobe)
-        .ok();
-    if let Err(error) = handle
-        .map
-        .jump_to(maplibre::render::view_state::CameraOptions {
-            center: Some(LatLon::new(latitude, longitude)),
-            zoom: Some(zoom),
-            pitch: Some(Deg(pitch_deg)),
-            bearing: Some(Deg(bearing_deg)),
-            roll: Some(Deg(roll_deg)),
-            ..maplibre::render::view_state::CameraOptions::default()
-        })
-    {
-        tracing::error!(%error, "orbit jump_to failed");
-        return ptr::null();
+    handle.sync_opaque_environment_if_changed();
+    let key = OrbitCameraKey::new(
+        latitude,
+        longitude,
+        zoom,
+        pitch_deg,
+        bearing_deg,
+        roll_deg,
+    );
+    if handle.last_orbit_camera != Some(key) {
+        handle.map.clear_external_view();
+        handle
+            .map
+            .set_navigation_mode(maplibre::render::view_state::NavigationMode::FreeGlobe)
+            .ok();
+        if let Err(error) = handle
+            .map
+            .jump_to(maplibre::render::view_state::CameraOptions {
+                center: Some(LatLon::new(latitude, longitude)),
+                zoom: Some(zoom),
+                pitch: Some(Deg(pitch_deg)),
+                bearing: Some(Deg(bearing_deg)),
+                roll: Some(Deg(roll_deg)),
+                ..maplibre::render::view_state::CameraOptions::default()
+            })
+        {
+            tracing::error!(%error, "orbit jump_to failed");
+            return ptr::null();
+        }
+        handle.last_orbit_camera = Some(key);
+        handle.last_globe_pose = None;
     }
     handle.map.frame_input_mut().timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
     {
@@ -307,6 +376,7 @@ pub unsafe extern "C" fn maplibre_visionos_move_anchor_to_screen(
     let Some(handle) = (unsafe { map.as_mut() }) else {
         return false;
     };
+    handle.invalidate_camera_cache();
     if out_center_lat.is_null() || out_center_lon.is_null() || out_bearing_deg.is_null() {
         return false;
     }
@@ -358,6 +428,7 @@ pub unsafe extern "C" fn maplibre_visionos_drag_orbit(
     let Some(handle) = (unsafe { map.as_mut() }) else {
         return false;
     };
+    handle.invalidate_camera_cache();
     if out_center_lat.is_null() || out_center_lon.is_null() || out_bearing_deg.is_null() {
         return false;
     }

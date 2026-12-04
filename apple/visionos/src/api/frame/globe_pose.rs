@@ -48,6 +48,19 @@ impl MaplibreVisionOSGlobePose {
             distance_meters: self.distance_meters,
         }
     }
+
+    pub(crate) fn exact_eq(&self, other: &Self) -> bool {
+        let eq = |a: f64, b: f64| super::norm_f64_bits(a) == super::norm_f64_bits(b);
+        eq(self.target_x, other.target_x)
+            && eq(self.target_y, other.target_y)
+            && eq(self.target_z, other.target_z)
+            && eq(self.target_elevation_meters, other.target_elevation_meters)
+            && eq(self.orient_w, other.orient_w)
+            && eq(self.orient_x, other.orient_x)
+            && eq(self.orient_y, other.orient_y)
+            && eq(self.orient_z, other.orient_z)
+            && eq(self.distance_meters, other.distance_meters)
+    }
 }
 
 pub(super) fn export_pose(view_state: &ViewState) -> Option<MaplibreVisionOSGlobePose> {
@@ -545,15 +558,23 @@ pub unsafe extern "C" fn maplibre_visionos_render_globe_pose(
     let (Some(handle), Some(in_pose)) = (unsafe { map.as_mut() }, unsafe { pose.as_ref() }) else {
         return ptr::null();
     };
-    handle.map.clear_external_view();
-    handle.map.set_opaque_environment(handle.opaque_environment);
-    handle
-        .map
-        .set_navigation_mode(NavigationMode::FreeGlobe)
-        .ok();
-    if let Err(error) = handle.map.restore_globe_pose(in_pose.to_globe_pose()) {
-        tracing::error!(%error, "restore_globe_pose failed");
-        return ptr::null();
+    handle.sync_opaque_environment_if_changed();
+    if handle
+        .last_globe_pose
+        .as_ref()
+        .is_none_or(|prev| !prev.exact_eq(in_pose))
+    {
+        handle.map.clear_external_view();
+        handle
+            .map
+            .set_navigation_mode(NavigationMode::FreeGlobe)
+            .ok();
+        if let Err(error) = handle.map.restore_globe_pose(in_pose.to_globe_pose()) {
+            tracing::error!(%error, "restore_globe_pose failed");
+            return ptr::null();
+        }
+        handle.last_globe_pose = Some(*in_pose);
+        handle.last_orbit_camera = None;
     }
     handle.map.frame_input_mut().timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
     {
@@ -601,6 +622,7 @@ pub unsafe extern "C" fn maplibre_visionos_pan_globe(
     let (Some(handle), Some(out)) = (unsafe { map.as_mut() }, unsafe { out_pose.as_mut() }) else {
         return false;
     };
+    handle.invalidate_camera_cache();
     let Some((pose, anchor_held)) = pan_globe_impl(
         &mut handle.map,
         has_anchor.then_some((LatLon::new(anchor_lat, anchor_lon), anchor_elev_m)),
@@ -638,6 +660,7 @@ pub unsafe extern "C" fn maplibre_visionos_zoom_globe(
     let (Some(handle), Some(out)) = (unsafe { map.as_mut() }, unsafe { out_pose.as_mut() }) else {
         return false;
     };
+    handle.invalidate_camera_cache();
     let Some(pose) = zoom_globe_impl(
         &mut handle.map,
         Point2::new(pixel_x, pixel_y),
@@ -668,6 +691,7 @@ pub unsafe extern "C" fn maplibre_visionos_orbit_globe(
     let (Some(handle), Some(out)) = (unsafe { map.as_mut() }, unsafe { out_pose.as_mut() }) else {
         return false;
     };
+    handle.invalidate_camera_cache();
     let Some(pose) = orbit_globe_impl(
         &mut handle.map,
         delta_bearing_deg,

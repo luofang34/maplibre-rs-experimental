@@ -135,7 +135,7 @@ pub(super) fn prepare_tiles_into(
         0
     };
     static_cache.begin_frame(StaticFrameKey {
-        style_rev: ctx.style.revision(),
+        style_rev: ctx.style.drape_revision(),
         paint_zoom_bits: if any_polar {
             ctx.paint_zoom.to_bits()
         } else {

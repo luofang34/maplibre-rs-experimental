@@ -334,3 +334,45 @@ fn pack_dynamic_circle_radii_encodes_nonzero_zero_sentinel() {
         crate::render::shaders::pack_dynamic_circle_radii(4.0, 4.0).color
     );
 }
+
+#[test]
+fn non_drapeable_geojson_update_preserves_style_drape_revision() {
+    let mut s: Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": {
+            "labels": {"type": "geojson", "data": collection(json!([]))},
+            "route": {"type": "geojson", "data": collection(json!([]))}
+        },
+        "layers": [
+            {"id": "beacons", "type": "symbol", "source": "labels"},
+            {"id": "corridor", "type": "line", "source": "route"}
+        ]
+    }))
+    .expect("style");
+
+    let rev_0 = s.revision();
+    let drape_0 = s.drape_revision();
+
+    s.set_geojson_data(
+        "labels",
+        GeoJsonData::Inline(Arc::new(collection(json!([point(
+            json!(1),
+            "beacon",
+            [-74.0, 40.7]
+        )])))),
+    )
+    .expect("update symbol source");
+    assert_ne!(s.revision(), rev_0);
+    assert_eq!(s.drape_revision(), drape_0);
+
+    s.set_geojson_data(
+        "route",
+        GeoJsonData::Inline(Arc::new(collection(json!([point(
+            json!(2),
+            "leg",
+            [-74.1, 40.8]
+        )])))),
+    )
+    .expect("update drapeable line source");
+    assert_ne!(s.drape_revision(), drape_0);
+}

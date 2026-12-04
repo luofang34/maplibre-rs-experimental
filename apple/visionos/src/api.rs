@@ -51,6 +51,10 @@ pub struct MaplibreVisionOSMap {
     height: u32,
     frames: u64,
     pub(crate) opaque_environment: bool,
+    pub(crate) last_opaque_environment: Option<bool>,
+    pub(crate) last_orbit_camera: Option<frame::OrbitCameraKey>,
+    pub(crate) last_globe_pose: Option<MaplibreVisionOSGlobePose>,
+    pub(crate) last_sky_state: Option<crate::celestial::SkyStateCache>,
     /// Opacity and load-progress controls of chart-pack layers, by layer id.
     pub(crate) chart_layers: std::collections::HashMap<String, chartpack::Controls>,
 }
@@ -257,6 +261,7 @@ fn create(
         >::default()),
         Box::new(maplibre::hillshade::HillshadePlugin),
         Box::new(maplibre::heatmap::HeatmapPlugin),
+        Box::new(maplibre::overlay::OverlayPlugin),
     ];
     if has_terrain {
         plugins.push(Box::new(maplibre::map::TerrainPlugin::<
@@ -280,6 +285,10 @@ fn create(
         height,
         frames: 0,
         opaque_environment: false,
+        last_opaque_environment: None,
+        last_orbit_camera: None,
+        last_globe_pose: None,
+        last_sky_state: None,
         chart_layers: std::collections::HashMap::new(),
     })
 }

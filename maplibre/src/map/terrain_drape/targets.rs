@@ -304,7 +304,7 @@ fn cached_loose_raster_regions(
         return Some(cached);
     }
     let vp_bits = crate::render::eye_covering::frame_view_proj_bits(world, style, view_state);
-    let cache_key = (vp_bits, terrain_key, style.revision());
+    let cache_key = (vp_bits, terrain_key, style.drape_revision());
     if let Some(cached) = world
         .resources
         .get::<super::spec_cache::DrapePrepareCache>()
@@ -394,7 +394,7 @@ fn build_frame_digests(
         target_tiles_digest,
         relevant_tiles_len,
         raster_gen,
-        style_rev: style.revision(),
+        style_rev: style.drape_revision(),
         style_vis_digest,
     }
 }

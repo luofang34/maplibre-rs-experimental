@@ -50,7 +50,7 @@ pub(crate) struct SymbolTextures {
     sampler: Option<wgpu::Sampler>,
     /// Tiles whose labels gained an atlas since the last drain.
     bound: Vec<WorldTileCoords>,
-    last_retain_key: Option<(u64, usize, u64)>,
+    last_retain_key: Option<(u64, usize, (u64, u64))>,
 }
 
 impl SymbolTextures {
@@ -58,7 +58,7 @@ impl SymbolTextures {
         &mut self,
         tiles: &crate::tcs::tiles::Tiles,
         style: &crate::style::Style,
-        eviction_epoch: u64,
+        eviction_epoch: (u64, u64),
     ) {
         let key = (style.revision(), tiles.len(), eviction_epoch);
         if self.last_retain_key == Some(key) {

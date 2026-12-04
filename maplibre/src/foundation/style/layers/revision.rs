@@ -104,13 +104,16 @@ pub(crate) struct DerivedStyleFacts {
 #[derive(Debug)]
 pub struct StyleRevisionState<S> {
     revision: u64,
+    drape_revision: u64,
     snapshots: Mutex<WorkerSnapshots<S>>,
 }
 
 impl<S> Default for StyleRevisionState<S> {
     fn default() -> Self {
+        let rev = next_style_revision();
         Self {
-            revision: next_style_revision(),
+            revision: rev,
+            drape_revision: rev,
             snapshots: Mutex::new(WorkerSnapshots::default()),
         }
     }
@@ -122,6 +125,7 @@ impl<S> Clone for StyleRevisionState<S> {
         // an empty snapshot slot so `Arc<S>` snapshots never retain reference cycles.
         Self {
             revision: self.revision,
+            drape_revision: self.drape_revision,
             snapshots: Mutex::new(WorkerSnapshots::default()),
         }
     }
@@ -133,13 +137,29 @@ impl<S> StyleRevisionState<S> {
         self.revision
     }
 
-    pub(crate) fn bump(&mut self) {
-        self.revision = next_style_revision();
+    #[inline]
+    pub(crate) fn drape_revision(&self) -> u64 {
+        self.drape_revision
+    }
+
+    fn clear_snapshots(&mut self) {
         if let Ok(guard) = self.snapshots.get_mut() {
             *guard = WorkerSnapshots::default();
         } else {
             *lock_unpoisoned(&self.snapshots) = WorkerSnapshots::default();
         }
+    }
+
+    pub(crate) fn bump(&mut self) {
+        let rev = next_style_revision();
+        self.revision = rev;
+        self.drape_revision = rev;
+        self.clear_snapshots();
+    }
+
+    pub(crate) fn bump_non_drape(&mut self) {
+        self.revision = next_style_revision();
+        self.clear_snapshots();
     }
 }
 
@@ -151,10 +171,25 @@ impl Style {
         self.revision_state.revision()
     }
 
-    /// Invalidates cached worker snapshots and advances [`Self::revision`] after an in-place edit.
+    /// Monotonic revision of terrain-drapeable inputs (all style edits except updates to
+    /// GeoJSON sources referenced solely by non-drapeable layers such as symbols).
+    #[inline]
+    pub fn drape_revision(&self) -> u64 {
+        self.revision_state.drape_revision()
+    }
+
+    /// Invalidates cached worker snapshots and advances [`Self::revision`] (and
+    /// [`Self::drape_revision`]) after an in-place edit.
     #[inline]
     pub fn bump_revision(&mut self) {
         self.revision_state.bump();
+    }
+
+    /// Invalidates cached worker snapshots and advances [`Self::revision`] while preserving
+    /// [`Self::drape_revision`] when a mutation affects only non-drapeable layers.
+    #[inline]
+    pub(crate) fn bump_non_drape_revision(&mut self) {
+        self.revision_state.bump_non_drape();
     }
 
     /// Returns a shared `Arc<Style>` snapshot for background tile workers, constructing it at most

@@ -2,7 +2,10 @@
 
 use wgpu::util::BufferInitDescriptor;
 
-use super::{HostOverlay, OverlayVertex};
+use super::{
+    tracks::{collect_track_mesh, HostTracks, TrackViewKey},
+    HostOverlay, OverlayMesh, OverlayVertex,
+};
 use crate::{
     context::MapContext,
     render::{
@@ -10,6 +13,8 @@ use crate::{
         Renderer,
     },
     schedule::system::{SystemError, SystemResult},
+    style::Style,
+    tcs::world::World,
     window::PhysicalSize,
 };
 
@@ -52,6 +57,8 @@ pub(crate) struct OverlayGpu {
     viewport: wgpu::Buffer,
     size: Option<(u32, u32)>,
     mesh: Option<MeshBuffers>,
+    last_track_key: Option<TrackViewKey>,
+    last_overlay_rev: Option<u64>,
 }
 
 impl Drop for OverlayGpu {
@@ -169,6 +176,8 @@ impl OverlayGpu {
             viewport,
             size: None,
             mesh: None,
+            last_track_key: None,
+            last_overlay_rev: None,
         }
     }
 
@@ -183,19 +192,20 @@ impl OverlayGpu {
         self.size = Some(wanted);
     }
 
-    /// Uploads the host's mesh when it changed since the last upload, reusing GPU buffers
-    /// whenever their capacity already fits the new geometry.
-    fn upload(&mut self, device: &wgpu::Device, queue: &UploadQueue, overlay: &HostOverlay) {
-        if self.mesh.as_ref().map(|m| m.revision) == Some(overlay.revision()) {
-            return;
-        }
-        let mesh = overlay.mesh();
+    /// Uploads `mesh` into GPU vertex/index buffers, reusing existing allocations when large enough.
+    fn upload_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &UploadQueue,
+        mesh: &OverlayMesh,
+        rev: u64,
+    ) {
         // Whole triangles only: a trailing partial triangle would read past the mesh.
         let count = mesh.indices.len() - mesh.indices.len() % 3;
         if mesh.vertices.is_empty() || count == 0 {
             if let Some(existing) = self.mesh.as_mut() {
                 existing.count = 0;
-                existing.revision = overlay.revision();
+                existing.revision = rev;
             }
             return;
         }
@@ -259,18 +269,21 @@ impl OverlayGpu {
         queue.write_buffer(&buffers.vertices, 0, v_bytes);
         queue.write_buffer(&buffers.indices, 0, i_bytes);
         buffers.count = count as u32;
-        buffers.revision = overlay.revision();
+        buffers.revision = rev;
     }
 
     #[inline]
     pub(super) fn has_mesh(&self) -> bool {
-        self.mesh.is_some()
+        self.mesh.as_ref().is_some_and(|m| m.count > 0)
     }
 
     pub(super) fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         let Some(mesh) = &self.mesh else {
             return;
         };
+        if mesh.count == 0 {
+            return;
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -279,10 +292,13 @@ impl OverlayGpu {
     }
 }
 
-/// Builds the pipeline once the render target exists, then keeps the size and mesh current.
+/// Builds the pipeline once the render target exists, then keeps the size, host overlay, and
+/// projected track meshes current.
 pub(super) fn prepare_system(
     MapContext {
         world,
+        style,
+        view_state,
         renderer:
             Renderer {
                 device,
@@ -294,18 +310,19 @@ pub(super) fn prepare_system(
         ..
     }: &mut MapContext,
 ) -> SystemResult {
-    let Some((gpu, overlay)) = world
-        .resources
-        .query_mut::<(&mut Eventually<OverlayGpu>, &HostOverlay)>()
-    else {
-        return Err(SystemError::Dependencies);
-    };
+    let surface_size = surface.size();
     let samples = if surface.is_multisampling_supported(settings.msaa) {
         settings.msaa
     } else {
         Msaa { samples: 1 }
     };
-    let gpu = gpu.initialize(|| {
+    let mut gpu_slot = world
+        .resources
+        .get_mut::<Eventually<OverlayGpu>>()
+        .map(|slot| std::mem::replace(slot, Eventually::Uninitialized))
+        .ok_or(SystemError::Dependencies)?;
+
+    let gpu = gpu_slot.initialize(|| {
         OverlayGpu::new(
             device,
             queue,
@@ -314,7 +331,65 @@ pub(super) fn prepare_system(
             samples.samples,
         )
     });
-    gpu.set_size(queue, &surface.size());
-    gpu.upload(device, queue, overlay);
+    gpu.set_size(queue, &surface_size);
+
+    let overlay_rev = world
+        .resources
+        .get::<HostOverlay>()
+        .map(HostOverlay::revision)
+        .unwrap_or(0);
+    let tracks_non_empty = world
+        .resources
+        .get::<HostTracks>()
+        .is_some_and(|t| !t.scene().is_empty());
+    let track_key = tracks_non_empty.then(|| {
+        let rev = world
+            .resources
+            .get::<HostTracks>()
+            .map_or(0, HostTracks::revision);
+        TrackViewKey::capture(rev, style, view_state, world, surface_size)
+    });
+
+    if gpu.last_overlay_rev != Some(overlay_rev) || gpu.last_track_key != track_key {
+        let combined = build_combined_mesh(world, style, view_state, surface_size);
+        let next_rev = gpu.mesh.as_ref().map_or(1, |m| m.revision.wrapping_add(1));
+        gpu.upload_mesh(device, queue, &combined, next_rev);
+        gpu.last_overlay_rev = Some(overlay_rev);
+        gpu.last_track_key = track_key;
+    }
+
+    if let Some(slot) = world.resources.get_mut::<Eventually<OverlayGpu>>() {
+        *slot = gpu_slot;
+    }
     Ok(())
+}
+
+fn build_combined_mesh(
+    world: &World,
+    style: &Style,
+    view_state: &crate::render::view_state::ViewState,
+    surface_size: PhysicalSize,
+) -> OverlayMesh {
+    let tracks_mesh = world
+        .resources
+        .get::<HostTracks>()
+        .map(|tracks| collect_track_mesh(tracks, style, view_state, world, surface_size))
+        .unwrap_or_default();
+    let Some(host) = world.resources.get::<HostOverlay>() else {
+        return tracks_mesh;
+    };
+    let host_mesh = host.mesh();
+    if host_mesh.is_empty() {
+        return tracks_mesh;
+    }
+    if tracks_mesh.is_empty() {
+        return host_mesh.clone();
+    }
+    let mut combined = tracks_mesh;
+    let base = combined.vertices.len() as u32;
+    combined.vertices.extend_from_slice(&host_mesh.vertices);
+    combined
+        .indices
+        .extend(host_mesh.indices.iter().map(|i| base + *i));
+    combined
 }

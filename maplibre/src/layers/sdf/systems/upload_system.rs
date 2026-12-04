@@ -128,7 +128,7 @@ pub(crate) use crate::sdf::SdfUploadPending;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SdfUploadKey {
-    arrival_epoch: u64,
+    arrival_epoch: (u64, u64),
     style_rev: u64,
     tiles_len: usize,
     topology_gen: u64,
@@ -181,7 +181,10 @@ impl SdfUploadCache {
             _ => (0, 0),
         };
         SdfUploadKey {
-            arrival_epoch: crate::tcs::tile_epochs::vector_arrival_epoch(world),
+            arrival_epoch: (
+                crate::tcs::tile_epochs::vector_arrival_epoch(world),
+                crate::tcs::tile_epochs::symbol_arrival_epoch(world),
+            ),
             style_rev: style.revision(),
             tiles_len: world.tiles.pyramid_of::<SymbolLayersDataComponent>().len(),
             topology_gen,
@@ -256,7 +259,10 @@ pub fn upload_system(
         return Ok(());
     }
     let visible = covering::upload_tiles(world);
-    let arrival_epoch = crate::tcs::tile_epochs::vector_arrival_epoch(world);
+    let arrival_epoch = (
+        crate::tcs::tile_epochs::vector_arrival_epoch(world),
+        crate::tcs::tile_epochs::symbol_arrival_epoch(world),
+    );
     world.resources.get_or_init_mut::<FrameUploads>();
     let mut quad_scratch = world
         .resources

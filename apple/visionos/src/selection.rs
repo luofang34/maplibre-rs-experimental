@@ -51,7 +51,10 @@ pub unsafe extern "C" fn maplibre_visionos_set_opaque_environment(
     opaque: bool,
 ) {
     // SAFETY: the caller provides a live, exclusively accessed handle.
-    if let Some(handle) = unsafe { map.as_mut() } {
+    if let Some(handle) = unsafe { map.as_mut() }
+        && handle.opaque_environment != opaque
+    {
         handle.opaque_environment = opaque;
+        handle.sync_opaque_environment_if_changed();
     }
 }
