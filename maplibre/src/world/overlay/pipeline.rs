@@ -3,7 +3,7 @@
 use wgpu::util::BufferInitDescriptor;
 
 use super::{
-    tracks::{collect_track_mesh, HostTracks, TrackViewKey},
+    tracks::{collect_track_meshes, HostTracks, TrackMeshes, TrackViewKey},
     HostOverlay, OverlayMesh, OverlayVertex,
 };
 use crate::{
@@ -53,10 +53,12 @@ const MIN_OVERLAY_BUFFER_BYTES: u64 = 4096;
 /// What the overlay pass draws with.
 pub(crate) struct OverlayGpu {
     pipeline: wgpu::RenderPipeline,
+    occluded_pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     viewport: wgpu::Buffer,
     size: Option<(u32, u32)>,
     mesh: Option<MeshBuffers>,
+    occluded_mesh: Option<MeshBuffers>,
     last_track_key: Option<TrackViewKey>,
     last_overlay_rev: Option<u64>,
 }
@@ -64,6 +66,7 @@ pub(crate) struct OverlayGpu {
 impl Drop for OverlayGpu {
     fn drop(&mut self) {
         self.mesh = None;
+        self.occluded_mesh = None;
         self.viewport.destroy();
     }
 }
@@ -110,16 +113,18 @@ fn overlay_render_pipeline(
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     samples: u32,
+    depth_compare: wgpu::CompareFunction,
+    label: &str,
 ) -> wgpu::RenderPipeline {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("overlay"),
+        label: Some(label),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
     let module =
-        crate::render::resource::create_shader_module_from_wgsl(device, Some("overlay"), SHADER);
+        crate::render::resource::create_shader_module_from_wgsl(device, Some(label), SHADER);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("overlay"),
+        label: Some(label),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -142,12 +147,11 @@ fn overlay_render_pipeline(
             })],
         }),
         primitive: wgpu::PrimitiveState::default(),
-        // Tested as the map's 3D geometry is (reversed Z), never written: content of the
-        // overlay does not hide other content of it.
+        // Tested against the map's reversed-Z depth buffer, never written.
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+            depth_compare: Some(depth_compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -169,13 +173,32 @@ impl OverlayGpu {
         samples: u32,
     ) -> Self {
         let (viewport, layout, bind_group) = overlay_viewport_binding(device, queue);
-        let pipeline = overlay_render_pipeline(device, &layout, format, depth_format, samples);
+        let pipeline = overlay_render_pipeline(
+            device,
+            &layout,
+            format,
+            depth_format,
+            samples,
+            wgpu::CompareFunction::GreaterEqual,
+            "overlay",
+        );
+        let occluded_pipeline = overlay_render_pipeline(
+            device,
+            &layout,
+            format,
+            depth_format,
+            samples,
+            wgpu::CompareFunction::Less,
+            "overlay_occluded",
+        );
         Self {
             pipeline,
+            occluded_pipeline,
             bind_group,
             viewport,
             size: None,
             mesh: None,
+            occluded_mesh: None,
             last_track_key: None,
             last_overlay_rev: None,
         }
@@ -192,18 +215,19 @@ impl OverlayGpu {
         self.size = Some(wanted);
     }
 
-    /// Uploads `mesh` into GPU vertex/index buffers, reusing existing allocations when large enough.
-    fn upload_mesh(
-        &mut self,
+    /// Uploads `mesh` into a reusable [`MeshBuffers`] slot.
+    fn upload_mesh_into(
+        slot: &mut Option<MeshBuffers>,
         device: &wgpu::Device,
         queue: &UploadQueue,
         mesh: &OverlayMesh,
         rev: u64,
+        label: &str,
     ) {
         // Whole triangles only: a trailing partial triangle would read past the mesh.
         let count = mesh.indices.len() - mesh.indices.len() % 3;
         if mesh.vertices.is_empty() || count == 0 {
-            if let Some(existing) = self.mesh.as_mut() {
+            if let Some(existing) = slot.as_mut() {
                 existing.count = 0;
                 existing.revision = rev;
             }
@@ -217,22 +241,22 @@ impl OverlayGpu {
                 .checked_next_power_of_two()
                 .unwrap_or(needed as u64)
         };
-        let alloc = |label, capacity: u64, usage: wgpu::BufferUsages| {
+        let alloc = |suffix, capacity: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
+                label: Some(&format!("{label} {suffix}")),
                 size: capacity,
                 usage: usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         };
-        let buffers = match self.mesh.as_mut() {
+        let buffers = match slot.as_mut() {
             Some(existing) => {
                 if v_bytes.len() as u64 > existing.vertex_capacity {
                     queue.cancel_staged_buffer(&existing.vertices);
                     existing.vertices.destroy();
                     existing.vertex_capacity = grow(v_bytes.len());
                     existing.vertices = alloc(
-                        "overlay vertices",
+                        "vertices",
                         existing.vertex_capacity,
                         wgpu::BufferUsages::VERTEX,
                     );
@@ -242,7 +266,7 @@ impl OverlayGpu {
                     existing.indices.destroy();
                     existing.index_capacity = grow(i_bytes.len());
                     existing.indices = alloc(
-                        "overlay indices",
+                        "indices",
                         existing.index_capacity,
                         wgpu::BufferUsages::INDEX,
                     );
@@ -252,14 +276,10 @@ impl OverlayGpu {
             None => {
                 let vertex_capacity = grow(v_bytes.len());
                 let index_capacity = grow(i_bytes.len());
-                self.mesh.insert(MeshBuffers {
-                    vertices: alloc(
-                        "overlay vertices",
-                        vertex_capacity,
-                        wgpu::BufferUsages::VERTEX,
-                    ),
+                slot.insert(MeshBuffers {
+                    vertices: alloc("vertices", vertex_capacity, wgpu::BufferUsages::VERTEX),
                     vertex_capacity,
-                    indices: alloc("overlay indices", index_capacity, wgpu::BufferUsages::INDEX),
+                    indices: alloc("indices", index_capacity, wgpu::BufferUsages::INDEX),
                     index_capacity,
                     count: 0,
                     revision: 0,
@@ -275,20 +295,28 @@ impl OverlayGpu {
     #[inline]
     pub(super) fn has_mesh(&self) -> bool {
         self.mesh.as_ref().is_some_and(|m| m.count > 0)
+            || self.occluded_mesh.as_ref().is_some_and(|m| m.count > 0)
     }
 
     pub(super) fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        let Some(mesh) = &self.mesh else {
-            return;
-        };
-        if mesh.count == 0 {
-            return;
+        if let Some(occluded) = &self.occluded_mesh
+            && occluded.count > 0
+        {
+            pass.set_pipeline(&self.occluded_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, occluded.vertices.slice(..));
+            pass.set_index_buffer(occluded.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..occluded.count, 0, 0..1);
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..mesh.count, 0, 0..1);
+        if let Some(mesh) = &self.mesh
+            && mesh.count > 0
+        {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.count, 0, 0..1);
+        }
     }
 }
 
@@ -351,9 +379,24 @@ pub(super) fn prepare_system(
     });
 
     if gpu.last_overlay_rev != Some(overlay_rev) || gpu.last_track_key != track_key {
-        let combined = build_combined_mesh(world, style, view_state, surface_size);
+        let combined = build_combined_meshes(world, style, view_state, surface_size);
         let next_rev = gpu.mesh.as_ref().map_or(1, |m| m.revision.wrapping_add(1));
-        gpu.upload_mesh(device, queue, &combined, next_rev);
+        OverlayGpu::upload_mesh_into(
+            &mut gpu.mesh,
+            device,
+            queue,
+            &combined.visible,
+            next_rev,
+            "overlay",
+        );
+        OverlayGpu::upload_mesh_into(
+            &mut gpu.occluded_mesh,
+            device,
+            queue,
+            &combined.occluded,
+            next_rev,
+            "overlay occluded",
+        );
         gpu.last_overlay_rev = Some(overlay_rev);
         gpu.last_track_key = track_key;
     }
@@ -364,32 +407,36 @@ pub(super) fn prepare_system(
     Ok(())
 }
 
-fn build_combined_mesh(
+fn build_combined_meshes(
     world: &World,
     style: &Style,
     view_state: &crate::render::view_state::ViewState,
     surface_size: PhysicalSize,
-) -> OverlayMesh {
-    let tracks_mesh = world
+) -> TrackMeshes {
+    let mut tracks = world
         .resources
         .get::<HostTracks>()
-        .map(|tracks| collect_track_mesh(tracks, style, view_state, world, surface_size))
+        .map(|t| collect_track_meshes(t, style, view_state, world, surface_size))
         .unwrap_or_default();
     let Some(host) = world.resources.get::<HostOverlay>() else {
-        return tracks_mesh;
+        return tracks;
     };
     let host_mesh = host.mesh();
     if host_mesh.is_empty() {
-        return tracks_mesh;
+        return tracks;
     }
-    if tracks_mesh.is_empty() {
-        return host_mesh.clone();
+    if tracks.visible.is_empty() {
+        tracks.visible = host_mesh.clone();
+        return tracks;
     }
-    let mut combined = tracks_mesh;
-    let base = combined.vertices.len() as u32;
-    combined.vertices.extend_from_slice(&host_mesh.vertices);
-    combined
+    let base = tracks.visible.vertices.len() as u32;
+    tracks
+        .visible
+        .vertices
+        .extend_from_slice(&host_mesh.vertices);
+    tracks
+        .visible
         .indices
         .extend(host_mesh.indices.iter().map(|i| base + *i));
-    combined
+    tracks
 }

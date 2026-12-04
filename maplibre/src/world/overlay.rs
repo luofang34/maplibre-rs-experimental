@@ -182,7 +182,7 @@ impl<E: Environment> Plugin<E> for OverlayPlugin {
         world
             .resources
             .insert(Eventually::<probes::ProbeGpu>::Uninitialized);
-        schedule.add_system_to_stage(RenderStageLabel::Prepare, pipeline::prepare_system)?;
+        schedule.add_system_to_stage(RenderStageLabel::Queue, pipeline::prepare_system)?;
         schedule.add_system_to_stage(RenderStageLabel::Prepare, probes::prepare_system)?;
         if let Some(callbacks) = world
             .resources

@@ -14,7 +14,8 @@ mod tessellate;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use project::{collect_track_mesh, TrackViewKey};
+pub(crate) use project::{collect_track_meshes, TrackViewKey};
+pub(crate) use tessellate::TrackMeshes;
 
 /// How a track vertex's third coordinate (`alt_m`) is interpreted relative to the body surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

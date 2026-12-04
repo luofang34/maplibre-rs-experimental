@@ -105,13 +105,14 @@ fn polar_orbit_and_antimeridian_produce_continuous_finite_mesh() {
         }],
     });
 
-    let mesh = collect_track_mesh(
+    let mesh = collect_track_meshes(
         &tracks,
         &style,
         &view,
         &world,
         PhysicalSize::new(512, 512).expect("size"),
-    );
+    )
+    .visible;
     assert!(!mesh.is_empty());
     assert!(mesh.vertices.iter().all(|v| {
         v.position[0].is_finite()
@@ -146,13 +147,14 @@ fn leo_orbital_track_remains_visible_past_horizon_until_occluded_by_limb() {
         }],
         markers: vec![],
     });
-    let elevated = collect_track_mesh(
+    let elevated = collect_track_meshes(
         &tracks,
         &style,
         &view,
         &world,
         PhysicalSize::new(512, 512).expect("size"),
-    );
+    )
+    .visible;
 
     tracks.set(TrackScene {
         polylines: vec![TrackPolyline {
@@ -170,13 +172,14 @@ fn leo_orbital_track_remains_visible_past_horizon_until_occluded_by_limb() {
         }],
         markers: vec![],
     });
-    let surface = collect_track_mesh(
+    let surface = collect_track_meshes(
         &tracks,
         &style,
         &view,
         &world,
         PhysicalSize::new(512, 512).expect("size"),
-    );
+    )
+    .visible;
 
     let max_x = |m: &crate::overlay::OverlayMesh| {
         m.vertices
@@ -303,4 +306,137 @@ fn set_tracks_does_not_bump_style_revision_and_renders_gpu_pixels() {
         center_px[0] > 180 && center_px[2] > 180,
         "expected magenta center marker pixel, got {center_px:?}"
     );
+}
+
+#[test]
+fn long_geodesic_leg_crossing_viewport_and_near_plane_is_never_dropped() {
+    use cgmath::InnerSpace;
+
+    use crate::projection::globe::{lat_lon_to_unit_sphere, unit_sphere_to_lat_lon};
+
+    let kewr = [40.6895, -74.1745, 0.0];
+    let ksfo = [37.619, -122.375, 0.0];
+    let ua = lat_lon_to_unit_sphere(LatLon::new(kewr[0], kewr[1]));
+    let ub = lat_lon_to_unit_sphere(LatLon::new(ksfo[0], ksfo[1]));
+    let target_unit = (ua * 0.06 + ub * 0.94).normalize();
+    let center = unit_sphere_to_lat_lon(target_unit);
+
+    let style = globe_style();
+    let world = World::default();
+    let mut view = globe_view(center, 11.0, 65.0, (512, 512));
+    view.jump_to(CameraOptions {
+        bearing: Some(Deg(281.0)),
+        ..CameraOptions::default()
+    })
+    .expect("bearing");
+
+    let mut tracks = HostTracks::default();
+    tracks.set(TrackScene {
+        polylines: vec![TrackPolyline {
+            id: 10,
+            points: vec![kewr, ksfo],
+            altitude_mode: AltitudeMode::ClampToGround,
+            interpolation: PathInterpolation::Geodesic,
+            color: [1.0, 0.25, 1.0, 1.0],
+            casing_color: [0.05, 0.05, 0.08, 0.9],
+            width_px: 4.2,
+            casing_width_px: 6.8,
+            dash_px: [0.0, 0.0],
+            dash_phase_px: 0.0,
+            z_order: 30,
+        }],
+        markers: vec![],
+    });
+
+    let meshes = collect_track_meshes(
+        &tracks,
+        &style,
+        &view,
+        &world,
+        PhysicalSize::new(512, 512).expect("size"),
+    );
+    assert!(!meshes.visible.is_empty());
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for v in &meshes.visible.vertices {
+        assert!(
+            v.position[0].is_finite()
+                && v.position[1].is_finite()
+                && v.depth.is_finite()
+                && (0.0..=1.0).contains(&v.depth),
+            "invalid vertex {v:?}"
+        );
+        min_y = min_y.min(v.position[1]);
+        max_y = max_y.max(v.position[1]);
+    }
+    assert!(
+        min_y < 40.0 && max_y > 470.0,
+        "expected unbroken KEWR->KSFO leg spanning top to bottom of tilted viewport, got y={min_y}..{max_y}"
+    );
+}
+
+#[test]
+fn clamp_to_ground_emits_translucent_occluded_pass_while_orbital_does_not() {
+    let style = globe_style();
+    let world = World::default();
+    let view = globe_view(LatLon::new(38.33, -119.63), 10.0, 60.0, (512, 512));
+
+    let mut tracks = HostTracks::default();
+    tracks.set(TrackScene {
+        polylines: vec![TrackPolyline {
+            id: 1,
+            points: vec![[37.5, -120.5, 0.0], [39.2, -118.7, 0.0]],
+            altitude_mode: AltitudeMode::ClampToGround,
+            interpolation: PathInterpolation::Geodesic,
+            color: [1.0, 0.25, 1.0, 1.0],
+            casing_color: [0.0, 0.0, 0.0, 0.9],
+            width_px: 4.0,
+            casing_width_px: 6.5,
+            dash_px: [0.0, 0.0],
+            dash_phase_px: 0.0,
+            z_order: 20,
+        }],
+        markers: vec![],
+    });
+    let ground_meshes = collect_track_meshes(
+        &tracks,
+        &style,
+        &view,
+        &world,
+        PhysicalSize::new(512, 512).expect("size"),
+    );
+    assert!(!ground_meshes.visible.is_empty());
+    assert!(!ground_meshes.occluded.is_empty());
+    assert!(ground_meshes
+        .occluded
+        .vertices
+        .iter()
+        .all(|v| v.color[3] > 0.05 && v.color[3] <= 0.40));
+
+    let orbital_view = globe_view(LatLon::new(38.33, -119.63), 1.8, 30.0, (512, 512));
+    tracks.set(TrackScene {
+        polylines: vec![TrackPolyline {
+            id: 2,
+            points: vec![[30.0, -125.0, 420_000.0], [45.0, -112.0, 420_000.0]],
+            altitude_mode: AltitudeMode::AbsoluteMeters,
+            interpolation: PathInterpolation::Geodesic,
+            color: [0.2, 0.9, 1.0, 1.0],
+            casing_color: [0.0, 0.0, 0.0, 0.9],
+            width_px: 4.0,
+            casing_width_px: 6.5,
+            dash_px: [0.0, 0.0],
+            dash_phase_px: 0.0,
+            z_order: 20,
+        }],
+        markers: vec![],
+    });
+    let orbital_meshes = collect_track_meshes(
+        &tracks,
+        &style,
+        &orbital_view,
+        &world,
+        PhysicalSize::new(512, 512).expect("size"),
+    );
+    assert!(!orbital_meshes.visible.is_empty());
+    assert!(orbital_meshes.occluded.is_empty());
 }
