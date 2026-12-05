@@ -404,3 +404,64 @@ fn perspective_density_layer_retains_maxzoom_horizon_fallback_when_pitched() {
     assert!(fallback.needed_for_tile(false, tile_z11, 11));
     assert!(!fallback.needed_for_tile(false, tile_z14, 14));
 }
+
+#[test]
+fn terrain_overview_z0_omits_high_zoom_layers_while_z8_covers_1_zoom_drape_headroom() {
+    use crate::coords::{WorldTileCoords, ZoomLevel};
+
+    let base: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "base-land",
+        "type": "fill",
+        "source": "base"
+    }))
+    .expect("base layer");
+    let zero_minzoom: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "base-water",
+        "type": "fill",
+        "source": "base",
+        "minzoom": 0.0
+    }))
+    .expect("minzoom 0 layer");
+    let distant_sym: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "aero-point-distant-fallback",
+        "type": "symbol",
+        "source": "aero",
+        "minzoom": 2.0,
+        "maxzoom": 9.8,
+        "metadata": { "maplibre-rs:perspective-density": true }
+    }))
+    .expect("distant symbol");
+    let runways: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "aero-iac-runway-poly",
+        "type": "fill",
+        "source": "aero",
+        "minzoom": 8.0
+    }))
+    .expect("runways");
+    let airport_name: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "aero-airport-name-label",
+        "type": "symbol",
+        "source": "aero",
+        "minzoom": 9.2
+    }))
+    .expect("airport name");
+    let beacons: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "aero-airport-beacon-physical",
+        "type": "symbol",
+        "source": "aero",
+        "minzoom": 10.5
+    }))
+    .expect("beacons");
+
+    let tile_z0 = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
+    assert!(base.needed_for_tile(true, tile_z0, 0));
+    assert!(zero_minzoom.needed_for_tile(true, tile_z0, 0));
+    assert!(!distant_sym.needed_for_tile(true, tile_z0, 0));
+    assert!(!runways.needed_for_tile(true, tile_z0, 0));
+    assert!(!airport_name.needed_for_tile(true, tile_z0, 0));
+    assert!(!beacons.needed_for_tile(true, tile_z0, 0));
+
+    let tile_z8 = WorldTileCoords::from((75, 96, ZoomLevel::new(8)));
+    assert!(airport_name.needed_for_tile(true, tile_z8, 0));
+    assert!(!beacons.needed_for_tile(true, tile_z8, 0));
+}

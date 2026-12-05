@@ -317,14 +317,14 @@ impl StyleLayer {
         coords: crate::coords::WorldTileCoords,
         overscaled_zoom: u8,
     ) -> bool {
-        if terrain && u8::from(coords.z) == 0 {
-            return !self.is_hidden() && self.maxzoom.is_none_or(|maxzoom| 0.0 < maxzoom.ceil());
-        }
         let tile_z = overscaled_zoom.max(u8::from(coords.z));
-        if self.is_visible_at_tile_zoom(tile_z) {
+        if self.is_visible_at_tile_zoom(tile_z)
+            || (terrain && self.is_visible_at_tile_zoom(tile_z.saturating_add(1)))
+        {
             return true;
         }
-        self.type_ == "symbol"
+        u8::from(coords.z) > 0
+            && self.type_ == "symbol"
             && self.is_perspective_density()
             && (self.is_visible_at_tile_zoom(tile_z.saturating_add(2))
                 || self.is_visible_at_tile_zoom(tile_z.saturating_sub(3)))

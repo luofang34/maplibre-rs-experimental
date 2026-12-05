@@ -16,13 +16,23 @@ impl MapContext {
 
     /// Shortest wait until a scheduled tile retry is due, or `None` when none waits.
     pub fn next_retry_delay(&self) -> Option<Duration> {
-        crate::io::tile_retry::next_retry_delay(&self.world)
+        self.next_retry_delay_at(None)
+    }
+
+    /// Shortest wait until a scheduled tile retry is due at optional wall-clock timestamp `now`.
+    pub fn next_retry_delay_at(&self, now: Option<Duration>) -> Option<Duration> {
+        crate::io::tile_retry::next_retry_delay_at(&self.world, now)
     }
 
     /// Whether the map should draw another frame: something changed or still animates since
     /// the last one, tiles are still loading, or the camera moved.
     pub fn needs_redraw(&self) -> bool {
-        self.redraw_reasons().any()
+        self.needs_redraw_at(None)
+    }
+
+    /// Whether the map should draw another frame, evaluated at optional host timestamp `now`.
+    pub fn needs_redraw_at(&self, now: Option<Duration>) -> bool {
+        self.redraw_reasons_at(now).any()
     }
 
     /// Whether any visible terrain drape tile still awaits its initial or updated render pass.
@@ -35,10 +45,15 @@ impl MapContext {
 
     /// What [`Self::needs_redraw`] asks for a frame for.
     pub fn redraw_reasons(&self) -> RedrawReasons {
+        self.redraw_reasons_at(None)
+    }
+
+    /// What [`Self::needs_redraw_at`] asks for a frame for at optional host timestamp `now`.
+    pub fn redraw_reasons_at(&self, now: Option<Duration>) -> RedrawReasons {
         let signals = self.world.resources.get::<FrameSignals>();
         RedrawReasons {
             changed: signals.is_none_or(|signals| signals.dirty),
-            loading: crate::io::tile_retry::needs_frame(&self.world)
+            loading: crate::io::tile_retry::needs_frame_at(&self.world, now)
                 || crate::io::tile_backpressure::has_unrequested_visible_tiles(&self.world),
             awaiting_images: crate::sdf::provided::awaiting(&self.world),
             camera_moved: signals.is_some_and(|signals| {
@@ -53,7 +68,12 @@ impl MapContext {
     /// backpressure-deferred visible tiles now have in-flight budget available, or the camera
     /// moved — excluding remote tile fetches that are merely in flight on the wire.
     pub fn has_ready_work(&self) -> bool {
-        let retry_due = self.next_retry_delay() == Some(Duration::ZERO);
+        self.has_ready_work_at(None)
+    }
+
+    /// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
+    pub fn has_ready_work_at(&self, now: Option<Duration>) -> bool {
+        let retry_due = self.next_retry_delay_at(now) == Some(Duration::ZERO);
         let deferred_ready = crate::io::tile_backpressure::has_ready_deferred_requests(&self.world);
         let Some(signals) = self.world.resources.get::<FrameSignals>() else {
             return true;
