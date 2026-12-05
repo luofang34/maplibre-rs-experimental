@@ -42,3 +42,7 @@ pub(super) fn observed_now(world: &World) -> Duration {
         },
     )
 }
+
+pub(super) fn observed_now_at(world: &World, external_now: Option<Duration>) -> Duration {
+    observed_now(world).max(external_now.unwrap_or(Duration::ZERO))
+}

@@ -14,16 +14,31 @@ impl HeadlessMap {
     /// Also true while worker results wait to be applied, which on the web arrive on this thread
     /// between frames.
     pub fn needs_redraw(&self) -> bool {
-        self.redraw_reasons().any()
+        self.needs_redraw_at(None)
+    }
+
+    /// [`Self::needs_redraw`] evaluated at optional host-supplied monotonic timestamp `now`.
+    pub fn needs_redraw_at(&self, now: Option<std::time::Duration>) -> bool {
+        self.redraw_reasons_at(now).any()
     }
 
     /// What [`Self::needs_redraw`] asks for a frame for; a host logs it when the map does not
     /// settle.
     pub fn redraw_reasons(&self) -> RedrawReasons {
+        self.redraw_reasons_at(None)
+    }
+
+    /// [`Self::redraw_reasons`] evaluated at optional host-supplied monotonic timestamp `now`.
+    pub fn redraw_reasons_at(&self, now: Option<std::time::Duration>) -> RedrawReasons {
         RedrawReasons {
             worker_results: self.kernel.apc().has_arrivals(),
-            ..self.map_context.redraw_reasons()
+            ..self.map_context.redraw_reasons_at(now)
         }
+    }
+
+    /// Whether any failed tile request has a scheduled backoff retry waiting.
+    pub fn has_scheduled_retries(&self) -> bool {
+        self.map_context.has_scheduled_retries()
     }
 
     /// Whether the map has work ready to draw right now: dirty or animating frame state, a moved
@@ -33,7 +48,12 @@ impl HeadlessMap {
     /// flight over the network with no arrived worker output yet, so VSync-driven hosts (such as
     /// standalone or embedded EFB displays) do not spin at 120 Hz awaiting I/O.
     pub fn has_ready_work(&self) -> bool {
-        self.map_context.has_ready_work() || self.kernel.apc().has_arrivals()
+        self.has_ready_work_at(None)
+    }
+
+    /// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
+    pub fn has_ready_work_at(&self, now: Option<std::time::Duration>) -> bool {
+        self.map_context.has_ready_work_at(now) || self.kernel.apc().has_arrivals()
     }
 
     /// The statistics of the last frame drawn.

@@ -47,12 +47,25 @@ impl RequestAttempts {
 /// Whether a frame has request work: a request in flight, whose result the next frame applies,
 /// or a retry whose deadline has passed, which the next frame issues.
 pub(crate) fn needs_frame(world: &World) -> bool {
-    index::needs_frame_indexed(world)
+    needs_frame_at(world, None)
+}
+
+/// [`needs_frame`] evaluated at an optional host-supplied monotonic timestamp (`external_now`).
+pub(crate) fn needs_frame_at(world: &World, external_now: Option<Duration>) -> bool {
+    index::needs_frame_indexed(world, external_now)
 }
 
 /// Shortest wait until a scheduled retry deadline is due, or `None` when no retry waits.
 pub(crate) fn next_retry_delay(world: &World) -> Option<Duration> {
-    index::next_retry_delay_indexed(world)
+    next_retry_delay_at(world, None)
+}
+
+/// [`next_retry_delay`] evaluated at an optional host-supplied monotonic timestamp (`external_now`).
+pub(crate) fn next_retry_delay_at(
+    world: &World,
+    external_now: Option<Duration>,
+) -> Option<Duration> {
+    index::next_retry_delay_indexed(world, external_now)
 }
 
 /// Whether any tile of `kind` has a retry deadline that is already due.
@@ -246,6 +259,14 @@ pub(crate) fn is_out_of_view(world: &World, kind: RequestKind, coords: WorldTile
 }
 
 #[cfg(feature = "geojson")]
+pub(crate) fn max_in_view_zoom(world: &World, kind: RequestKind) -> Option<u8> {
+    world
+        .resources
+        .get::<index::RetryIndex>()
+        .and_then(|idx| idx.max_in_view_zoom(kind))
+}
+
+#[cfg(feature = "geojson")]
 pub(crate) fn is_waiting_or_pending(
     tiles: &crate::tcs::tiles::Tiles,
     coords: WorldTileCoords,
@@ -384,7 +405,7 @@ mod index;
 mod rejection;
 mod state;
 
-use clock::{now, observed_now};
+use clock::{now, observed_now, observed_now_at};
 #[cfg(test)]
 pub(crate) use index::cancel_unwanted;
 pub(crate) use index::{cancel_unwanted_with_kinds, queue_cancelled, stop_cancelled, want};

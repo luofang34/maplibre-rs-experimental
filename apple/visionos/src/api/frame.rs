@@ -158,9 +158,11 @@ pub unsafe extern "C" fn maplibre_visionos_render_frame(
             world_from_scene: column_major(matrix),
         })
     });
+    let frame_timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
+    handle.record_frame_clock(frame_timestamp);
     let frame = XrFrame {
         opaque_environment: handle.opaque_environment,
-        timestamp: Duration::from_secs_f64(timestamp_seconds.max(0.0)),
+        timestamp: frame_timestamp,
         placement: ScenePlacement {
             anchor: ExternalAnchor {
                 position: LatLon::new(placement.anchor_latitude, placement.anchor_longitude),
@@ -263,7 +265,9 @@ pub unsafe extern "C" fn maplibre_visionos_render_orbit(
         handle.last_orbit_camera = Some(key);
         handle.last_globe_pose = None;
     }
-    handle.map.frame_input_mut().timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
+    let frame_timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
+    handle.record_frame_clock(frame_timestamp);
+    handle.map.frame_input_mut().timestamp = frame_timestamp;
     {
         let _runtime = handle.runtime.enter();
         if let Err(error) = handle.map.run_frame() {

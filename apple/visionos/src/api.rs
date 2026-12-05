@@ -55,8 +55,22 @@ pub struct MaplibreVisionOSMap {
     pub(crate) last_orbit_camera: Option<frame::OrbitCameraKey>,
     pub(crate) last_globe_pose: Option<MaplibreVisionOSGlobePose>,
     pub(crate) last_sky_state: Option<crate::celestial::SkyStateCache>,
+    pub(crate) last_frame_clock: Option<(std::time::Instant, Duration)>,
     /// Opacity and load-progress controls of chart-pack layers, by layer id.
     pub(crate) chart_layers: std::collections::HashMap<String, chartpack::Controls>,
+}
+
+impl MaplibreVisionOSMap {
+    #[inline]
+    pub(crate) fn record_frame_clock(&mut self, ts: Duration) {
+        self.last_frame_clock = Some((std::time::Instant::now(), ts));
+    }
+
+    #[inline]
+    pub(crate) fn current_clock(&self) -> Option<Duration> {
+        self.last_frame_clock
+            .map(|(inst, ts)| ts.saturating_add(inst.elapsed()))
+    }
 }
 
 /// Where the map's scene stands in the host's world. Mirrors `MaplibreVisionOSPlacement` in
@@ -138,7 +152,8 @@ pub unsafe extern "C" fn maplibre_visionos_needs_redraw(map: *const MaplibreVisi
     }
     // SAFETY: the caller upholds the map contract documented above.
     let map = unsafe { &*map };
-    map.map.needs_redraw()
+    map.map.needs_redraw_at(map.current_clock())
+        || map.map.has_scheduled_retries()
         || map.map.pending_drapes() > 0
         || map.chart_layers.values().any(|c| c.pending() > 0)
 }
@@ -157,7 +172,8 @@ pub unsafe extern "C" fn maplibre_visionos_has_ready_work(map: *const MaplibreVi
     }
     // SAFETY: the caller upholds the map contract documented above.
     let map = unsafe { &*map };
-    map.map.has_ready_work() || map.chart_layers.values().any(|c| c.has_ready_work())
+    map.map.has_ready_work_at(map.current_clock())
+        || map.chart_layers.values().any(|c| c.has_ready_work())
 }
 
 /// Writes a line of the host's into the renderer's log, so a host's frame and memory
@@ -289,6 +305,7 @@ fn create(
         last_orbit_camera: None,
         last_globe_pose: None,
         last_sky_state: None,
+        last_frame_clock: None,
         chart_layers: std::collections::HashMap::new(),
     })
 }

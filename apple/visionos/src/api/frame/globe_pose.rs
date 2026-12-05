@@ -576,7 +576,9 @@ pub unsafe extern "C" fn maplibre_visionos_render_globe_pose(
         handle.last_globe_pose = Some(*in_pose);
         handle.last_orbit_camera = None;
     }
-    handle.map.frame_input_mut().timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
+    let frame_timestamp = Duration::from_secs_f64(timestamp_seconds.max(0.0));
+    handle.record_frame_clock(frame_timestamp);
+    handle.map.frame_input_mut().timestamp = frame_timestamp;
     {
         let _runtime = handle.runtime.enter();
         if let Err(error) = handle.map.run_frame() {

@@ -67,6 +67,14 @@ impl RetryIndex {
             .is_some_and(|wanted| !wanted.contains(&coords))
     }
 
+    /// Deepest zoom level present in the most recent `want()` set for `kind`.
+    #[cfg(feature = "geojson")]
+    pub(super) fn max_in_view_zoom(&self, kind: RequestKind) -> Option<u8> {
+        slot(&self.last_wanted, kind)
+            .as_ref()
+            .and_then(|wanted| wanted.iter().map(|coords| u8::from(coords.z)).max())
+    }
+
     pub(super) fn mark_pending(&mut self, kind: RequestKind, coords: WorldTileCoords) {
         slot_mut(&mut self.scheduled, kind).remove(&coords);
         slot_mut(&mut self.pending, kind).insert(coords);
@@ -125,7 +133,7 @@ fn has_due_scheduled_tile(world: &World, index: &RetryIndex, now: Duration) -> b
         })
 }
 
-pub(super) fn needs_frame_indexed(world: &World) -> bool {
+pub(super) fn needs_frame_indexed(world: &World, now: Option<Duration>) -> bool {
     let Some(index) = world.resources.get::<RetryIndex>() else {
         return false;
     };
@@ -135,7 +143,7 @@ pub(super) fn needs_frame_indexed(world: &World) -> bool {
     if index.scheduled.iter().all(FxHashSet::is_empty) {
         return false;
     }
-    has_due_scheduled_tile(world, index, observed_now(world))
+    has_due_scheduled_tile(world, index, super::observed_now_at(world, now))
 }
 
 pub(super) fn kind_has_due_retry_indexed(world: &World, kind: RequestKind) -> bool {
@@ -155,12 +163,12 @@ pub(super) fn kind_has_due_retry_indexed(world: &World, kind: RequestKind) -> bo
     })
 }
 
-pub(super) fn next_retry_delay_indexed(world: &World) -> Option<Duration> {
+pub(super) fn next_retry_delay_indexed(world: &World, now: Option<Duration>) -> Option<Duration> {
     let index = world.resources.get::<RetryIndex>()?;
     if index.scheduled.iter().all(FxHashSet::is_empty) {
         return None;
     }
-    let now = observed_now(world);
+    let now = super::observed_now_at(world, now);
     let mut shortest: Option<Duration> = None;
     for (kind, scheduled) in REQUEST_KINDS.into_iter().zip(&index.scheduled) {
         for &coords in scheduled {

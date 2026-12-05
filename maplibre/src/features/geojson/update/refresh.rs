@@ -81,19 +81,26 @@ impl GeoJsonVersions {
     }
 }
 
-/// Evicts stale symbol and vector buckets owned by `source_name` on out-of-view tiles so
-/// rapid zoom-out cannot display orphaned dense descendant slices while awaiting parent
-/// tile updates. In-view tiles stay untouched until replacements land.
+/// Evicts stale symbol and vector buckets owned by `source_name` on out-of-view descendant
+/// tiles (`z > max_in_view_z`) so rapid zoom-out cannot display orphaned dense descendant slices
+/// while awaiting parent tile updates. Coarser fallback ancestors (`z <= max_in_view_z`) and
+/// in-view tiles stay untouched until replacements land.
 fn purge_out_of_view_geojson_layers(
     style: &Style,
     world: &mut World,
     source_name: &str,
     tiles: &[WorldTileCoords],
 ) {
+    let Some(max_in_view_z) = tile_retry::max_in_view_zoom(world, RequestKind::Vector) else {
+        return;
+    };
     let out_of_view_tiles: Vec<WorldTileCoords> = tiles
         .iter()
         .copied()
-        .filter(|coords| tile_retry::is_out_of_view(world, RequestKind::Vector, *coords))
+        .filter(|coords| {
+            u8::from(coords.z) > max_in_view_z
+                && tile_retry::is_out_of_view(world, RequestKind::Vector, *coords)
+        })
         .collect();
     if out_of_view_tiles.is_empty() {
         return;

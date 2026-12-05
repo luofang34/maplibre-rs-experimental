@@ -132,10 +132,11 @@ where
 
     /// Whether the map should draw another frame; a map still waiting for its renderer does.
     pub fn needs_redraw(&self) -> bool {
-        match &self.map_context {
-            CurrentMapContext::Ready(context) => context.needs_redraw(),
-            CurrentMapContext::Pending(_) => true,
-        }
+        self.kernel.apc().has_pending_arrivals()
+            || match &self.map_context {
+                CurrentMapContext::Ready(context) => context.needs_redraw(),
+                CurrentMapContext::Pending(_) => true,
+            }
     }
 
     /// Whether viewport tile or symbol image loads are still in progress.
@@ -152,12 +153,13 @@ where
     /// Whether the map has immediately actionable frame work without spinning while worker HTTP
     /// requests are merely in flight on the wire.
     pub fn has_ready_work(&self) -> bool {
-        match &self.map_context {
-            CurrentMapContext::Ready(context) => {
-                context.has_ready_work() || crate::sdf::provided::awaiting(&context.world)
+        self.kernel.apc().has_pending_arrivals()
+            || match &self.map_context {
+                CurrentMapContext::Ready(context) => {
+                    context.has_ready_work() || crate::sdf::provided::awaiting(&context.world)
+                }
+                CurrentMapContext::Pending(_) => true,
             }
-            CurrentMapContext::Pending(_) => true,
-        }
     }
 
     /// Whether a failed tile request waits to be retried; see

@@ -287,8 +287,10 @@ fn refreshing_geojson_evicts_its_symbols_on_out_of_view_tiles_only() {
 fn refreshing_geojson_evicts_its_vector_buckets_on_out_of_view_tiles_only() {
     use std::collections::HashSet;
 
-    use crate::render::resource::OverAlignedVertexBuffer;
-    use crate::vector::{VectorLayerBucket, VectorLayerBucketComponent};
+    use crate::{
+        render::resource::OverAlignedVertexBuffer,
+        vector::{VectorLayerBucket, VectorLayerBucketComponent},
+    };
 
     let (in_view, out_of_view) = (tile(0, 0, 0), tile(2, 2, 2));
     let mut world = loaded(&[in_view, out_of_view]);
@@ -352,4 +354,58 @@ fn refreshing_geojson_evicts_its_vector_buckets_on_out_of_view_tiles_only() {
     };
     assert_eq!(layer_ids(in_view), ["route-line", "base-water"]);
     assert_eq!(layer_ids(out_of_view), ["base-water"]);
+}
+
+#[test]
+fn refreshing_geojson_preserves_coarser_fallback_ancestors_when_evicting_finer_out_of_view() {
+    use std::collections::HashSet;
+
+    use crate::{
+        render::resource::OverAlignedVertexBuffer,
+        sdf::{SymbolLayerData, SymbolLayersDataComponent},
+    };
+
+    let ancestor_z5 = tile(16, 16, 5);
+    let ancestor_z6 = tile(32, 32, 6);
+    let in_view_z9 = tile(256, 256, 9);
+    let finer_out_z11 = tile(1024, 1024, 11);
+    let mut world = loaded(&[ancestor_z5, ancestor_z6, in_view_z9, finer_out_z11]);
+    let wanted: HashSet<WorldTileCoords> = [in_view_z9].into_iter().collect();
+    tile_retry::want(&mut world, RequestKind::Vector, &wanted);
+
+    for coords in [ancestor_z5, ancestor_z6, in_view_z9, finer_out_z11] {
+        let mut comp = SymbolLayersDataComponent::default();
+        comp.layers.push(SymbolLayerData {
+            atlas: None,
+            coords,
+            source_layer: String::new(),
+            style_layer_id: "aero-icons".to_string(),
+            buffer: OverAlignedVertexBuffer::empty(),
+            features: Vec::new(),
+        });
+        world.tiles.spawn_mut(coords).expect("tile").insert(comp);
+    }
+
+    let mut style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": { "route": inline(json!([point(1, [0.05, -0.05])])) },
+        "layers": [{ "id": "aero-icons", "type": "symbol", "source": "route" }]
+    }))
+    .expect("style");
+
+    set(&mut style, &mut world, collection(json!([])));
+
+    let has_aero_icons = |coords: WorldTileCoords| -> bool {
+        world
+            .tiles
+            .query::<&SymbolLayersDataComponent>(coords)
+            .expect("symbols")
+            .layers
+            .iter()
+            .any(|l| l.style_layer_id == "aero-icons")
+    };
+    assert!(has_aero_icons(ancestor_z5));
+    assert!(has_aero_icons(ancestor_z6));
+    assert!(has_aero_icons(in_view_z9));
+    assert!(!has_aero_icons(finer_out_z11));
 }
