@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["now","observed_now"],"struct":["RequestClock"]};
+window.SIDEBAR_ITEMS = {"fn":["now","observed_now","observed_now_at"],"struct":["RequestClock"]};
