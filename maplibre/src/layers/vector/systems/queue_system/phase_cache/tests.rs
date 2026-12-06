@@ -127,3 +127,42 @@ fn extrusion_handoff_keeps_paired_2d_fill_visible_until_fade_settles() {
         .extrusion_handoff_fill_layers
         .contains(&"building".into()));
 }
+
+#[test]
+fn overzoomed_source_maxzoom_caps_target_z_so_layer_maxzoom_stops_leaking() {
+    let style: Style = serde_json::from_str(
+        r#"{
+            "version": 8,
+            "sources": {
+                "aero": {
+                    "type": "geojson",
+                    "maxzoom": 12,
+                    "data": { "type": "FeatureCollection", "features": [] }
+                }
+            },
+            "layers": [
+                {
+                    "id": "aero-iac-runway-line",
+                    "type": "line",
+                    "source": "aero",
+                    "minzoom": 8.0,
+                    "maxzoom": 12.2
+                }
+            ]
+        }"#,
+    )
+    .expect("valid style");
+    let mut scratch = VectorQueueScratch::default();
+    scratch.sync_style_sets(&style, 16.0, None);
+    let layer_id = crate::style::StyleLayerId::intern("aero-iac-runway-line");
+    assert_eq!(scratch.source_maxzoom_by_layer.get(&layer_id), Some(&12));
+    let layer = &style.layers[0];
+    let target_z = 16_u8;
+    let effective_target_z = scratch
+        .source_maxzoom_by_layer
+        .get(&layer_id)
+        .copied()
+        .map_or(target_z, |max_z| target_z.min(max_z));
+    assert!(!layer.is_visible_for_tile(12.5, 12, effective_target_z));
+    assert!(!layer.is_visible_for_tile(16.0, 12, effective_target_z));
+}

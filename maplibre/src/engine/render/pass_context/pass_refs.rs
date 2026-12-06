@@ -171,6 +171,7 @@ pub(crate) struct PassFrameRefs<'w> {
     pub vector_pool: Option<&'w VectorPoolRef>,
     pub symbol_pool: Option<&'w SymbolPoolRef>,
     pub terrain_active: bool,
+    is_drape_pass: bool,
     domain_slots: [Option<&'w dyn Any>; DOMAIN_SLOT_COUNT],
 }
 
@@ -181,6 +182,7 @@ impl<'w> PassFrameRefs<'w> {
     pub(crate) const DOMAIN_TERRAIN: u8 = 1 << 2;
     pub(crate) const DOMAIN_RASTER: u8 = 1 << 3;
     pub(crate) const DOMAIN_DRAPE: u8 = Self::DOMAIN_VECTOR | Self::DOMAIN_RASTER;
+    pub(crate) const DOMAIN_DRAPE_PASS: u8 = 1 << 4;
 
     /// Snapshots only the resource domains listed in `domains` at render-pass start.
     pub(crate) fn from_world_for(world: &'w World, domains: u8) -> Self {
@@ -202,6 +204,7 @@ impl<'w> PassFrameRefs<'w> {
                 .then(|| initialized::<SymbolPoolRef>(world))
                 .flatten(),
             terrain_active: false,
+            is_drape_pass: (domains & Self::DOMAIN_DRAPE_PASS) != 0,
             domain_slots: [None; DOMAIN_SLOT_COUNT],
         };
         if domains != 0
@@ -214,6 +217,11 @@ impl<'w> PassFrameRefs<'w> {
             }
         }
         refs
+    }
+
+    #[inline(always)]
+    pub(crate) const fn is_drape(&self) -> bool {
+        self.is_drape_pass
     }
 
     #[inline]

@@ -28,7 +28,7 @@ pub(super) struct DashEntry {
     pub(super) from_period: f32,
     pub(super) to_period: f32,
     pub(super) floor_width: f32,
-    uniform_data: DashUniforms,
+    pub(super) uniform_data: DashUniforms,
 }
 
 impl DashEntry {

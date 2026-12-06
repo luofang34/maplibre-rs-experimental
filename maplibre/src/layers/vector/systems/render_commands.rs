@@ -324,12 +324,13 @@ pub(super) fn draw_vector_tile_runs<'w>(
         return;
     };
     let refs = pass.as_ref().as_ref();
+    let is_drape = refs.is_some_and(crate::render::pass_refs::PassFrameRefs::is_drape);
     let patterns = resolve_pattern_resources(refs, world);
     let dashes = resolve_line_dashes(refs, world);
     let is_line = entry.style_layer.type_ == "line";
     for (key, range) in runs {
         let image = if is_line {
-            dashes.and_then(|dashes| dashes.image_binding(*key))
+            dashes.and_then(|dashes| dashes.image_binding_for_pass(*key, is_drape))
         } else {
             patterns.and_then(|patterns| patterns.image_binding(*key))
         };

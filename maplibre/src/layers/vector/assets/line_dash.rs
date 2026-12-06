@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod crossfade;
+mod drape;
 mod entry;
 mod image;
 mod pixels;
@@ -55,13 +56,17 @@ struct DashFrameParams {
 pub(crate) struct LineDashResources {
     pub(crate) layout: wgpu::BindGroupLayout,
     entries: FxHashMap<StyleLayerId, DashEntry>,
+    drape_entries: FxHashMap<StyleLayerId, DashEntry>,
     solid: DashEntry,
     /// Layers whose pattern varies by feature, and the entry of each style image by its key.
     per_feature: FxHashSet<StyleLayerId>,
     images: FxHashMap<u32, DashEntry>,
+    drape_images: FxHashMap<u32, DashEntry>,
     zoom_history: ZoomHistory,
     last_update: Option<DashUpdateKey>,
     last_pattern_epoch: Option<(u64, usize, u32, bool)>,
+    last_drape_key: Option<(u64, usize, u64)>,
+    last_drape_pattern_epoch: Option<(u64, usize, u32)>,
     has_line_pattern_layer: bool,
 }
 
@@ -130,12 +135,16 @@ impl LineDashResources {
         Self {
             layout,
             entries: FxHashMap::default(),
+            drape_entries: FxHashMap::default(),
             solid,
             per_feature: FxHashSet::default(),
             images: FxHashMap::default(),
+            drape_images: FxHashMap::default(),
             zoom_history: ZoomHistory::default(),
             last_update: None,
             last_pattern_epoch: None,
+            last_drape_key: None,
+            last_drape_pattern_epoch: None,
             has_line_pattern_layer: false,
         }
     }
@@ -368,18 +377,33 @@ impl LineDashResources {
     }
 
     /// The image a pattern key names, for a layer that picks its image per feature.
-    pub(crate) fn image_binding(&self, key: u32) -> Option<&wgpu::BindGroup> {
-        self.images.get(&key).map(|entry| &entry.binding)
+    #[inline]
+    pub(crate) fn image_binding_for_pass(&self, key: u32, is_drape: bool) -> Option<&wgpu::BindGroup> {
+        let map = if is_drape && !self.drape_images.is_empty() {
+            &self.drape_images
+        } else {
+            &self.images
+        };
+        map.get(&key).map(|entry| &entry.binding)
     }
 
     #[inline]
-    pub(crate) fn binding(&self, layer: StyleLayerId) -> &wgpu::BindGroup {
-        &self.entries.get(&layer).unwrap_or(&self.solid).binding
+    pub(crate) fn binding_for_pass(&self, layer: StyleLayerId, is_drape: bool) -> &wgpu::BindGroup {
+        let entry = if is_drape {
+            self.drape_entries
+                .get(&layer)
+                .or_else(|| self.entries.get(&layer))
+        } else {
+            self.entries.get(&layer)
+        };
+        &entry.unwrap_or(&self.solid).binding
     }
 
     #[inline]
     pub(crate) fn is_plain_solid(&self, layer: StyleLayerId) -> bool {
-        !self.entries.contains_key(&layer) && !self.per_feature.contains(&layer)
+        !self.entries.contains_key(&layer)
+            && !self.drape_entries.contains_key(&layer)
+            && !self.per_feature.contains(&layer)
     }
 }
 

@@ -392,3 +392,110 @@ async fn globe_dashed_line_stays_anchored_across_transition_zoom() -> Result<(),
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn multi_tile_geojson_dashed_line_stays_phase_locked_across_seam_and_zoom()
+-> Result<(), Box<dyn Error>> {
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "center": [0.006, LAT],
+        "zoom": 15.3,
+        "sources": {
+            "geojson": {
+                "type": "geojson",
+                "data": {
+                    "type": "Feature",
+                    "properties": {},
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[-0.08, LAT], [0.08, LAT]]
+                    }
+                }
+            }
+        },
+        "layers": [
+            { "id": "background", "type": "background", "paint": { "background-color": "#000000" } },
+            {
+                "id": "dashed",
+                "type": "line",
+                "source": "geojson",
+                "paint": {
+                    "line-color": "#ffffff",
+                    "line-width": 4.0,
+                    "line-dasharray": [4, 3]
+                }
+            }
+        ]
+    }))?;
+    let settings = RendererSettings {
+        msaa: Msaa { samples: 1 },
+        ..RendererSettings::default()
+    };
+    let (kernel, renderer) =
+        create_headless_renderer_with_settings(WIDTH, HEIGHT, None, settings).await?;
+    let plugins: Vec<Box<dyn Plugin<_>>> = vec![
+        Box::new(RenderPlugin),
+        Box::new(BackgroundPlugin),
+        Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+        Box::new(HeadlessPlugin::new(false).preserve_tile_sources()),
+    ];
+    let mut map = HeadlessMap::new(style.clone(), renderer, kernel, plugins)?;
+    let geojson = serde_json::json!({
+        "type": "Feature",
+        "properties": {},
+        "geometry": {
+            "type": "LineString",
+            "coordinates": [[-0.08, LAT], [0.08, LAT]]
+        }
+    });
+    let load_at_current = |m: &mut HeadlessMap| -> Result<(), Box<dyn Error>> {
+        let mut processed = ProcessedLayers::default();
+        for coords in m.required_tile_coords()? {
+            processed.append(&mut m.process_geojson(
+                &geojson,
+                "geojson",
+                style.layers.clone(),
+                coords,
+                ProjectionType::Mercator,
+            )?);
+        }
+        m.render_tile(processed)?;
+        Ok(())
+    };
+    load_at_current(&mut map)?;
+    step_frame(&mut map, STEP)?;
+    let row_a = read_center_row_red(&map)?;
+    let dashes_a = run_midpoints(&row_a, 96, 416, |r| r >= 160);
+    let gaps_a = run_midpoints(&row_a, 96, 416, |r| r <= 80);
+    assert!(dashes_a.len() >= 2 && gaps_a.len() >= 2);
+
+    // Pan slightly east across tile boundaries within the same zoom.
+    let dlon = 0.004;
+    let px_shift = dlon / 360.0 * 512.0 * 2.0_f64.powf(15.3);
+    map.jump_to(CameraOptions {
+        center: Some(LatLon::new(LAT, 0.006 + dlon)),
+        zoom: Some(15.3),
+        bearing: None,
+        pitch: None,
+        roll: None,
+        elevation: None,
+    })?;
+    load_at_current(&mut map)?;
+    step_frame(&mut map, STEP)?;
+    let row_b = read_center_row_red(&map)?;
+    for x in dashes_a {
+        let shifted = (x - px_shift).round();
+        if shifted >= 32.0 && shifted < f64::from(WIDTH - 32) {
+            let r = row_b.get(shifted as usize).copied().unwrap_or(0);
+            assert!(r >= 160, "dash jumped at x={shifted} after tile-seam pan: R={r}");
+        }
+    }
+    for x in gaps_a {
+        let shifted = (x - px_shift).round();
+        if shifted >= 32.0 && shifted < f64::from(WIDTH - 32) {
+            let r = row_b.get(shifted as usize).copied().unwrap_or(255);
+            assert!(r <= 80, "gap jumped at x={shifted} after tile-seam pan: R={r}");
+        }
+    }
+    Ok(())
+}

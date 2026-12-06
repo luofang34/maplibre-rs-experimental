@@ -173,7 +173,8 @@ fn draw_line_group<'w>(
                 continue;
             };
             if !dash_bound {
-                pass.set_bind_group(1, dashes.binding(style_layer), &[]);
+                let is_drape = pass.as_ref().as_ref().is_some_and(PassFrameRefs::is_drape);
+                pass.set_bind_group(1, dashes.binding_for_pass(style_layer, is_drape), &[]);
                 dash_bound = true;
             }
         }

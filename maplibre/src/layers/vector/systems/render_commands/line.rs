@@ -96,7 +96,8 @@ fn bind_line_pipeline<'w>(
         let Some(dashes) = dashes else {
             return false;
         };
-        pass.set_bind_group(1, dashes.binding(item.style_layer), &[]);
+        let is_drape = pass.as_ref().as_ref().is_some_and(PassFrameRefs::is_drape);
+        pass.set_bind_group(1, dashes.binding_for_pass(item.style_layer, is_drape), &[]);
     }
     true
 }

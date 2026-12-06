@@ -3,7 +3,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use rustc_hash::{FxHashSet, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use crate::{
     render::render_phase::{LayerItem, RenderPhase, TileMaskItem},
@@ -38,6 +38,7 @@ struct CompiledLayerRule {
     index: u32,
     minzoom: Option<f64>,
     maxzoom: Option<f64>,
+    source_maxzoom: Option<u8>,
     is_elevation_color_extrusion: bool,
     is_translucent_extrusion: bool,
     is_unclipped_3d: bool,
@@ -106,12 +107,26 @@ impl CompiledLayerRule {
         };
         let opacity_prop = raw_opacity.filter(|p| p.is_feature_constant()).cloned();
         let width_prop = raw_width.filter(|p| p.is_feature_constant()).cloned();
+        let source_maxzoom = layer
+            .source
+            .as_deref()
+            .and_then(|name| style.sources.get(name))
+            .and_then(|source| match source {
+                crate::style::source::Source::Vector(v) => v.maxzoom,
+                crate::style::source::Source::GeoJson(g) => Some(
+                    g.maxzoom
+                        .unwrap_or(crate::style::source::GEOJSON_DEFAULT_MAXZOOM)
+                        .min(crate::style::source::GEOJSON_MAX_TILED_ZOOM),
+                ),
+                _ => None,
+            });
 
         Self {
             id: layer.layer_id(),
             index: layer.index,
             minzoom: layer.minzoom,
             maxzoom: layer.maxzoom,
+            source_maxzoom,
             is_elevation_color_extrusion,
             is_translucent_extrusion,
             is_unclipped_3d,
@@ -193,6 +208,7 @@ struct StyleSetsMut<'a> {
     zero_opacity_layers: &'a mut FxHashSet<StyleLayerId>,
     drapeable_layers: &'a mut FxHashSet<StyleLayerId>,
     extrusion_handoff_fill_layers: &'a mut FxHashSet<StyleLayerId>,
+    source_maxzoom_by_layer: &'a mut FxHashMap<StyleLayerId, u8>,
     has_visible_heatmap: &'a mut bool,
 }
 
@@ -262,6 +278,7 @@ impl CompiledStyleRules {
                 rule.is_elevation_color_extrusion,
                 rule.is_unclipped_fine_first,
                 rule.is_overlay_line,
+                rule.source_maxzoom,
             )
                 .hash(&mut hasher);
         }
@@ -287,8 +304,12 @@ impl CompiledStyleRules {
         sets.zero_opacity_layers.clear();
         sets.drapeable_layers.clear();
         sets.extrusion_handoff_fill_layers.clear();
+        sets.source_maxzoom_by_layer.clear();
         *sets.has_visible_heatmap = false;
         for (rule, has_per_feature) in &self.rules {
+            if let Some(max_z) = rule.source_maxzoom {
+                sets.source_maxzoom_by_layer.insert(rule.id, max_z);
+            }
             if rule.has_pattern(*has_per_feature, style_zoom) {
                 sets.pattern_layers.insert(rule.id);
             }
@@ -377,6 +398,7 @@ pub(super) struct VectorQueueScratch {
     pub(super) zero_opacity_layers: FxHashSet<StyleLayerId>,
     pub(super) drapeable_layers: FxHashSet<StyleLayerId>,
     pub(super) extrusion_handoff_fill_layers: FxHashSet<StyleLayerId>,
+    pub(super) source_maxzoom_by_layer: FxHashMap<StyleLayerId, u8>,
     pub(super) has_visible_heatmap: bool,
     pub(super) active_unclipped_3d_shapes: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
@@ -448,6 +470,7 @@ impl VectorQueueScratch {
                 zero_opacity_layers: &mut self.zero_opacity_layers,
                 drapeable_layers: &mut self.drapeable_layers,
                 extrusion_handoff_fill_layers: &mut self.extrusion_handoff_fill_layers,
+                source_maxzoom_by_layer: &mut self.source_maxzoom_by_layer,
                 has_visible_heatmap: &mut self.has_visible_heatmap,
             },
         );
