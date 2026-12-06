@@ -489,14 +489,13 @@
 <a href=#489 id=489 data-nosnippet>489</a>) -&gt; bool {
 <a href=#490 id=490 data-nosnippet>490</a>    <span class="kw">let </span>parent_z = u8::from(coords.z);
 <a href=#491 id=491 data-nosnippet>491</a>    active.iter().any(|<span class="kw-2">&amp;</span>(w, cand, idx)| {
-<a href=#492 id=492 data-nosnippet>492</a>        <span class="kw">if </span>w != wrap || idx != layer_index || u8::from(cand.z) &lt;= parent_z {
-<a href=#493 id=493 data-nosnippet>493</a>            <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#494 id=494 data-nosnippet>494</a>        }
-<a href=#495 id=495 data-nosnippet>495</a>        <span class="kw">let </span>dz = u8::from(cand.z) - parent_z;
-<a href=#496 id=496 data-nosnippet>496</a>        (cand.x &gt;&gt; dz) == coords.x &amp;&amp; (cand.y &gt;&gt; dz) == coords.y
-<a href=#497 id=497 data-nosnippet>497</a>    })
-<a href=#498 id=498 data-nosnippet>498</a>}
-<a href=#499 id=499 data-nosnippet>499</a>
-<a href=#500 id=500 data-nosnippet>500</a><span class="attr">#[cfg(test)]
-<a href=#501 id=501 data-nosnippet>501</a></span><span class="kw">mod </span>tests;
+<a href=#492 id=492 data-nosnippet>492</a>        w == wrap &amp;&amp; idx == layer_index &amp;&amp; u8::from(cand.z) &gt; parent_z &amp;&amp; {
+<a href=#493 id=493 data-nosnippet>493</a>            <span class="kw">let </span>dz = u8::from(cand.z) - parent_z;
+<a href=#494 id=494 data-nosnippet>494</a>            (cand.x &gt;&gt; dz) == coords.x &amp;&amp; (cand.y &gt;&gt; dz) == coords.y
+<a href=#495 id=495 data-nosnippet>495</a>        }
+<a href=#496 id=496 data-nosnippet>496</a>    })
+<a href=#497 id=497 data-nosnippet>497</a>}
+<a href=#498 id=498 data-nosnippet>498</a>
+<a href=#499 id=499 data-nosnippet>499</a><span class="attr">#[cfg(test)]
+<a href=#500 id=500 data-nosnippet>500</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -72,128 +72,131 @@
 <a href=#72 id=72 data-nosnippet>72</a>    }
 <a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">let </span>pitch_deg = view_state
 <a href=#74 id=74 data-nosnippet>74</a>        .pose_view()
-<a href=#75 id=75 data-nosnippet>75</a>        .map_or_else(|| view_state.camera().get_pitch().<span class="number">0</span>.to_degrees(), |p| p.pitch_degrees)
-<a href=#76 id=76 data-nosnippet>76</a>        .abs();
-<a href=#77 id=77 data-nosnippet>77</a>    nadir_zoom_bias_for_pitch(pitch_deg)
-<a href=#78 id=78 data-nosnippet>78</a>}
-<a href=#79 id=79 data-nosnippet>79</a>
-<a href=#80 id=80 data-nosnippet>80</a><span class="kw">fn </span>nadir_zoom_bias_for_pitch(pitch_deg: f64) -&gt; f64 {
-<a href=#81 id=81 data-nosnippet>81</a>    ((<span class="number">30.0 </span>- pitch_deg) / <span class="number">20.0</span>).clamp(<span class="number">0.0</span>, <span class="number">1.0</span>) * <span class="number">0.28
-<a href=#82 id=82 data-nosnippet>82</a></span>}
-<a href=#83 id=83 data-nosnippet>83</a>
-<a href=#84 id=84 data-nosnippet>84</a><span class="kw">fn </span>raster_request_for_source(
-<a href=#85 id=85 data-nosnippet>85</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#86 id=86 data-nosnippet>86</a>    source: <span class="kw-2">&amp;</span>RasterSourceId,
-<a href=#87 id=87 data-nosnippet>87</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#88 id=88 data-nosnippet>88</a>    zoom: f64,
-<a href=#89 id=89 data-nosnippet>89</a>    style_zoom: f64,
-<a href=#90 id=90 data-nosnippet>90</a>) -&gt; CoveringRequest {
-<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">let </span>definition = source.name().and_then(|name| style.sources.get(name));
-<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">let </span>bias = nadir_raster_zoom_bias(view_state, definition);
-<a href=#93 id=93 data-nosnippet>93</a>    <span class="kw">let </span><span class="kw-2">mut </span>request = raster_covering_request(zoom + bias, definition);
-<a href=#94 id=94 data-nosnippet>94</a>    <span class="kw">if </span>!request.zoom_range.serves(request.level) &amp;&amp; style_zoom &gt; zoom {
-<a href=#95 id=95 data-nosnippet>95</a>        request.level = raster_covering_request(style_zoom + bias, definition).level;
-<a href=#96 id=96 data-nosnippet>96</a>    }
-<a href=#97 id=97 data-nosnippet>97</a>    request
-<a href=#98 id=98 data-nosnippet>98</a>}
-<a href=#99 id=99 data-nosnippet>99</a>
-<a href=#100 id=100 data-nosnippet>100</a><span class="kw">fn </span>source_bounds(style: <span class="kw-2">&amp;</span>Style, source: <span class="kw-2">&amp;</span>RasterSourceId) -&gt; <span class="prelude-ty">Option</span>&lt;(f64, f64, f64, f64)&gt; {
-<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">match </span>source.name().and_then(|name| style.sources.get(name)) {
-<a href=#102 id=102 data-nosnippet>102</a>        <span class="prelude-val">Some</span>(Source::Raster(source)) =&gt; source.bounds,
-<a href=#103 id=103 data-nosnippet>103</a>        <span class="prelude-val">Some</span>(Source::RasterDem(source)) =&gt; source.bounds,
-<a href=#104 id=104 data-nosnippet>104</a>        <span class="prelude-val">Some</span>(Source::Image(image)) =&gt; image_bounds(image),
-<a href=#105 id=105 data-nosnippet>105</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#106 id=106 data-nosnippet>106</a>    }
-<a href=#107 id=107 data-nosnippet>107</a>}
-<a href=#108 id=108 data-nosnippet>108</a>
-<a href=#109 id=109 data-nosnippet>109</a><span class="kw">fn </span>image_bounds(image: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::source::ImageSource) -&gt; <span class="prelude-ty">Option</span>&lt;(f64, f64, f64, f64)&gt; {
-<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">let </span>longitudes = image.coordinates.map(|[longitude, <span class="kw">_</span>]| longitude);
-<a href=#111 id=111 data-nosnippet>111</a>    <span class="kw">let </span>latitudes = image.coordinates.map(|[<span class="kw">_</span>, latitude]| latitude);
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">let </span>fold = |values: [f64; <span class="number">4</span>]| {
-<a href=#113 id=113 data-nosnippet>113</a>        values
-<a href=#114 id=114 data-nosnippet>114</a>            .into_iter()
-<a href=#115 id=115 data-nosnippet>115</a>            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
-<a href=#116 id=116 data-nosnippet>116</a>                (lo.min(value), hi.max(value))
-<a href=#117 id=117 data-nosnippet>117</a>            })
-<a href=#118 id=118 data-nosnippet>118</a>    };
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">let </span>((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
-<a href=#120 id=120 data-nosnippet>120</a>    (west &gt;= -<span class="number">180.0 </span>&amp;&amp; east &lt;= <span class="number">180.0</span>).then_some((west, south, east, north))
-<a href=#121 id=121 data-nosnippet>121</a>}
-<a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a><span class="kw">fn </span>covering_tiles_for_source(
-<a href=#124 id=124 data-nosnippet>124</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#125 id=125 data-nosnippet>125</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
-<a href=#126 id=126 data-nosnippet>126</a>    world: <span class="kw-2">&amp;</span>World,
-<a href=#127 id=127 data-nosnippet>127</a>    source: <span class="kw-2">&amp;</span>RasterSourceId,
-<a href=#128 id=128 data-nosnippet>128</a>    (request, padding): (CoveringRequest, ViewStatePadding),
-<a href=#129 id=129 data-nosnippet>129</a>    (history, memo): (
-<a href=#130 id=130 data-nosnippet>130</a>        <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::projection::lod_history::LodHistory&gt;,
-<a href=#131 id=131 data-nosnippet>131</a>        <span class="kw-2">&amp;mut </span>RasterRegionMemo,
-<a href=#132 id=132 data-nosnippet>132</a>    ),
-<a href=#133 id=133 data-nosnippet>133</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, ProjectionStateError&gt; {
-<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">let </span>bounds = source_bounds(style, source);
-<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">let </span>key = (
-<a href=#136 id=136 data-nosnippet>136</a>        request.level,
-<a href=#137 id=137 data-nosnippet>137</a>        request.requested_zoom.to_bits(),
-<a href=#138 id=138 data-nosnippet>138</a>        request.rounding,
-<a href=#139 id=139 data-nosnippet>139</a>        request.zoom_range,
-<a href=#140 id=140 data-nosnippet>140</a>        request.is_raster &amp;&amp; style.terrain.is_some(),
-<a href=#141 id=141 data-nosnippet>141</a>    );
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">let </span>computed_region;
-<a href=#143 id=143 data-nosnippet>143</a>    <span class="kw">let </span>region_ref = <span class="kw">if </span>history.is_none() {
-<a href=#144 id=144 data-nosnippet>144</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((<span class="kw">_</span>, cached)) = memo.iter().find(|(k, <span class="kw">_</span>)| <span class="kw-2">*</span>k == key) {
-<a href=#145 id=145 data-nosnippet>145</a>            cached.as_ref()
-<a href=#146 id=146 data-nosnippet>146</a>        } <span class="kw">else </span>{
-<a href=#147 id=147 data-nosnippet>147</a>            <span class="kw">let </span>fresh =
-<a href=#148 id=148 data-nosnippet>148</a>                covering_region_with_history(style, view_state, world, request, padding, <span class="prelude-val">None</span>)<span class="question-mark">?</span>;
-<a href=#149 id=149 data-nosnippet>149</a>            memo.push((key, fresh));
-<a href=#150 id=150 data-nosnippet>150</a>            memo.last().and_then(|(<span class="kw">_</span>, r)| r.as_ref())
-<a href=#151 id=151 data-nosnippet>151</a>        }
-<a href=#152 id=152 data-nosnippet>152</a>    } <span class="kw">else </span>{
-<a href=#153 id=153 data-nosnippet>153</a>        computed_region =
-<a href=#154 id=154 data-nosnippet>154</a>            covering_region_with_history(style, view_state, world, request, padding, history)<span class="question-mark">?</span>;
-<a href=#155 id=155 data-nosnippet>155</a>        computed_region.as_ref()
-<a href=#156 id=156 data-nosnippet>156</a>    };
-<a href=#157 id=157 data-nosnippet>157</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = region_ref.map_or_else(Vec::new, |region| {
-<a href=#158 id=158 data-nosnippet>158</a>        region
-<a href=#159 id=159 data-nosnippet>159</a>            .iter()
-<a href=#160 id=160 data-nosnippet>160</a>            .filter(|coords| {
-<a href=#161 id=161 data-nosnippet>161</a>                coords.build_quad_key().is_some()
-<a href=#162 id=162 data-nosnippet>162</a>                    &amp;&amp; bounds.is_none_or(|b| <span class="kw">crate</span>::io::tile_sources::tile_in_bounds(<span class="kw-2">*</span>coords, b))
-<a href=#163 id=163 data-nosnippet>163</a>            })
-<a href=#164 id=164 data-nosnippet>164</a>            .collect()
-<a href=#165 id=165 data-nosnippet>165</a>    });
-<a href=#166 id=166 data-nosnippet>166</a>    <span class="prelude-val">Ok</span>(tiles)
-<a href=#167 id=167 data-nosnippet>167</a>}
-<a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a><span class="kw">fn </span>raster_covering_request(zoom: f64, source: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Source&gt;) -&gt; CoveringRequest {
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="kw">let </span>(tile_size, minzoom, maxzoom) = <span class="kw">match </span>source {
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="prelude-val">Some</span>(Source::Raster(source)) =&gt; (
-<a href=#172 id=172 data-nosnippet>172</a>            source.tile_size.map_or(TILE_SIZE, f64::from),
-<a href=#173 id=173 data-nosnippet>173</a>            source.minzoom,
-<a href=#174 id=174 data-nosnippet>174</a>            source.maxzoom,
-<a href=#175 id=175 data-nosnippet>175</a>        ),
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="prelude-val">Some</span>(Source::RasterDem(source)) =&gt; (
-<a href=#177 id=177 data-nosnippet>177</a>            f64::from(source.tile_size()),
-<a href=#178 id=178 data-nosnippet>178</a>            source.minzoom,
-<a href=#179 id=179 data-nosnippet>179</a>            source.maxzoom,
-<a href=#180 id=180 data-nosnippet>180</a>        ),
-<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw">_ </span>=&gt; (TILE_SIZE, <span class="prelude-val">None</span>, <span class="prelude-val">None</span>),
-<a href=#182 id=182 data-nosnippet>182</a>    };
-<a href=#183 id=183 data-nosnippet>183</a>    CoveringRequest::raster_source(zoom, tile_size, minzoom, maxzoom)
-<a href=#184 id=184 data-nosnippet>184</a>}
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a><span class="attr">#[cfg(test)]
-<a href=#187 id=187 data-nosnippet>187</a></span><span class="kw">mod </span>tests {
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="kw">use </span><span class="kw">super</span>::nadir_zoom_bias_for_pitch;
-<a href=#189 id=189 data-nosnippet>189</a>
-<a href=#190 id=190 data-nosnippet>190</a>    <span class="attr">#[test]
-<a href=#191 id=191 data-nosnippet>191</a>    </span><span class="kw">fn </span>nadir_zoom_bias_tapers_smoothly_to_zero_at_steep_pitch() {
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">0.0</span>) - <span class="number">0.28</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">10.0</span>) - <span class="number">0.28</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">20.0</span>) - <span class="number">0.14</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#195 id=195 data-nosnippet>195</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">30.0</span>) - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">81.5</span>) - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#197 id=197 data-nosnippet>197</a>    }
-<a href=#198 id=198 data-nosnippet>198</a>}
+<a href=#75 id=75 data-nosnippet>75</a>        .map_or_else(
+<a href=#76 id=76 data-nosnippet>76</a>            || view_state.camera().get_pitch().<span class="number">0</span>.to_degrees(),
+<a href=#77 id=77 data-nosnippet>77</a>            |p| p.pitch_degrees,
+<a href=#78 id=78 data-nosnippet>78</a>        )
+<a href=#79 id=79 data-nosnippet>79</a>        .abs();
+<a href=#80 id=80 data-nosnippet>80</a>    nadir_zoom_bias_for_pitch(pitch_deg)
+<a href=#81 id=81 data-nosnippet>81</a>}
+<a href=#82 id=82 data-nosnippet>82</a>
+<a href=#83 id=83 data-nosnippet>83</a><span class="kw">fn </span>nadir_zoom_bias_for_pitch(pitch_deg: f64) -&gt; f64 {
+<a href=#84 id=84 data-nosnippet>84</a>    ((<span class="number">30.0 </span>- pitch_deg) / <span class="number">20.0</span>).clamp(<span class="number">0.0</span>, <span class="number">1.0</span>) * <span class="number">0.28
+<a href=#85 id=85 data-nosnippet>85</a></span>}
+<a href=#86 id=86 data-nosnippet>86</a>
+<a href=#87 id=87 data-nosnippet>87</a><span class="kw">fn </span>raster_request_for_source(
+<a href=#88 id=88 data-nosnippet>88</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#89 id=89 data-nosnippet>89</a>    source: <span class="kw-2">&amp;</span>RasterSourceId,
+<a href=#90 id=90 data-nosnippet>90</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#91 id=91 data-nosnippet>91</a>    zoom: f64,
+<a href=#92 id=92 data-nosnippet>92</a>    style_zoom: f64,
+<a href=#93 id=93 data-nosnippet>93</a>) -&gt; CoveringRequest {
+<a href=#94 id=94 data-nosnippet>94</a>    <span class="kw">let </span>definition = source.name().and_then(|name| style.sources.get(name));
+<a href=#95 id=95 data-nosnippet>95</a>    <span class="kw">let </span>bias = nadir_raster_zoom_bias(view_state, definition);
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">let </span><span class="kw-2">mut </span>request = raster_covering_request(zoom + bias, definition);
+<a href=#97 id=97 data-nosnippet>97</a>    <span class="kw">if </span>!request.zoom_range.serves(request.level) &amp;&amp; style_zoom &gt; zoom {
+<a href=#98 id=98 data-nosnippet>98</a>        request.level = raster_covering_request(style_zoom + bias, definition).level;
+<a href=#99 id=99 data-nosnippet>99</a>    }
+<a href=#100 id=100 data-nosnippet>100</a>    request
+<a href=#101 id=101 data-nosnippet>101</a>}
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a><span class="kw">fn </span>source_bounds(style: <span class="kw-2">&amp;</span>Style, source: <span class="kw-2">&amp;</span>RasterSourceId) -&gt; <span class="prelude-ty">Option</span>&lt;(f64, f64, f64, f64)&gt; {
+<a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">match </span>source.name().and_then(|name| style.sources.get(name)) {
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="prelude-val">Some</span>(Source::Raster(source)) =&gt; source.bounds,
+<a href=#106 id=106 data-nosnippet>106</a>        <span class="prelude-val">Some</span>(Source::RasterDem(source)) =&gt; source.bounds,
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="prelude-val">Some</span>(Source::Image(image)) =&gt; image_bounds(image),
+<a href=#108 id=108 data-nosnippet>108</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#109 id=109 data-nosnippet>109</a>    }
+<a href=#110 id=110 data-nosnippet>110</a>}
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a><span class="kw">fn </span>image_bounds(image: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::source::ImageSource) -&gt; <span class="prelude-ty">Option</span>&lt;(f64, f64, f64, f64)&gt; {
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">let </span>longitudes = image.coordinates.map(|[longitude, <span class="kw">_</span>]| longitude);
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="kw">let </span>latitudes = image.coordinates.map(|[<span class="kw">_</span>, latitude]| latitude);
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">let </span>fold = |values: [f64; <span class="number">4</span>]| {
+<a href=#116 id=116 data-nosnippet>116</a>        values
+<a href=#117 id=117 data-nosnippet>117</a>            .into_iter()
+<a href=#118 id=118 data-nosnippet>118</a>            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
+<a href=#119 id=119 data-nosnippet>119</a>                (lo.min(value), hi.max(value))
+<a href=#120 id=120 data-nosnippet>120</a>            })
+<a href=#121 id=121 data-nosnippet>121</a>    };
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span>((west, east), (south, north)) = (fold(longitudes), fold(latitudes));
+<a href=#123 id=123 data-nosnippet>123</a>    (west &gt;= -<span class="number">180.0 </span>&amp;&amp; east &lt;= <span class="number">180.0</span>).then_some((west, south, east, north))
+<a href=#124 id=124 data-nosnippet>124</a>}
+<a href=#125 id=125 data-nosnippet>125</a>
+<a href=#126 id=126 data-nosnippet>126</a><span class="kw">fn </span>covering_tiles_for_source(
+<a href=#127 id=127 data-nosnippet>127</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#128 id=128 data-nosnippet>128</a>    view_state: <span class="kw-2">&amp;</span>ViewState,
+<a href=#129 id=129 data-nosnippet>129</a>    world: <span class="kw-2">&amp;</span>World,
+<a href=#130 id=130 data-nosnippet>130</a>    source: <span class="kw-2">&amp;</span>RasterSourceId,
+<a href=#131 id=131 data-nosnippet>131</a>    (request, padding): (CoveringRequest, ViewStatePadding),
+<a href=#132 id=132 data-nosnippet>132</a>    (history, memo): (
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::projection::lod_history::LodHistory&gt;,
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw-2">&amp;mut </span>RasterRegionMemo,
+<a href=#135 id=135 data-nosnippet>135</a>    ),
+<a href=#136 id=136 data-nosnippet>136</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, ProjectionStateError&gt; {
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">let </span>bounds = source_bounds(style, source);
+<a href=#138 id=138 data-nosnippet>138</a>    <span class="kw">let </span>key = (
+<a href=#139 id=139 data-nosnippet>139</a>        request.level,
+<a href=#140 id=140 data-nosnippet>140</a>        request.requested_zoom.to_bits(),
+<a href=#141 id=141 data-nosnippet>141</a>        request.rounding,
+<a href=#142 id=142 data-nosnippet>142</a>        request.zoom_range,
+<a href=#143 id=143 data-nosnippet>143</a>        request.is_raster &amp;&amp; style.terrain.is_some(),
+<a href=#144 id=144 data-nosnippet>144</a>    );
+<a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">let </span>computed_region;
+<a href=#146 id=146 data-nosnippet>146</a>    <span class="kw">let </span>region_ref = <span class="kw">if </span>history.is_none() {
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((<span class="kw">_</span>, cached)) = memo.iter().find(|(k, <span class="kw">_</span>)| <span class="kw-2">*</span>k == key) {
+<a href=#148 id=148 data-nosnippet>148</a>            cached.as_ref()
+<a href=#149 id=149 data-nosnippet>149</a>        } <span class="kw">else </span>{
+<a href=#150 id=150 data-nosnippet>150</a>            <span class="kw">let </span>fresh =
+<a href=#151 id=151 data-nosnippet>151</a>                covering_region_with_history(style, view_state, world, request, padding, <span class="prelude-val">None</span>)<span class="question-mark">?</span>;
+<a href=#152 id=152 data-nosnippet>152</a>            memo.push((key, fresh));
+<a href=#153 id=153 data-nosnippet>153</a>            memo.last().and_then(|(<span class="kw">_</span>, r)| r.as_ref())
+<a href=#154 id=154 data-nosnippet>154</a>        }
+<a href=#155 id=155 data-nosnippet>155</a>    } <span class="kw">else </span>{
+<a href=#156 id=156 data-nosnippet>156</a>        computed_region =
+<a href=#157 id=157 data-nosnippet>157</a>            covering_region_with_history(style, view_state, world, request, padding, history)<span class="question-mark">?</span>;
+<a href=#158 id=158 data-nosnippet>158</a>        computed_region.as_ref()
+<a href=#159 id=159 data-nosnippet>159</a>    };
+<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">let </span>tiles: Vec&lt;<span class="kw">_</span>&gt; = region_ref.map_or_else(Vec::new, |region| {
+<a href=#161 id=161 data-nosnippet>161</a>        region
+<a href=#162 id=162 data-nosnippet>162</a>            .iter()
+<a href=#163 id=163 data-nosnippet>163</a>            .filter(|coords| {
+<a href=#164 id=164 data-nosnippet>164</a>                coords.build_quad_key().is_some()
+<a href=#165 id=165 data-nosnippet>165</a>                    &amp;&amp; bounds.is_none_or(|b| <span class="kw">crate</span>::io::tile_sources::tile_in_bounds(<span class="kw-2">*</span>coords, b))
+<a href=#166 id=166 data-nosnippet>166</a>            })
+<a href=#167 id=167 data-nosnippet>167</a>            .collect()
+<a href=#168 id=168 data-nosnippet>168</a>    });
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="prelude-val">Ok</span>(tiles)
+<a href=#170 id=170 data-nosnippet>170</a>}
+<a href=#171 id=171 data-nosnippet>171</a>
+<a href=#172 id=172 data-nosnippet>172</a><span class="kw">fn </span>raster_covering_request(zoom: f64, source: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Source&gt;) -&gt; CoveringRequest {
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">let </span>(tile_size, minzoom, maxzoom) = <span class="kw">match </span>source {
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="prelude-val">Some</span>(Source::Raster(source)) =&gt; (
+<a href=#175 id=175 data-nosnippet>175</a>            source.tile_size.map_or(TILE_SIZE, f64::from),
+<a href=#176 id=176 data-nosnippet>176</a>            source.minzoom,
+<a href=#177 id=177 data-nosnippet>177</a>            source.maxzoom,
+<a href=#178 id=178 data-nosnippet>178</a>        ),
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="prelude-val">Some</span>(Source::RasterDem(source)) =&gt; (
+<a href=#180 id=180 data-nosnippet>180</a>            f64::from(source.tile_size()),
+<a href=#181 id=181 data-nosnippet>181</a>            source.minzoom,
+<a href=#182 id=182 data-nosnippet>182</a>            source.maxzoom,
+<a href=#183 id=183 data-nosnippet>183</a>        ),
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="kw">_ </span>=&gt; (TILE_SIZE, <span class="prelude-val">None</span>, <span class="prelude-val">None</span>),
+<a href=#185 id=185 data-nosnippet>185</a>    };
+<a href=#186 id=186 data-nosnippet>186</a>    CoveringRequest::raster_source(zoom, tile_size, minzoom, maxzoom)
+<a href=#187 id=187 data-nosnippet>187</a>}
+<a href=#188 id=188 data-nosnippet>188</a>
+<a href=#189 id=189 data-nosnippet>189</a><span class="attr">#[cfg(test)]
+<a href=#190 id=190 data-nosnippet>190</a></span><span class="kw">mod </span>tests {
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">use </span><span class="kw">super</span>::nadir_zoom_bias_for_pitch;
+<a href=#192 id=192 data-nosnippet>192</a>
+<a href=#193 id=193 data-nosnippet>193</a>    <span class="attr">#[test]
+<a href=#194 id=194 data-nosnippet>194</a>    </span><span class="kw">fn </span>nadir_zoom_bias_tapers_smoothly_to_zero_at_steep_pitch() {
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">0.0</span>) - <span class="number">0.28</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">10.0</span>) - <span class="number">0.28</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">20.0</span>) - <span class="number">0.14</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">30.0</span>) - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="macro">assert!</span>((nadir_zoom_bias_for_pitch(<span class="number">81.5</span>) - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#200 id=200 data-nosnippet>200</a>    }
+<a href=#201 id=201 data-nosnippet>201</a>}
 </code></pre></div></section></main></body></html>

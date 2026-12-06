@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["SourceUpdateError"],"fn":["apply","feature_id","feature_list","parse_geojson_bytes_payload","trim_ascii_start"],"mod":["prepared","refresh"],"struct":["FeatureUpdate","GeoJsonDiff","PropertyValue"]};
+window.SIDEBAR_ITEMS = {"enum":["SourceUpdateError"],"fn":["apply","feature_id","feature_list"],"mod":["payload","prepared","refresh"],"struct":["FeatureUpdate","GeoJsonDiff","PropertyValue"]};

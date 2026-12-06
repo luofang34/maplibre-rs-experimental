@@ -90,7 +90,7 @@
 <a href=#90 id=90 data-nosnippet>90</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>structure_pacing_reached(
 <a href=#91 id=91 data-nosnippet>91</a>    count: usize,
 <a href=#92 id=92 data-nosnippet>92</a>    moving: bool,
-<a href=#93 id=93 data-nosnippet>93</a>    started: std::time::Instant,
+<a href=#93 id=93 data-nosnippet>93</a>    started: <span class="kw-2">&amp;</span>std::time::Instant,
 <a href=#94 id=94 data-nosnippet>94</a>) -&gt; bool {
 <a href=#95 id=95 data-nosnippet>95</a>    <span class="kw">if </span><span class="macro">cfg!</span>(test) &amp;&amp; !moving {
 <a href=#96 id=96 data-nosnippet>96</a>        <span class="kw">return </span><span class="bool-val">false</span>;
@@ -105,7 +105,7 @@
 <a href=#105 id=105 data-nosnippet>105</a>
 <a href=#106 id=106 data-nosnippet>106</a><span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
 <a href=#107 id=107 data-nosnippet>107</a>#[inline]
-<a href=#108 id=108 data-nosnippet>108</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>structure_pacing_reached(_count: usize, _moving: bool, _started: ()) -&gt; bool {
+<a href=#108 id=108 data-nosnippet>108</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>structure_pacing_reached(_count: usize, _moving: bool, _started: <span class="kw-2">&amp;</span>()) -&gt; bool {
 <a href=#109 id=109 data-nosnippet>109</a>    <span class="bool-val">false
 <a href=#110 id=110 data-nosnippet>110</a></span>}
 <a href=#111 id=111 data-nosnippet>111</a>
