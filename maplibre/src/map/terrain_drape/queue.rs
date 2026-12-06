@@ -164,6 +164,13 @@ pub(crate) fn queue_system(
             sources,
             clear_color,
         } = prepare_drapes(&specs, style, view_state, world, device, drape_zoom)?;
+        if redraw.iter().any(|&r| r)
+            && let Some(dashes) = world
+                .resources
+                .get_mut::<crate::vector::line_dash::LineDashResources>()
+        {
+            dashes.update_drape(device, queue, style, drape_zoom);
+        }
         let has_timer = world
             .resources
             .get::<crate::terrain::drape_timing::DrapeTimerSlot>()

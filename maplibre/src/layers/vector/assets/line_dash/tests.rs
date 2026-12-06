@@ -190,3 +190,43 @@ fn dual_dash_texture_stacks_from_and_to_without_bleed() {
     assert!(round_dual);
     assert_eq!(round_rows, 30);
 }
+
+#[tokio::test]
+async fn drape_dash_entries_track_drape_zoom_independently_of_style_zoom_crossfade() {
+    use std::time::Duration;
+
+    let style: crate::style::Style = serde_json::from_value(json!({
+        "version": 8,
+        "sources": {},
+        "layers": [{
+            "id": "dashed",
+            "type": "line",
+            "paint": {
+                "line-width": 4.0,
+                "line-dasharray": [3, 3]
+            }
+        }]
+    }))
+    .expect("style parses");
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = wgpu::util::initialize_adapter_from_env_or_default(&instance, None)
+        .await
+        .expect("GPU adapter");
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .expect("GPU device");
+    let queue = crate::render::upload_queue::UploadQueue::new(queue);
+    let mut res = super::LineDashResources::new(&device, &queue);
+    res.update(&device, &queue, &style, 14.95, Some(Duration::from_millis(16)));
+    res.update(&device, &queue, &style, 15.10, Some(Duration::from_millis(32)));
+    res.update_drape(&device, &queue, &style, 14.0);
+
+    let layer_id = crate::style::StyleLayerId::intern("dashed");
+    let drape = res.drape_entries.get(&layer_id).expect("drape entry");
+    let main = res.entries.get(&layer_id).expect("main entry");
+    assert_eq!(drape.uniform_data.fade[3], 1.0);
+    assert_eq!(drape.uniform_data.params[3], 1.0);
+    assert!(!drape.dual_rows);
+    assert!(main.uniform_data.fade[3] < 1.0);
+}

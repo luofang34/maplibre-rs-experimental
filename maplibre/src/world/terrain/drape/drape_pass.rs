@@ -57,7 +57,8 @@ impl Node for DrapePassNode {
         let pass_started = timer.is_some().then(instant::Instant::now);
         let frame_refs = crate::render::pass_refs::PassFrameRefs::from_world_for(
             world,
-            crate::render::pass_refs::PassFrameRefs::DOMAIN_DRAPE,
+            crate::render::pass_refs::PassFrameRefs::DOMAIN_DRAPE
+                | crate::render::pass_refs::PassFrameRefs::DOMAIN_DRAPE_PASS,
         );
         for (index, (target, texture, top_level, scratch)) in drawn.iter().enumerate() {
             let timestamp_writes =

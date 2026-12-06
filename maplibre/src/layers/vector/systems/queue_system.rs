@@ -129,6 +129,7 @@ pub fn queue_system(
         zero_opacity_layers,
         drapeable_layers,
         extrusion_handoff_fill_layers,
+        source_maxzoom_by_layer,
         has_visible_heatmap,
         active_unclipped_3d_shapes,
         queued_unclipped_3d,
@@ -145,12 +146,16 @@ pub fn queue_system(
             view_tile.render_kind(TileKind::Vector, |shape| {
                 if let Some(layer_entries) = buffer_pool_index.get_layers(shape.coords()) {
                     for layer_entry in layer_entries {
+                        let effective_target_z = source_maxzoom_by_layer
+                            .get(&layer_entry.style_layer_id)
+                            .copied()
+                            .map_or(target_z, |max_z| target_z.min(max_z));
                         if unclipped_3d_layers.contains(&layer_entry.style_layer_id)
                             && !zero_opacity_layers.contains(&layer_entry.style_layer_id)
                             && layer_entry.style_layer.is_visible_for_tile(
                                 style_zoom,
                                 u8::from(shape.coords().z),
-                                target_z,
+                                effective_target_z,
                             )
                         {
                             active_unclipped_3d_shapes.insert((
@@ -205,11 +210,16 @@ pub fn queue_system(
             }
 
             if let Some(layer_entries) = buffer_pool_index.get_layers(source_shape.coords()) {
+                let target_z = u8::from(coords.z);
                 for (slot_idx, layer_entry) in layer_entries.iter().enumerate() {
+                    let effective_target_z = source_maxzoom_by_layer
+                        .get(&layer_entry.style_layer_id)
+                        .copied()
+                        .map_or(target_z, |max_z| target_z.min(max_z));
                     let visible = layer_entry.style_layer.is_visible_for_tile(
                         style_zoom,
                         u8::from(source_shape.coords().z),
-                        u8::from(coords.z),
+                        effective_target_z,
                     ) || (extrusion_handoff_fill_layers
                         .contains(&layer_entry.style_layer_id)
                         && !layer_entry.style_layer.is_hidden()
