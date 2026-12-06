@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["SETTLED_CROSSFADE"],"mod":["crossfade","entry","image","pixels"],"struct":["DashFrameParams","DashUpdateKey","LineDashResources"]};
+window.SIDEBAR_ITEMS = {"constant":["SETTLED_CROSSFADE"],"mod":["crossfade","drape","entry","image","pixels"],"struct":["DashFrameParams","DashUpdateKey","LineDashResources"]};

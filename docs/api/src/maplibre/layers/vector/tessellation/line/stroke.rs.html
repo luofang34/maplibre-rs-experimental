@@ -164,7 +164,7 @@
 <a href=#164 id=164 data-nosnippet>164</a>            <span class="self">self</span>.line_length = <span class="self">self</span>.line_length.max(seg_len);
 <a href=#165 id=165 data-nosnippet>165</a>        }
 <a href=#166 id=166 data-nosnippet>166</a>
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>origins = <span class="kw">if </span><span class="self">self</span>.line_gradient {
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>origins = <span class="kw">if </span><span class="self">self</span>.line_gradient || seg_len &lt;= clip::MAX_LINE_METRIC_LENGTH {
 <a href=#168 id=168 data-nosnippet>168</a>            Vec::new()
 <a href=#169 id=169 data-nosnippet>169</a>        } <span class="kw">else </span>{
 <a href=#170 id=170 data-nosnippet>170</a>            line_origin::entry_distances(<span class="kw-2">&amp;</span>path)
