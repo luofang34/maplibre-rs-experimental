@@ -97,6 +97,16 @@ impl RetryState {
         self.deadline = Some(now.saturating_add(self.delay));
     }
 
+    pub(super) fn clear_due_deadline(&mut self) -> bool {
+        if self.pending || self.deadline.is_none() {
+            return false;
+        }
+        self.deadline = None;
+        self.delay = Duration::ZERO;
+        self.stale = false;
+        true
+    }
+
     pub(super) fn schedule_after(
         &mut self,
         now: Duration,

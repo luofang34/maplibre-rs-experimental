@@ -152,3 +152,112 @@ fn a_picture_in_another_colour_space_is_converted_to_srgb() {
         [r, g, b, a]
     );
 }
+
+#[test]
+fn reload_clears_stale_image_layers_and_scopes_refresh_to_image_source() {
+    use crate::{
+        io::tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
+        raster::{EmptyRasterLayerData, RasterLayerData, RasterLayersDataComponent, RasterSourceId},
+        style::Style,
+        tcs::world::World,
+    };
+
+    let plate_a = [
+        [-74.20, 40.72],
+        [-74.14, 40.72],
+        [-74.14, 40.67],
+        [-74.20, 40.67],
+    ];
+    let plate_b = [
+        [-73.83, 40.67],
+        [-73.73, 40.67],
+        [-73.73, 40.61],
+        [-73.83, 40.61],
+    ];
+    let mut style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "procedure_plate": {
+                "type": "image",
+                "url": "file:///plate_a.png",
+                "coordinates": plate_a
+            }
+        },
+        "layers": []
+    }))
+    .expect("style");
+
+    let ewr_tile = WorldTileCoords::from((1204, 1540, 12u8.into()));
+    let jfk_tile = WorldTileCoords::from((1209, 1541, 12u8.into()));
+    let plate_id = RasterSourceId::from("procedure_plate");
+    let sat_id = RasterSourceId::from("satellite");
+
+    let mut world = World::default();
+    for (attempt, coords) in [(1_u64, ewr_tile), (2_u64, jfk_tile)] {
+        tile_retry::started(&mut world, coords, RequestKind::Raster, attempt, None);
+        tile_retry::completed(
+            &mut world,
+            TileRequestOutcome {
+                coords,
+                kind: RequestKind::Raster,
+                attempt: Some(attempt),
+                disposition: RequestDisposition::Complete,
+            },
+        );
+        world
+            .tiles
+            .spawn_mut(coords)
+            .expect("spawn")
+            .insert(RasterLayersDataComponent {
+                layers: vec![
+                    RasterLayerData::Empty(EmptyRasterLayerData {
+                        coords,
+                        source: sat_id.clone(),
+                    }),
+                    RasterLayerData::Empty(EmptyRasterLayerData {
+                        coords,
+                        source: plate_id.clone(),
+                    }),
+                ],
+            });
+    }
+
+    style
+        .update_image_source(
+            "procedure_plate",
+            "file:///plate_b.png".to_owned(),
+            Some(plate_b),
+        )
+        .expect("update image source");
+    reload(&mut world, &style, "procedure_plate");
+
+    for coords in [ewr_tile, jfk_tile] {
+        let comp = world
+            .tiles
+            .query::<&RasterLayersDataComponent>(coords)
+            .expect("comp");
+        assert!(comp.has_empty_source(&sat_id), "other raster kept");
+        assert!(
+            !comp.has_source_result(&plate_id),
+            "stale procedure_plate layer must be cleared across all tiles"
+        );
+    }
+    assert!(
+        !tile_retry::due(&mut world, ewr_tile, RequestKind::Raster),
+        "old plate tile outside new bounds should not re-fetch"
+    );
+    assert!(
+        tile_retry::due(&mut world, jfk_tile, RequestKind::Raster),
+        "new plate tile should be scheduled for immediate refresh"
+    );
+    assert!(tile_retry::source_pending_refresh(
+        &world,
+        jfk_tile,
+        Some("procedure_plate")
+    ));
+    assert!(!tile_retry::source_pending_refresh(
+        &world,
+        jfk_tile,
+        Some("satellite")
+    ));
+}
