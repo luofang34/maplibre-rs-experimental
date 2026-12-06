@@ -10,8 +10,8 @@ use crate::{
     style::Style,
     tcs::world::World,
     terrain::drape_targets::{
-        is_drapeable, select_targets_as_with, Arrivals, ShapeSource, ShapeSpec, TargetSpec,
-        VectorLayerSpec,
+        is_drapeable, select_targets_as_with_depth as select_targets_as_with_depth_inner,
+        Arrivals, ShapeSource, ShapeSpec, TargetSpec, VectorLayerSpec,
     },
     vector::VectorBufferPool,
 };
@@ -22,6 +22,7 @@ use crate::{
 };
 
 /// Pairs every view tile with the source tiles that hold its data, checking raster missing state.
+#[cfg(test)]
 pub(crate) fn select_targets(
     coords: impl Iterator<Item = WorldTileCoords>,
     style: &Style,
@@ -32,6 +33,7 @@ pub(crate) fn select_targets(
 }
 
 /// [`select_targets`] with the say over how a loading raster set shows.
+#[cfg(test)]
 pub(crate) fn select_targets_as(
     coords: impl Iterator<Item = WorldTileCoords>,
     style: &Style,
@@ -39,11 +41,31 @@ pub(crate) fn select_targets_as(
     raster_coverings: &RasterCoverings,
     arrivals: Arrivals,
 ) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
-    select_targets_as_with(
+    select_targets_as_with_depth(
+        coords,
+        style,
+        world,
+        raster_coverings,
+        arrivals,
+        crate::terrain::drape_targets::DEFAULT_DESCENDANT_DEPTH,
+    )
+}
+
+/// [`select_targets_as`] with an explicit descendant depth cap (e.g. `3` under steep pitch).
+pub(crate) fn select_targets_as_with_depth(
+    coords: impl Iterator<Item = WorldTileCoords>,
+    style: &Style,
+    world: &World,
+    raster_coverings: &RasterCoverings,
+    arrivals: Arrivals,
+    max_descendant_depth: u8,
+) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
+    select_targets_as_with_depth_inner(
         coords,
         world,
         raster_coverings,
         arrivals,
+        max_descendant_depth,
         &source_tile_missing,
         &|source| source_min_zoom(style, source),
     )

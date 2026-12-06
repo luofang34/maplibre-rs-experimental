@@ -22,6 +22,32 @@ const MAX_STATIC_CACHE_ENTRIES: usize = if cfg!(target_arch = "wasm32") {
     1024
 };
 
+/// Holds the 1024px moving drape cap across brief pauses so mid-gesture pauses do not burst
+/// 2048px MSAA drape redraws.
+#[derive(Default)]
+pub(crate) struct DrapeHiResCooldown {
+    hold_until: Option<instant::Instant>,
+    prev_now: Option<instant::Instant>,
+}
+
+impl DrapeHiResCooldown {
+    const HOLD: std::time::Duration = std::time::Duration::from_millis(220);
+
+    pub(crate) fn update(&mut self, moving: bool, steep_pitch: bool, now: instant::Instant) -> bool {
+        let time_advanced = self.prev_now.is_some_and(|prev| now > prev);
+        self.prev_now = Some(now);
+        if moving {
+            self.hold_until = Some(now + Self::HOLD);
+            return true;
+        }
+        if time_advanced && self.hold_until.is_some_and(|until| now < until) {
+            return true;
+        }
+        self.hold_until = None;
+        steep_pitch
+    }
+}
+
 pub(crate) type StaticTileKey = (
     WorldTileCoords,
     Option<WorldTileCoords>,

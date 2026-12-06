@@ -1,5 +1,5 @@
 //! Selects terrain textures and records their independent surface meshes.
-use super::layer_specs::{collect_layer_specs, select_targets, select_targets_as};
+use super::layer_specs::{collect_layer_specs, select_targets_as_with_depth};
 use crate::{
     coords::WorldTileCoords,
     render::{
@@ -63,6 +63,13 @@ pub(crate) fn target_specs_arc(
         return Ok(std::sync::Arc::new(Vec::new()));
     };
     let (tiles, uniform_globe) = select_frame_drape_tiles(style, view_state, world, &view_region);
+    let steep_pitch = view_state.camera().get_pitch().0.to_degrees() >= 25.0
+        || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 25.0);
+    let max_descendant_depth = if steep_pitch {
+        3
+    } else {
+        crate::terrain::drape_targets::DEFAULT_DESCENDANT_DEPTH
+    };
     let pitched_terrain = view_state.camera().get_pitch().0.to_degrees() >= 15.0
         || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 15.0);
     let arrivals_over_standin =
@@ -95,6 +102,7 @@ pub(crate) fn target_specs_arc(
             (
                 arrivals_over_standin,
                 uniform_globe,
+                max_descendant_depth,
                 raster_coverings_digest,
                 loose_raster_digest,
             ),
@@ -159,12 +167,17 @@ fn build_or_reuse_specs(
         &SliceRasterCoverings,
         Option<PrefetchPlan>,
     ),
-    scalars: (bool, bool, u64, u64),
+    scalars: (bool, bool, u8, u64, u64),
     digests: &mut super::spec_cache::FrameTerrainDigests,
 ) -> (std::sync::Arc<Vec<TargetSpec>>, Option<PendingSpecCommit>) {
     use super::spec_cache;
-    let (arrivals_over_standin, uniform_globe, raster_coverings_digest, loose_raster_digest) =
-        scalars;
+    let (
+        arrivals_over_standin,
+        uniform_globe,
+        max_descendant_depth,
+        raster_coverings_digest,
+        loose_raster_digest,
+    ) = scalars;
     if let Some((cached_specs, cached_prefetch)) = world
         .resources
         .get::<spec_cache::DrapePrepareCache>()
@@ -179,22 +192,25 @@ fn build_or_reuse_specs(
     } else {
         Arrivals::Together
     };
-    let mut targets = select_targets_as(
+    let mut targets = select_targets_as_with_depth(
         tiles.iter().copied(),
         style,
         world,
         raster_coverings,
         arrivals,
+        max_descendant_depth,
     );
     let mut prefetch_drapes = rustc_hash::FxHashSet::default();
     if let Some((fresh, loose_raster)) = prefetch_plan {
         if !fresh.is_empty() {
             prefetch_drapes = fresh.iter().copied().collect();
-            targets.extend(select_targets(
+            targets.extend(select_targets_as_with_depth(
                 fresh.into_iter(),
                 style,
                 world,
                 &loose_raster,
+                Arrivals::Together,
+                max_descendant_depth,
             ));
         }
     }
@@ -205,6 +221,7 @@ fn build_or_reuse_specs(
         prefetch_fresh: fresh_prefetch,
         arrivals_over_standin,
         uniform_globe,
+        max_descendant_depth,
         raster_coverings_digest,
         loose_raster_digest,
         vector_pool_state: digests.vector_pool_state,

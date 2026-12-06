@@ -40,6 +40,7 @@ pub(super) struct TargetSpecsKey {
     pub(super) prefetch_fresh: Vec<WorldTileCoords>,
     pub(super) arrivals_over_standin: bool,
     pub(super) uniform_globe: bool,
+    pub(super) max_descendant_depth: u8,
     pub(super) raster_coverings_digest: u64,
     pub(super) loose_raster_digest: u64,
     pub(super) vector_pool_state: (u64, u64, bool),
@@ -59,16 +60,18 @@ impl TargetSpecsKey {
         &self,
         tiles: &[WorldTileCoords],
         prefetch_fresh: &[WorldTileCoords],
-        (arrivals_over_standin, uniform_globe, raster_coverings_digest, loose_raster_digest): (
-            bool,
-            bool,
-            u64,
-            u64,
-        ),
+        (
+            arrivals_over_standin,
+            uniform_globe,
+            max_descendant_depth,
+            raster_coverings_digest,
+            loose_raster_digest,
+        ): (bool, bool, u8, u64, u64),
         digests: &FrameTerrainDigests,
     ) -> bool {
         self.arrivals_over_standin == arrivals_over_standin
             && self.uniform_globe == uniform_globe
+            && self.max_descendant_depth == max_descendant_depth
             && self.raster_coverings_digest == raster_coverings_digest
             && self.loose_raster_digest == loose_raster_digest
             && self.vector_pool_state == digests.vector_pool_state
@@ -128,7 +131,7 @@ impl DrapePrepareCache {
         &self,
         tiles: &[WorldTileCoords],
         prefetch_fresh: &[WorldTileCoords],
-        scalars: (bool, bool, u64, u64),
+        scalars: (bool, bool, u8, u64, u64),
         digests: &FrameTerrainDigests,
     ) -> Option<(Arc<Vec<TargetSpec>>, &FxHashSet<WorldTileCoords>)> {
         let key = self.specs_key.as_ref()?;

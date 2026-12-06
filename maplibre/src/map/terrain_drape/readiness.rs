@@ -38,6 +38,24 @@ pub(super) fn ready(
     world: &World,
     strict: bool,
 ) -> bool {
+    let has_existing_drape = matches!(
+        world
+            .resources
+            .get::<crate::render::eventually::Eventually<crate::terrain::resources::TerrainResources>>(),
+        Some(crate::render::eventually::Eventually::Initialized(terrain))
+            if terrain.drape_texture(spec.coords).is_some()
+    );
+    ready_with_existing_drape(spec, style, zoom, world, strict, has_existing_drape)
+}
+
+pub(super) fn ready_with_existing_drape(
+    spec: &TargetSpec,
+    style: &Style,
+    zoom: f64,
+    world: &World,
+    strict: bool,
+    has_existing_drape: bool,
+) -> bool {
     let shapes_uploaded = !spec.shapes.is_empty()
         && spec.shapes.iter().all(|shape| {
             !shape.raster_layers.is_empty()
@@ -88,8 +106,9 @@ pub(super) fn ready(
                 || (!shapes.is_empty() && shapes.iter().all(|shape| shape.view_complete)));
         has_base_raster_cover |= has_loaded_cover;
         let covered = absent || has_loaded_cover;
-        let deferrable_high_minzoom =
-            shapes.is_empty() && source_min_zoom(style, layer_source) > u8::from(spec.coords.z);
+        let deferrable_high_minzoom = !has_existing_drape
+            && shapes.is_empty()
+            && source_min_zoom(style, layer_source) > u8::from(spec.coords.z);
         layer_statuses.push((covered, deferrable_high_minzoom));
     }
 

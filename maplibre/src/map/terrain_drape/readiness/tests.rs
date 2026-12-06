@@ -303,6 +303,20 @@ async fn unsettled_high_minzoom_overlay_does_not_block_covered_base_sectional_dr
         coords: target_z7,
         shapes: Vec::new(),
     };
+    let z9 = WorldTileCoords::from((146, 195, 9_u8.into()));
+    let z9_spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords: z9,
+        shapes: vec![shape(z9, "vfr-sectional-drape")],
+    };
+    assert!(
+        ready_with_existing_drape(&z9_spec, &chart_style, 9.8, &world, false, false),
+        "missing existing drape may draw base sectional while high-minzoom overlay is empty"
+    );
+    assert!(
+        !ready_with_existing_drape(&z9_spec, &chart_style, 9.8, &world, false, true),
+        "existing drape must not be overwritten with sectional-only while high-minzoom overlay has 0 shapes"
+    );
     assert!(!ready(&no_cover_spec, &chart_style, 12.5, &world, false));
 }
 
