@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["geometry_limits_for_platform","image_upload_allowance","native_geometry_limits","select_phase_micros","stationary_geometry_cap","wasm_geometry_limits"]};

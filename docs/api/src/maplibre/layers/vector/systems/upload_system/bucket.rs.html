@@ -103,7 +103,7 @@
 <a href=#103 id=103 data-nosnippet>103</a>        .spatial
 <a href=#104 id=104 data-nosnippet>104</a>        .iter()
 <a href=#105 id=105 data-nosnippet>105</a>        .find(|(tile, id, <span class="kw">_</span>)| <span class="kw-2">*</span>tile == input.bucket.coords &amp;&amp; <span class="kw-2">*</span>id == input.style_layer.id)
-<a href=#106 id=106 data-nosnippet>106</a>        .map_or(<span class="kw-2">&amp;</span>input.bucket.buffer, |(<span class="kw">_</span>, <span class="kw">_</span>, spatial)| spatial);
+<a href=#106 id=106 data-nosnippet>106</a>        .map_or(<span class="kw-2">&amp;</span>input.bucket.buffer, |(<span class="kw">_</span>, <span class="kw">_</span>, spatial)| spatial.as_ref());
 <a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">let </span>layer_metadata = metadata_for_layer_with_transitions(
 <a href=#108 id=108 data-nosnippet>108</a>        input.style_layer,
 <a href=#109 id=109 data-nosnippet>109</a>        input.bucket.coords,

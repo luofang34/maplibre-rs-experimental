@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["upload_system"],"struct":["TerrainUploadCache"]};
+window.SIDEBAR_ITEMS = {"constant":["MOVING_NATIVE_TERRAIN_DEM_BUDGET","MOVING_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME","STATIONARY_NATIVE_TERRAIN_DEM_BUDGET","STATIONARY_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME"],"fn":["dem_pacing_reached","upload_system"],"struct":["TerrainUploadCache"]};

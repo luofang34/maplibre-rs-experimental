@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["RasterResources"],"type":["DemSourceBindings","LayerPaintBinding","LayerPaintBindings","LayerPaintUniformBytes"]};
+window.SIDEBAR_ITEMS = {"mod":["paint"],"struct":["RasterResources"],"type":["DemSourceBindings","LayerPaintBinding","LayerPaintBindings","LayerPaintUniformBytes"]};

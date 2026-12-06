@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["SourceUpdateError"],"struct":["FeatureUpdate","GeoJsonDiff","PropertyValue"]};
+window.SIDEBAR_ITEMS = {"enum":["SourceUpdateError"],"fn":["prepare_geojson_bytes_against"],"struct":["FeatureUpdate","GeoJsonDiff","PreparedGeoJson","PropertyValue"]};
