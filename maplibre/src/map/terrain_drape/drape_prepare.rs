@@ -133,14 +133,14 @@ pub(super) fn prepare_drapes(
         _ => prefetch.resize(specs.len(), false),
     }
     let camera_moved = crate::render::frame_signals::camera_moved(world, view_state);
-    let steep_pitch = is_steep_pitch(view_state);
+    let cap_to_1024 = is_steep_pitch(view_state) || camera_moved;
     let (budget, limit) = drape_frame_budget(world, view_state, camera_moved);
     let view_textures = crate::terrain::drape_share::textures(world, memory);
     let coalesce_motion = cfg!(target_arch = "wasm32") && camera_moved;
     let (redraw, drape_sources, deferred, mut states) = acquire_and_ensure_scratch(
         specs,
         (prints, ready, &prefetch),
-        (memory, view_textures, steep_pitch),
+        (memory, view_textures, cap_to_1024),
         (budget, limit),
         coalesce_motion,
         world,
@@ -426,8 +426,9 @@ fn compute_or_reuse_drape_prep(
         .iter()
         .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
         .collect();
-    let steep_pitch = is_steep_pitch(view_state);
-    let needs_redraw = drape_needs_redraw(specs, &prints, world, steep_pitch);
+    let cap_to_1024 = is_steep_pitch(view_state)
+        || crate::render::frame_signals::camera_moved(world, view_state);
+    let needs_redraw = drape_needs_redraw(specs, &prints, world, cap_to_1024);
     let (needed_shapes, clipped) =
         surface_covering::fit_metadata_with_redraw(specs, &mut ready, &needs_redraw, capacity);
     if clipped {
@@ -455,7 +456,8 @@ fn drape_frame_budget(world: &World, view_state: &ViewState, camera_moved: bool)
     } else {
         budget.per_frame
     };
-    // A moving view draws what fits its time; the view at rest draws the rest at full pace.
+    // A moving view draws what fits its time; the view at rest draws the rest at full pace,
+    // capping settled low-pitch frames so progressive 2048px upgrades do not burst together.
     let effective = if camera_moved {
         world
             .resources
@@ -463,6 +465,8 @@ fn drape_frame_budget(world: &World, view_state: &ViewState, camera_moved: bool)
             .copied()
             .unwrap_or_default()
             .drapes_within(budget.moving_time, limit)
+    } else if !is_steep_pitch(view_state) {
+        limit.min(2)
     } else {
         limit
     };

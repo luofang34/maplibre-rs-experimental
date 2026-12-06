@@ -59,15 +59,40 @@ pub(super) fn awaiting_first_draw(states: &[DrapeState], redraw: &[bool]) -> Vec
         .collect()
 }
 
+fn drape_cap_for_tile(
+    (rank, is_prefetch, tight_memory, cap_to_1024): (usize, bool, bool, bool),
+    resident_edge_px: Option<u32>,
+    target_drape_size: u32,
+    hi_res_upgrades_left: &mut usize,
+    pending_hi_res_upgrade: &mut bool,
+) -> bool {
+    if cap_to_1024 || is_prefetch || tight_memory || rank >= 8 || target_drape_size <= 1024 {
+        return true;
+    }
+    if resident_edge_px.is_some_and(|px| px >= target_drape_size) {
+        return false;
+    }
+    if *hi_res_upgrades_left > 0 {
+        *hi_res_upgrades_left -= 1;
+        false
+    } else {
+        *pending_hi_res_upgrade = true;
+        true
+    }
+}
+
 fn collect_drape_states(
     specs: &[TargetSpec],
     (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
-    (memory, view_textures, steep_pitch): (MemoryBudget, usize, bool),
+    (memory, view_textures, cap_to_1024): (MemoryBudget, usize, bool),
     terrain: &mut TerrainResources,
     device: &wgpu::Device,
     states: &mut Vec<DrapeState>,
-) {
+) -> bool {
     let mut held_drapes = terrain.view_drape_count();
+    let mut hi_res_upgrades_left = 1usize;
+    let mut pending_hi_res_upgrade = false;
+    let target_drape_size = terrain.drape_size();
     states.clear();
     states.extend(
         specs
@@ -85,6 +110,14 @@ fn collect_drape_states(
                 }
                 let may_create = memory.allows_drape_texture(terrain.drape_texture_total());
                 let tight_memory = memory.is_tight();
+                let resident_edge_px = terrain.drape_edge_px(spec.coords);
+                let tile_cap_to_1024 = drape_cap_for_tile(
+                    (rank, *prefetch, tight_memory, cap_to_1024),
+                    resident_edge_px,
+                    target_drape_size,
+                    &mut hi_res_upgrades_left,
+                    &mut pending_hi_res_upgrade,
+                );
                 let state = if *prefetch {
                     terrain.acquire_ahead_drape_with_pressure(
                         device,
@@ -100,7 +133,7 @@ fn collect_drape_states(
                         rank,
                         *print,
                         may_create,
-                        (tight_memory, steep_pitch),
+                        (tight_memory, tile_cap_to_1024),
                     )
                 };
                 if state == DrapeState::New {
@@ -113,12 +146,13 @@ fn collect_drape_states(
                 state
             }),
     );
+    pending_hi_res_upgrade
 }
 
 pub(crate) fn acquire_drapes(
     specs: &[TargetSpec],
     (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
-    (memory, view_textures, steep_pitch): (MemoryBudget, usize, bool),
+    (memory, view_textures, cap_to_1024): (MemoryBudget, usize, bool),
     (budget, limit): (usize, usize),
     terrain: &mut TerrainResources,
     device: &wgpu::Device,
@@ -148,15 +182,18 @@ pub(crate) fn acquire_drapes(
     // Targets come nearest first, so when textures run out it is the far tiles that
     // draw with an ancestor's drape.
     let mut states = std::mem::take(&mut scratch.states);
-    collect_drape_states(
+    let pending_hi_res_upgrade = collect_drape_states(
         specs,
         (prints, ready, prefetch),
-        (memory, view_textures, steep_pitch),
+        (memory, view_textures, cap_to_1024),
         terrain,
         device,
         &mut states,
     );
-    if ready.iter().all(|&r| r) && states.iter().all(|s| *s == DrapeState::Unchanged) {
+    if !pending_hi_res_upgrade
+        && ready.iter().all(|&r| r)
+        && states.iter().all(|s| *s == DrapeState::Unchanged)
+    {
         coalesce.reset();
         terrain.finish_drape_retain_state(&target_coords, view_textures, true);
         scratch.target_coords = target_coords;
@@ -173,7 +210,7 @@ pub(crate) fn acquire_drapes(
         ready,
         prefetch,
         (&target_coords, view_textures, budget, limit),
-        states,
+        (states, pending_hi_res_upgrade),
         terrain,
         (coalesce, scratch, coalesce_motion),
     );
@@ -186,7 +223,7 @@ fn finish_acquire_drapes(
     ready: &[bool],
     prefetch: &[bool],
     (target_coords, view_textures, budget, limit): (&[WorldTileCoords], usize, usize, usize),
-    states: Vec<DrapeState>,
+    (states, pending_hi_res_upgrade): (Vec<DrapeState>, bool),
     terrain: &mut TerrainResources,
     (coalesce, scratch, coalesce_motion): (
         &mut super::steady_cache::DrapeCoalesceState,
@@ -217,7 +254,7 @@ fn finish_acquire_drapes(
             }
         }
     }
-    let mut deferred = false;
+    let mut deferred = pending_hi_res_upgrade;
     for (((spec, state), &is_prefetch), drawn) in
         specs.iter().zip(&states).zip(prefetch).zip(&redraw)
     {
@@ -330,4 +367,54 @@ fn drape_sources_into(
             Some(spec.coords)
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drape_cap_for_tile;
+    #[test]
+    fn drape_cap_for_tile_caps_motion_and_throttles_settled_upgrades() {
+        let mut upgrades = 1;
+        let mut pending = false;
+
+        // Motion / steep pitch always caps to 1024 without scheduling upgrades.
+        assert!(drape_cap_for_tile(
+            (0, false, false, true),
+            Some(1024),
+            2048,
+            &mut upgrades,
+            &mut pending,
+        ));
+        assert!(!pending);
+        assert_eq!(upgrades, 1);
+
+        // Settled low-pitch upgrades 1 tile per frame while keeping already-2048px tiles free.
+        assert!(!drape_cap_for_tile(
+            (0, false, false, false),
+            Some(2048),
+            2048,
+            &mut upgrades,
+            &mut pending,
+        ));
+        assert_eq!(upgrades, 1);
+
+        assert!(!drape_cap_for_tile(
+            (1, false, false, false),
+            Some(1024),
+            2048,
+            &mut upgrades,
+            &mut pending,
+        ));
+        assert_eq!(upgrades, 0);
+        assert!(!pending);
+
+        assert!(drape_cap_for_tile(
+            (2, false, false, false),
+            Some(1024),
+            2048,
+            &mut upgrades,
+            &mut pending,
+        ));
+        assert!(pending);
+    }
 }
