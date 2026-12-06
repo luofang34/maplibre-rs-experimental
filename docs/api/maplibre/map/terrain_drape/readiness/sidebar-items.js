@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["ready","source_min_zoom"]};
+window.SIDEBAR_ITEMS = {"fn":["ready","ready_with_existing_drape","source_min_zoom"]};

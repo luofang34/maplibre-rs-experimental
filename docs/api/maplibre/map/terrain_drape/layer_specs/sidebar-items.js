@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["build_target_spec","collect_layer_specs","raster_layer_has_opacity","select_targets","select_targets_as","shape_raster_layers","source_min_zoom","source_tile_missing","vector_layer_specs","visible_raster_layers"],"type":["RasterCtx","RasterLayerRef"]};
+window.SIDEBAR_ITEMS = {"fn":["build_target_spec","collect_layer_specs","raster_layer_has_opacity","select_targets_as_with_depth","shape_raster_layers","source_min_zoom","source_tile_missing","vector_layer_specs","visible_raster_layers"],"type":["RasterCtx","RasterLayerRef"]};
