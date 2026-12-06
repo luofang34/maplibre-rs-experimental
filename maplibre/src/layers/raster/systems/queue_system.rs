@@ -85,7 +85,11 @@ pub fn queue_system(
         if uniforms.opacity >= 0.999 {
             opaque_layers.insert(layer.id.as_str());
         }
-        uniforms.align = crate::raster::paint::pixel_alignment(view_state);
+        uniforms.align = if has_terrain {
+            [0.0; 2]
+        } else {
+            crate::raster::paint::pixel_alignment(view_state)
+        };
         raster_resources.write_layer_paint(device, queue, &layer.id, &uniforms);
         if let Some(opacity) = departing_opacity.get(&layer.id) {
             uniforms.opacity *= opacity;
