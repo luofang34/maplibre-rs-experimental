@@ -119,8 +119,12 @@ impl<T> Entry<T> {
 }
 
 /// Released textures kept with their content, newest first, so a tile that leaves the view
-/// and returns, as tiles do when the head turns, is not drawn again.
+/// and returns, as tiles do when panning back and forth, is not drawn again.
+#[cfg(target_arch = "wasm32")]
 const PARKED_TEXTURES: usize = 4;
+/// Native holds up to 16 parked drape textures (bounded by `HARD_MAX_DRAPE_TEXTURES`).
+#[cfg(not(target_arch = "wasm32"))]
+const PARKED_TEXTURES: usize = 16;
 
 /// Drape textures by key, a view tile or a view tile of one of several views, with the
 /// textures of tiles that left their view parked with their content and a free list of blank

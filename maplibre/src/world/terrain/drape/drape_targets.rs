@@ -105,6 +105,27 @@ pub(crate) fn select_targets_as_with(
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
     source_minzoom: &impl Fn(&RasterSourceId) -> u8,
 ) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
+    select_targets_as_with_depth(
+        coords,
+        world,
+        raster_coverings,
+        arrivals,
+        DEFAULT_DESCENDANT_DEPTH,
+        is_raster_missing,
+        source_minzoom,
+    )
+}
+
+/// [`select_targets_as_with`] with an explicit descendant depth cap (e.g. `3` under steep pitch).
+pub(crate) fn select_targets_as_with_depth(
+    coords: impl Iterator<Item = WorldTileCoords>,
+    world: &World,
+    raster_coverings: &RasterCoverings,
+    arrivals: Arrivals,
+    max_descendant_depth: u8,
+    is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
+    source_minzoom: &impl Fn(&RasterSourceId) -> u8,
+) -> Vec<(WorldTileCoords, Vec<ShapeSource>)> {
     let Some(sources) = world.resources.get::<ViewTileSources>() else {
         return Vec::new();
     };
@@ -140,7 +161,7 @@ pub(crate) fn select_targets_as_with(
                     (source_id, index, *minzoom),
                     sources.of_kind(TileKind::Raster),
                     world,
-                    arrivals,
+                    (arrivals, max_descendant_depth),
                     is_raster_missing,
                     &mut covered_scratch,
                 ));
@@ -162,7 +183,7 @@ fn raster_shapes<H: HasTile>(
     (source_id, index, minzoom): (&RasterSourceId, &CoveringIndex, u8),
     availability: H,
     world: &World,
-    arrivals: Arrivals,
+    (arrivals, max_descendant_depth): (Arrivals, u8),
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
     covered_scratch: &mut Vec<WorldTileCoords>,
 ) -> Vec<ShapeSource> {
@@ -189,21 +210,36 @@ fn raster_shapes<H: HasTile>(
         view_complete,
         absent: false,
     };
-    if let Some(descendants) = loaded_descendant_level(coords, wanted, &raster_sources, world) {
-        return descendants
-            .into_iter()
-            .map(|source| shape(source, false))
-            .collect();
-    }
-    let loaded: Vec<WorldTileCoords> = wanted
-        .iter()
-        .copied()
-        .filter(|source| raster_sources.has_tile(*source, world))
-        .collect();
+    let loaded: Vec<WorldTileCoords> = match scan_descendant_level(
+        (source_id, coords, minzoom),
+        wanted,
+        max_descendant_depth,
+        &raster_sources,
+        world,
+        is_raster_missing,
+    ) {
+        DescendantScan::Settled(descendants, partial) => {
+            if descendants.is_empty() {
+                return absent();
+            }
+            return descendants
+                .into_iter()
+                .map(|source| shape(source, partial))
+                .collect();
+        }
+        DescendantScan::Resident(resident) => resident,
+        DescendantScan::NonUniform => wanted
+            .iter()
+            .copied()
+            .filter(|source| raster_sources.has_tile(*source, world))
+            .collect(),
+    };
     // A partial child set would erase the uncovered part when the drape is cleared,
     // so an ancestor goes underneath it; the set itself is what the view needs
     // over this terrain tile.
-    let all_loaded = loaded.len() == wanted.len();
+    let all_loaded = wanted
+        .iter()
+        .all(|source| raster_sources.has_tile(*source, world));
     let settled = wanted.iter().all(|tile| {
         tile_settled(
             (source_id, *tile, minzoom),
@@ -220,7 +256,10 @@ fn raster_shapes<H: HasTile>(
             // Without a stand-in the drape waits whatever the view, since the gaps between
             // the tiles that have arrived would show the cleared texture.
             let over_stand_in = arrivals == Arrivals::OverStandIn && !under.is_empty();
-            let over = if all_loaded || settled || over_stand_in {
+            // High-minzoom overlays have no terrain-tile stand-in, so keep already-loaded
+            // child tiles (incomplete) while new siblings load instead of dropping to 0 shapes.
+            let keep_high_minzoom_partial = minzoom > u8::from(coords.z) && !loaded.is_empty();
+            let over = if all_loaded || settled || over_stand_in || keep_high_minzoom_partial {
                 disjoint_from(loaded, &under)
             } else {
                 Vec::new()
@@ -271,35 +310,100 @@ fn disjoint_from(tiles: Vec<WorldTileCoords>, under: &[WorldTileCoords]) -> Vec<
         .collect()
 }
 
-/// Levels below a terrain tile within which [`loaded_descendant_level`] looks: 64 tiles. Every
-/// shape of a drape takes a slot of the tile metadata buffer the whole frame shares, so a
-/// deeper level would let one drape crowd the others out of their updates.
-const DESCENDANT_LEVEL_DEPTH: u8 = 3;
+/// Default descendant depth limit (`3` on `wasm32`, `4` on native) for canonical retention.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const DEFAULT_DESCENDANT_DEPTH: u8 = 3;
+/// Default descendant depth limit on native (`4` covers `512px` DEM -> `1024px` terrain +
+/// `128px` HiDPI VFR charts).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const DEFAULT_DESCENDANT_DEPTH: u8 = 4;
 
-/// Every tile of the wanted level below a terrain tile, when all of them have loaded.
-///
-/// A view that sees only part of the terrain tile wants only the source tiles in sight, and
-/// that subset changes as the view moves across it, which would redraw the drape each time.
-/// The whole level, once resident, is what any such subset would complete to, so the drape
-/// stays the same while the view pans. The wanted tiles must share one level finer than the
-/// terrain tile; a mixed-level covering is left to the general selection.
-fn loaded_descendant_level(
+enum DescendantScan {
+    Settled(Vec<WorldTileCoords>, bool),
+    Resident(Vec<WorldTileCoords>),
+    NonUniform,
+}
+
+fn uniform_descendant_level(
     coords: WorldTileCoords,
     wanted: &[WorldTileCoords],
-    sources: &impl HasTile,
-    world: &World,
-) -> Option<Vec<WorldTileCoords>> {
+    max_depth: u8,
+) -> Option<(crate::coords::ZoomLevel, u8)> {
     let level = wanted.first()?.z;
     let depth = u8::from(level).checked_sub(u8::from(coords.z))?;
-    if depth == 0 || depth > DESCENDANT_LEVEL_DEPTH || wanted.iter().any(|tile| tile.z != level) {
+    if depth == 0
+        || depth > max_depth.min(DEFAULT_DESCENDANT_DEPTH)
+        || wanted.iter().any(|tile| tile.z != level)
+    {
         return None;
     }
-    let mut tiles = vec![coords];
-    for _ in 0..depth {
-        tiles = tiles.iter().flat_map(|tile| tile.get_children()).collect();
+    Some((level, depth))
+}
+
+fn for_each_descendant(
+    coords: WorldTileCoords,
+    level: crate::coords::ZoomLevel,
+    depth: u8,
+    mut f: impl FnMut(WorldTileCoords),
+) {
+    let side = 1_i32 << depth;
+    let base_x = coords.x << depth;
+    let base_y = coords.y << depth;
+    for dy in 0..side {
+        for dx in 0..side {
+            f(WorldTileCoords::from((base_x + dx, base_y + dy, level)));
+        }
     }
-    tiles
-        .iter()
-        .all(|tile| sources.has_tile(*tile, world))
-        .then_some(tiles)
+}
+
+/// Single-pass scan over every descendant at a uniform finer level: returns `Settled` when all
+/// children loaded or settled as missing, or `Resident` loaded children in canonical order.
+fn scan_descendant_level(
+    (source_id, coords, minzoom): (&RasterSourceId, WorldTileCoords, u8),
+    wanted: &[WorldTileCoords],
+    max_depth: u8,
+    sources: &impl HasTile,
+    world: &World,
+    is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
+) -> DescendantScan {
+    let Some((level, depth)) = uniform_descendant_level(coords, wanted, max_depth) else {
+        return DescendantScan::NonUniform;
+    };
+    let mut resident = Vec::new();
+    let mut resolved = Vec::new();
+    let mut settled_all = true;
+    let mut mark_complete = false;
+    for_each_descendant(coords, level, depth, |tile| {
+        if sources.has_tile(tile, world) {
+            resident.push(tile);
+            if settled_all && !resolved.contains(&tile) {
+                resolved.push(tile);
+            }
+            return;
+        }
+        if !settled_all {
+            return;
+        }
+        if u8::from(tile.z) < minzoom {
+            mark_complete = true;
+        } else if is_raster_missing(source_id, tile, world) {
+            match missing_tile_fallback(tile, minzoom, |c| is_raster_missing(source_id, c, world)) {
+                Some(fallback) if sources.has_tile(fallback, world) => {
+                    mark_complete = true;
+                    if !resolved.contains(&fallback) {
+                        resolved.push(fallback);
+                    }
+                }
+                Some(_) => settled_all = false,
+                None => mark_complete = true,
+            }
+        } else {
+            settled_all = false;
+        }
+    });
+    if settled_all {
+        DescendantScan::Settled(resolved, mark_complete)
+    } else {
+        DescendantScan::Resident(resident)
+    }
 }

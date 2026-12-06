@@ -114,9 +114,22 @@ pub(super) fn prepare_drapes(
         .get::<MemoryBudget>()
         .copied()
         .unwrap_or_default();
+    let camera_moved = crate::render::frame_signals::camera_moved(world, view_state);
+    let steep = is_steep_pitch(view_state);
+    let cap_to_1024 = world
+        .resources
+        .get_or_init_mut::<steady_cache::DrapeHiResCooldown>()
+        .update(camera_moved, steep, instant::Instant::now());
     let clear_color = background_clear_color(style);
-    let prep =
-        compute_or_reuse_drape_prep(specs, style, view_state, world, clear_color, drape_zoom);
+    let prep = compute_or_reuse_drape_prep(
+        specs,
+        style,
+        view_state,
+        world,
+        clear_color,
+        drape_zoom,
+        cap_to_1024,
+    );
     let prints = prep.prints.as_slice();
     let ready = prep.ready.as_slice();
     let mut prefetch = std::mem::take(
@@ -132,8 +145,6 @@ pub(super) fn prepare_drapes(
         }
         _ => prefetch.resize(specs.len(), false),
     }
-    let camera_moved = crate::render::frame_signals::camera_moved(world, view_state);
-    let cap_to_1024 = is_steep_pitch(view_state) || camera_moved;
     let (budget, limit) = drape_frame_budget(world, view_state, camera_moved);
     let view_textures = crate::terrain::drape_share::textures(world, memory);
     let coalesce_motion = cfg!(target_arch = "wasm32") && camera_moved;
@@ -386,6 +397,7 @@ fn compute_or_reuse_drape_prep(
     world: &mut World,
     clear_color: wgpu::Color,
     drape_zoom: f64,
+    cap_to_1024: bool,
 ) -> std::sync::Arc<spec_cache::CachedPrep> {
     // A tile whose vector sources are finished but not yet in the buffer pool would drape
     // blank; it shows an ancestor's drape until they are.
@@ -426,8 +438,6 @@ fn compute_or_reuse_drape_prep(
         .iter()
         .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
         .collect();
-    let cap_to_1024 = is_steep_pitch(view_state)
-        || crate::render::frame_signals::camera_moved(world, view_state);
     let needs_redraw = drape_needs_redraw(specs, &prints, world, cap_to_1024);
     let (needed_shapes, clipped) =
         surface_covering::fit_metadata_with_redraw(specs, &mut ready, &needs_redraw, capacity);
