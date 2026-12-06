@@ -320,6 +320,11 @@ impl HeadlessMap {
             .set_pitch(cgmath::Deg::<f64>(pitch));
     }
 
+    /// Configures the per-frame terrain drape redraw budget.
+    pub fn set_drape_budget(&mut self, budget: crate::terrain::DrapeBudget) {
+        self.map_context.world.resources.insert(budget);
+    }
+
     /// Returns the tile coordinates the source pipeline must make available for this view.
     pub fn required_tile_coords(&self) -> Result<Vec<WorldTileCoords>, ProjectionStateError> {
         let context = &self.map_context;

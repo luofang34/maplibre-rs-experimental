@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -7,7 +6,8 @@ use std::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
-    dem_lookup::DemLookup, kind, prepare_layer, DemSampleContext, SpatialBuffer, StructureKind,
+    bucket_signature, dem_lookup::DemLookup, digest_style_structures, prepare_layer,
+    structure_pacing_reached, DemSampleContext, SpatialBuffer, StructureKind, StyleMeta,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -36,6 +36,8 @@ pub(crate) struct FrameStructures {
     pub(crate) all: Arc<Vec<SpatialBuffer>>,
     /// Subset of [`Self::all`] newly computed or updated by geometry/DEM changes this frame.
     pub(crate) dirty: Vec<SpatialBuffer>,
+    /// Whether dirty structure rebuilds overflowed the frame pacing cap and wait for next frame.
+    pub(crate) deferred: bool,
 }
 
 struct CachedEntry {
@@ -53,14 +55,6 @@ struct CachedDemSigs {
     subtree_sigs: FxHashMap<WorldTileCoords, u64>,
 }
 
-struct StyleMeta {
-    rev: u64,
-    digest: u64,
-    has_markers: bool,
-    has_non_overlay: bool,
-    layers_by_id: HashMap<String, (StyleLayer, StructureKind)>,
-}
-
 #[derive(Default)]
 struct CachedProfiles {
     precheck_key: Option<PrecheckKey>,
@@ -69,42 +63,6 @@ struct CachedProfiles {
     frame_counter: u64,
     dem_sigs: CachedDemSigs,
     style_meta: Option<StyleMeta>,
-}
-
-fn digest_style_structures(style: &Style, style_rev: u64) -> StyleMeta {
-    let mut hash = rustc_hash::FxHasher::default();
-    style
-        .terrain
-        .as_ref()
-        .map(|terrain| terrain.exaggeration.to_bits())
-        .hash(&mut hash);
-    let mut has_markers = false;
-    let mut has_non_overlay = false;
-    let mut layers_by_id = HashMap::new();
-    for layer in &style.layers {
-        let layer_kind = kind(layer);
-        if matches!(layer_kind, Some(StructureKind::Marker)) {
-            has_markers = true;
-        }
-        if let Some(k) = layer_kind.filter(|k| !matches!(k, StructureKind::Overlay)) {
-            has_non_overlay = true;
-            layers_by_id.insert(layer.id.clone(), (layer.clone(), k));
-        }
-        layer.id.hash(&mut hash);
-        layer_kind.hash(&mut hash);
-        if let Some(metadata) = &layer.metadata {
-            let mut entries: Vec<_> = metadata.iter().collect();
-            entries.sort_by_key(|(key, _)| *key);
-            entries.hash(&mut hash);
-        }
-    }
-    StyleMeta {
-        rev: style_rev,
-        digest: hash.finish(),
-        has_markers,
-        has_non_overlay,
-        layers_by_id,
-    }
 }
 
 fn marker_drawn_signature(drawn: Option<&TerrainCoverageIndex>) -> u64 {
@@ -255,35 +213,6 @@ fn dem_sig_near(coords: WorldTileCoords, sigs: &CachedDemSigs) -> u64 {
     hash.finish()
 }
 
-fn bucket_signature(bucket: &AvailableVectorLayerBucket, replacement_rev: u64) -> u64 {
-    let mut hash = rustc_hash::FxHasher::default();
-    bucket.style_layer_id.hash(&mut hash);
-    bucket.buffer.vertices.len().hash(&mut hash);
-    bucket.buffer.indices.len().hash(&mut hash);
-    bucket.buffer.usable_indices.hash(&mut hash);
-    replacement_rev.hash(&mut hash);
-    let hash_v = |v: &super::ShaderVertex, hash: &mut rustc_hash::FxHasher| {
-        (
-            v.position[0].to_bits(),
-            v.position[1].to_bits(),
-            v.corner_code.to_bits(),
-            v.elevation.to_bits(),
-            v.distance.to_bits(),
-        )
-            .hash(hash);
-    };
-    if let Some(first) = bucket.buffer.vertices.first() {
-        hash_v(first, &mut hash);
-    }
-    if let Some(mid) = bucket.buffer.vertices.get(bucket.buffer.vertices.len() / 2) {
-        hash_v(mid, &mut hash);
-    }
-    if let Some(last) = bucket.buffer.vertices.last() {
-        hash_v(last, &mut hash);
-    }
-    hash.finish()
-}
-
 fn empty_structures(cached: &mut CachedProfiles, precheck: Option<PrecheckKey>) -> FrameStructures {
     cached.precheck_key = precheck;
     if !cached.last_all.is_empty() {
@@ -293,6 +222,7 @@ fn empty_structures(cached: &mut CachedProfiles, precheck: Option<PrecheckKey>) 
     FrameStructures {
         all: cached.last_all.clone(),
         dirty: Vec::new(),
+        deferred: false,
     }
 }
 
@@ -304,25 +234,106 @@ fn prune_entries(entries: &mut FxHashMap<EntryKey, CachedEntry>, sources: &[Worl
     entries.retain(|(coords, _), _| keep.contains(coords));
 }
 
+struct StructurePass<'a> {
+    tiles: &'a Tiles,
+    drawn: Option<&'a TerrainCoverageIndex>,
+    dem: &'a DemSource,
+    all: Vec<SpatialBuffer>,
+    dirty: Vec<SpatialBuffer>,
+    deferred: bool,
+    rebuilt_count: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    started: std::time::Instant,
+    #[cfg(target_arch = "wasm32")]
+    started: (),
+    remaining: usize,
+    dem_lookup: Option<DemLookup<'a>>,
+}
+
+fn push_cached_or_prepare(
+    pass: &mut StructurePass<'_>,
+    entries: &mut FxHashMap<EntryKey, CachedEntry>,
+    (coords, bucket, layer, layer_kind): (
+        WorldTileCoords,
+        &AvailableVectorLayerBucket,
+        &StyleLayer,
+        StructureKind,
+    ),
+    (stamp, frame_now, moving): (EntryStamp, u64, bool),
+) {
+    let key = (coords, layer.id.clone());
+    if let Some(existing) = entries.get_mut(&key)
+        && existing.stamp == stamp
+    {
+        existing.last_used_frame = frame_now;
+        pass.all
+            .push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
+        return;
+    }
+    if structure_pacing_reached(pass.rebuilt_count, moving, pass.started) {
+        pass.deferred = true;
+        if let Some(existing) = entries.get_mut(&key) {
+            existing.last_used_frame = frame_now;
+            pass.all
+                .push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
+        }
+        return;
+    }
+    let tiles = pass.tiles;
+    let lookup = pass
+        .dem_lookup
+        .get_or_insert_with(|| DemLookup::build(tiles, pass.dem));
+    let ctx = DemSampleContext {
+        tiles,
+        lookup,
+        drawn: pass.drawn,
+    };
+    let buffer = Arc::new(prepare_layer(coords, bucket, layer, layer_kind, ctx));
+    pass.rebuilt_count = pass.rebuilt_count.wrapping_add(1);
+    entries.insert(
+        key,
+        CachedEntry {
+            stamp,
+            buffer: Arc::clone(&buffer),
+            last_used_frame: frame_now,
+        },
+    );
+    pass.dirty
+        .push((coords, layer.id.clone(), Arc::clone(&buffer)));
+    pass.all.push((coords, layer.id.clone(), buffer));
+}
+
 fn collect_structures(
     tiles: &Tiles,
     drawn: Option<&TerrainCoverageIndex>,
     dem: &DemSource,
     sources: &[WorldTileCoords],
-    marker_sig: u64,
+    (marker_sig, moving): (u64, bool),
     cache: &mut CachedProfiles,
 ) -> FrameStructures {
     let Some(meta) = cache.style_meta.as_ref() else {
         return FrameStructures {
             all: Arc::new(Vec::new()),
             dirty: Vec::new(),
+            deferred: false,
         };
     };
-    let mut all = Vec::new();
-    let mut dirty = Vec::new();
-    let mut remaining = MAX_VERTICES;
-    let mut dem_lookup: Option<DemLookup<'_>> = None;
     let frame_now = cache.frame_counter;
+    let mut pass = StructurePass {
+        tiles,
+        drawn,
+        dem,
+        all: Vec::new(),
+        dirty: Vec::new(),
+        deferred: false,
+        rebuilt_count: 0,
+        #[cfg(not(target_arch = "wasm32"))]
+        started: std::time::Instant::now(),
+        #[cfg(target_arch = "wasm32")]
+        started: (),
+        remaining: MAX_VERTICES,
+        dem_lookup: None,
+    };
     for &coords in sources {
         let tile_dem_sig = dem_sig_near(coords, &cache.dem_sigs);
         let replacement_rev = tiles
@@ -334,12 +345,12 @@ fn collect_structures(
             };
             let count = bucket.buffer.vertices.len();
             if count == 0
-                || count > remaining
+                || count > pass.remaining
                 || super::is_pure_msl_bucket(*layer_kind, &bucket.buffer.vertices)
             {
                 continue;
             }
-            remaining -= count;
+            pass.remaining -= count;
             let stamp: EntryStamp = (
                 meta.digest,
                 bucket_signature(bucket, replacement_rev),
@@ -350,36 +361,18 @@ fn collect_structures(
                     0
                 },
             );
-            let key = (coords, layer.id.clone());
-            if let Some(existing) = cache.entries.get_mut(&key)
-                && existing.stamp == stamp
-            {
-                existing.last_used_frame = frame_now;
-                all.push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
-                continue;
-            }
-            let lookup = dem_lookup.get_or_insert_with(|| DemLookup::build(tiles, dem));
-            let ctx = DemSampleContext {
-                tiles,
-                lookup,
-                drawn,
-            };
-            let buffer = Arc::new(prepare_layer(coords, bucket, layer, *layer_kind, ctx));
-            cache.entries.insert(
-                key,
-                CachedEntry {
-                    stamp,
-                    buffer: Arc::clone(&buffer),
-                    last_used_frame: frame_now,
-                },
+            push_cached_or_prepare(
+                &mut pass,
+                &mut cache.entries,
+                (coords, bucket, layer, *layer_kind),
+                (stamp, frame_now, moving),
             );
-            dirty.push((coords, layer.id.clone(), Arc::clone(&buffer)));
-            all.push((coords, layer.id.clone(), buffer));
         }
     }
     FrameStructures {
-        all: Arc::new(all),
-        dirty,
+        all: Arc::new(pass.all),
+        dirty: pass.dirty,
+        deferred: pass.deferred,
     }
 }
 
@@ -422,9 +415,14 @@ pub(crate) fn for_frame(
         return FrameStructures {
             all: cache.last_all.clone(),
             dirty: Vec::new(),
+            deferred: false,
         };
     }
 
+    let moving = world
+        .resources
+        .get::<crate::render::memory_budget::FrameUploads>()
+        .is_some_and(crate::render::memory_budget::FrameUploads::is_moving);
     let marker_sig = if has_markers {
         marker_drawn_signature(drawn)
     } else {
@@ -448,12 +446,12 @@ pub(crate) fn for_frame(
         drawn_ref,
         &dem,
         sources,
-        marker_sig,
+        (marker_sig, moving),
         &mut cache,
     );
     prune_entries(&mut cache.entries, sources);
     cache.last_all = Arc::clone(&structures.all);
-    cache.precheck_key = precheck;
+    cache.precheck_key = if structures.deferred { None } else { precheck };
     world.resources.insert(cache);
     structures
 }

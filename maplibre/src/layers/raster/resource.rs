@@ -112,12 +112,13 @@ impl RasterResources {
         width: u32,
         height: u32,
     ) -> Texture {
-        Texture::new_mipmapped(
+        Texture::new_mipmapped_capped(
             None,
             device,
             wgpu::TextureFormat::Rgba8Unorm,
             width,
             height,
+            5,
             wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,

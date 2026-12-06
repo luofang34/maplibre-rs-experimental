@@ -192,6 +192,13 @@ fn upload_tile_buckets(
             pass.layer_candidates = candidates;
             return;
         }
+        if pass.state.budget.heavy_moving_image_uploaded()
+            && !plan.uncovered_sources.contains(&coords)
+        {
+            pass.any_deferred = true;
+            pass.layer_candidates = candidates;
+            return;
+        }
         collect_tile_style_candidates(layers, pending, &pass.layer_index_by_id, &mut candidates);
     }
     let mut tile_incomplete = false;

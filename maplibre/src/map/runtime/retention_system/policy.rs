@@ -29,6 +29,39 @@ pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 64 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
+const MOVING_EVICT_SKIP_LIMIT: u8 = 5;
+const MOVING_EVICT_TILE_DELTA: usize = 16;
+const MOVING_EVICT_MIN_TILES: usize = 32;
+
+pub(super) fn should_skip_moving_eviction(world: &mut World, tiles_len: usize) -> bool {
+    let Some(ret) = world.resources.get::<super::TileRetention>() else {
+        return false;
+    };
+    if cfg!(target_arch = "wasm32")
+        || tiles_len < MOVING_EVICT_MIN_TILES
+        || ret.moving_skip_streak >= MOVING_EVICT_SKIP_LIMIT
+        || tiles_len
+            > ret
+                .last_evict_tiles_len
+                .saturating_add(MOVING_EVICT_TILE_DELTA)
+    {
+        return false;
+    }
+    let moving = world
+        .resources
+        .get::<crate::render::memory_budget::FrameUploads>()
+        .is_some_and(crate::render::memory_budget::FrameUploads::is_moving);
+    let comfortable = world
+        .resources
+        .get::<MemoryBudget>()
+        .is_none_or(|b| b.pressure() == MemoryPressure::Comfortable);
+    if !(moving && comfortable) {
+        return false;
+    }
+    let r = world.resources.get_or_init_mut::<super::TileRetention>();
+    r.moving_skip_streak = r.moving_skip_streak.wrapping_add(1);
+    true
+}
 
 pub(super) fn effective_bytes_budget(
     budget_bytes: usize,

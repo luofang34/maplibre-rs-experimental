@@ -9,6 +9,10 @@ description = "C ABI of the maplibre-rs renderer for the visionOS host app"
 [lib]
 crate-type = ["staticlib"]
 
+[features]
+default = []
+perf-trace = []
+
 [dependencies]
 maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson", "headless", "thread-safe-futures", "experimental", "native-io", "font-shaping", "chartpack"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }

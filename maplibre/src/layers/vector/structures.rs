@@ -7,7 +7,11 @@
 //!
 //! `overlay` instead keeps a line on the terrain surface at its style width in screen pixels,
 //! where a draped line has the ground width of that many pixels at the center of the view.
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 mod cache;
 mod dem_lookup;
@@ -79,6 +83,30 @@ pub(crate) fn kind(layer: &StyleLayer) -> Option<StructureKind> {
         "overlay" => Some(StructureKind::Overlay),
         _ => None,
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+pub(super) fn structure_pacing_reached(
+    count: usize,
+    moving: bool,
+    started: std::time::Instant,
+) -> bool {
+    if cfg!(test) && !moving {
+        return false;
+    }
+    let (max_count, max_elapsed) = if moving {
+        (2_usize, std::time::Duration::from_micros(800))
+    } else {
+        (4_usize, std::time::Duration::from_micros(1_500))
+    };
+    count >= 1 && (count >= max_count || (!cfg!(test) && started.elapsed() >= max_elapsed))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+pub(super) fn structure_pacing_reached(_count: usize, _moving: bool, _started: ()) -> bool {
+    false
 }
 
 /// Whether a layer is drawn over the terrain surface rather than draped into its textures.
@@ -323,6 +351,79 @@ pub(crate) fn refresh_gpu(
             pool.update_vertices(queue, entry, &buffer.vertices);
         }
     }
+}
+
+pub(super) struct StyleMeta {
+    pub(super) rev: u64,
+    pub(super) digest: u64,
+    pub(super) has_markers: bool,
+    pub(super) has_non_overlay: bool,
+    pub(super) layers_by_id: HashMap<String, (StyleLayer, StructureKind)>,
+}
+
+pub(super) fn digest_style_structures(style: &crate::style::Style, style_rev: u64) -> StyleMeta {
+    let mut hash = rustc_hash::FxHasher::default();
+    style
+        .terrain
+        .as_ref()
+        .map(|terrain| terrain.exaggeration.to_bits())
+        .hash(&mut hash);
+    let mut has_markers = false;
+    let mut has_non_overlay = false;
+    let mut layers_by_id = HashMap::new();
+    for layer in &style.layers {
+        let layer_kind = kind(layer);
+        if matches!(layer_kind, Some(StructureKind::Marker)) {
+            has_markers = true;
+        }
+        if let Some(k) = layer_kind.filter(|k| !matches!(k, StructureKind::Overlay)) {
+            has_non_overlay = true;
+            layers_by_id.insert(layer.id.clone(), (layer.clone(), k));
+        }
+        layer.id.hash(&mut hash);
+        layer_kind.hash(&mut hash);
+        if let Some(metadata) = &layer.metadata {
+            let mut entries: Vec<_> = metadata.iter().collect();
+            entries.sort_by_key(|(key, _)| *key);
+            entries.hash(&mut hash);
+        }
+    }
+    StyleMeta {
+        rev: style_rev,
+        digest: hash.finish(),
+        has_markers,
+        has_non_overlay,
+        layers_by_id,
+    }
+}
+
+pub(super) fn bucket_signature(bucket: &AvailableVectorLayerBucket, replacement_rev: u64) -> u64 {
+    let mut hash = rustc_hash::FxHasher::default();
+    bucket.style_layer_id.hash(&mut hash);
+    bucket.buffer.vertices.len().hash(&mut hash);
+    bucket.buffer.indices.len().hash(&mut hash);
+    bucket.buffer.usable_indices.hash(&mut hash);
+    replacement_rev.hash(&mut hash);
+    let hash_v = |v: &ShaderVertex, hash: &mut rustc_hash::FxHasher| {
+        (
+            v.position[0].to_bits(),
+            v.position[1].to_bits(),
+            v.corner_code.to_bits(),
+            v.elevation.to_bits(),
+            v.distance.to_bits(),
+        )
+            .hash(hash);
+    };
+    if let Some(first) = bucket.buffer.vertices.first() {
+        hash_v(first, &mut hash);
+    }
+    if let Some(mid) = bucket.buffer.vertices.get(bucket.buffer.vertices.len() / 2) {
+        hash_v(mid, &mut hash);
+    }
+    if let Some(last) = bucket.buffer.vertices.last() {
+        hash_v(last, &mut hash);
+    }
+    hash.finish()
 }
 
 #[cfg(test)]

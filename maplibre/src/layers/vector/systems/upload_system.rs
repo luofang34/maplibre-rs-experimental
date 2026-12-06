@@ -94,15 +94,28 @@ pub fn upload_system(
             .get::<crate::terrain::request_system::DrapeRequests>()
             .is_none_or(|requests| requests.0.is_empty());
     if has_pending_uploads && !terrain_booting {
-        if let Some(evictor) = world.resources.get::<crate::render::TileEvictor>().copied() {
-            (evictor.0)(
-                world,
-                style,
-                view_state,
-                queue,
-                settings.tight_tile_requests,
-                &upload_sources.painted_tiles,
-            );
+        let skip_moving_evict = cfg!(not(target_arch = "wasm32"))
+            && world
+                .resources
+                .get::<FrameUploads>()
+                .is_some_and(FrameUploads::is_moving)
+            && world
+                .resources
+                .get::<crate::render::memory_budget::MemoryBudget>()
+                .is_none_or(|b| {
+                    b.pressure() == crate::render::memory_budget::MemoryPressure::Comfortable
+                });
+        if !skip_moving_evict {
+            if let Some(evictor) = world.resources.get::<crate::render::TileEvictor>().copied() {
+                (evictor.0)(
+                    world,
+                    style,
+                    view_state,
+                    queue,
+                    settings.tight_tile_requests,
+                    &upload_sources.painted_tiles,
+                );
+            }
         }
     }
     let spatial = crate::vector::structures::for_frame(world, style, &upload_sources.painted_tiles);
@@ -167,6 +180,7 @@ pub fn upload_system(
     if !spatial.dirty.is_empty() {
         crate::vector::structures::refresh_gpu(buffer_pool, queue, &spatial.dirty, &world.tiles);
     }
+    let spatial_deferred = spatial.deferred;
     let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
         let allow_cpu_release = (style.terrain.is_none() || cfg!(target_arch = "wasm32"))
             && !retain_loaded_tiles
@@ -216,7 +230,7 @@ pub fn upload_system(
         queue,
         &upload_sources.active_painted_tiles,
     );
-    if deferred || paint_settle_pending {
+    if deferred || paint_settle_pending || spatial_deferred {
         crate::render::frame_signals::keep_animating(world);
     }
     super::request_system::reconcile_upload_permits(

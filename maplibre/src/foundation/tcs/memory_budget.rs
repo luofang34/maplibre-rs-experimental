@@ -33,13 +33,17 @@ const NATIVE_UPLOADS_PER_FRAME: usize = 8;
 const WASM_MOVING_UPLOADS_PER_FRAME: usize = 2;
 const NATIVE_MOVING_UPLOADS_PER_FRAME: usize = 2;
 const WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = 4;
+const NATIVE_MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = 3;
 const WASM_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 1536 << 10;
-const NATIVE_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 2 << 20;
+const NATIVE_MOVING_GEOMETRY_UPLOAD_BYTES: usize = 1536 << 10;
 const WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = 2560 << 10;
+const NATIVE_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES: usize = 3 << 20;
 const WASM_POST_BOOT_UPLOADS_PER_FRAME: usize = 2;
 const WASM_POST_BOOT_GEOMETRY_UPLOAD_BYTES: usize = 1 << 20;
 const WASM_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (1_000, 1_800, 4_000);
 const WASM_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (400, 750, 1_000);
+const NATIVE_VECTOR_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (1_200, 2_200, 3_500);
+const NATIVE_SDF_UPLOAD_TIME_BUDGET_US: (u64, u64, u64) = (600, 1_000, 1_500);
 
 /// Tiles whose geometry is uploaded in one frame; the rest wait for the next, so a burst of
 /// arrivals does not stage a hundred tiles' geometry at once.
@@ -60,7 +64,7 @@ const MOVING_UPLOADS_PER_FRAME: usize = NATIVE_MOVING_UPLOADS_PER_FRAME;
 #[cfg(all(test, target_arch = "wasm32"))]
 const MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME;
 #[cfg(all(test, not(target_arch = "wasm32")))]
-const MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = UPLOADS_PER_FRAME;
+const MOVING_UNCOVERED_UPLOADS_PER_FRAME: usize = NATIVE_MOVING_UNCOVERED_UPLOADS_PER_FRAME;
 /// Geometry bytes uploaded per frame while the camera is actively moving (the first geometry
 /// upload of a frame is always admitted even when larger).
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -180,8 +184,14 @@ impl MemoryBudgetTracker {
     }
 }
 
+mod pacing;
 #[cfg(test)]
 mod tests;
+
+use pacing::{
+    geometry_limits_for_platform, image_upload_allowance, select_phase_micros,
+    stationary_geometry_cap,
+};
 
 /// What an upload puts on the GPU.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,96 +200,6 @@ pub(crate) enum UploadKind {
     Geometry,
     /// Raster and DEM textures.
     Image,
-}
-
-const fn wasm_geometry_limits(
-    moving: bool,
-    post_boot: bool,
-    uncovered: bool,
-    full_bytes: usize,
-) -> (usize, usize) {
-    if moving {
-        if uncovered {
-            (
-                WASM_MOVING_UNCOVERED_UPLOADS_PER_FRAME,
-                WASM_MOVING_UNCOVERED_GEOMETRY_UPLOAD_BYTES,
-            )
-        } else {
-            (
-                WASM_MOVING_UPLOADS_PER_FRAME,
-                WASM_MOVING_GEOMETRY_UPLOAD_BYTES,
-            )
-        }
-    } else if post_boot {
-        (
-            WASM_POST_BOOT_UPLOADS_PER_FRAME,
-            WASM_POST_BOOT_GEOMETRY_UPLOAD_BYTES,
-        )
-    } else {
-        let boot_bytes = if WASM_BOOT_GEOMETRY_UPLOAD_BYTES < full_bytes {
-            WASM_BOOT_GEOMETRY_UPLOAD_BYTES
-        } else {
-            full_bytes
-        };
-        (WASM_BOOT_UPLOADS_PER_FRAME, boot_bytes)
-    }
-}
-
-const fn native_geometry_limits(
-    moving: bool,
-    uncovered: bool,
-    full_bytes: usize,
-) -> (usize, usize) {
-    if moving && !uncovered {
-        (
-            NATIVE_MOVING_UPLOADS_PER_FRAME,
-            NATIVE_MOVING_GEOMETRY_UPLOAD_BYTES,
-        )
-    } else {
-        (NATIVE_UPLOADS_PER_FRAME, full_bytes)
-    }
-}
-
-pub(super) const fn geometry_limits_for_platform(
-    moving: bool,
-    post_boot: bool,
-    uncovered: bool,
-    is_wasm: bool,
-) -> (usize, usize) {
-    let full_bytes = FRAME_UPLOAD_BYTES - IMAGE_UPLOAD_FLOOR_BYTES;
-    if is_wasm {
-        wasm_geometry_limits(moving, post_boot, uncovered, full_bytes)
-    } else {
-        native_geometry_limits(moving, uncovered, full_bytes)
-    }
-}
-
-const fn select_phase_micros(
-    moving: bool,
-    post_boot: bool,
-    (moving_us, settled_us, boot_us): (u64, u64, u64),
-) -> u64 {
-    if moving {
-        moving_us
-    } else if post_boot {
-        settled_us
-    } else {
-        boot_us
-    }
-}
-
-fn stationary_geometry_cap(geometry_bytes: usize, image_bytes: usize) -> usize {
-    let used = geometry_bytes + image_bytes;
-    FRAME_UPLOAD_BYTES
-        .saturating_sub(IMAGE_UPLOAD_FLOOR_BYTES.saturating_sub(image_bytes))
-        .saturating_sub(used)
-}
-
-fn image_upload_allowance(geometry_bytes: usize, image_bytes: usize) -> usize {
-    let used = geometry_bytes + image_bytes;
-    FRAME_UPLOAD_BYTES
-        .saturating_sub(used)
-        .max(IMAGE_UPLOAD_FLOOR_BYTES.saturating_sub(image_bytes))
 }
 
 /// The bytes the tile uploads of one frame share, across vector, label, raster and DEM
@@ -326,6 +246,15 @@ impl FrameUploads {
         self.moving
     }
 
+    /// Whether a large imagery texture (`>= 1.5 MB`) was already uploaded and mipmapped during
+    /// this moving native frame, signaling secondary upload systems to defer non-critical work.
+    pub(crate) fn heavy_moving_image_uploaded(&self) -> bool {
+        !cfg!(test)
+            && cfg!(not(target_arch = "wasm32"))
+            && self.moving
+            && self.image_bytes >= 1_500_000
+    }
+
     /// Whether the camera has moved at least once since startup.
     #[cfg(test)]
     pub(crate) fn is_post_boot(&self) -> bool {
@@ -333,21 +262,40 @@ impl FrameUploads {
     }
 
     pub(crate) fn vector_upload_time_budget(&self) -> Option<std::time::Duration> {
-        Self::upload_time_budget_for_platform(
-            self.moving,
-            self.post_boot,
-            cfg!(target_arch = "wasm32"),
+        self.phase_time_budget(
             WASM_VECTOR_UPLOAD_TIME_BUDGET_US,
+            NATIVE_VECTOR_UPLOAD_TIME_BUDGET_US,
         )
     }
 
     pub(crate) fn sdf_upload_time_budget(&self) -> Option<std::time::Duration> {
-        Self::upload_time_budget_for_platform(
+        self.phase_time_budget(
+            WASM_SDF_UPLOAD_TIME_BUDGET_US,
+            NATIVE_SDF_UPLOAD_TIME_BUDGET_US,
+        )
+    }
+
+    const fn phase_time_budget(
+        &self,
+        wasm_us: (u64, u64, u64),
+        native_us: (u64, u64, u64),
+    ) -> Option<std::time::Duration> {
+        if cfg!(target_arch = "wasm32") {
+            return Self::upload_time_budget_for_platform(
+                self.moving,
+                self.post_boot,
+                true,
+                wasm_us,
+            );
+        }
+        if cfg!(test) {
+            return None;
+        }
+        Some(std::time::Duration::from_micros(select_phase_micros(
             self.moving,
             self.post_boot,
-            cfg!(target_arch = "wasm32"),
-            WASM_SDF_UPLOAD_TIME_BUDGET_US,
-        )
+            native_us,
+        )))
     }
 
     pub(super) const fn upload_time_budget_for_platform(

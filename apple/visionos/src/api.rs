@@ -297,6 +297,11 @@ fn create(
             .map_err(|error| format!("map: {error:?}"))?;
         map.set_max_pitch(Deg(89.0));
         map.set_symbol_visibility(symbol_visibility);
+        map.set_drape_budget(maplibre::terrain::DrapeBudget {
+            per_frame: 2,
+            per_eye_frame: 2,
+            moving_time: std::time::Duration::from_millis(1),
+        });
         map
     };
     tracing::info!(width, height, has_terrain, "map created");
@@ -523,7 +528,7 @@ fn renderer_settings() -> RendererSettings {
     // cannot hold the drawn tiles has the upload system reload them every frame.
     RendererSettings {
         texture_format: Some(SURFACE_FORMAT),
-        terrain_drape_size: 2048,
+        terrain_drape_size: 1024,
         // The upload writes one feature entry per vertex, so the feature ring holds as many
         // entries as the vertex ring holds vertices; a smaller one would evict every frame.
         // Fills index each vertex about three times.

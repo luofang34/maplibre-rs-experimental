@@ -80,6 +80,8 @@ pub struct TileRetention {
     bytes_cache: bytes_cache::TileBytesCache,
     frame: u64,
     before_upload: Option<BeforeUploadState>,
+    moving_skip_streak: u8,
+    last_evict_tiles_len: usize,
 }
 
 use crate::render::RetainLoadedTiles;
@@ -141,6 +143,10 @@ fn run_eviction(
         gpu::retain_symbol_textures(world, style);
     }
     gpu::reclaim_pool_pages(world, queue);
+    let post_len = world.tiles.len();
+    let retention = world.resources.get_or_init_mut::<TileRetention>();
+    retention.moving_skip_streak = 0;
+    retention.last_evict_tiles_len = post_len;
     (in_use, drawn)
 }
 
@@ -210,6 +216,8 @@ pub fn retention_system(
             gpu::retain_symbol_textures(world, style);
         }
         (prev.in_use, prev.drawn)
+    } else if policy::should_skip_moving_eviction(world, tiles_len) {
+        return Ok(());
     } else {
         run_eviction(
             world,

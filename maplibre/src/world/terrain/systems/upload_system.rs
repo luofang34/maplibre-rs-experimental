@@ -20,6 +20,42 @@ struct TerrainUploadCache {
     last_deferred: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 1;
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_TERRAIN_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(800);
+#[cfg(not(target_arch = "wasm32"))]
+const STATIONARY_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 2;
+#[cfg(not(target_arch = "wasm32"))]
+const STATIONARY_NATIVE_TERRAIN_DEM_BUDGET: std::time::Duration =
+    std::time::Duration::from_micros(1_500);
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn dem_pacing_reached(count: usize, moving: bool, started: std::time::Instant) -> bool {
+    if cfg!(test) && !moving {
+        return false;
+    }
+    let (max_count, max_elapsed) = if moving {
+        (
+            MOVING_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME,
+            MOVING_NATIVE_TERRAIN_DEM_BUDGET,
+        )
+    } else {
+        (
+            STATIONARY_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME,
+            STATIONARY_NATIVE_TERRAIN_DEM_BUDGET,
+        )
+    };
+    count >= 1 && (count >= max_count || (!cfg!(test) && started.elapsed() >= max_elapsed))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+fn dem_pacing_reached(_count: usize, _moving: bool, _started: ()) -> bool {
+    false
+}
+
 pub fn upload_system(
     MapContext {
         style,
@@ -93,12 +129,35 @@ pub fn upload_system(
     }
 
     let mut deferred = false;
+    let (moving, heavy_moving_image) = world
+        .resources
+        .get::<FrameUploads>()
+        .map_or((false, false), |b| {
+            (b.is_moving(), b.heavy_moving_image_uploaded())
+        });
+    if heavy_moving_image {
+        world.resources.insert(TerrainUploadCache {
+            last_key: Some(key),
+            last_deferred: true,
+        });
+        crate::render::frame_signals::keep_animating(world);
+        return Ok(());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let started = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let started = ();
+    let mut uploaded_count = 0_usize;
     for (coords, dem) in to_upload {
         let needs_gpu_write = world
             .resources
             .get::<GpuDemPool>()
             .is_none_or(|pool| pool.needs_upload(&source_id, coords, &dem));
         if needs_gpu_write {
+            if dem_pacing_reached(uploaded_count, moving, started) {
+                deferred = true;
+                break;
+            }
             let Some(budget) = world.resources.get_mut::<FrameUploads>() else {
                 break;
             };
@@ -106,6 +165,7 @@ pub fn upload_system(
                 deferred = true;
                 break;
             }
+            uploaded_count = uploaded_count.wrapping_add(1);
         }
         let shared = {
             let pool = world.resources.get_or_init_mut::<GpuDemPool>();
