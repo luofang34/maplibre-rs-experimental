@@ -202,9 +202,10 @@ pub fn decode(bytes: &[u8]) -> Result<RgbaImage, PictureError> {
     Ok(RgbaImage::from_raw(width, height, converted).unwrap_or(picture))
 }
 
-/// Makes an image source's tiles again after its picture or corners changed. A tile the
-/// picture still reaches keeps showing the old one until the new arrives; a tile it no longer
-/// reaches drops it now.
+/// Makes an image source's tiles again after its picture or corners changed. Every loaded tile
+/// drops its previous image layer/texture for `name` (so replaced or moved images never leave
+/// stale content or 1×1 transparent placeholders stuck), and tiles reached by the new corners
+/// refresh only `name` without re-fetching unrelated raster/DEM sources.
 pub(crate) fn reload(
     world: &mut crate::tcs::world::World,
     style: &crate::style::Style,
@@ -224,9 +225,10 @@ pub(crate) fn reload(
     };
     let source = RasterSourceId::from(name);
     let coords: Vec<WorldTileCoords> = world.tiles.coords().collect();
+    let mut affected = Vec::new();
     for coords in coords {
         if render_tile_bounds_reach(coordinates, coords) {
-            continue;
+            affected.push(coords);
         }
         if let Some(component) = world
             .tiles
@@ -241,9 +243,16 @@ pub(crate) fn reload(
             raster.remove_source_texture(&source, coords);
         }
     }
-    if is_remote_image {
-        tile_retry::refresh(world, RequestKind::Raster);
+    if is_remote_image && !affected.is_empty() {
+        let name_owned = name.to_owned();
+        tile_retry::refresh_tiles_for_sources(
+            world,
+            RequestKind::Raster,
+            &affected,
+            std::slice::from_ref(&name_owned),
+        );
     }
+    crate::io::frame_signals::mark_dirty(world);
 }
 
 /// Whether the picture stretched over `coordinates` can reach the tile: its corners' bounding box

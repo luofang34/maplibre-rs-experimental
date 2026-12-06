@@ -121,12 +121,18 @@ fn purge_out_of_view_geojson_layers(
     let Some(max_in_view_z) = tile_retry::max_in_view_zoom(world, RequestKind::Vector) else {
         return;
     };
+    let active_covering = world
+        .resources
+        .get::<crate::sdf::covering::SymbolCovering>();
     let out_of_view_tiles: Vec<WorldTileCoords> = tiles
         .iter()
         .copied()
         .filter(|coords| {
             u8::from(coords.z) > max_in_view_z
                 && tile_retry::is_out_of_view(world, RequestKind::Vector, *coords)
+                && !active_covering.is_some_and(|covering| {
+                    covering.tiles.contains(coords) || covering.held_tiles.contains(coords)
+                })
         })
         .collect();
     if out_of_view_tiles.is_empty() {

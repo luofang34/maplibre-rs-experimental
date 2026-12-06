@@ -99,7 +99,7 @@ impl TileComponent for RefreshSources {}
 
 /// Like [`refresh_tiles`], for a change to the data of `sources` alone: a request made for
 /// the refresh processes those sources and keeps what the tile shows of the others.
-#[cfg(any(test, feature = "geojson"))]
+#[cfg(any(test, feature = "geojson", feature = "raster"))]
 pub(crate) fn refresh_tiles_for_sources(
     world: &mut World,
     kind: RequestKind,
@@ -110,6 +110,37 @@ pub(crate) fn refresh_tiles_for_sources(
         mark_refresh_sources(world, *coords, Some(sources));
     }
     refresh_due(world, kind, tiles);
+}
+
+/// Whether `source_name` is included in `coords`'s pending refresh scope (or every source if
+/// unscoped).
+#[cfg(any(test, feature = "raster"))]
+pub(crate) fn source_pending_refresh(
+    world: &World,
+    coords: WorldTileCoords,
+    source_name: Option<&str>,
+) -> bool {
+    let Some(pending) = world.tiles.query::<&RefreshSources>(coords) else {
+        return true;
+    };
+    match pending {
+        RefreshSources::Some(sources) => source_name.is_some_and(|name| sources.contains(name)),
+        RefreshSources::None | RefreshSources::Every => true,
+    }
+}
+
+/// Clears a due retry deadline on `coords` when no source actually needs fetching.
+#[cfg(any(test, feature = "raster"))]
+pub(crate) fn clear_due(world: &mut World, coords: WorldTileCoords, kind: RequestKind) {
+    let Some(retries) = world.tiles.query_mut::<&mut TileRequestRetries>(coords) else {
+        return;
+    };
+    if retries.slot_mut(kind).clear_due_deadline() {
+        world
+            .resources
+            .get_or_init_mut::<index::RetryIndex>()
+            .finish_pending(kind, coords, false);
+    }
 }
 
 /// Notes which sources a pending refresh of the tile is for: those given add to the ones

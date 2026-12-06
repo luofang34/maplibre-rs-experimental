@@ -190,6 +190,29 @@ async fn ready_rejects_in_flight_vector_tiles_and_staged_replacements() {
         !ready(&world, &[], coords),
         "staged non-keep replacements must defer readiness until uploaded"
     );
+
+    if let Some(mut rep) = world
+        .tiles
+        .query_mut::<&mut SymbolLayerReplacements>(coords)
+    {
+        rep.symbols.clear();
+    }
+    if let Some(mut sym) = world
+        .tiles
+        .query_mut::<&mut SymbolLayersDataComponent>(coords)
+    {
+        sym.uploaded_stamp = Some((1, 0));
+    }
+    if let Some(mut v) = world
+        .tiles
+        .query_mut::<&mut VectorLayerBucketComponent>(coords)
+    {
+        v.done = false;
+    }
+    assert!(
+        ready(&world, &[], coords),
+        "already-uploaded symbol tile must remain ready during an in-flight GeoJSON refresh"
+    );
 }
 
 #[cfg(all(feature = "headless", feature = "thread-safe-futures"))]

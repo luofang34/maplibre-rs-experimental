@@ -158,6 +158,7 @@ fn ready(
         .query::<&crate::sdf::SymbolLayerReplacements>(coords)
         .is_some_and(|rep| rep.keep_symbols);
     if !keep_symbols
+        && symbols.uploaded_stamp.is_none()
         && world
             .resources
             .get::<crate::render::tile_view_pattern::ViewTileSources>()

@@ -176,9 +176,17 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 .map_or(all_sources, Vec::as_slice);
             let pending_sources: Vec<&RasterSourceId> = target_sources
                 .iter()
-                .filter(|source| retry_due || !source_ready_at(world, source, coords))
+                .filter(|source| {
+                    !source_ready_at(world, source, coords)
+                        || (retry_due
+                            && tile_retry::source_pending_refresh(world, coords, source.name()))
+                })
                 .collect();
             if pending_sources.is_empty() {
+                if retry_due {
+                    drop(tile_retry::take_refresh_sources(world, coords));
+                    tile_retry::clear_due(world, coords, RequestKind::Raster);
+                }
                 continue;
             }
             if budget == 0 {
@@ -186,6 +194,9 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 continue;
             }
             budget -= 1;
+            let _consumed_refresh_scope = retry_due
+                .then(|| tile_retry::take_refresh_sources(world, coords))
+                .flatten();
             let only_sources = (pending_sources.len() != all_sources.len())
                 .then(|| {
                     pending_sources
@@ -194,9 +205,10 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                         .collect::<Option<Vec<String>>>()
                 })
                 .flatten();
-            if let Err(error) = self.request(coords, only_sources, &mut frame_style, world) {
+            if let Err(error) = self.request(coords, only_sources.clone(), &mut frame_style, world)
+            {
                 tracing::warn!(%error, "tile request rejected; it is requested again after a backoff");
-                tile_retry::rejected(world, coords, RequestKind::Raster, None);
+                tile_retry::rejected(world, coords, RequestKind::Raster, only_sources.as_deref());
             }
         }
         acc.wanted = wanted;
