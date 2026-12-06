@@ -141,7 +141,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     let up_normal = normalize(in.surface_normal);
     let light = normalize(vec3<f32>(-0.5, 0.5, 1.0));
     let drape_uv = (terrain_tile.drape_matrix * vec4<f32>(in.tex_coords, 0.0, 1.0)).xy;
-    let sampled_drape = textureSample(drape_texture, drape_sampler, drape_uv);
+    let sampled_drape = textureSampleBias(drape_texture, drape_sampler, drape_uv, -0.5);
     var lit: vec4<f32>;
     if terrain_tile.procedural_relief.x > 0.5 {
         lit = procedural_surface(in, up_normal, light, uv_fw);

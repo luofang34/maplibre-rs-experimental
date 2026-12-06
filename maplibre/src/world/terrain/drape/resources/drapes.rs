@@ -109,8 +109,8 @@ impl TerrainResources {
     }
 
     /// Selects the tiered drape texture edge resolution by camera-distance rank and memory pressure:
-    /// - Under `Comfortable`: foreground focus tiles (`rank < 6`) get full `self.drape_size`,
-    ///   mid-range (`6..18`) get `<= 1024`, outer (`18..36`) get `<= 512`, far horizon (`>= 36`)
+    /// - Under `Comfortable`: foreground focus tiles (`rank < 8`) get full `self.drape_size`,
+    ///   mid-range (`8..18`) get `<= 1024`, outer (`18..36`) get `<= 512`, far horizon (`>= 36`)
     ///   get `<= 256`, and ahead-of-view prefetch gets `<= 512`.
     /// - Under `tight_memory` (`Low | Critical`): steps down each band cleanly.
     fn tier_drape_size(&self, rank: usize, prefetch: bool, tight_memory: bool) -> u32 {
@@ -131,7 +131,7 @@ impl TerrainResources {
             self.drape_size.min(super::MIN_DRAPE_SIZE)
         } else if rank >= 18 {
             self.drape_size.min(512)
-        } else if rank >= 6 {
+        } else if rank >= 8 {
             self.drape_size.min(1024)
         } else {
             self.drape_size

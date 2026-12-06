@@ -54,6 +54,13 @@ pub fn queue_system(
                 .collect()
         })
         .unwrap_or_default();
+    let has_terrain =
+        style.terrain.is_some() && crate::terrain::source::dem_source(style).is_some();
+    let paint_eval_zoom = if has_terrain {
+        crate::tcs::paint_zoom::stabilize_zoom(world, style_zoom)
+    } else {
+        style_zoom
+    };
     let Some((tile_view_pattern, raster_resources)) = world.resources.query_mut::<(
         &mut Eventually<WgpuTileViewPattern>,
         &mut Eventually<RasterResources>,
@@ -72,7 +79,7 @@ pub fn queue_system(
         .filter(|layer| layer.type_ == "raster" && layer.is_visible_at(style_zoom))
     {
         let mut uniforms = match &layer.paint {
-            Some(LayerPaint::Raster(paint)) => RasterUniforms::from_paint(paint, style_zoom),
+            Some(LayerPaint::Raster(paint)) => RasterUniforms::from_paint(paint, paint_eval_zoom),
             _ => RasterUniforms::from_paint(&RasterPaint::default(), 0.0),
         };
         if uniforms.opacity >= 0.999 {
@@ -85,7 +92,7 @@ pub fn queue_system(
             raster_resources.write_departing_paint(device, queue, &layer.id, &uniforms);
         }
     }
-    if style.terrain.is_some() && crate::terrain::source::dem_source(style).is_some() {
+    if has_terrain {
         if animating_fade {
             crate::render::frame_signals::keep_animating(world);
         }

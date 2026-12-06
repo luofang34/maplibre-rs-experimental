@@ -32,6 +32,8 @@ pub(crate) trait SourceContent {
     ) -> Option<u64>;
     /// Revision of the raster binding, or `None` while no texture is uploaded.
     fn raster_revision(&self, coords: WorldTileCoords, layer: &str) -> Option<u64>;
+    /// Evaluated paint fingerprint of a non-DEM raster layer (tracks zoom-ramped opacity).
+    fn raster_paint_fingerprint(&self, layer: &str) -> Option<u64>;
     /// Identity of the evaluated uniforms used by a DEM-shaded layer.
     fn dem_layer_fingerprint(&self, layer: &str) -> Option<u64>;
 }
@@ -86,6 +88,8 @@ fn hash_shape_spec(
         content.raster_revision(shape.source, id).hash(hasher);
         if *dem {
             content.dem_layer_fingerprint(id).hash(hasher);
+        } else {
+            content.raster_paint_fingerprint(id).hash(hasher);
         }
     }
 }

@@ -132,6 +132,10 @@ impl SourceContent for Loaded {
         self.0.then_some(0)
     }
 
+    fn raster_paint_fingerprint(&self, _: &str) -> Option<u64> {
+        None
+    }
+
     fn dem_layer_fingerprint(&self, _: &str) -> Option<u64> {
         None
     }
@@ -167,6 +171,36 @@ fn fingerprint_follows_sources_layers_and_loaded_content_but_not_shape_order() {
             8.0,
         ),
         base
+    );
+
+    struct PaintContent(Option<u64>);
+    impl SourceContent for PaintContent {
+        fn vector_layer_revision(
+            &self,
+            _: WorldTileCoords,
+            _: crate::style::StyleLayerId,
+            cached_revision: u64,
+        ) -> Option<u64> {
+            Some(cached_revision)
+        }
+
+        fn raster_revision(&self, _: WorldTileCoords, _: &str) -> Option<u64> {
+            Some(1)
+        }
+
+        fn raster_paint_fingerprint(&self, _: &str) -> Option<u64> {
+            self.0
+        }
+
+        fn dem_layer_fingerprint(&self, _: &str) -> Option<u64> {
+            None
+        }
+    }
+    let paint_a = fingerprint(&a, &PaintContent(Some(101)), clear, 8.0);
+    let paint_b = fingerprint(&a, &PaintContent(Some(202)), clear, 8.0);
+    assert_ne!(
+        paint_a, paint_b,
+        "raster paint changes (such as zoom-interpolated TAC opacity) must invalidate the drape"
     );
 }
 

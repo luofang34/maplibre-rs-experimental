@@ -305,3 +305,44 @@ async fn unsettled_high_minzoom_overlay_does_not_block_covered_base_sectional_dr
     };
     assert!(!ready(&no_cover_spec, &chart_style, 12.5, &world, false));
 }
+
+#[test]
+fn zero_opacity_preloading_raster_overlay_does_not_block_or_dirty_base_drape() {
+    let coords = WorldTileCoords::from((300, 384, 10_u8.into()));
+    let ramp_style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "vfr_sectional": {"type": "raster", "tiles": ["sec/{z}/{x}/{y}"], "tileSize": 96},
+            "vfr_terminal": {"type": "raster", "tiles": ["tac/{z}/{x}/{y}"], "tileSize": 96, "minzoom": 10}
+        },
+        "layers": [
+            {"id": "vfr-sectional-drape", "type": "raster", "source": "vfr_sectional", "minzoom": 0},
+            {
+                "id": "vfr-terminal-drape",
+                "type": "raster",
+                "source": "vfr_terminal",
+                "minzoom": 8.9,
+                "paint": {
+                    "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9.25, 0.0, 9.95, 1.0]
+                }
+            }
+        ]
+    }))
+    .expect("style");
+
+    let mut world = World::default();
+    let spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords,
+        shapes: vec![shape(coords, "vfr-sectional-drape")],
+    };
+    assert!(
+        ready(&spec, &ramp_style, 9.0, &world, false),
+        "0-opacity preloading overlay at z=9.0 must not block base drape readiness"
+    );
+    assert!(
+        !ready(&spec, &ramp_style, 9.5, &world, false),
+        "positive-opacity overlay at z=9.5 requires its own coverage when not absent"
+    );
+    let _ = &mut world;
+}

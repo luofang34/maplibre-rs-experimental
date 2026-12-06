@@ -51,8 +51,15 @@ pub(super) fn ready(
 
     let mut has_base_raster_cover = false;
     let mut layer_statuses: Vec<(bool, bool)> = Vec::new();
+    let paint_zoom = crate::tcs::paint_zoom::current_zoom(world, zoom);
+    #[cfg(feature = "raster")]
+    let raster_resources = world.resources.get::<Eventually<RasterResources>>();
+    #[cfg(not(feature = "raster"))]
+    let raster_resources: Option<&()> = None;
     for layer in style.layers.iter().filter(|layer| {
-        RASTER_LAYER_TYPES.contains(&layer.type_.as_str()) && layer.is_visible_at(zoom)
+        RASTER_LAYER_TYPES.contains(&layer.type_.as_str())
+            && layer.is_visible_at(zoom)
+            && super::layer_specs::raster_layer_has_opacity(layer, raster_resources, paint_zoom)
     }) {
         #[cfg(feature = "raster")]
         let layer_source = match world.resources.get::<Eventually<RasterResources>>() {

@@ -1,0 +1,95 @@
+use std::hash::{Hash, Hasher};
+
+use super::RasterResources;
+use crate::raster::paint::RasterUniforms;
+
+impl RasterResources {
+    /// Writes a layer's paint uniforms, creating its buffer on first use.
+    pub fn write_layer_paint(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::render::upload_queue::UploadQueue,
+        layer_id: &str,
+        uniforms: &RasterUniforms,
+    ) {
+        self.write_paint(device, queue, (layer_id, false), uniforms);
+    }
+
+    /// Writes the paint the layer's departing tiles draw with while they fade out.
+    pub fn write_departing_paint(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::render::upload_queue::UploadQueue,
+        layer_id: &str,
+        uniforms: &RasterUniforms,
+    ) {
+        self.write_paint(device, queue, (layer_id, true), uniforms);
+    }
+
+    fn write_paint(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::render::upload_queue::UploadQueue,
+        (layer_id, departing): (&str, bool),
+        uniforms: &RasterUniforms,
+    ) {
+        let key = (crate::style::StyleLayerId::intern(layer_id), departing);
+        let pipeline = &self.pipeline;
+        let (buffer, _, last_bytes) = self.layer_paints.entry(key).or_insert_with(|| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Raster layer paint"),
+                size: std::mem::size_of::<RasterUniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Raster layer paint"),
+                layout: &pipeline.get_bind_group_layout(2),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            (buffer, bind_group, None)
+        });
+        let bytes = *bytemuck::from_bytes::<[u8; std::mem::size_of::<RasterUniforms>()]>(
+            bytemuck::bytes_of(uniforms),
+        );
+        if last_bytes.as_ref() != Some(&bytes) {
+            queue.write_buffer(buffer, 0, &bytes);
+            *last_bytes = Some(bytes);
+            if !departing {
+                self.mutation_gen = self.mutation_gen.wrapping_add(1);
+            }
+        }
+    }
+
+    /// Evaluated opacity of `layer` from its most recently written non-departing paint uniforms.
+    pub(crate) fn layer_opacity(&self, layer: &str) -> Option<f32> {
+        let key = (crate::style::StyleLayerId::intern(layer), false);
+        let bytes = self.layer_paints.get(&key)?.2.as_ref()?;
+        let uniforms = bytemuck::from_bytes::<RasterUniforms>(bytes);
+        Some(uniforms.opacity)
+    }
+
+    /// Hash of `layer`'s most recently written non-departing paint uniforms.
+    pub(crate) fn layer_paint_fingerprint(&self, layer: &str) -> Option<u64> {
+        let key = (crate::style::StyleLayerId::intern(layer), false);
+        let bytes = self.layer_paints.get(&key)?.2.as_ref()?;
+        let mut hasher = rustc_hash::FxHasher::default();
+        bytes.hash(&mut hasher);
+        Some(hasher.finish())
+    }
+
+    /// The paint bind group of a layer written this frame, or of its departing tiles.
+    #[inline]
+    pub(crate) fn layer_paint(
+        &self,
+        layer_id: crate::style::StyleLayerId,
+        departing: bool,
+    ) -> Option<&wgpu::BindGroup> {
+        self.layer_paints
+            .get(&(layer_id, departing))
+            .map(|(_, group, _)| group)
+    }
+}

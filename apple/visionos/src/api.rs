@@ -484,6 +484,56 @@ pub unsafe extern "C" fn maplibre_visionos_set_layer_opacity(
     }
 }
 
+/// Updates `raster-opacity` on a named raster layer to a linear zoom crossfade ramp in-place.
+///
+/// Falls back to constant `max_opacity` when `fade_end_zoom <= fade_start_zoom`.
+///
+/// # Safety
+///
+/// `map` must come from [`maplibre_visionos_create`] and not have been destroyed; `layer_id`
+/// must be a valid NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maplibre_visionos_set_layer_opacity_ramp(
+    map: *mut MaplibreVisionOSMap,
+    layer_id: *const c_char,
+    fade_start_zoom: f64,
+    fade_end_zoom: f64,
+    max_opacity: f64,
+) -> bool {
+    let (Some(handle), Some(layer_id)) = (unsafe { map.as_mut() }, unsafe { c_str(layer_id) })
+    else {
+        return false;
+    };
+    if !max_opacity.is_finite() || !fade_start_zoom.is_finite() || !fade_end_zoom.is_finite() {
+        return false;
+    }
+    let clamped = max_opacity.clamp(0.0, 1.0);
+    let expr = if fade_end_zoom > fade_start_zoom {
+        serde_json::json!([
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            fade_start_zoom,
+            0.0,
+            fade_end_zoom,
+            clamped
+        ])
+    } else {
+        serde_json::json!(clamped)
+    };
+    let _runtime = handle.runtime.enter();
+    match handle
+        .map
+        .mutate_style(|style| style.set_paint_property(layer_id, "raster-opacity", expr))
+    {
+        Ok(_) => true,
+        Err(error) => {
+            tracing::warn!(layer = %layer_id, %error, "cannot update layer raster-opacity ramp");
+            false
+        }
+    }
+}
+
 /// Frees a map made by [`maplibre_visionos_create`]; null is ignored.
 ///
 /// # Safety
@@ -528,7 +578,7 @@ fn renderer_settings() -> RendererSettings {
     // cannot hold the drawn tiles has the upload system reload them every frame.
     RendererSettings {
         texture_format: Some(SURFACE_FORMAT),
-        terrain_drape_size: 1024,
+        terrain_drape_size: 2048,
         // The upload writes one feature entry per vertex, so the feature ring holds as many
         // entries as the vertex ring holds vertices; a smaller one would evict every frame.
         // Fills index each vertex about three times.

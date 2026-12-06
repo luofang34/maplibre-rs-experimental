@@ -56,6 +56,19 @@ impl SourceContent for LoadedContent<'_> {
         }
     }
 
+    fn raster_paint_fingerprint(&self, layer: &str) -> Option<u64> {
+        #[cfg(feature = "raster")]
+        {
+            self.raster
+                .and_then(|raster| raster.layer_paint_fingerprint(layer))
+        }
+        #[cfg(not(feature = "raster"))]
+        {
+            let _ = layer;
+            None
+        }
+    }
+
     fn dem_layer_fingerprint(&self, layer: &str) -> Option<u64> {
         self.dem.and_then(|dem| dem.layer_fingerprint(layer))
     }

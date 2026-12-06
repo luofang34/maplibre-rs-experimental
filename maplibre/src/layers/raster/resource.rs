@@ -1,5 +1,7 @@
 //! Coordinate-keyed texture bindings shared by raster and DEM-shaded draws.
 
+mod paint;
+
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::{
@@ -52,8 +54,8 @@ impl RasterResources {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            // GL JS picks the nearest level for raster tiles rather than blending two.
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
             ..Default::default()
         });
         let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -409,75 +411,6 @@ impl RasterResources {
             }
         }
         self.get_bound_texture(source, coords)
-    }
-
-    /// Writes a layer's paint uniforms, creating its buffer on first use.
-    pub fn write_layer_paint(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &crate::render::upload_queue::UploadQueue,
-        layer_id: &str,
-        uniforms: &RasterUniforms,
-    ) {
-        self.write_paint(device, queue, (layer_id, false), uniforms);
-    }
-
-    /// Writes the paint the layer's departing tiles draw with while they fade out.
-    pub fn write_departing_paint(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &crate::render::upload_queue::UploadQueue,
-        layer_id: &str,
-        uniforms: &RasterUniforms,
-    ) {
-        self.write_paint(device, queue, (layer_id, true), uniforms);
-    }
-
-    fn write_paint(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &crate::render::upload_queue::UploadQueue,
-        (layer_id, departing): (&str, bool),
-        uniforms: &RasterUniforms,
-    ) {
-        let key = (crate::style::StyleLayerId::intern(layer_id), departing);
-        let pipeline = &self.pipeline;
-        let (buffer, _, last_bytes) = self.layer_paints.entry(key).or_insert_with(|| {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Raster layer paint"),
-                size: std::mem::size_of::<RasterUniforms>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Raster layer paint"),
-                layout: &pipeline.get_bind_group_layout(2),
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                }],
-            });
-            (buffer, bind_group, None)
-        });
-        let bytes = *bytemuck::from_bytes::<[u8; std::mem::size_of::<RasterUniforms>()]>(
-            bytemuck::bytes_of(uniforms),
-        );
-        if last_bytes.as_ref() != Some(&bytes) {
-            queue.write_buffer(buffer, 0, &bytes);
-            *last_bytes = Some(bytes);
-        }
-    }
-
-    /// The paint bind group of a layer written this frame, or of its departing tiles.
-    #[inline]
-    pub(crate) fn layer_paint(
-        &self,
-        layer_id: crate::style::StyleLayerId,
-        departing: bool,
-    ) -> Option<&wgpu::BindGroup> {
-        self.layer_paints
-            .get(&(layer_id, departing))
-            .map(|(_, group, _)| group)
     }
 
     /// Binds the raster pipeline and group-zero projection uniforms onto `pass`.

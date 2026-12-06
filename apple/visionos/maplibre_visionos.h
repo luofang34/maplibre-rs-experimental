@@ -244,6 +244,11 @@ bool maplibre_visionos_set_chartpack_opacity(MaplibreVisionOSMap *map, const cha
 bool maplibre_visionos_set_layer_opacity(MaplibreVisionOSMap *map, const char *layer_id,
                                          double opacity);
 
+// Updates raster-opacity on a named raster layer to a linear zoom crossfade ramp in-place.
+bool maplibre_visionos_set_layer_opacity_ramp(MaplibreVisionOSMap *map, const char *layer_id,
+                                              double fade_start_zoom, double fade_end_zoom,
+                                              double max_opacity);
+
 void maplibre_visionos_destroy(MaplibreVisionOSMap *map);
 
 // Images labels name in a namespace, made by the host on request, such as road shields drawn
