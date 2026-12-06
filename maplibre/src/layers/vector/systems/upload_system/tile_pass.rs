@@ -171,6 +171,30 @@ fn collect_tile_style_candidates(
     candidates.dedup();
 }
 
+fn prepare_tile_candidates(
+    tiles: &Tiles,
+    plan: &TessellatedUploadPlan<'_>,
+    coords: WorldTileCoords,
+    pass: &mut TilePassScratch<'_, '_>,
+    candidates: &mut Vec<usize>,
+) -> bool {
+    let Some((layers, pending)) =
+        tiles.query::<(&VectorLayerBucketComponent, &LayerReplacements)>(coords)
+    else {
+        return false;
+    };
+    if layers.done && pending.vector.is_empty() && layers.uploaded_stamp == Some(pass.stamp) {
+        return false;
+    }
+    if pass.state.budget.heavy_moving_image_uploaded() && !plan.uncovered_sources.contains(&coords)
+    {
+        pass.any_deferred = true;
+        return false;
+    }
+    collect_tile_style_candidates(layers, pending, &pass.layer_index_by_id, candidates);
+    true
+}
+
 fn upload_tile_buckets(
     buffer_pool: &mut VectorBufferPool,
     queue: &UploadQueue,
@@ -181,25 +205,9 @@ fn upload_tile_buckets(
 ) {
     ensure_content(tiles, coords);
     let mut candidates = std::mem::take(&mut pass.layer_candidates);
-    {
-        let Some((layers, pending)) =
-            tiles.query::<(&VectorLayerBucketComponent, &LayerReplacements)>(coords)
-        else {
-            pass.layer_candidates = candidates;
-            return;
-        };
-        if layers.done && pending.vector.is_empty() && layers.uploaded_stamp == Some(pass.stamp) {
-            pass.layer_candidates = candidates;
-            return;
-        }
-        if pass.state.budget.heavy_moving_image_uploaded()
-            && !plan.uncovered_sources.contains(&coords)
-        {
-            pass.any_deferred = true;
-            pass.layer_candidates = candidates;
-            return;
-        }
-        collect_tile_style_candidates(layers, pending, &pass.layer_index_by_id, &mut candidates);
+    if !prepare_tile_candidates(tiles, plan, coords, pass, &mut candidates) {
+        pass.layer_candidates = candidates;
+        return;
     }
     let mut tile_incomplete = false;
     let mut uploaded = false;
@@ -241,22 +249,35 @@ fn upload_tile_buckets(
     }
     shared_fallback::flush_safe_cpu_releases(tiles, buffer_pool, coords, &pending_cpu_releases);
     if !tile_incomplete {
-        let end_stamp = (plan.style.revision(), buffer_pool.eviction_generation());
-        if let Some((layers, pending)) =
-            tiles.query_mut::<(&mut VectorLayerBucketComponent, &LayerReplacements)>(coords)
-            && layers.done
-            && pending.vector.is_empty()
-            && layers.uploaded_stamp != Some(end_stamp)
-        {
-            pass.any_stamp_mutated = true;
-            layers.uploaded_stamp = Some(end_stamp);
-        }
+        stamp_completed_tile(
+            tiles,
+            coords,
+            (plan.style.revision(), buffer_pool.eviction_generation()),
+            pass,
+        );
     }
     if uploaded {
         pass.state.budget.count_geometry_tile();
     }
     candidates.clear();
     pass.layer_candidates = candidates;
+}
+
+fn stamp_completed_tile(
+    tiles: &mut Tiles,
+    coords: WorldTileCoords,
+    end_stamp: (u64, u64),
+    pass: &mut TilePassScratch<'_, '_>,
+) {
+    if let Some((layers, pending)) =
+        tiles.query_mut::<(&mut VectorLayerBucketComponent, &LayerReplacements)>(coords)
+        && layers.done
+        && pending.vector.is_empty()
+        && layers.uploaded_stamp != Some(end_stamp)
+    {
+        pass.any_stamp_mutated = true;
+        layers.uploaded_stamp = Some(end_stamp);
+    }
 }
 
 fn commit_tile_layer_step(

@@ -284,9 +284,19 @@ fn partial_high_minzoom_overlay_keeps_loaded_tiles_with_view_complete_false_whil
     let loaded = covering[..3].to_vec();
     let missing = HashSet::new();
 
-    let shapes = select_source_shapes(target, &vfr_terminal, covering, loaded.clone(), &missing, 10);
+    let shapes = select_source_shapes(
+        target,
+        &vfr_terminal,
+        covering,
+        loaded.clone(),
+        &missing,
+        10,
+    );
     let coords: Vec<_> = shapes.iter().map(|s| s.coords).collect();
-    assert_eq!(coords, loaded, "must keep loaded TAC children while 4th tile loads");
+    assert_eq!(
+        coords, loaded,
+        "must keep loaded TAC children while 4th tile loads"
+    );
     assert!(
         shapes.iter().all(|s| !s.absent && !s.view_complete),
         "partial in-flight overlay must stay view_complete=false so readiness holds existing drape"
@@ -297,10 +307,8 @@ fn partial_high_minzoom_overlay_keeps_loaded_tiles_with_view_complete_false_whil
 fn settled_partial_footprint_descendant_level_stabilizes_panning_across_tac_border() {
     let target = WorldTileCoords::from((146, 195, 9_u8.into()));
     let z10_children = target.get_children();
-    let grandchildren: Vec<WorldTileCoords> = z10_children
-        .iter()
-        .flat_map(|c| c.get_children())
-        .collect();
+    let grandchildren: Vec<WorldTileCoords> =
+        z10_children.iter().flat_map(|c| c.get_children()).collect();
     let vfr_terminal = RasterSourceId::from("vfr_terminal");
     let loaded: HashSet<_> = grandchildren[..8].iter().copied().collect();
     let mut missing: HashSet<_> = grandchildren[8..].iter().copied().collect();
@@ -332,10 +340,8 @@ fn settled_partial_footprint_descendant_level_stabilizes_panning_across_tac_bord
 fn panning_to_missing_half_of_tac_border_tile_retains_loaded_descendants() {
     let target = WorldTileCoords::from((146, 195, 9_u8.into()));
     let z10_children = target.get_children();
-    let grandchildren: Vec<WorldTileCoords> = z10_children
-        .iter()
-        .flat_map(|c| c.get_children())
-        .collect();
+    let grandchildren: Vec<WorldTileCoords> =
+        z10_children.iter().flat_map(|c| c.get_children()).collect();
     let vfr_terminal = RasterSourceId::from("vfr_terminal");
     // Only part of the terrain tile is resident, some offscreen tiles are still unrequested,
     // and the visible frustum window only covers the 404 NE edge (whose z10 parent is also 404).
@@ -376,14 +382,7 @@ fn depth_four_terrain_to_hidpi_raster_stabilizes_panning() {
         &missing,
         0,
     );
-    let shapes_b = select_source_shapes(
-        target,
-        &vfr_sectional,
-        window_b,
-        loaded,
-        &missing,
-        0,
-    );
+    let shapes_b = select_source_shapes(target, &vfr_sectional, window_b, loaded, &missing, 0);
     let coords_a: Vec<_> = shapes_a.iter().map(|s| s.coords).collect();
     let coords_b: Vec<_> = shapes_b.iter().map(|s| s.coords).collect();
     assert_eq!(coords_a.len(), 160);

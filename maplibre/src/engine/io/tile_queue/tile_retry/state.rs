@@ -97,6 +97,7 @@ impl RetryState {
         self.deadline = Some(now.saturating_add(self.delay));
     }
 
+    #[cfg(any(feature = "raster", test))]
     pub(super) fn clear_due_deadline(&mut self) -> bool {
         if self.pending || self.deadline.is_none() {
             return false;

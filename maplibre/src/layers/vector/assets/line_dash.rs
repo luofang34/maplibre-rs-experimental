@@ -378,7 +378,11 @@ impl LineDashResources {
 
     /// The image a pattern key names, for a layer that picks its image per feature.
     #[inline]
-    pub(crate) fn image_binding_for_pass(&self, key: u32, is_drape: bool) -> Option<&wgpu::BindGroup> {
+    pub(crate) fn image_binding_for_pass(
+        &self,
+        key: u32,
+        is_drape: bool,
+    ) -> Option<&wgpu::BindGroup> {
         let map = if is_drape && !self.drape_images.is_empty() {
             &self.drape_images
         } else {

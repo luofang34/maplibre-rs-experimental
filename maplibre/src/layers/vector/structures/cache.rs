@@ -270,7 +270,7 @@ fn push_cached_or_prepare(
             .push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
         return;
     }
-    if structure_pacing_reached(pass.rebuilt_count, moving, pass.started) {
+    if structure_pacing_reached(pass.rebuilt_count, moving, &pass.started) {
         pass.deferred = true;
         if let Some(existing) = entries.get_mut(&key) {
             existing.last_used_frame = frame_now;

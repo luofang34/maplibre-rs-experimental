@@ -10,8 +10,8 @@ use crate::{
     style::Style,
     tcs::world::World,
     terrain::drape_targets::{
-        is_drapeable, select_targets_as_with_depth as select_targets_as_with_depth_inner,
-        Arrivals, ShapeSource, ShapeSpec, TargetSpec, VectorLayerSpec,
+        is_drapeable, select_targets_as_with_depth as select_targets_as_with_depth_inner, Arrivals,
+        ShapeSource, ShapeSpec, TargetSpec, VectorLayerSpec,
     },
     vector::VectorBufferPool,
 };

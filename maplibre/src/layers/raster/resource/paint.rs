@@ -152,10 +152,16 @@ mod tests {
         };
         let mut b = a;
         b.align = [0.009, 0.004];
-        assert_eq!(super::paint_without_align(&a), super::paint_without_align(&b));
+        assert_eq!(
+            super::paint_without_align(&a),
+            super::paint_without_align(&b)
+        );
         assert_eq!(fp(&a), fp(&b));
         b.opacity = 0.50;
-        assert_ne!(super::paint_without_align(&a), super::paint_without_align(&b));
+        assert_ne!(
+            super::paint_without_align(&a),
+            super::paint_without_align(&b)
+        );
         assert_ne!(fp(&a), fp(&b));
     }
 }

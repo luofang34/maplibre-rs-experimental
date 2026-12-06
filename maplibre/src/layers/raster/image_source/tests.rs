@@ -157,7 +157,9 @@ fn a_picture_in_another_colour_space_is_converted_to_srgb() {
 fn reload_clears_stale_image_layers_and_scopes_refresh_to_image_source() {
     use crate::{
         io::tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
-        raster::{EmptyRasterLayerData, RasterLayerData, RasterLayersDataComponent, RasterSourceId},
+        raster::{
+            EmptyRasterLayerData, RasterLayerData, RasterLayersDataComponent, RasterSourceId,
+        },
         style::Style,
         tcs::world::World,
     };

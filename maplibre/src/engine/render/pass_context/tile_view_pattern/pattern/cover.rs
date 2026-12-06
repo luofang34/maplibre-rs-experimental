@@ -174,11 +174,7 @@ impl CoveringIndex {
 
     /// Populates `out` with all covering tiles overlapping `target` (ancestors, exact match,
     /// or descendants) in their original covering order.
-    pub(crate) fn shapes_for_into(
-        &self,
-        target: WorldTileCoords,
-        out: &mut Vec<WorldTileCoords>,
-    ) {
+    pub(crate) fn shapes_for_into(&self, target: WorldTileCoords, out: &mut Vec<WorldTileCoords>) {
         out.clear();
         if self.by_coords.is_empty() {
             return;

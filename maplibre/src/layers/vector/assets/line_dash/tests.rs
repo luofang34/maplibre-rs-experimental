@@ -218,8 +218,20 @@ async fn drape_dash_entries_track_drape_zoom_independently_of_style_zoom_crossfa
         .expect("GPU device");
     let queue = crate::render::upload_queue::UploadQueue::new(queue);
     let mut res = super::LineDashResources::new(&device, &queue);
-    res.update(&device, &queue, &style, 14.95, Some(Duration::from_millis(16)));
-    res.update(&device, &queue, &style, 15.10, Some(Duration::from_millis(32)));
+    res.update(
+        &device,
+        &queue,
+        &style,
+        14.95,
+        Some(Duration::from_millis(16)),
+    );
+    res.update(
+        &device,
+        &queue,
+        &style,
+        15.10,
+        Some(Duration::from_millis(32)),
+    );
     res.update_drape(&device, &queue, &style, 14.0);
 
     let layer_id = crate::style::StyleLayerId::intern("dashed");

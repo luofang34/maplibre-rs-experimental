@@ -409,15 +409,15 @@ async fn steep_tilt_low_altitude_sonora_pass_sectional_drapes_every_visible_terr
 #[test]
 fn hi_res_drape_cooldown_holds_1024_across_brief_pan_pauses_and_respects_static_clock() {
     let mut cooldown = crate::terrain::queue_system::steady_cache::DrapeHiResCooldown::default();
-    let t0 = instant::Instant::now();
-    assert!(!cooldown.update(false, false, t0));
-    assert!(cooldown.update(true, false, t0));
+    let t0 = std::time::Duration::ZERO;
+    assert!(!cooldown.update_at(false, false, t0));
+    assert!(cooldown.update_at(true, false, t0));
     // Static clock (now == prev) must not artificially hold 1024px in deterministic tests.
-    assert!(!cooldown.update(false, false, t0));
+    assert!(!cooldown.update_at(false, false, t0));
 
     // Advancing clock holds 1024px across brief stationary pauses within 220ms.
-    assert!(cooldown.update(true, false, t0));
-    assert!(cooldown.update(false, false, t0 + std::time::Duration::from_millis(120)));
-    assert!(!cooldown.update(false, false, t0 + std::time::Duration::from_millis(230)));
-    assert!(cooldown.update(false, true, t0 + std::time::Duration::from_millis(240)));
+    assert!(cooldown.update_at(true, false, t0));
+    assert!(cooldown.update_at(false, false, std::time::Duration::from_millis(120)));
+    assert!(!cooldown.update_at(false, false, std::time::Duration::from_millis(230)));
+    assert!(cooldown.update_at(false, true, std::time::Duration::from_millis(240)));
 }

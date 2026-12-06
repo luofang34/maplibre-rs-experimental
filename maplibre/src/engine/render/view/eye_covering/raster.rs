@@ -72,7 +72,10 @@ fn nadir_raster_zoom_bias(view_state: &ViewState, source: Option<&Source>) -> f6
     }
     let pitch_deg = view_state
         .pose_view()
-        .map_or_else(|| view_state.camera().get_pitch().0.to_degrees(), |p| p.pitch_degrees)
+        .map_or_else(
+            || view_state.camera().get_pitch().0.to_degrees(),
+            |p| p.pitch_degrees,
+        )
         .abs();
     nadir_zoom_bias_for_pitch(pitch_deg)
 }

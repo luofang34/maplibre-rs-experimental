@@ -117,34 +117,7 @@ pub(crate) fn finish_tiles_in_use(
     {
         in_use.insert(WorldTileCoords::default());
     }
-    if let Some(requests) = world
-        .resources
-        .get::<crate::terrain::request_system::DrapeRequests>()
-    {
-        for &coords in &requests.0 {
-            retain_drape_tile(&mut in_use, coords, max_zoom, dem.as_ref());
-        }
-    }
-    if let Some(prefetch) = world
-        .resources
-        .get::<crate::terrain::request_system::DrapePrefetchRequests>()
-    {
-        for &coords in &prefetch.0 {
-            retain_drape_tile(&mut in_use, coords, max_zoom, dem.as_ref());
-        }
-    }
-    if let Some(wanted_dems) = world
-        .resources
-        .get::<crate::terrain::request_system::TerrainWantedDems>()
-    {
-        in_use.extend(wanted_dems.0.iter().copied());
-    }
-    if let Some(fallbacks) = world
-        .resources
-        .get::<crate::vector::request_system::VectorFallbackTiles>()
-    {
-        in_use.extend(fallbacks.0.iter().copied());
-    }
+    retain_request_sets(world, &mut in_use, max_zoom, dem.as_ref());
     let raster_sources = active_raster_sources(style);
     if dem.is_none() && raster_sources.is_empty() {
         return in_use;
@@ -184,6 +157,42 @@ pub(crate) fn finish_tiles_in_use(
         }
     }
     in_use
+}
+
+fn retain_request_sets(
+    world: &World,
+    in_use: &mut FxHashSet<WorldTileCoords>,
+    max_zoom: Option<u8>,
+    dem: Option<&crate::terrain::source::DemSource>,
+) {
+    if let Some(requests) = world
+        .resources
+        .get::<crate::terrain::request_system::DrapeRequests>()
+    {
+        for &coords in &requests.0 {
+            retain_drape_tile(in_use, coords, max_zoom, dem);
+        }
+    }
+    if let Some(prefetch) = world
+        .resources
+        .get::<crate::terrain::request_system::DrapePrefetchRequests>()
+    {
+        for &coords in &prefetch.0 {
+            retain_drape_tile(in_use, coords, max_zoom, dem);
+        }
+    }
+    if let Some(wanted_dems) = world
+        .resources
+        .get::<crate::terrain::request_system::TerrainWantedDems>()
+    {
+        in_use.extend(wanted_dems.0.iter().copied());
+    }
+    if let Some(fallbacks) = world
+        .resources
+        .get::<crate::vector::request_system::VectorFallbackTiles>()
+    {
+        in_use.extend(fallbacks.0.iter().copied());
+    }
 }
 
 fn retain_drape_tile(

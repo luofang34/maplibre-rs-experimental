@@ -394,8 +394,8 @@ async fn globe_dashed_line_stays_anchored_across_transition_zoom() -> Result<(),
 }
 
 #[tokio::test]
-async fn multi_tile_geojson_dashed_line_stays_phase_locked_across_seam_and_zoom()
--> Result<(), Box<dyn Error>> {
+async fn multi_tile_geojson_dashed_line_stays_phase_locked_across_seam_and_zoom(
+) -> Result<(), Box<dyn Error>> {
     let style: Style = serde_json::from_value(serde_json::json!({
         "version": 8,
         "center": [0.006, LAT],
@@ -475,26 +475,21 @@ async fn multi_tile_geojson_dashed_line_stays_phase_locked_across_seam_and_zoom(
     map.jump_to(CameraOptions {
         center: Some(LatLon::new(LAT, 0.006 + dlon)),
         zoom: Some(15.3),
-        bearing: None,
-        pitch: None,
-        roll: None,
-        elevation: None,
+        ..Default::default()
     })?;
     load_at_current(&mut map)?;
     step_frame(&mut map, STEP)?;
     let row_b = read_center_row_red(&map)?;
-    for x in dashes_a {
-        let shifted = (x - px_shift).round();
-        if shifted >= 32.0 && shifted < f64::from(WIDTH - 32) {
-            let r = row_b.get(shifted as usize).copied().unwrap_or(0);
-            assert!(r >= 160, "dash jumped at x={shifted} after tile-seam pan: R={r}");
-        }
-    }
-    for x in gaps_a {
-        let shifted = (x - px_shift).round();
-        if shifted >= 32.0 && shifted < f64::from(WIDTH - 32) {
-            let r = row_b.get(shifted as usize).copied().unwrap_or(255);
-            assert!(r <= 80, "gap jumped at x={shifted} after tile-seam pan: R={r}");
+    for (runs, min_r, max_r, kind) in [(dashes_a, 160, 255, "dash"), (gaps_a, 0, 80, "gap")] {
+        for x in runs {
+            let shifted = (x - px_shift).round();
+            if shifted >= 32.0 && shifted < f64::from(WIDTH - 32) {
+                let r = row_b.get(shifted as usize).copied().unwrap_or(128);
+                assert!(
+                    (min_r..=max_r).contains(&r),
+                    "{kind} jumped at x={shifted} after tile-seam pan: R={r}"
+                );
+            }
         }
     }
     Ok(())

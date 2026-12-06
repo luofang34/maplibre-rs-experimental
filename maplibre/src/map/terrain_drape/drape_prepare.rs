@@ -101,6 +101,23 @@ pub(super) struct PreparedDrapes {
     pub(super) clear_color: wgpu::Color,
 }
 
+fn take_prefetch_flags(world: &mut World, specs: &[TargetSpec]) -> Vec<bool> {
+    let mut prefetch = std::mem::take(
+        &mut world
+            .resources
+            .get_or_init_mut::<steady_cache::AcquireScratch>()
+            .prefetch,
+    );
+    prefetch.clear();
+    match world.resources.get::<targets::PrefetchDrapes>() {
+        Some(ahead) if !ahead.0.is_empty() => {
+            prefetch.extend(specs.iter().map(|spec| ahead.0.contains(&spec.coords)));
+        }
+        _ => prefetch.resize(specs.len(), false),
+    }
+    prefetch
+}
+
 pub(super) fn prepare_drapes(
     specs: &[TargetSpec],
     style: &Style,
@@ -132,19 +149,7 @@ pub(super) fn prepare_drapes(
     );
     let prints = prep.prints.as_slice();
     let ready = prep.ready.as_slice();
-    let mut prefetch = std::mem::take(
-        &mut world
-            .resources
-            .get_or_init_mut::<steady_cache::AcquireScratch>()
-            .prefetch,
-    );
-    prefetch.clear();
-    match world.resources.get::<targets::PrefetchDrapes>() {
-        Some(ahead) if !ahead.0.is_empty() => {
-            prefetch.extend(specs.iter().map(|spec| ahead.0.contains(&spec.coords)));
-        }
-        _ => prefetch.resize(specs.len(), false),
-    }
+    let mut prefetch = take_prefetch_flags(world, specs);
     let (budget, limit) = drape_frame_budget(world, view_state, camera_moved);
     let view_textures = crate::terrain::drape_share::textures(world, memory);
     let coalesce_motion = cfg!(target_arch = "wasm32") && camera_moved;
@@ -193,9 +198,10 @@ type AcquiredDrapes = (
 );
 
 fn is_steep_pitch(view_state: &ViewState) -> bool {
-    let pitch_deg = view_state
-        .pose_view()
-        .map_or_else(|| view_state.camera().get_pitch().0.to_degrees(), |pose| pose.pitch_degrees);
+    let pitch_deg = view_state.pose_view().map_or_else(
+        || view_state.camera().get_pitch().0.to_degrees(),
+        |pose| pose.pitch_degrees,
+    );
     pitch_deg.abs() >= 25.0
 }
 

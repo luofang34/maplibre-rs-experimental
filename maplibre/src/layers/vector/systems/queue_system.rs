@@ -489,11 +489,10 @@ fn has_active_descendant(
 ) -> bool {
     let parent_z = u8::from(coords.z);
     active.iter().any(|&(w, cand, idx)| {
-        if w != wrap || idx != layer_index || u8::from(cand.z) <= parent_z {
-            return false;
+        w == wrap && idx == layer_index && u8::from(cand.z) > parent_z && {
+            let dz = u8::from(cand.z) - parent_z;
+            (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
         }
-        let dz = u8::from(cand.z) - parent_z;
-        (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
     })
 }
 

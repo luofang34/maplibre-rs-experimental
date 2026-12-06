@@ -26,14 +26,30 @@ const MAX_STATIC_CACHE_ENTRIES: usize = if cfg!(target_arch = "wasm32") {
 /// 2048px MSAA drape redraws.
 #[derive(Default)]
 pub(crate) struct DrapeHiResCooldown {
-    hold_until: Option<instant::Instant>,
-    prev_now: Option<instant::Instant>,
+    origin: Option<instant::Instant>,
+    hold_until: Option<std::time::Duration>,
+    prev_now: Option<std::time::Duration>,
 }
 
 impl DrapeHiResCooldown {
     const HOLD: std::time::Duration = std::time::Duration::from_millis(220);
 
-    pub(crate) fn update(&mut self, moving: bool, steep_pitch: bool, now: instant::Instant) -> bool {
+    pub(crate) fn update(
+        &mut self,
+        moving: bool,
+        steep_pitch: bool,
+        now: instant::Instant,
+    ) -> bool {
+        let origin = *self.origin.get_or_insert(now);
+        self.update_at(moving, steep_pitch, now.saturating_duration_since(origin))
+    }
+
+    pub(crate) fn update_at(
+        &mut self,
+        moving: bool,
+        steep_pitch: bool,
+        now: std::time::Duration,
+    ) -> bool {
         let time_advanced = self.prev_now.is_some_and(|prev| now > prev);
         self.prev_now = Some(now);
         if moving {

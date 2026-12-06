@@ -136,6 +136,21 @@ fn resolve_regions(
     Ok((computed, request_padding, terrain_key))
 }
 
+fn pending_sources_for_coord<'a>(
+    world: &crate::tcs::world::World,
+    coords: WorldTileCoords,
+    target_sources: &'a [RasterSourceId],
+    retry_due: bool,
+) -> Vec<&'a RasterSourceId> {
+    target_sources
+        .iter()
+        .filter(|source| {
+            !source_ready_at(world, source, coords)
+                || (retry_due && tile_retry::source_pending_refresh(world, coords, source.name()))
+        })
+        .collect()
+}
+
 impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
     fn dispatch_wanted(
         &mut self,
@@ -161,8 +176,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
         let mut deferred = false;
         let mut frame_style = FrameStyle::new(style);
         let wanted = std::mem::take(&mut acc.wanted);
-        for coords in &wanted {
-            let coords = *coords;
+        for &coords in &wanted {
             if !requested.insert(coords) {
                 continue;
             }
@@ -174,14 +188,8 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 .sources_by_coord
                 .get(&coords)
                 .map_or(all_sources, Vec::as_slice);
-            let pending_sources: Vec<&RasterSourceId> = target_sources
-                .iter()
-                .filter(|source| {
-                    !source_ready_at(world, source, coords)
-                        || (retry_due
-                            && tile_retry::source_pending_refresh(world, coords, source.name()))
-                })
-                .collect();
+            let pending_sources =
+                pending_sources_for_coord(world, coords, target_sources, retry_due);
             if pending_sources.is_empty() {
                 if retry_due {
                     drop(tile_retry::take_refresh_sources(world, coords));
@@ -194,14 +202,14 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 continue;
             }
             budget -= 1;
-            let _consumed_refresh_scope = retry_due
+            let _ = retry_due
                 .then(|| tile_retry::take_refresh_sources(world, coords))
                 .flatten();
             let only_sources = (pending_sources.len() != all_sources.len())
                 .then(|| {
                     pending_sources
                         .iter()
-                        .map(|source| source.name().map(str::to_owned))
+                        .map(|s| s.name().map(str::to_owned))
                         .collect::<Option<Vec<String>>>()
                 })
                 .flatten();

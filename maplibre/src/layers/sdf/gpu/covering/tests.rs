@@ -191,19 +191,19 @@ async fn ready_rejects_in_flight_vector_tiles_and_staged_replacements() {
         "staged non-keep replacements must defer readiness until uploaded"
     );
 
-    if let Some(mut rep) = world
+    if let Some(rep) = world
         .tiles
         .query_mut::<&mut SymbolLayerReplacements>(coords)
     {
         rep.symbols.clear();
     }
-    if let Some(mut sym) = world
+    if let Some(sym) = world
         .tiles
         .query_mut::<&mut SymbolLayersDataComponent>(coords)
     {
         sym.uploaded_stamp = Some((1, 0));
     }
-    if let Some(mut v) = world
+    if let Some(v) = world
         .tiles
         .query_mut::<&mut VectorLayerBucketComponent>(coords)
     {

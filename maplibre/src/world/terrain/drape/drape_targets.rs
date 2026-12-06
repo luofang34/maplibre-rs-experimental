@@ -178,6 +178,15 @@ pub(crate) fn select_targets_as_with_depth(
 /// bounds) as well as one whose covering misses this tile. When every wanted tile has
 /// either loaded or completed without an image, the source has delivered all it will; its
 /// loaded ancestors and tiles are drawn as final, or it is absent when it has none.
+fn absent_shape(coords: WorldTileCoords, source_id: &RasterSourceId) -> Vec<ShapeSource> {
+    vec![ShapeSource {
+        coords,
+        raster_source: Some(source_id.clone()),
+        view_complete: true,
+        absent: true,
+    }]
+}
+
 fn raster_shapes<H: HasTile>(
     coords: WorldTileCoords,
     (source_id, index, minzoom): (&RasterSourceId, &CoveringIndex, u8),
@@ -187,14 +196,6 @@ fn raster_shapes<H: HasTile>(
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
     covered_scratch: &mut Vec<WorldTileCoords>,
 ) -> Vec<ShapeSource> {
-    let absent = || {
-        vec![ShapeSource {
-            coords,
-            raster_source: Some(source_id.clone()),
-            view_complete: true,
-            absent: true,
-        }]
-    };
     let raster_sources = SourceTiles {
         source: source_id,
         availability,
@@ -202,7 +203,7 @@ fn raster_shapes<H: HasTile>(
     index.shapes_for_into(coords, covered_scratch);
     let wanted: &[WorldTileCoords] = covered_scratch;
     if wanted.is_empty() {
-        return absent();
+        return absent_shape(coords, source_id);
     }
     let shape = |coords, view_complete| ShapeSource {
         coords,
@@ -220,7 +221,7 @@ fn raster_shapes<H: HasTile>(
     ) {
         DescendantScan::Settled(descendants, partial) => {
             if descendants.is_empty() {
-                return absent();
+                return absent_shape(coords, source_id);
             }
             return descendants
                 .into_iter()
@@ -234,9 +235,6 @@ fn raster_shapes<H: HasTile>(
             .filter(|source| raster_sources.has_tile(*source, world))
             .collect(),
     };
-    // A partial child set would erase the uncovered part when the drape is cleared,
-    // so an ancestor goes underneath it; the set itself is what the view needs
-    // over this terrain tile.
     let all_loaded = wanted
         .iter()
         .all(|source| raster_sources.has_tile(*source, world));
@@ -248,27 +246,13 @@ fn raster_shapes<H: HasTile>(
             is_raster_missing,
         )
     });
-    let complete = coverage::complete_cover(coords, loaded.clone());
-    let (under, over, view_complete) = match complete {
-        Some(complete) => (Vec::new(), complete, false),
-        None => {
-            let under = coverage::loaded_cover(&raster_sources, coords, world).unwrap_or_default();
-            // Without a stand-in the drape waits whatever the view, since the gaps between
-            // the tiles that have arrived would show the cleared texture.
-            let over_stand_in = arrivals == Arrivals::OverStandIn && !under.is_empty();
-            // High-minzoom overlays have no terrain-tile stand-in, so keep already-loaded
-            // child tiles (incomplete) while new siblings load instead of dropping to 0 shapes.
-            let keep_high_minzoom_partial = minzoom > u8::from(coords.z) && !loaded.is_empty();
-            let over = if all_loaded || settled || over_stand_in || keep_high_minzoom_partial {
-                disjoint_from(loaded, &under)
-            } else {
-                Vec::new()
-            };
-            (under, over, all_loaded || settled)
-        }
-    };
+    let (under, over, view_complete) = resolve_partial_cover(
+        (coords, minzoom, arrivals),
+        (&raster_sources, world),
+        (loaded, all_loaded, settled),
+    );
     if settled && !all_loaded && under.is_empty() && over.is_empty() {
-        return absent();
+        return absent_shape(coords, source_id);
     }
     let under_complete = over.is_empty() && view_complete;
     under
@@ -276,6 +260,25 @@ fn raster_shapes<H: HasTile>(
         .map(|source| shape(source, under_complete))
         .chain(over.into_iter().map(|source| shape(source, view_complete)))
         .collect()
+}
+
+fn resolve_partial_cover<H: HasTile>(
+    (coords, minzoom, arrivals): (WorldTileCoords, u8, Arrivals),
+    (raster_sources, world): (&SourceTiles<'_, H>, &World),
+    (loaded, all_loaded, settled): (Vec<WorldTileCoords>, bool, bool),
+) -> (Vec<WorldTileCoords>, Vec<WorldTileCoords>, bool) {
+    if let Some(complete) = coverage::complete_cover(coords, loaded.clone()) {
+        return (Vec::new(), complete, false);
+    }
+    let under = coverage::loaded_cover(raster_sources, coords, world).unwrap_or_default();
+    let over_stand_in = arrivals == Arrivals::OverStandIn && !under.is_empty();
+    let keep_high_minzoom_partial = minzoom > u8::from(coords.z) && !loaded.is_empty();
+    let over = if all_loaded || settled || over_stand_in || keep_high_minzoom_partial {
+        disjoint_from(loaded, &under)
+    } else {
+        Vec::new()
+    };
+    (under, over, all_loaded || settled)
 }
 
 /// Whether `tile` has either loaded or exhausted its missing-tile ancestor fallback chain.
