@@ -181,6 +181,25 @@ const STATIONARY_NATIVE_DEM_UPLOADS_PER_FRAME: usize = 2;
 const STATIONARY_NATIVE_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_500);
 
 #[cfg(not(target_arch = "wasm32"))]
+type PacingStart = std::time::Instant;
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+struct PacingStart;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn pacing_start() -> PacingStart {
+    std::time::Instant::now()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+const fn pacing_start() -> PacingStart {
+    PacingStart
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn native_pacing_reached(
     moving: bool,
@@ -188,7 +207,7 @@ fn native_pacing_reached(
     max_count: usize,
     next_total_bytes: usize,
     max_bytes: usize,
-    started: std::time::Instant,
+    started: PacingStart,
     max_elapsed: std::time::Duration,
 ) -> bool {
     if cfg!(test) && !moving {
@@ -200,17 +219,77 @@ fn native_pacing_reached(
             || (!cfg!(test) && started.elapsed() >= max_elapsed))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn native_raster_pacing_reached(
+    moving: bool,
+    count: usize,
+    next_total_bytes: usize,
+    started: PacingStart,
+) -> bool {
+    let (max_count, max_bytes, max_elapsed) = if moving {
+        (
+            MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME,
+            MOVING_NATIVE_RASTER_BYTES_PER_FRAME,
+            MOVING_NATIVE_RASTER_BUDGET,
+        )
+    } else {
+        (
+            STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME,
+            STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME,
+            STATIONARY_NATIVE_RASTER_BUDGET,
+        )
+    };
+    native_pacing_reached(
+        moving,
+        count,
+        max_count,
+        next_total_bytes,
+        max_bytes,
+        started,
+        max_elapsed,
+    )
+}
+
 #[cfg(target_arch = "wasm32")]
 #[inline]
-fn native_pacing_reached(
+const fn native_raster_pacing_reached(
     _moving: bool,
     _count: usize,
-    _max_count: usize,
     _next_total_bytes: usize,
-    _max_bytes: usize,
-    _started: (),
-    _max_elapsed: std::time::Duration,
+    _started: PacingStart,
 ) -> bool {
+    false
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn native_dem_pacing_reached(moving: bool, count: usize, started: PacingStart) -> bool {
+    let (max_count, max_elapsed) = if moving {
+        (
+            MOVING_NATIVE_DEM_UPLOADS_PER_FRAME,
+            MOVING_NATIVE_DEM_BUDGET,
+        )
+    } else {
+        (
+            STATIONARY_NATIVE_DEM_UPLOADS_PER_FRAME,
+            STATIONARY_NATIVE_DEM_BUDGET,
+        )
+    };
+    native_pacing_reached(
+        moving,
+        count,
+        max_count,
+        0,
+        usize::MAX,
+        started,
+        max_elapsed,
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+const fn native_dem_pacing_reached(_moving: bool, _count: usize, _started: PacingStart) -> bool {
     false
 }
 
@@ -227,10 +306,7 @@ fn upload_raster_layer(
     let mut mipmapped = Vec::new();
     let mut deferred = false;
     let moving = budget.is_moving();
-    #[cfg(not(target_arch = "wasm32"))]
-    let started = std::time::Instant::now();
-    #[cfg(target_arch = "wasm32")]
-    let started = ();
+    let started = pacing_start();
     let mut uploaded_count = 0_usize;
     let mut uploaded_bytes = 0_usize;
     'tiles: for coords in source_tiles {
@@ -255,28 +331,8 @@ fn upload_raster_layer(
                 }
                 let tile_bytes = data.image.as_raw().len();
                 let next_total_bytes = uploaded_bytes.saturating_add(tile_bytes);
-                let (max_count, max_bytes, max_elapsed) = if moving {
-                    (
-                        MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME,
-                        MOVING_NATIVE_RASTER_BYTES_PER_FRAME,
-                        MOVING_NATIVE_RASTER_BUDGET,
-                    )
-                } else {
-                    (
-                        STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME,
-                        STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME,
-                        STATIONARY_NATIVE_RASTER_BUDGET,
-                    )
-                };
-                if native_pacing_reached(
-                    moving,
-                    uploaded_count,
-                    max_count,
-                    next_total_bytes,
-                    max_bytes,
-                    started,
-                    max_elapsed,
-                ) || !budget.take(UploadKind::Image, tile_bytes)
+                if native_raster_pacing_reached(moving, uploaded_count, next_total_bytes, started)
+                    || !budget.take(UploadKind::Image, tile_bytes)
                 {
                     deferred = true;
                     break 'tiles;
@@ -313,10 +369,7 @@ fn upload_dem_layers(
 ) -> bool {
     let mut deferred = false;
     let moving = budget.is_moving();
-    #[cfg(not(target_arch = "wasm32"))]
-    let started = std::time::Instant::now();
-    #[cfg(target_arch = "wasm32")]
-    let started = ();
+    let started = pacing_start();
     let mut uploaded_count = 0_usize;
     'tiles: for coords in dem_tiles {
         let Some(layers) = tiles.query::<&DemLayersComponent>(coords) else {
@@ -331,28 +384,9 @@ fn upload_dem_layers(
             let pool_source = crate::terrain::dem_store::canonical_dem_source(style, source);
             let needs_gpu_write = gpu_dem_pool.needs_upload(&pool_source, coords, dem);
             let dem_bytes = dem.pixels().len();
-            let (max_count, max_elapsed) = if moving {
-                (
-                    MOVING_NATIVE_DEM_UPLOADS_PER_FRAME,
-                    MOVING_NATIVE_DEM_BUDGET,
-                )
-            } else {
-                (
-                    STATIONARY_NATIVE_DEM_UPLOADS_PER_FRAME,
-                    STATIONARY_NATIVE_DEM_BUDGET,
-                )
-            };
             if needs_gpu_write
                 && (budget.heavy_moving_image_uploaded()
-                    || native_pacing_reached(
-                        moving,
-                        uploaded_count,
-                        max_count,
-                        0,
-                        usize::MAX,
-                        started,
-                        max_elapsed,
-                    )
+                    || native_dem_pacing_reached(moving, uploaded_count, started)
                     || !budget.take(UploadKind::Image, dem_bytes))
             {
                 deferred = true;
