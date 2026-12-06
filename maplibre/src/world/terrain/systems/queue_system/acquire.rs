@@ -62,7 +62,7 @@ pub(super) fn awaiting_first_draw(states: &[DrapeState], redraw: &[bool]) -> Vec
 fn collect_drape_states(
     specs: &[TargetSpec],
     (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
-    (memory, view_textures): (MemoryBudget, usize),
+    (memory, view_textures, steep_pitch): (MemoryBudget, usize, bool),
     terrain: &mut TerrainResources,
     device: &wgpu::Device,
     states: &mut Vec<DrapeState>,
@@ -94,13 +94,13 @@ fn collect_drape_states(
                         tight_memory,
                     )
                 } else {
-                    terrain.acquire_drape_ranked_with_pressure(
+                    terrain.acquire_drape_ranked_for_view(
                         device,
                         spec.coords,
                         rank,
                         *print,
                         may_create,
-                        tight_memory,
+                        (tight_memory, steep_pitch),
                     )
                 };
                 if state == DrapeState::New {
@@ -118,7 +118,7 @@ fn collect_drape_states(
 pub(crate) fn acquire_drapes(
     specs: &[TargetSpec],
     (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
-    (memory, view_textures): (MemoryBudget, usize),
+    (memory, view_textures, steep_pitch): (MemoryBudget, usize, bool),
     (budget, limit): (usize, usize),
     terrain: &mut TerrainResources,
     device: &wgpu::Device,
@@ -151,7 +151,7 @@ pub(crate) fn acquire_drapes(
     collect_drape_states(
         specs,
         (prints, ready, prefetch),
-        (memory, view_textures),
+        (memory, view_textures, steep_pitch),
         terrain,
         device,
         &mut states,

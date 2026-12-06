@@ -83,6 +83,42 @@ fn create_drape_texture(
     ))
 }
 
+/// Selects the tiered drape texture edge resolution by camera-distance rank, pitch, and
+/// memory pressure:
+/// - Under `Comfortable`: when not steeply pitched, foreground focus tiles (`rank < 8`) get
+///   full `drape_size`; under steep pitch (`>= 25°`), foreground caps at `<= 1024`;
+///   mid-range (`8..18`) get `<= 1024`, outer (`18..36`) get `<= 512`, far horizon (`>= 36`)
+///   get `<= 256`, and ahead-of-view prefetch gets `<= 512`.
+/// - Under `tight_memory` (`Low | Critical`): steps down each band cleanly.
+pub(super) fn tier_drape_size_for(
+    drape_size: u32,
+    rank: usize,
+    (prefetch, tight_memory, steep_pitch): (bool, bool, bool),
+) -> u32 {
+    if drape_size == 0 {
+        return 0;
+    }
+    if tight_memory {
+        if prefetch || rank >= 14 {
+            drape_size.min(super::MIN_DRAPE_SIZE)
+        } else if rank >= 4 {
+            drape_size.min(512)
+        } else {
+            drape_size.min(1024)
+        }
+    } else if prefetch {
+        drape_size.min(512)
+    } else if rank >= 36 {
+        drape_size.min(super::MIN_DRAPE_SIZE)
+    } else if rank >= 18 {
+        drape_size.min(512)
+    } else if steep_pitch || rank >= 8 {
+        drape_size.min(1024)
+    } else {
+        drape_size
+    }
+}
+
 impl TerrainResources {
     /// Chooses the view whose drapes tile lookups answer with and synchronizes active drape mode.
     pub(crate) fn sync_frame_drape_mode(
@@ -108,34 +144,14 @@ impl TerrainResources {
         (self.drape_view, coords)
     }
 
-    /// Selects the tiered drape texture edge resolution by camera-distance rank and memory pressure:
-    /// - Under `Comfortable`: foreground focus tiles (`rank < 8`) get full `self.drape_size`,
-    ///   mid-range (`8..18`) get `<= 1024`, outer (`18..36`) get `<= 512`, far horizon (`>= 36`)
-    ///   get `<= 256`, and ahead-of-view prefetch gets `<= 512`.
-    /// - Under `tight_memory` (`Low | Critical`): steps down each band cleanly.
-    fn tier_drape_size(&self, rank: usize, prefetch: bool, tight_memory: bool) -> u32 {
-        if self.drape_size == 0 {
-            return 0;
-        }
-        if tight_memory {
-            if prefetch || rank >= 14 {
-                self.drape_size.min(super::MIN_DRAPE_SIZE)
-            } else if rank >= 4 {
-                self.drape_size.min(512)
-            } else {
-                self.drape_size.min(1024)
-            }
-        } else if prefetch {
-            self.drape_size.min(512)
-        } else if rank >= 36 {
-            self.drape_size.min(super::MIN_DRAPE_SIZE)
-        } else if rank >= 18 {
-            self.drape_size.min(512)
-        } else if rank >= 8 {
-            self.drape_size.min(1024)
-        } else {
-            self.drape_size
-        }
+    fn tier_drape_size(
+        &self,
+        rank: usize,
+        prefetch: bool,
+        tight_memory: bool,
+        steep_pitch: bool,
+    ) -> u32 {
+        tier_drape_size_for(self.drape_size, rank, (prefetch, tight_memory, steep_pitch))
     }
 
     /// Gives a view tile a drape texture at full `self.drape_size` and reports what it holds.
@@ -178,8 +194,28 @@ impl TerrainResources {
         may_create: bool,
         tight_memory: bool,
     ) -> DrapeState {
+        self.acquire_drape_ranked_for_view(
+            device,
+            coords,
+            rank,
+            fingerprint,
+            may_create,
+            (tight_memory, false),
+        )
+    }
+
+    /// Distance-, pressure-, and pitch-aware variant of [`acquire_drape_ranked`].
+    pub(crate) fn acquire_drape_ranked_for_view(
+        &mut self,
+        device: &wgpu::Device,
+        coords: WorldTileCoords,
+        rank: usize,
+        fingerprint: u64,
+        may_create: bool,
+        (tight_memory, steep_pitch): (bool, bool),
+    ) -> DrapeState {
         let format = self.color_format;
-        let size = self.tier_drape_size(rank, false, tight_memory);
+        let size = self.tier_drape_size(rank, false, tight_memory, steep_pitch);
         let key = self.drape_key(coords);
         self.drapes.acquire_matching(
             key,
@@ -212,7 +248,7 @@ impl TerrainResources {
         tight_memory: bool,
     ) -> DrapeState {
         let format = self.color_format;
-        let size = self.tier_drape_size(usize::MAX, true, tight_memory);
+        let size = self.tier_drape_size(usize::MAX, true, tight_memory, false);
         let key = self.drape_key(coords);
         self.drapes.acquire_ahead_matching(
             key,
@@ -231,10 +267,9 @@ impl TerrainResources {
         coords: WorldTileCoords,
         rank: usize,
         fingerprint: u64,
-        prefetch: bool,
-        tight_memory: bool,
+        (prefetch, tight_memory, steep_pitch): (bool, bool, bool),
     ) -> bool {
-        let size = self.tier_drape_size(rank, prefetch, tight_memory);
+        let size = self.tier_drape_size(rank, prefetch, tight_memory, steep_pitch);
         self.drapes
             .matches(self.drape_key(coords), fingerprint, |drape| {
                 drape.extent_px() >= size

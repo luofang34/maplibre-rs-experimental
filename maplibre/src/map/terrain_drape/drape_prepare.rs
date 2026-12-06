@@ -133,13 +133,14 @@ pub(super) fn prepare_drapes(
         _ => prefetch.resize(specs.len(), false),
     }
     let camera_moved = crate::render::frame_signals::camera_moved(world, view_state);
+    let steep_pitch = is_steep_pitch(view_state);
     let (budget, limit) = drape_frame_budget(world, view_state, camera_moved);
     let view_textures = crate::terrain::drape_share::textures(world, memory);
     let coalesce_motion = cfg!(target_arch = "wasm32") && camera_moved;
     let (redraw, drape_sources, deferred, mut states) = acquire_and_ensure_scratch(
         specs,
         (prints, ready, &prefetch),
-        (memory, view_textures),
+        (memory, view_textures, steep_pitch),
         (budget, limit),
         coalesce_motion,
         world,
@@ -180,10 +181,17 @@ type AcquiredDrapes = (
     Vec<crate::terrain::drape_cache::DrapeState>,
 );
 
+fn is_steep_pitch(view_state: &ViewState) -> bool {
+    let pitch_deg = view_state
+        .pose_view()
+        .map_or_else(|| view_state.camera().get_pitch().0.to_degrees(), |pose| pose.pitch_degrees);
+    pitch_deg.abs() >= 25.0
+}
+
 fn acquire_and_ensure_scratch(
     specs: &[TargetSpec],
     (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
-    (memory, view_textures): (MemoryBudget, usize),
+    (memory, view_textures, steep_pitch): (MemoryBudget, usize, bool),
     (budget, limit): (usize, usize),
     coalesce_motion: bool,
     world: &mut World,
@@ -208,7 +216,7 @@ fn acquire_and_ensure_scratch(
     let acquired = acquire_drapes(
         specs,
         (prints, ready, prefetch),
-        (memory, view_textures),
+        (memory, view_textures, steep_pitch),
         (budget, limit),
         terrain,
         device,
@@ -336,7 +344,12 @@ fn build_prep_key(
     })
 }
 
-fn drape_needs_redraw(specs: &[TargetSpec], prints: &[u64], world: &World) -> Vec<bool> {
+fn drape_needs_redraw(
+    specs: &[TargetSpec],
+    prints: &[u64],
+    world: &World,
+    steep_pitch: bool,
+) -> Vec<bool> {
     let tight_memory = world
         .resources
         .get::<MemoryBudget>()
@@ -355,7 +368,12 @@ fn drape_needs_redraw(specs: &[TargetSpec], prints: &[u64], world: &World) -> Ve
         .map(|(rank, (spec, print))| {
             let is_prefetch = prefetch_set.is_some_and(|ahead| ahead.0.contains(&spec.coords));
             !terrain_res.is_some_and(|terrain| {
-                terrain.holds_matching_drape(spec.coords, rank, *print, is_prefetch, tight_memory)
+                terrain.holds_matching_drape(
+                    spec.coords,
+                    rank,
+                    *print,
+                    (is_prefetch, tight_memory, steep_pitch),
+                )
             })
         })
         .collect()
@@ -408,7 +426,8 @@ fn compute_or_reuse_drape_prep(
         .iter()
         .map(|spec| readiness::ready(spec, style, style_zoom, world, strict))
         .collect();
-    let needs_redraw = drape_needs_redraw(specs, &prints, world);
+    let steep_pitch = is_steep_pitch(view_state);
+    let needs_redraw = drape_needs_redraw(specs, &prints, world, steep_pitch);
     let (needed_shapes, clipped) =
         surface_covering::fit_metadata_with_redraw(specs, &mut ready, &needs_redraw, capacity);
     if clipped {

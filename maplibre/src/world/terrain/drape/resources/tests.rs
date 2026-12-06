@@ -30,6 +30,20 @@ fn a_tile_of_edge_heights_fills_one_row_of_the_edge_texture() {
     assert_eq!(edge_row_capacity(4096), UNIFORM_CAPACITY as u32);
 }
 
+#[test]
+fn tier_drape_size_caps_foreground_tiles_only_at_steep_pitch() {
+    use super::drapes::tier_drape_size_for;
+
+    assert_eq!(tier_drape_size_for(2048, 0, (false, false, false)), 2048);
+    assert_eq!(tier_drape_size_for(2048, 7, (false, false, false)), 2048);
+    assert_eq!(tier_drape_size_for(2048, 8, (false, false, false)), 1024);
+    assert_eq!(tier_drape_size_for(2048, 0, (false, false, true)), 1024);
+    assert_eq!(tier_drape_size_for(2048, 7, (false, false, true)), 1024);
+    assert_eq!(tier_drape_size_for(2048, 18, (false, false, false)), 512);
+    assert_eq!(tier_drape_size_for(2048, 36, (false, false, false)), 256);
+    assert_eq!(tier_drape_size_for(2048, 0, (true, false, false)), 512);
+}
+
 #[cfg(feature = "headless")]
 #[test]
 fn edge_upload_key_distinguishes_slots_sharing_generation_numbers() {
