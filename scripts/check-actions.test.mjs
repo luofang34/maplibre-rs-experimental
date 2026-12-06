@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkActions,checkConcurrency,checkCredentialedDeploys,checkEvidenceInstalls,checkLockedInstalls,checkStackGating} from './check-actions.mjs';
+import {checkActions,checkBinstallPins,checkConcurrency,checkCredentialedDeploys,checkEvidenceInstalls,checkLockedInstalls,checkStackGating} from './check-actions.mjs';
 const action=name=>`actions/${name}@${'a'.repeat(40)}`;
 const uses=name=>`- uses: ${action(name)} # pinned`;
 test('follows composite dependencies and rejects Node.js 20 with its chain',async()=>{
@@ -73,4 +73,10 @@ test('installs cargo-evidence, at one version, before any job runs the evidence 
   assert.throws(()=>checkEvidenceInstalls([['b.yml',workflow(job('guards',phase))]]),/b\.yml job guards must install cargo-evidence/);
   assert.throws(()=>checkEvidenceInstalls([['c.yml',workflow(job('gate',gate+install('${{ env.CARGO_EVIDENCE }}')))]]),/c\.yml job gate/);
   assert.throws(()=>checkEvidenceInstalls([['d.yml',workflow(job('gate',install('cargo-evidence@0.2.0')+gate))]]),/several versions: 0\.2\.1, 0\.2\.0/);
+});
+
+test('pins cargo-binstall at one version, built or downloaded',()=>{
+  const action=(built,downloaded)=>`cargo install --locked cargo-binstall@${built}\nURL="https://github.com/cargo-bins/cargo-binstall/releases/download/v${downloaded}/$FILE"\n`;
+  checkBinstallPins([['actions/cargo-install',action('1.29.0','1.29.0')]]);
+  assert.throws(()=>checkBinstallPins([['actions/cargo-install',action('1.29.0','1.26.2')]]),/several versions: 1\.29\.0, 1\.26\.2/);
 });

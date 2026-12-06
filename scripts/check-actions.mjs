@@ -97,6 +97,14 @@ export function checkEvidenceInstalls(workflows){
   }
   if(pins.size>1)throw Error(`workflows pin cargo-evidence at several versions: ${[...pins].join(', ')}`);
 }
+// The cargo-install action builds binstall from source on some runners and downloads its
+// release on others; one version keeps every runner resolving crates the same way.
+export function checkBinstallPins(files){
+  for(const [name,text] of files){
+    const pins=new Set([...text.matchAll(/cargo-binstall@(\d[\w.-]*)|cargo-binstall\/releases\/download\/v(\d[\w.-]*)\//g)].map(match=>match[1]??match[2]));
+    if(pins.size>1)throw Error(`${name} pins cargo-binstall at several versions: ${[...pins].join(', ')}`);
+  }
+}
 async function loadAction(action){
   if(action.startsWith('./.github/')){
     if(action.includes('..'))throw Error('Invalid local action path');
@@ -125,6 +133,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   const actionsDirectory=new URL('../.github/actions/',import.meta.url);
   const local=await Promise.all((await readdir(actionsDirectory)).map(async name=>[`actions/${name}`,await readFile(new URL(`${name}/action.yml`,actionsDirectory),'utf8')]));
   checkLockedInstalls([...files.map((name,index)=>[name,workflows[index]]),...local]);
+  checkBinstallPins([...files.map((name,index)=>[name,workflows[index]]),...local]);
   const actions=await checkActions(workflows,loadAction);
   console.log(`Verified ${actions.length} direct and transitive actions: Node.js 24, composite, or Docker.`);
 }
