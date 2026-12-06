@@ -68,7 +68,7 @@ impl RasterResources {
     pub(crate) fn layer_opacity(&self, layer: &str) -> Option<f32> {
         let key = (crate::style::StyleLayerId::intern(layer), false);
         let bytes = self.layer_paints.get(&key)?.2.as_ref()?;
-        let uniforms = bytemuck::from_bytes::<RasterUniforms>(bytes);
+        let uniforms: RasterUniforms = bytemuck::pod_read_unaligned(bytes);
         Some(uniforms.opacity)
     }
 
@@ -91,5 +91,30 @@ impl RasterResources {
         self.layer_paints
             .get(&(layer_id, departing))
             .map(|(_, group, _)| group)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RasterUniforms;
+
+    #[test]
+    fn pod_read_unaligned_handles_arbitrary_byte_alignment() {
+        let mut uniforms = RasterUniforms {
+            spin_weights: [1.0, 0.0, 0.0, 0.0],
+            opacity: 0.37,
+            saturation_factor: 0.0,
+            contrast_factor: 1.0,
+            brightness_min: 0.0,
+            brightness_max: 1.0,
+            nearest: 0.0,
+            align: [0.0, 0.0],
+        };
+        uniforms.opacity = 0.37;
+        let bytes = bytemuck::bytes_of(&uniforms);
+        let mut unaligned = vec![0_u8; bytes.len() + 3];
+        unaligned[1..1 + bytes.len()].copy_from_slice(bytes);
+        let decoded: RasterUniforms = bytemuck::pod_read_unaligned(&unaligned[1..1 + bytes.len()]);
+        assert!((decoded.opacity - 0.37).abs() < 1e-6);
     }
 }
