@@ -10,7 +10,7 @@ use std::{mem::size_of, ops::Range};
 use cgmath::Matrix4;
 pub use coverage::COMPLETE_CHILDREN_SEARCH_DEPTH;
 pub(crate) use pattern::{
-    compute_fast_memo_key, compute_memo_key, FastPatternKey, PatternDomainHooks,
+    compute_fast_memo_key, compute_memo_key, CoveringIndex, FastPatternKey, PatternDomainHooks,
     PatternEpochSnapshot, PatternMemoKey,
 };
 pub use pattern::{

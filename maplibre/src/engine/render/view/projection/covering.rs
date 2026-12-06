@@ -381,6 +381,11 @@ fn globe_view_region(
     let camera = crate::render::resolved_view::ResolvedFrameView::globe_camera_for_frame(
         world, style, view_state,
     )?;
+    let max_tiles = if request.is_raster && style.terrain.is_some() {
+        192
+    } else {
+        512
+    };
     let options = GlobeCoveringOptions {
         zoom: visible_level,
         requested_zoom: request.requested_zoom,
@@ -391,7 +396,7 @@ fn globe_view_region(
             ViewStatePadding::Loose => 1,
             ViewStatePadding::Tight => 0,
         },
-        max_tiles: 512,
+        max_tiles,
     };
     let fallback = TileElevationRange {
         min_meters: 0.0,
@@ -430,7 +435,11 @@ fn globe_view_region(
     };
     let tiles = covering_tiles_with_history(&camera, options, reach, &elevation, history)
         .map_err(|source| ProjectionStateError::GlobeCovering { source })?;
-    Ok(Some(ViewRegion::from_tiles(tiles, visible_level, 512)))
+    Ok(Some(ViewRegion::from_tiles(
+        tiles,
+        visible_level,
+        max_tiles,
+    )))
 }
 
 /// Tiles a request may hold once a flight's destination is added to what the eye sees. The

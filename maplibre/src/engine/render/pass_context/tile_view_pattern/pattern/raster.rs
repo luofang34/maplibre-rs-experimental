@@ -1,9 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{
-    cover::{covering_shapes_for, selected_shapes, source_shapes, CoverTiles},
-    RasterCoverings,
-};
+use super::cover::{selected_shapes, source_shapes, CoverTiles};
 #[cfg(feature = "raster")]
 use crate::render::tile_view_pattern::TileShape;
 use crate::{
@@ -14,25 +11,28 @@ use crate::{
 };
 
 pub(super) fn generate_raster_shapes(
-    raster_coverings: &RasterCoverings,
+    raster_indices: &[(&RasterSourceId, super::cover::CoveringIndex)],
     sources: &ViewTileSources,
     coords: WorldTileCoords,
     (wrap, zoom): (i32, Zoom),
     world: &World,
     raster_parents: &mut FxHashMap<(RasterSourceId, i32), FxHashSet<WorldTileCoords>>,
+    covered_scratch: &mut Vec<WorldTileCoords>,
 ) -> Vec<(RasterSourceId, SourceShapes)> {
-    if raster_coverings.is_empty() {
+    if raster_indices.is_empty() {
         return Vec::new();
     }
-    raster_coverings
+    raster_indices
         .iter()
-        .map(|(source, covering)| {
+        .map(|(source, index)| {
             let availability = super::super::SourceTiles {
                 source,
                 availability: sources.of_kind(TileKind::Raster),
             };
-            let covered = covering_shapes_for(coords, covering)
-                .into_iter()
+            index.shapes_for_into(coords, covered_scratch);
+            let covered: Vec<WorldTileCoords> = covered_scratch
+                .iter()
+                .copied()
                 .filter(|tile| availability.has_tile(*tile, world))
                 .collect();
             let mut shapes = raster_shapes(
@@ -41,13 +41,13 @@ pub(super) fn generate_raster_shapes(
                 covered,
                 zoom,
                 world,
-                raster_parents.entry((source.clone(), wrap)).or_default(),
+                raster_parents.entry(((*source).clone(), wrap)).or_default(),
             );
             if let Some(faded) = with_departing((&availability, source, &shapes), zoom, world) {
                 shapes = faded;
             }
             shapes.for_each_mut(&mut |shape| shape.wrapped(wrap, zoom));
-            (source.clone(), shapes)
+            ((*source).clone(), shapes)
         })
         .collect()
 }

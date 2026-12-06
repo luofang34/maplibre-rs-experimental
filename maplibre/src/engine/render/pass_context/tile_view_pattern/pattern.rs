@@ -284,6 +284,11 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
             },
         );
 
+        let raster_indices: Vec<(&RasterSourceId, CoveringIndex)> = raster_coverings
+            .iter()
+            .map(|(source, covering)| (source, CoveringIndex::new(covering)))
+            .collect();
+        let mut covered_scratch = Vec::new();
         for seen in view_region.copies() {
             let Some((coords, wrap)) = seen.wrapped() else {
                 continue;
@@ -297,16 +302,17 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
                 vector_max_zoom,
             );
             vector.for_each_mut(&mut |shape| shape.wrapped(wrap, zoom));
-            let raster = if raster_coverings.is_empty() {
+            let raster = if raster_indices.is_empty() {
                 Vec::new()
             } else {
                 raster::generate_raster_shapes(
-                    raster_coverings,
+                    &raster_indices,
                     sources,
                     coords,
                     (wrap, zoom),
                     world,
                     raster_parents,
+                    &mut covered_scratch,
                 )
             };
             out.push(ViewTile {
@@ -456,6 +462,7 @@ mod memo;
 mod raster;
 
 pub use cover::covering_shapes_for;
+pub(crate) use cover::CoveringIndex;
 use cover::{clip_region, source_shapes_bounded};
 pub use memo::TileViewPatternMemo;
 pub(crate) use memo::{

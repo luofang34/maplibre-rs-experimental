@@ -29,8 +29,8 @@ pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 64 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
-const MOVING_EVICT_SKIP_LIMIT: u8 = 5;
-const MOVING_EVICT_TILE_DELTA: usize = 16;
+const MOVING_EVICT_SKIP_LIMIT: u8 = 8;
+const MOVING_EVICT_TILE_DELTA: usize = 64;
 const MOVING_EVICT_MIN_TILES: usize = 32;
 
 pub(super) fn should_skip_moving_eviction(world: &mut World, tiles_len: usize) -> bool {

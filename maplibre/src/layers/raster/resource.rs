@@ -118,7 +118,7 @@ impl RasterResources {
             wgpu::TextureFormat::Rgba8Unorm,
             width,
             height,
-            5,
+            if width.max(height) <= 256 { 4 } else { 5 },
             wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,

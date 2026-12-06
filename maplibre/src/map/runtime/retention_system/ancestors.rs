@@ -154,19 +154,33 @@ pub(crate) fn finish_tiles_in_use(
         _ => None,
     };
     let view: Vec<WorldTileCoords> = in_use.iter().copied().collect();
-    for coords in view {
-        for (source_id, minzoom) in &raster_sources {
+    let has_dem = dem.is_some();
+    let mut visited = FxHashSet::default();
+    for (source_id, minzoom) in &raster_sources {
+        visited.clear();
+        for &coords in &view {
             retain_raster_fallback_ancestors(
                 &world.tiles,
                 &mut in_use,
+                &mut visited,
                 coords,
                 source_id,
                 *minzoom,
-                dem.is_some(),
+                has_dem,
             );
         }
-        if let Some(dem) = &dem {
-            retain_dem_fallback_ancestors(&world.tiles, terrain_gpu, &mut in_use, coords, dem);
+    }
+    if let Some(dem) = &dem {
+        visited.clear();
+        for &coords in &view {
+            retain_dem_fallback_ancestors(
+                &world.tiles,
+                terrain_gpu,
+                &mut in_use,
+                &mut visited,
+                coords,
+                dem,
+            );
         }
     }
     in_use
@@ -287,6 +301,7 @@ fn tile_raster_settled(tiles: &Tiles, source: &RasterSourceId, coords: WorldTile
 fn retain_raster_fallback_ancestors(
     tiles: &Tiles,
     in_use: &mut FxHashSet<WorldTileCoords>,
+    visited: &mut FxHashSet<WorldTileCoords>,
     coords: WorldTileCoords,
     source: &RasterSourceId,
     minzoom: u8,
@@ -319,6 +334,9 @@ fn retain_raster_fallback_ancestors(
             in_use.insert(parent);
             break;
         }
+        if !visited.insert(parent) {
+            break;
+        }
         if !is_settled(tiles, parent) {
             in_use.insert(parent);
         }
@@ -330,6 +348,7 @@ fn retain_dem_fallback_ancestors(
     tiles: &Tiles,
     terrain_gpu: Option<&TerrainResources>,
     in_use: &mut FxHashSet<WorldTileCoords>,
+    visited: &mut FxHashSet<WorldTileCoords>,
     coords: WorldTileCoords,
     dem: &crate::terrain::source::DemSource,
 ) {
@@ -350,6 +369,9 @@ fn retain_dem_fallback_ancestors(
             in_use.insert(culling_ancestor);
         }
     }
+    if !visited.insert(dem_coords) {
+        return;
+    }
     let mut current = dem_coords;
     while let Some(parent) = current.get_parent() {
         if u8::from(parent.z) < dem.minzoom {
@@ -358,12 +380,16 @@ fn retain_dem_fallback_ancestors(
         match tiles.query::<&crate::terrain::DemTileComponent>(parent) {
             Some(crate::terrain::DemTileComponent::Loaded(_)) => {
                 in_use.insert(parent);
-                if terrain_gpu.is_none_or(|t| t.has_dem_texture(parent)) {
+                if terrain_gpu.is_none_or(|t| t.has_dem_texture(parent)) || !visited.insert(parent)
+                {
                     break;
                 }
             }
             Some(crate::terrain::DemTileComponent::Pending) => {
                 in_use.insert(parent);
+                if !visited.insert(parent) {
+                    break;
+                }
             }
             None if matches!(
                 tiles.query::<&crate::terrain::DemTileComponent>(current),
@@ -373,7 +399,11 @@ fn retain_dem_fallback_ancestors(
                 in_use.insert(parent);
                 break;
             }
-            _ => {}
+            _ => {
+                if !visited.insert(parent) {
+                    break;
+                }
+            }
         }
         current = parent;
     }

@@ -4,7 +4,7 @@ use crate::{
     coords::WorldTileCoords,
     io::tile_sources::{missing_tile_fallback, RasterSourceId, TileKind},
     render::tile_view_pattern::{
-        coverage, covering_shapes_for, HasTile, RasterCoverings, SourceTiles, ViewTileSources,
+        coverage, CoveringIndex, HasTile, RasterCoverings, SourceTiles, ViewTileSources,
     },
     tcs::world::World,
 };
@@ -109,6 +109,17 @@ pub(crate) fn select_targets_as_with(
         return Vec::new();
     };
     let vector_sources = sources.of_kind(TileKind::Vector);
+    let raster_indices: Vec<(&RasterSourceId, CoveringIndex, u8)> = raster_coverings
+        .iter()
+        .map(|(source_id, covering)| {
+            (
+                source_id,
+                CoveringIndex::new(covering),
+                source_minzoom(source_id),
+            )
+        })
+        .collect();
+    let mut covered_scratch = Vec::new();
     coords
         .filter(|coords| coords.build_quad_key().is_some())
         .map(|coords| {
@@ -123,14 +134,15 @@ pub(crate) fn select_targets_as_with(
                         absent: false,
                     })
                     .collect();
-            for (source_id, covering) in raster_coverings {
+            for (source_id, index, minzoom) in &raster_indices {
                 shapes.extend(raster_shapes(
                     coords,
-                    (source_id, covering, source_minzoom(source_id)),
+                    (source_id, index, *minzoom),
                     sources.of_kind(TileKind::Raster),
                     world,
                     arrivals,
                     is_raster_missing,
+                    &mut covered_scratch,
                 ));
             }
             (coords, shapes)
@@ -147,11 +159,12 @@ pub(crate) fn select_targets_as_with(
 /// loaded ancestors and tiles are drawn as final, or it is absent when it has none.
 fn raster_shapes<H: HasTile>(
     coords: WorldTileCoords,
-    (source_id, covering, minzoom): (&RasterSourceId, &[WorldTileCoords], u8),
+    (source_id, index, minzoom): (&RasterSourceId, &CoveringIndex, u8),
     availability: H,
     world: &World,
     arrivals: Arrivals,
     is_raster_missing: &impl Fn(&RasterSourceId, WorldTileCoords, &World) -> bool,
+    covered_scratch: &mut Vec<WorldTileCoords>,
 ) -> Vec<ShapeSource> {
     let absent = || {
         vec![ShapeSource {
@@ -165,7 +178,8 @@ fn raster_shapes<H: HasTile>(
         source: source_id,
         availability,
     };
-    let wanted = covering_shapes_for(coords, covering);
+    index.shapes_for_into(coords, covered_scratch);
+    let wanted: &[WorldTileCoords] = covered_scratch;
     if wanted.is_empty() {
         return absent();
     }
@@ -175,7 +189,7 @@ fn raster_shapes<H: HasTile>(
         view_complete,
         absent: false,
     };
-    if let Some(descendants) = loaded_descendant_level(coords, &wanted, &raster_sources, world) {
+    if let Some(descendants) = loaded_descendant_level(coords, wanted, &raster_sources, world) {
         return descendants
             .into_iter()
             .map(|source| shape(source, false))

@@ -13,6 +13,15 @@ use crate::{
     tcs::world::World,
 };
 
+type RasterRegionMemoKey = (
+    crate::coords::ZoomLevel,
+    u64,
+    crate::projection::globe::covering_tiles::ZoomRounding,
+    crate::projection::globe::covering_tiles::SourceZoomRange,
+    bool,
+);
+type RasterRegionMemo = Vec<(RasterRegionMemoKey, Option<crate::coords::ViewRegion>)>;
+
 /// The tiles each raster source used by a visible layer covers, following that source's tile
 /// size, rounding and zoom range through the same covering as the view.
 pub fn raster_source_regions(
@@ -27,13 +36,22 @@ pub fn raster_source_regions(
     let zoom = view_state.zoom().value();
     let style_zoom = view_state.style_zoom().value();
     let mut regions = Vec::new();
+    let mut memo: RasterRegionMemo = Vec::new();
+    let histories = world.resources.get::<FrameLodHistory>();
     for (source_name, layer_indices) in raster_source_layer_indices(style).iter() {
         if !any_layer_visible(style, layer_indices, style_zoom) {
             continue;
         }
         let source = RasterSourceId::new(source_name.clone());
         let request = raster_request_for_source(style, &source, zoom, style_zoom);
-        let tiles = covering_tiles_for_source(style, view_state, world, &source, request, padding)?;
+        let tiles = covering_tiles_for_source(
+            style,
+            view_state,
+            world,
+            &source,
+            (request, padding),
+            (histories.and_then(|h| h.raster.get(&source)), &mut memo),
+        )?;
         regions.push((source, tiles));
     }
     Ok(regions)
@@ -88,26 +106,44 @@ fn covering_tiles_for_source(
     view_state: &ViewState,
     world: &World,
     source: &RasterSourceId,
-    request: CoveringRequest,
-    padding: ViewStatePadding,
+    (request, padding): (CoveringRequest, ViewStatePadding),
+    (history, memo): (
+        Option<&crate::projection::lod_history::LodHistory>,
+        &mut RasterRegionMemo,
+    ),
 ) -> Result<Vec<WorldTileCoords>, ProjectionStateError> {
-    let history = world
-        .resources
-        .get::<FrameLodHistory>()
-        .and_then(|history| history.raster.get(source));
     let bounds = source_bounds(style, source);
-    let tiles: Vec<_> =
-        covering_region_with_history(style, view_state, world, request, padding, history)?
-            .map_or_else(Vec::new, |region| {
-                region
-                    .iter()
-                    .filter(|coords| {
-                        coords.build_quad_key().is_some()
-                            && bounds
-                                .is_none_or(|b| crate::io::tile_sources::tile_in_bounds(*coords, b))
-                    })
-                    .collect()
-            });
+    let key = (
+        request.level,
+        request.requested_zoom.to_bits(),
+        request.rounding,
+        request.zoom_range,
+        request.is_raster && style.terrain.is_some(),
+    );
+    let computed_region;
+    let region_ref = if history.is_none() {
+        if let Some((_, cached)) = memo.iter().find(|(k, _)| *k == key) {
+            cached.as_ref()
+        } else {
+            let fresh =
+                covering_region_with_history(style, view_state, world, request, padding, None)?;
+            memo.push((key, fresh));
+            memo.last().and_then(|(_, r)| r.as_ref())
+        }
+    } else {
+        computed_region =
+            covering_region_with_history(style, view_state, world, request, padding, history)?;
+        computed_region.as_ref()
+    };
+    let tiles: Vec<_> = region_ref.map_or_else(Vec::new, |region| {
+        region
+            .iter()
+            .filter(|coords| {
+                coords.build_quad_key().is_some()
+                    && bounds.is_none_or(|b| crate::io::tile_sources::tile_in_bounds(*coords, b))
+            })
+            .collect()
+    });
     Ok(tiles)
 }
 

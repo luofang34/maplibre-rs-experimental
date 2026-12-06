@@ -544,6 +544,7 @@ fn renderer_settings() -> RendererSettings {
             feature_metadata: 2_000_000,
             layer_metadata: 10 * 1024,
         },
+        tight_tile_requests: true,
         ..RendererSettings::default()
     }
 }
