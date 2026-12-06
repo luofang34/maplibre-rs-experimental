@@ -105,8 +105,7 @@ pub fn upload_system(
             );
         }
     }
-    let (spatial, changed) =
-        crate::vector::structures::for_frame(world, style, &upload_sources.painted_tiles);
+    let spatial = crate::vector::structures::for_frame(world, style, &upload_sources.painted_tiles);
     #[cfg(feature = "geojson")]
     dynamic_points::ensure_seeded_for_style(world, style);
     let dirty_style_applied = style_refresh::apply_dirty_style(world, style, queue, paint_frame);
@@ -165,8 +164,8 @@ pub fn upload_system(
         );
     }
     let paint_settle_pending = paint_scratch.needs_settle();
-    if changed {
-        crate::vector::structures::refresh_gpu(buffer_pool, queue, &spatial, &world.tiles);
+    if !spatial.dirty.is_empty() {
+        crate::vector::structures::refresh_gpu(buffer_pool, queue, &spatial.dirty, &world.tiles);
     }
     let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
         let allow_cpu_release = (style.terrain.is_none() || cfg!(target_arch = "wasm32"))
@@ -182,7 +181,7 @@ pub fn upload_system(
                 shared_style_layers,
                 source_tiles: &upload_sources.source_tiles,
                 uncovered_sources: &upload_sources.uncovered,
-                spatial: &spatial,
+                spatial: &spatial.all,
                 paint: paint_frame,
                 paint_transitions: paint_transitions
                     .has_active_or_recent()

@@ -1,33 +1,77 @@
 use std::{
+    collections::HashMap,
     hash::{Hash, Hasher},
     sync::Arc,
 };
 
-use super::{kind, prepare, SpatialBuffer, StructureKind};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::{
+    dem_lookup::DemLookup, kind, prepare_layer, DemSampleContext, SpatialBuffer, StructureKind,
+};
 use crate::{
     coords::WorldTileCoords,
     render::eventually::{Eventually, Eventually::Initialized},
-    style::Style,
-    tcs::{tiles::Tiles, world::World},
-    terrain::{coverage::TerrainCoverageIndex, source::dem_source, DemTileComponent},
-    vector::{content, VectorBufferPool},
+    style::{layer::StyleLayer, Style},
+    tcs::{pyramid::TilePyramid, tiles::Tiles, world::World},
+    terrain::{
+        coverage::TerrainCoverageIndex,
+        dem::dem_tile_coords,
+        source::{dem_source, DemSource},
+        DemTileComponent,
+    },
+    vector::{content, AvailableVectorLayerBucket, VectorBufferPool},
 };
 
 type PrecheckKey = (u64, u64, u64, u64, usize, u64, u64);
+type EntryKey = (WorldTileCoords, String);
+type EntryStamp = (u64, u64, u64, u64);
+
+const MAX_VERTICES: usize = 524_288;
+const MAX_CACHED_ENTRIES: usize = 256;
+
+/// Elevated 3D vector structure buffers for the current frame.
+pub(crate) struct FrameStructures {
+    /// Every elevated `(coords, style_layer_id, buffer)` active this frame.
+    pub(crate) all: Arc<Vec<SpatialBuffer>>,
+    /// Subset of [`Self::all`] newly computed or updated by geometry/DEM changes this frame.
+    pub(crate) dirty: Vec<SpatialBuffer>,
+}
+
+struct CachedEntry {
+    stamp: EntryStamp,
+    buffer: Arc<super::OverAlignedVertexBuffer<super::ShaderVertex, super::IndexDataType>>,
+    last_used_frame: u64,
+}
+
+#[derive(Default)]
+struct CachedDemSigs {
+    epoch: u64,
+    minzoom: u8,
+    maxzoom: u8,
+    loaded_revs: TilePyramid<u64>,
+    subtree_sigs: FxHashMap<WorldTileCoords, u64>,
+}
+
+struct StyleMeta {
+    rev: u64,
+    digest: u64,
+    has_markers: bool,
+    has_non_overlay: bool,
+    layers_by_id: HashMap<String, (StyleLayer, StructureKind)>,
+}
 
 #[derive(Default)]
 struct CachedProfiles {
-    key: u64,
     precheck_key: Option<PrecheckKey>,
-    buffers: Arc<Vec<SpatialBuffer>>,
-    style_rev: Option<u64>,
-    style_digest: u64,
-    has_markers: bool,
-    has_non_overlay: bool,
-    structure_layer_ids: Arc<rustc_hash::FxHashSet<String>>,
+    last_all: Arc<Vec<SpatialBuffer>>,
+    entries: FxHashMap<EntryKey, CachedEntry>,
+    frame_counter: u64,
+    dem_sigs: CachedDemSigs,
+    style_meta: Option<StyleMeta>,
 }
 
-fn digest_style_structures(style: &Style) -> (u64, bool, bool, Arc<rustc_hash::FxHashSet<String>>) {
+fn digest_style_structures(style: &Style, style_rev: u64) -> StyleMeta {
     let mut hash = rustc_hash::FxHasher::default();
     style
         .terrain
@@ -36,15 +80,15 @@ fn digest_style_structures(style: &Style) -> (u64, bool, bool, Arc<rustc_hash::F
         .hash(&mut hash);
     let mut has_markers = false;
     let mut has_non_overlay = false;
-    let mut structure_layer_ids = rustc_hash::FxHashSet::default();
+    let mut layers_by_id = HashMap::new();
     for layer in &style.layers {
         let layer_kind = kind(layer);
         if matches!(layer_kind, Some(StructureKind::Marker)) {
             has_markers = true;
         }
-        if layer_kind.is_some_and(|k| !matches!(k, StructureKind::Overlay)) {
+        if let Some(k) = layer_kind.filter(|k| !matches!(k, StructureKind::Overlay)) {
             has_non_overlay = true;
-            structure_layer_ids.insert(layer.id.clone());
+            layers_by_id.insert(layer.id.clone(), (layer.clone(), k));
         }
         layer.id.hash(&mut hash);
         layer_kind.hash(&mut hash);
@@ -54,12 +98,13 @@ fn digest_style_structures(style: &Style) -> (u64, bool, bool, Arc<rustc_hash::F
             entries.hash(&mut hash);
         }
     }
-    (
-        hash.finish(),
+    StyleMeta {
+        rev: style_rev,
+        digest: hash.finish(),
         has_markers,
         has_non_overlay,
-        Arc::new(structure_layer_ids),
-    )
+        layers_by_id,
+    }
 }
 
 fn marker_drawn_signature(drawn: Option<&TerrainCoverageIndex>) -> u64 {
@@ -73,7 +118,7 @@ fn marker_drawn_signature(drawn: Option<&TerrainCoverageIndex>) -> u64 {
         let mut h = rustc_hash::FxHasher::default();
         (coords, drawn.loaded_dem_for(coords)).hash(&mut h);
         let tile_hash = h.finish();
-        count += 1;
+        count = count.wrapping_add(1);
         xor ^= tile_hash;
         sum = sum.wrapping_add(tile_hash);
     }
@@ -129,192 +174,286 @@ fn fast_precheck_key(
     ))
 }
 
-struct EmptyStyleMeta {
-    rev: u64,
-    digest: u64,
-    has_markers: bool,
-    has_non_overlay: bool,
-    layer_ids: Arc<rustc_hash::FxHashSet<String>>,
-}
-
-fn empty_profiles(
-    world: &mut World,
-    style_meta: Option<EmptyStyleMeta>,
-) -> Arc<Vec<SpatialBuffer>> {
-    if style_meta.is_none() {
-        if let Some(cached) = world
-            .resources
-            .get::<CachedProfiles>()
-            .filter(|cached| cached.key == 0)
-        {
-            return cached.buffers.clone();
-        }
-    }
-    let buffers = world
-        .resources
-        .get::<CachedProfiles>()
-        .filter(|cached| cached.key == 0)
-        .map_or_else(|| Arc::new(Vec::new()), |cached| cached.buffers.clone());
-    let (style_rev, style_digest, has_markers, has_non_overlay, structure_layer_ids) =
-        match style_meta {
-            Some(meta) => (
-                Some(meta.rev),
-                meta.digest,
-                meta.has_markers,
-                meta.has_non_overlay,
-                meta.layer_ids,
-            ),
-            None => (None, 0, false, false, Arc::default()),
-        };
-    world.resources.insert(CachedProfiles {
-        key: 0,
-        precheck_key: None,
-        buffers: buffers.clone(),
-        style_rev,
-        style_digest,
-        has_markers,
-        has_non_overlay,
-        structure_layer_ids,
-    });
-    buffers
-}
-
-type StyleStructuresMeta = (u64, bool, Arc<rustc_hash::FxHashSet<String>>);
-
-fn resolve_style_structures(
-    world: &mut World,
-    style: &Style,
-    style_rev: u64,
-) -> Result<StyleStructuresMeta, Arc<Vec<SpatialBuffer>>> {
-    if let Some(cached) = world
-        .resources
-        .get::<CachedProfiles>()
-        .filter(|c| c.style_rev == Some(style_rev))
+fn refresh_dem_sigs(
+    cache: &mut CachedDemSigs,
+    tiles: &Tiles,
+    dem_epoch: u64,
+    (minzoom, maxzoom): (u8, u8),
+) {
+    if cache.epoch == dem_epoch
+        && cache.minzoom == minzoom
+        && cache.maxzoom == maxzoom
+        && dem_epoch != 0
     {
-        if !cached.has_non_overlay && cached.key == 0 {
-            return Err(cached.buffers.clone());
+        return;
+    }
+    cache.epoch = dem_epoch;
+    cache.minzoom = minzoom;
+    cache.maxzoom = maxzoom;
+    cache.loaded_revs = TilePyramid::new();
+    cache.subtree_sigs.clear();
+    for coords in tiles
+        .pyramid_of::<DemTileComponent>()
+        .coords_coarse_to_fine()
+    {
+        let Some(DemTileComponent::Loaded(dem)) = tiles.query::<&DemTileComponent>(coords) else {
+            continue;
+        };
+        cache.loaded_revs.insert(coords, u64::from(dem.revision));
+        let mut h = rustc_hash::FxHasher::default();
+        (
+            coords,
+            dem.revision,
+            dem.min().to_bits(),
+            dem.max().to_bits(),
+        )
+            .hash(&mut h);
+        let sig = h.finish();
+        let mut cur = Some(coords);
+        while let Some(anc) = cur {
+            let entry = cache.subtree_sigs.entry(anc).or_insert(0);
+            *entry = entry.wrapping_add(sig);
+            cur = anc.get_parent();
         }
-        return Ok((
-            cached.style_digest,
-            cached.has_markers,
-            Arc::clone(&cached.structure_layer_ids),
-        ));
     }
-    let (style_digest, has_markers, has_non_overlay, structure_layer_ids) =
-        digest_style_structures(style);
-    if !has_non_overlay {
-        let meta = Some(EmptyStyleMeta {
-            rev: style_rev,
-            digest: style_digest,
-            has_markers,
-            has_non_overlay: false,
-            layer_ids: structure_layer_ids,
-        });
-        return Err(empty_profiles(world, meta));
+}
+
+fn dem_sig_near(coords: WorldTileCoords, sigs: &CachedDemSigs) -> u64 {
+    let mut hash = rustc_hash::FxHasher::default();
+    let z = u8::from(coords.z);
+    let bound = 1_i32.checked_shl(u32::from(z)).unwrap_or(i32::MAX);
+    let hash_one = |c: WorldTileCoords, hash: &mut rustc_hash::FxHasher| {
+        if let Some(target) = dem_tile_coords(c, sigs.minzoom, sigs.maxzoom)
+            && let Some((dem_coords, &rev)) = sigs.loaded_revs.nearest_ancestor_or_self(target)
+        {
+            (dem_coords, rev).hash(hash);
+        }
+        if let Some(&sub) = sigs.subtree_sigs.get(&c) {
+            sub.hash(hash);
+        }
+    };
+    hash_one(coords, &mut hash);
+    for (dx, dy) in [(-1_i32, 0), (1, 0), (0, -1), (0, 1)] {
+        let ny = coords.y + dy;
+        if ny < 0 || ny >= bound {
+            continue;
+        }
+        let nx = if bound > 0 {
+            (coords.x + dx).rem_euclid(bound)
+        } else {
+            coords.x
+        };
+        let neighbor = WorldTileCoords {
+            x: nx,
+            y: ny,
+            z: coords.z,
+        };
+        if neighbor != coords {
+            hash_one(neighbor, &mut hash);
+        }
     }
-    Ok((style_digest, has_markers, structure_layer_ids))
+    hash.finish()
+}
+
+fn bucket_signature(bucket: &AvailableVectorLayerBucket, replacement_rev: u64) -> u64 {
+    let mut hash = rustc_hash::FxHasher::default();
+    bucket.style_layer_id.hash(&mut hash);
+    bucket.buffer.vertices.len().hash(&mut hash);
+    bucket.buffer.indices.len().hash(&mut hash);
+    bucket.buffer.usable_indices.hash(&mut hash);
+    replacement_rev.hash(&mut hash);
+    let hash_v = |v: &super::ShaderVertex, hash: &mut rustc_hash::FxHasher| {
+        (
+            v.position[0].to_bits(),
+            v.position[1].to_bits(),
+            v.corner_code.to_bits(),
+            v.elevation.to_bits(),
+            v.distance.to_bits(),
+        )
+            .hash(hash);
+    };
+    if let Some(first) = bucket.buffer.vertices.first() {
+        hash_v(first, &mut hash);
+    }
+    if let Some(mid) = bucket.buffer.vertices.get(bucket.buffer.vertices.len() / 2) {
+        hash_v(mid, &mut hash);
+    }
+    if let Some(last) = bucket.buffer.vertices.last() {
+        hash_v(last, &mut hash);
+    }
+    hash.finish()
+}
+
+fn empty_structures(cached: &mut CachedProfiles, precheck: Option<PrecheckKey>) -> FrameStructures {
+    cached.precheck_key = precheck;
+    if !cached.last_all.is_empty() {
+        cached.last_all = Arc::new(Vec::new());
+    }
+    cached.entries.clear();
+    FrameStructures {
+        all: cached.last_all.clone(),
+        dirty: Vec::new(),
+    }
+}
+
+fn prune_entries(entries: &mut FxHashMap<EntryKey, CachedEntry>, sources: &[WorldTileCoords]) {
+    if entries.len() <= MAX_CACHED_ENTRIES {
+        return;
+    }
+    let keep: FxHashSet<WorldTileCoords> = sources.iter().copied().collect();
+    entries.retain(|(coords, _), _| keep.contains(coords));
+}
+
+fn collect_structures(
+    tiles: &Tiles,
+    drawn: Option<&TerrainCoverageIndex>,
+    dem: &DemSource,
+    sources: &[WorldTileCoords],
+    marker_sig: u64,
+    cache: &mut CachedProfiles,
+) -> FrameStructures {
+    let Some(meta) = cache.style_meta.as_ref() else {
+        return FrameStructures {
+            all: Arc::new(Vec::new()),
+            dirty: Vec::new(),
+        };
+    };
+    let mut all = Vec::new();
+    let mut dirty = Vec::new();
+    let mut remaining = MAX_VERTICES;
+    let mut dem_lookup: Option<DemLookup<'_>> = None;
+    let frame_now = cache.frame_counter;
+    for &coords in sources {
+        let tile_dem_sig = dem_sig_near(coords, &cache.dem_sigs);
+        let replacement_rev = tiles
+            .query::<&content::LayerReplacements>(coords)
+            .map_or(0, |pending| pending.revision);
+        for bucket in content::vector_layers(tiles, coords) {
+            let Some((layer, layer_kind)) = meta.layers_by_id.get(&bucket.style_layer_id) else {
+                continue;
+            };
+            let count = bucket.buffer.vertices.len();
+            if count == 0
+                || count > remaining
+                || super::is_pure_msl_bucket(*layer_kind, &bucket.buffer.vertices)
+            {
+                continue;
+            }
+            remaining -= count;
+            let stamp: EntryStamp = (
+                meta.digest,
+                bucket_signature(bucket, replacement_rev),
+                tile_dem_sig,
+                if matches!(layer_kind, StructureKind::Marker) {
+                    marker_sig
+                } else {
+                    0
+                },
+            );
+            let key = (coords, layer.id.clone());
+            if let Some(existing) = cache.entries.get_mut(&key)
+                && existing.stamp == stamp
+            {
+                existing.last_used_frame = frame_now;
+                all.push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
+                continue;
+            }
+            let lookup = dem_lookup.get_or_insert_with(|| DemLookup::build(tiles, dem));
+            let ctx = DemSampleContext {
+                tiles,
+                lookup,
+                drawn,
+            };
+            let buffer = Arc::new(prepare_layer(coords, bucket, layer, *layer_kind, ctx));
+            cache.entries.insert(
+                key,
+                CachedEntry {
+                    stamp,
+                    buffer: Arc::clone(&buffer),
+                    last_used_frame: frame_now,
+                },
+            );
+            dirty.push((coords, layer.id.clone(), Arc::clone(&buffer)));
+            all.push((coords, layer.id.clone(), buffer));
+        }
+    }
+    FrameStructures {
+        all: Arc::new(all),
+        dirty,
+    }
 }
 
 pub(crate) fn for_frame(
     world: &mut World,
     style: &Style,
     sources: &[WorldTileCoords],
-) -> (Arc<Vec<SpatialBuffer>>, bool) {
-    if dem_source(style).is_none() {
-        return (empty_profiles(world, None), false);
-    }
-    let style_rev = style.revision();
-    let (style_digest, has_markers, structure_layer_ids) =
-        match resolve_style_structures(world, style, style_rev) {
-            Ok(meta) => meta,
-            Err(empty) => return (empty, false),
-        };
-    // The terrain this frame draws, which markers stand on.
-    let (precheck, key, hit_buffers) = {
-        let drawn = world.resources.get::<TerrainCoverageIndex>();
-        let precheck = fast_precheck_key(world, sources, drawn, style_rev, has_markers);
-        if let Some(precheck_val) = precheck
-            && let Some(cached) = world
-                .resources
-                .get::<CachedProfiles>()
-                .filter(|c| c.precheck_key == Some(precheck_val))
-        {
-            return (cached.buffers.clone(), false);
-        }
-        let key = fingerprint(
-            &world.tiles,
-            sources,
-            drawn,
-            (style_digest, has_markers, &structure_layer_ids),
-        );
-        let hit = world
-            .resources
-            .get::<CachedProfiles>()
-            .filter(|cached| cached.key == key && cached.style_rev == Some(style_rev))
-            .map(|cached| cached.buffers.clone());
-        (precheck, key, hit)
+) -> FrameStructures {
+    let Some(dem) = dem_source(style) else {
+        let cache = world.resources.get_or_init_mut::<CachedProfiles>();
+        return empty_structures(cache, None);
     };
-    if let Some(buffers) = hit_buffers {
-        if let Some(cached) = world.resources.get_mut::<CachedProfiles>() {
-            cached.precheck_key = precheck;
+    let style_rev = style.revision();
+    let (prev_precheck, has_markers, has_non_overlay) = {
+        let cache = world.resources.get_or_init_mut::<CachedProfiles>();
+        let refresh_style = cache
+            .style_meta
+            .as_ref()
+            .is_none_or(|meta| meta.rev != style_rev);
+        if refresh_style {
+            cache.style_meta = Some(digest_style_structures(style, style_rev));
         }
-        return (buffers, false);
+        let (has_markers, has_non_overlay) =
+            cache.style_meta.as_ref().map_or((false, false), |meta| {
+                (meta.has_markers, meta.has_non_overlay)
+            });
+        (cache.precheck_key, has_markers, has_non_overlay)
+    };
+    if !has_non_overlay {
+        let cache = world.resources.get_or_init_mut::<CachedProfiles>();
+        return empty_structures(cache, None);
     }
-    let drawn = world.resources.get::<TerrainCoverageIndex>();
-    let buffers = Arc::new(prepare(&world.tiles, style, sources, drawn));
-    world.resources.insert(CachedProfiles {
-        key,
-        precheck_key: precheck,
-        buffers: buffers.clone(),
-        style_rev: Some(style_rev),
-        style_digest,
-        has_markers,
-        has_non_overlay: true,
-        structure_layer_ids,
-    });
-    (buffers, true)
-}
 
-fn fingerprint(
-    tiles: &Tiles,
-    sources: &[WorldTileCoords],
-    drawn: Option<&TerrainCoverageIndex>,
-    (style_digest, has_markers, structure_layer_ids): (u64, bool, &rustc_hash::FxHashSet<String>),
-) -> u64 {
-    let mut hash = rustc_hash::FxHasher::default();
-    style_digest.hash(&mut hash);
-    // A marker moves when the drawn terrain switches DEM tiles, even if none has loaded.
-    if has_markers {
-        marker_drawn_signature(drawn).hash(&mut hash);
-    }
-    for coords in tiles
-        .pyramid_of::<DemTileComponent>()
-        .coords_coarse_to_fine()
+    let drawn = world.resources.get::<TerrainCoverageIndex>();
+    let precheck = fast_precheck_key(world, sources, drawn, style_rev, has_markers);
+    if let Some(precheck_val) = precheck
+        && prev_precheck == Some(precheck_val)
     {
-        if let Some(DemTileComponent::Loaded(dem)) = tiles.query::<&DemTileComponent>(coords) {
-            coords.hash(&mut hash);
-            dem.revision.hash(&mut hash);
-            dem.min().to_bits().hash(&mut hash);
-            dem.max().to_bits().hash(&mut hash);
-        }
+        let cache = world.resources.get_or_init_mut::<CachedProfiles>();
+        return FrameStructures {
+            all: cache.last_all.clone(),
+            dirty: Vec::new(),
+        };
     }
-    for coords in sources {
-        coords.hash(&mut hash);
-        if let Some(pending) = tiles.query::<&content::LayerReplacements>(*coords) {
-            pending.revision.hash(&mut hash);
-        }
-        for bucket in content::vector_layers(tiles, *coords) {
-            if !structure_layer_ids.contains(&bucket.style_layer_id) {
-                continue;
-            }
-            bucket.style_layer_id.hash(&mut hash);
-            bucket.buffer.vertices.len().hash(&mut hash);
-            if let Some(first) = bucket.buffer.vertices.first() {
-                first.corner_code.to_bits().hash(&mut hash);
-                first.elevation.to_bits().hash(&mut hash);
-                first.distance.to_bits().hash(&mut hash);
-            }
-        }
-    }
-    hash.finish()
+
+    let marker_sig = if has_markers {
+        marker_drawn_signature(drawn)
+    } else {
+        0
+    };
+    let dem_epoch = crate::terrain::dem_arrival_epoch(world);
+    let mut cache = world
+        .resources
+        .remove::<CachedProfiles>()
+        .unwrap_or_default();
+    cache.frame_counter = cache.frame_counter.wrapping_add(1);
+    refresh_dem_sigs(
+        &mut cache.dem_sigs,
+        &world.tiles,
+        dem_epoch,
+        (dem.minzoom, dem.maxzoom),
+    );
+    let drawn_ref = world.resources.get::<TerrainCoverageIndex>();
+    let structures = collect_structures(
+        &world.tiles,
+        drawn_ref,
+        &dem,
+        sources,
+        marker_sig,
+        &mut cache,
+    );
+    prune_entries(&mut cache.entries, sources);
+    cache.last_all = Arc::clone(&structures.all);
+    cache.precheck_key = precheck;
+    world.resources.insert(cache);
+    structures
 }

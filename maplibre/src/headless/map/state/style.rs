@@ -49,6 +49,41 @@ impl HeadlessMap {
         )
     }
 
+    /// Clones a cheap handle to `source_name`'s current [`crate::style::source::GeoJsonSource`]
+    /// configuration and data snapshot so callers can run
+    /// [`crate::geojson::update::prepare_geojson_bytes_against`] on a background thread.
+    #[cfg(feature = "geojson")]
+    pub fn geojson_source_snapshot(
+        &self,
+        source_name: &str,
+    ) -> Option<crate::style::source::GeoJsonSource> {
+        self.map_context.style.geojson_source(source_name).cloned()
+    }
+
+    /// Swaps in a [`crate::geojson::update::PreparedGeoJson`] built off-thread and refreshes the
+    /// loaded tiles it changes.
+    #[cfg(feature = "geojson")]
+    pub fn set_prepared_geojson(
+        &mut self,
+        source_name: &str,
+        prepared: crate::geojson::update::PreparedGeoJson,
+    ) -> Result<(), crate::geojson::update::SourceUpdateError> {
+        let bus = self.map_context.event_bus();
+        match self.map_context.set_prepared_geojson(source_name, prepared) {
+            Ok(()) => {
+                bus.mark_busy();
+                bus.emit(crate::event::MapEvent::SourceDataLoaded {
+                    source: source_name.to_owned(),
+                });
+                Ok(())
+            }
+            Err(error) => {
+                bus.emit_error(crate::event::MapErrorKind::Source, error.to_string());
+                Err(error)
+            }
+        }
+    }
+
     /// Replaces the entire style via [`Style::diff_and_replace`], retaining loaded tiles for
     /// unchanged sources and refreshing affected GPU state on the next frame.
     pub fn set_style(&mut self, next: Style) -> crate::style::diff::StyleReplacementDiff {

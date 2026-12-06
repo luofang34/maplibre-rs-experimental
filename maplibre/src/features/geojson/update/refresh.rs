@@ -23,6 +23,10 @@ use crate::{
     tcs::world::World,
 };
 
+/// Precomputed reach metadata `(source_name, base_generation, optional_lon_lat_bounds)` from
+/// background preparation.
+pub(crate) type PrecomputedReach<'a> = (&'a str, u64, &'a Option<Vec<[f64; 4]>>);
+
 /// The GeoJSON sources of a style as they were before a change.
 pub(crate) struct GeoJsonVersions(Vec<(String, GeoJsonSource)>);
 
@@ -46,6 +50,17 @@ impl GeoJsonVersions {
     /// old content stays until the new tiles arrive. Sources added or removed since are left to
     /// the layer changes that draw them.
     pub(crate) fn refresh_changed(self, style: &Style, world: &mut World) {
+        self.refresh_changed_with_reach(style, world, None);
+    }
+
+    /// Variant of [`Self::refresh_changed`] that reuses precomputed feature-reach bounds
+    /// prepared off-thread whenever the source generation and tiling options still match.
+    pub(crate) fn refresh_changed_with_reach(
+        self,
+        style: &Style,
+        world: &mut World,
+        precomputed: Option<PrecomputedReach<'_>>,
+    ) {
         for (name, before) in &self.0 {
             let Some(Source::GeoJson(after)) = style.sources.get(name) else {
                 continue;
@@ -53,7 +68,19 @@ impl GeoJsonVersions {
             if before.generation == after.generation {
                 continue;
             }
-            let tiles = match reach(before, after) {
+            let reach_bounds = match precomputed {
+                Some((target, base_gen, pre))
+                    if name == target
+                        && before.generation == base_gen
+                        && !before.cluster
+                        && !after.cluster
+                        && same_tiling(before, after) =>
+                {
+                    pre.clone()
+                }
+                _ => reach(before, after),
+            };
+            let tiles = match reach_bounds {
                 Some(bounds) => tiles_meeting(world, &bounds),
                 None => {
                     tracing::debug!(source = %name, "GeoJSON change reaches every loaded tile");
@@ -145,7 +172,7 @@ fn tiles_meeting(world: &World, bounds: &[[f64; 4]]) -> Vec<WorldTileCoords> {
 /// The bounds of every feature version a data change adds, alters or drops; `None` when the
 /// change can reach any tile: data behind a URL, clusters, which a moved point can regroup
 /// anywhere, other tiling options, or a document that cannot be read feature by feature.
-fn reach(before: &GeoJsonSource, after: &GeoJsonSource) -> Option<Vec<[f64; 4]>> {
+pub(super) fn reach(before: &GeoJsonSource, after: &GeoJsonSource) -> Option<Vec<[f64; 4]>> {
     let (GeoJsonData::Inline(old), GeoJsonData::Inline(new)) = (&before.data, &after.data) else {
         return None;
     };
@@ -170,7 +197,7 @@ fn reach(before: &GeoJsonSource, after: &GeoJsonSource) -> Option<Vec<[f64; 4]>>
 
 /// Whether every option that decides which features a tile holds, and with which ids, is the
 /// same.
-fn same_tiling(before: &GeoJsonSource, after: &GeoJsonSource) -> bool {
+pub(super) fn same_tiling(before: &GeoJsonSource, after: &GeoJsonSource) -> bool {
     before.promote_id == after.promote_id
         && before.generate_id == after.generate_id
         && before.filter == after.filter

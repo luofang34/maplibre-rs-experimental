@@ -103,7 +103,7 @@ pub(super) fn upload_bucket(
         .spatial
         .iter()
         .find(|(tile, id, _)| *tile == input.bucket.coords && *id == input.style_layer.id)
-        .map_or(&input.bucket.buffer, |(_, _, spatial)| spatial);
+        .map_or(&input.bucket.buffer, |(_, _, spatial)| spatial.as_ref());
     let layer_metadata = metadata_for_layer_with_transitions(
         input.style_layer,
         input.bucket.coords,

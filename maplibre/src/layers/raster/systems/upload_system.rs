@@ -140,6 +140,54 @@ pub fn upload_system(
     Ok(())
 }
 
+/// Maximum imagery textures uploaded in a single moving frame on native hosts so a burst of
+/// arrivals spreads smoothly across consecutive frames.
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 2;
+/// Maximum raw imagery pixel bytes uploaded in a single moving frame on native hosts (`1024x1024`
+/// 4 MB sectional sheets pace at 1/frame while moving; `512x512` 1 MB tiles pace at 2/frame).
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_RASTER_BYTES_PER_FRAME: usize = 3_500_000;
+/// Maximum CPU time spent creating imagery textures and encoding mipmaps while moving on native.
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_RASTER_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_500);
+/// Maximum new DEM textures uploaded to the GPU pool in a single moving frame on native hosts.
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_DEM_UPLOADS_PER_FRAME: usize = 2;
+/// Maximum CPU time spent encoding DEM GPU pool uploads while moving on native hosts.
+#[cfg(not(target_arch = "wasm32"))]
+const MOVING_NATIVE_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_000);
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn moving_pacing_reached(
+    moving: bool,
+    count: usize,
+    max_count: usize,
+    next_total_bytes: usize,
+    max_bytes: usize,
+    started: std::time::Instant,
+    max_elapsed: std::time::Duration,
+) -> bool {
+    moving
+        && count >= 1
+        && (count >= max_count || next_total_bytes > max_bytes || started.elapsed() >= max_elapsed)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+fn moving_pacing_reached(
+    _moving: bool,
+    _count: usize,
+    _max_count: usize,
+    _next_total_bytes: usize,
+    _max_bytes: usize,
+    _started: (),
+    _max_elapsed: std::time::Duration,
+) -> bool {
+    false
+}
+
 /// Uploads the imagery textures of loaded tiles that the frame's budget admits, immediately
 /// releasing uploaded CPU `RgbaImage` pixel buffers; returns `true` when some wait for a later frame.
 #[tracing::instrument(skip_all)]
@@ -152,6 +200,13 @@ fn upload_raster_layer(
 ) -> bool {
     let mut mipmapped = Vec::new();
     let mut deferred = false;
+    let moving = budget.is_moving();
+    #[cfg(not(target_arch = "wasm32"))]
+    let started = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let started = ();
+    let mut uploaded_count = 0_usize;
+    let mut uploaded_bytes = 0_usize;
     'tiles: for coords in source_tiles {
         let Some(layers) = tiles.query_mut::<&mut RasterLayersDataComponent>(coords) else {
             continue;
@@ -172,7 +227,18 @@ fn upload_raster_layer(
                     data.image = image::RgbaImage::new(0, 0);
                     continue;
                 }
-                if !budget.take(UploadKind::Image, data.image.as_raw().len()) {
+                let tile_bytes = data.image.as_raw().len();
+                let next_total_bytes = uploaded_bytes.saturating_add(tile_bytes);
+                if moving_pacing_reached(
+                    moving,
+                    uploaded_count,
+                    MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME,
+                    next_total_bytes,
+                    MOVING_NATIVE_RASTER_BYTES_PER_FRAME,
+                    started,
+                    MOVING_NATIVE_RASTER_BUDGET,
+                ) || !budget.take(UploadKind::Image, tile_bytes)
+                {
                     deferred = true;
                     break 'tiles;
                 }
@@ -183,6 +249,8 @@ fn upload_raster_layer(
                     coords,
                     data,
                 ));
+                uploaded_count = uploaded_count.wrapping_add(1);
+                uploaded_bytes = next_total_bytes;
                 data.image = image::RgbaImage::new(0, 0);
             }
         }
@@ -205,6 +273,12 @@ fn upload_dem_layers(
     budget: &mut FrameUploads,
 ) -> bool {
     let mut deferred = false;
+    let moving = budget.is_moving();
+    #[cfg(not(target_arch = "wasm32"))]
+    let started = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let started = ();
+    let mut uploaded_count = 0_usize;
     'tiles: for coords in dem_tiles {
         let Some(layers) = tiles.query::<&DemLayersComponent>(coords) else {
             continue;
@@ -217,15 +291,28 @@ fn upload_dem_layers(
             }
             let pool_source = crate::terrain::dem_store::canonical_dem_source(style, source);
             let needs_gpu_write = gpu_dem_pool.needs_upload(&pool_source, coords, dem);
-            if needs_gpu_write && !budget.take(UploadKind::Image, dem.pixels().len()) {
+            let dem_bytes = dem.pixels().len();
+            if needs_gpu_write
+                && (moving_pacing_reached(
+                    moving,
+                    uploaded_count,
+                    MOVING_NATIVE_DEM_UPLOADS_PER_FRAME,
+                    0,
+                    usize::MAX,
+                    started,
+                    MOVING_NATIVE_DEM_BUDGET,
+                ) || !budget.take(UploadKind::Image, dem_bytes))
+            {
                 deferred = true;
                 break 'tiles;
             }
             let entry = if needs_gpu_write {
+                uploaded_count = uploaded_count.wrapping_add(1);
                 gpu_dem_pool.upload(device, queue, &pool_source, coords, dem)
             } else if let Some(existing) = gpu_dem_pool.get(&pool_source, coords) {
                 existing
             } else {
+                uploaded_count = uploaded_count.wrapping_add(1);
                 gpu_dem_pool.upload(device, queue, &pool_source, coords, dem)
             };
             raster_resources.bind_dem_texture(

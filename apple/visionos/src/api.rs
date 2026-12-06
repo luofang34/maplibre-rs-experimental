@@ -2,6 +2,7 @@
 mod chartpack;
 mod diagnostics;
 mod frame;
+mod geojson_async;
 mod metal_texture;
 mod terrain;
 use std::{
@@ -22,6 +23,11 @@ pub use frame::{
     maplibre_visionos_orbit_globe, maplibre_visionos_pan_globe, maplibre_visionos_render_frame,
     maplibre_visionos_render_globe_pose, maplibre_visionos_render_orbit,
     maplibre_visionos_screen_to_ground, maplibre_visionos_zoom_globe, MaplibreVisionOSGlobePose,
+};
+pub use geojson_async::{
+    maplibre_visionos_apply_prepared_geojson, maplibre_visionos_free_geojson_snapshot,
+    maplibre_visionos_free_prepared_geojson, maplibre_visionos_prepare_geojson,
+    maplibre_visionos_snapshot_geojson_source, MaplibreGeoJsonSnapshot, MaplibrePreparedGeoJson,
 };
 use maplibre::{
     coords::LatLon,

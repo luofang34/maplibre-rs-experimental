@@ -7,7 +7,10 @@
 //!
 //! `overlay` instead keeps a line on the terrain surface at its style width in screen pixels,
 //! where a draped line has the ground width of that many pixels at the center of the view.
+use std::sync::Arc;
+
 mod cache;
+mod dem_lookup;
 pub(crate) use cache::for_frame;
 
 use super::{
@@ -19,19 +22,15 @@ use super::{
 use crate::{
     coords::WorldTileCoords,
     render::ShaderVertex,
-    style::{
-        layer::{ElevationDatum, LayerPaint, StyleLayer},
-        Style,
-    },
+    style::layer::{ElevationDatum, LayerPaint, StyleLayer},
     tcs::tiles::Tiles,
-    terrain::{coverage::TerrainCoverageIndex, source::dem_source},
+    terrain::coverage::TerrainCoverageIndex,
 };
 
-const MAX_VERTICES: usize = 524_288;
 pub(crate) type SpatialBuffer = (
     WorldTileCoords,
     String,
-    OverAlignedVertexBuffer<ShaderVertex, IndexDataType>,
+    Arc<OverAlignedVertexBuffer<ShaderVertex, IndexDataType>>,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,68 +97,51 @@ fn is_pure_msl_bucket(kind: StructureKind, vertices: &[ShaderVertex]) -> bool {
     }
 }
 
-fn prepare(
-    tiles: &Tiles,
-    style: &Style,
-    sources: &[WorldTileCoords],
-    drawn: Option<&TerrainCoverageIndex>,
-) -> Vec<SpatialBuffer> {
-    let Some(dem) = dem_source(style) else {
-        return Vec::new();
-    };
-    let index = TerrainCoverageIndex::build(sources.iter().copied(), tiles, &dem);
-    let mut output = Vec::new();
-    let mut remaining = MAX_VERTICES;
-    for coords in sources {
-        for bucket in super::content::vector_layers(tiles, *coords) {
-            let Some(layer) = style.layers.iter().find(|l| l.id == bucket.style_layer_id) else {
-                continue;
-            };
-            // An overlay finds the ground on the GPU, so its geometry stays as tessellated.
-            let Some(kind) = kind(layer).filter(|kind| !matches!(kind, StructureKind::Overlay))
-            else {
-                continue;
-            };
-            let count = bucket.buffer.vertices.len();
-            if count == 0 || count > remaining || is_pure_msl_bucket(kind, &bucket.buffer.vertices)
-            {
-                continue;
+struct DemSampleContext<'tiles, 'lookup> {
+    tiles: &'tiles Tiles,
+    lookup: &'lookup dem_lookup::DemLookup<'tiles>,
+    drawn: Option<&'tiles TerrainCoverageIndex>,
+}
+
+fn prepare_layer(
+    coords: WorldTileCoords,
+    bucket: &AvailableVectorLayerBucket,
+    layer: &StyleLayer,
+    kind: StructureKind,
+    ctx: DemSampleContext<'_, '_>,
+) -> OverAlignedVertexBuffer<ShaderVertex, IndexDataType> {
+    let mut buffer = OverAlignedVertexBuffer::from_iters(
+        bucket.buffer.vertices.iter().copied(),
+        bucket.buffer.indices.iter().copied(),
+        bucket.buffer.usable_indices,
+    );
+    let clearance = number(layer, "maplibre-rs:structure-clearance-meters")
+        .unwrap_or(6.0)
+        .clamp(0.0, 100.0);
+    let absolute = number(layer, "maplibre-rs:structure-elevation-meters");
+    let inv_scale = 0.5_f64.powi(i32::from(u8::from(coords.z)));
+    let tile_x = f64::from(coords.x);
+    let tile_y = f64::from(coords.y);
+    let inv_extent = 1.0 / 4096.0;
+    elevate(
+        &mut buffer.vertices,
+        bucket,
+        kind,
+        clearance,
+        absolute,
+        |position| {
+            let x = (tile_x + f64::from(position[0]) * inv_extent) * inv_scale;
+            let y = (tile_y + f64::from(position[1]) * inv_extent) * inv_scale;
+            match kind {
+                StructureKind::Marker => ctx
+                    .drawn
+                    .and_then(|drawn| drawn.elevation_at(ctx.tiles, x, y))
+                    .or_else(|| ctx.lookup.finest(x, y)),
+                _ => ctx.lookup.finest(x, y),
             }
-            let mut buffer = OverAlignedVertexBuffer::from_iters(
-                bucket.buffer.vertices.iter().copied(),
-                bucket.buffer.indices.iter().copied(),
-                bucket.buffer.usable_indices,
-            );
-            let clearance = number(layer, "maplibre-rs:structure-clearance-meters")
-                .unwrap_or(6.0)
-                .clamp(0.0, 100.0);
-            let absolute = number(layer, "maplibre-rs:structure-elevation-meters");
-            elevate(
-                &mut buffer.vertices,
-                bucket,
-                kind,
-                clearance,
-                absolute,
-                |position| {
-                    let scale = 2_f64.powi(i32::from(u8::from(coords.z)));
-                    let x = (f64::from(coords.x) + f64::from(position[0]) / 4096.0) / scale;
-                    let y = (f64::from(coords.y) + f64::from(position[1]) / 4096.0) / scale;
-                    let finest = || {
-                        index.loaded_ground_cached(tiles, x, y, crate::terrain::DemDetail::Finest)
-                    };
-                    match kind {
-                        StructureKind::Marker => drawn
-                            .and_then(|drawn| drawn.elevation_at(tiles, x, y))
-                            .or_else(finest),
-                        _ => finest(),
-                    }
-                },
-            );
-            remaining -= count;
-            output.push((*coords, layer.id.clone(), buffer));
-        }
-    }
-    output
+        },
+    );
+    buffer
 }
 
 fn number(layer: &StyleLayer, key: &str) -> Option<f64> {

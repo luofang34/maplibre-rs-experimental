@@ -111,6 +111,21 @@ fn median_below(samples: impl Iterator<Item = f64> + Clone, ceiling: f64) -> Opt
         .filter(|median| *median < ceiling)
 }
 
+/// Fast stack median of an interior 5-sample window when it lies below `ceiling`.
+#[inline]
+fn median_below_5(mut w: [f64; 5], ceiling: f64) -> Option<f64> {
+    let below = usize::from(w[0] < ceiling)
+        + usize::from(w[1] < ceiling)
+        + usize::from(w[2] < ceiling)
+        + usize::from(w[3] < ceiling)
+        + usize::from(w[4] < ceiling);
+    if below < 3 {
+        return None;
+    }
+    w.sort_unstable_by(f64::total_cmp);
+    (w[2] < ceiling).then_some(w[2])
+}
+
 /// Decoded interior samples of a tile, row by row.
 struct Heights {
     dim: usize,
@@ -118,6 +133,7 @@ struct Heights {
 }
 
 impl Heights {
+    #[inline]
     fn at(&self, x: usize, y: usize) -> f64 {
         self.samples.get(y * self.dim + x).copied().unwrap_or(0.0)
     }
@@ -128,22 +144,58 @@ impl Heights {
     }
 
     /// The row median of `(x, y)` when the sample rises more than `rise` above it.
+    #[inline]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "interior branch guarantees x >= 2 and x + 2 < dim and y < dim"
+    )]
     fn row_median_below(&self, x: usize, y: usize, rise: f64) -> Option<f64> {
+        let row = y * self.dim;
+        if self.dim >= 5 && x >= 2 && x + 2 < self.dim {
+            let s = &self.samples;
+            let idx = row + x;
+            return median_below_5(
+                [s[idx - 2], s[idx - 1], s[idx], s[idx + 1], s[idx + 2]],
+                s[idx] - rise,
+            );
+        }
         median_below(self.window(x).map(|i| self.at(i, y)), self.at(x, y) - rise)
     }
 
     /// The column median of `(x, y)` when the sample rises more than `rise` above it.
+    #[inline]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "interior branch guarantees y >= 2 and y + 2 < dim and x < dim"
+    )]
     fn column_median_below(&self, x: usize, y: usize, rise: f64) -> Option<f64> {
+        if self.dim >= 5 && y >= 2 && y + 2 < self.dim {
+            let s = &self.samples;
+            let d = self.dim;
+            let idx = y * d + x;
+            let d2 = d * 2;
+            return median_below_5(
+                [s[idx - d2], s[idx - d], s[idx], s[idx + d], s[idx + d2]],
+                s[idx] - rise,
+            );
+        }
         median_below(self.window(y).map(|i| self.at(x, i)), self.at(x, y) - rise)
     }
 }
 
 /// For every sample, the east–west median it rises above by more than the seam floor, if any.
-fn seam_rises(heights: &Heights, floor: f64) -> Vec<Option<f64>> {
+fn seam_rises(heights: &Heights, floor: f64) -> (Vec<Option<f64>>, bool) {
     let dim = heights.dim;
-    (0..dim * dim)
-        .map(|index| heights.row_median_below(index % dim, index / dim, floor))
-        .collect()
+    let mut rises = Vec::with_capacity(dim * dim);
+    let mut any_rise = false;
+    for y in 0..dim {
+        for x in 0..dim {
+            let v = heights.row_median_below(x, y, floor);
+            any_rise |= v.is_some();
+            rises.push(v);
+        }
+    }
+    (rises, any_rise)
 }
 
 /// Whether each risen sample lies on a run of risen rows at least [`SEAM_ROWS`] long within
@@ -190,26 +242,29 @@ impl DemTile {
             return 0;
         }
         let dim = self.dim as usize;
-        let heights = Heights {
-            dim,
-            samples: (0..dim as i64)
-                .flat_map(|y| (0..dim as i64).map(move |x| (x, y)))
-                .map(|(x, y)| self.get(x, y))
-                .collect(),
-        };
+        let mut samples = Vec::with_capacity(dim * dim);
+        for y in 0..dim as i64 {
+            for x in 0..dim as i64 {
+                samples.push(self.get(x, y));
+            }
+        }
+        let heights = Heights { dim, samples };
         let peak_rise = SPIKE_SLOPE * sample_metres;
         let seam_floor = (SEAM_FLOOR_SAMPLES * sample_metres).max(SEAM_FLOOR_METRES);
-        let rises = seam_rises(&heights, seam_floor);
-        let seams = seam_columns(&rises, dim);
+        let (rises, any_rise) = seam_rises(&heights, seam_floor);
+        let seams = any_rise.then(|| seam_columns(&rises, dim));
         let mut replaced = 0;
         for y in 0..dim {
             for x in 0..dim {
-                let peak = heights
-                    .row_median_below(x, y, peak_rise)
-                    .into_iter()
-                    .chain(heights.column_median_below(x, y, peak_rise))
-                    .reduce(f64::min);
-                let seam = rises[y * dim + x].filter(|_| seams[y * dim + x]);
+                let idx = y * dim + x;
+                let row_peak = if seam_floor <= peak_rise {
+                    rises[idx].filter(|&m| m < heights.at(x, y) - peak_rise)
+                } else {
+                    heights.row_median_below(x, y, peak_rise)
+                };
+                let col_peak = heights.column_median_below(x, y, peak_rise);
+                let peak = row_peak.into_iter().chain(col_peak).reduce(f64::min);
+                let seam = seams.as_ref().and_then(|s| rises[idx].filter(|_| s[idx]));
                 if let Some(median) = peak.into_iter().chain(seam).reduce(f64::min) {
                     let index = self.byte_index(x as i64, y as i64);
                     self.pixels[index..index + 3].copy_from_slice(&encoding.channels(median));

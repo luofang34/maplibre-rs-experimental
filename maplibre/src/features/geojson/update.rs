@@ -498,7 +498,9 @@ fn apply(
     Ok(())
 }
 
+mod prepared;
 mod refresh;
+pub use prepared::{prepare_geojson_bytes_against, PreparedGeoJson};
 pub(crate) use refresh::GeoJsonVersions;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -95,4 +95,125 @@ fn extrusion_and_elevated_line_respect_msl_and_agl_datums_over_sloped_ground() {
     assert_eq!(agl_line[1].elevation, 600.0);
 }
 
+#[cfg(test)]
+fn seed_flat_dem(elev_m: f64) -> crate::terrain::LoadedDem {
+    let enc = ((elev_m + 32768.0).clamp(0.0, 65535.0) * 256.0).round() as u32;
+    let px = [(enc >> 16) as u8, (enc >> 8) as u8, enc as u8, 255];
+    let mut img = image::RgbaImage::new(4, 4);
+    for p in img.pixels_mut() {
+        *p = image::Rgba(px);
+    }
+    crate::terrain::LoadedDem::new(
+        crate::terrain::DemTile::from_image(&img, [256.0, 1.0, 1.0 / 256.0, 32768.0]).expect("dem"),
+    )
+}
+
+#[test]
+fn incremental_structure_cache_marks_only_affected_tiles_dirty() {
+    use crate::{
+        coords::ZoomLevel,
+        style::Style,
+        tcs::world::World,
+        vector::{
+            AvailableVectorLayerBucket, OverAlignedVertexBuffer, VectorLayerBucket,
+            VectorLayerBucketComponent,
+        },
+    };
+
+    let tile_a = WorldTileCoords {
+        x: 2,
+        y: 3,
+        z: ZoomLevel::new(4),
+    };
+    let tile_b = WorldTileCoords {
+        x: 10,
+        y: 12,
+        z: ZoomLevel::new(4),
+    };
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "dem": { "type": "raster-dem", "encoding": "terrarium", "tileSize": 256, "minzoom": 0, "maxzoom": 14, "tiles": ["https://dem.test/{z}/{x}/{y}.png"] },
+            "air": { "type": "vector", "tiles": ["https://air.test/{z}/{x}/{y}.pbf"] }
+        },
+        "terrain": { "source": "dem", "exaggeration": 1.0 },
+        "layers": [{ "id": "airspace", "type": "fill-extrusion", "source": "air", "source-layer": "airspace" }]
+    }))
+    .expect("style");
+    let _ = style.revision();
+
+    let mut world = World::default();
+    let agl_code = crate::vector::tessellation::pack_extrusion_code(
+        0.0,
+        0,
+        ElevationDatum::pack_pair(ElevationDatum::VertexAgl, ElevationDatum::Msl),
+    );
+    for (coords, elev) in [(tile_a, 120.0), (tile_b, 300.0)] {
+        let mut v = ShaderVertex::new([2048.0, 2048.0], [0.0, 0.0]);
+        v.corner_code = agl_code;
+        v.elevation = 500.0;
+        let bucket = AvailableVectorLayerBucket {
+            coords,
+            source_layer: "airspace".to_string(),
+            style_layer_id: "airspace".to_string(),
+            buffer: OverAlignedVertexBuffer::from_iters([v], [0_u32], 1),
+            feature_indices: vec![1],
+            feature_colors: Vec::new(),
+            feature_sort_keys: Vec::new(),
+        };
+        let mut comp = VectorLayerBucketComponent {
+            done: true,
+            ..Default::default()
+        };
+        comp.layers.push(VectorLayerBucket::AvailableLayer(bucket));
+        world.tiles.spawn_mut(coords).expect("vec").insert(comp);
+        world.tiles.spawn_mut(coords).expect("dem").insert(
+            crate::terrain::DemTileComponent::Loaded(seed_flat_dem(elev)),
+        );
+    }
+    crate::vector::bump_arrival_epoch(&mut world);
+    crate::terrain::bump_dem_arrival_epoch(&mut world);
+
+    let f1 = for_frame(&mut world, &style, &[tile_a]);
+    assert_eq!(
+        (
+            f1.dirty.len(),
+            f1.dirty[0].0,
+            f1.dirty[0].2.vertices[0].distance
+        ),
+        (1, tile_a, 120.0)
+    );
+
+    let f2 = for_frame(&mut world, &style, &[tile_a, tile_b]);
+    assert_eq!(
+        (
+            f2.all.len(),
+            f2.dirty.len(),
+            f2.dirty[0].0,
+            f2.dirty[0].2.vertices[0].distance
+        ),
+        (2, 1, tile_b, 300.0)
+    );
+
+    let f3 = for_frame(&mut world, &style, &[tile_a, tile_b]);
+    assert_eq!((f3.all.len(), f3.dirty.len()), (2, 0));
+
+    let mut updated = seed_flat_dem(450.0);
+    updated.revision = 9;
+    *world
+        .tiles
+        .query_mut::<&mut crate::terrain::DemTileComponent>(tile_b)
+        .expect("dem b") = crate::terrain::DemTileComponent::Loaded(updated);
+    crate::terrain::bump_dem_arrival_epoch(&mut world);
+    let f4 = for_frame(&mut world, &style, &[tile_a, tile_b]);
+    assert_eq!(
+        (
+            f4.dirty.len(),
+            f4.dirty[0].0,
+            f4.dirty[0].2.vertices[0].distance
+        ),
+        (1, tile_b, 450.0)
+    );
+}
+
 mod metadata;

@@ -196,6 +196,21 @@ void maplibre_visionos_set_available_memory(MaplibreVisionOSMap *map, uint64_t a
 bool maplibre_visionos_set_geojson_source(MaplibreVisionOSMap *map, const char *source_name,
                                           const char *geojson_json);
 
+typedef struct MaplibreGeoJsonSnapshot MaplibreGeoJsonSnapshot;
+typedef struct MaplibrePreparedGeoJson MaplibrePreparedGeoJson;
+
+// Captures a snapshot of a named GeoJSON source's options and document for background preparation.
+MaplibreGeoJsonSnapshot *maplibre_visionos_snapshot_geojson_source(
+    const MaplibreVisionOSMap *map, const char *source_name);
+void maplibre_visionos_free_geojson_snapshot(MaplibreGeoJsonSnapshot *snapshot);
+
+// Parses, indexes, and diffs `geojson_json` off-thread against `snapshot`.
+MaplibrePreparedGeoJson *maplibre_visionos_prepare_geojson(
+    const MaplibreGeoJsonSnapshot *snapshot, const char *geojson_json);
+bool maplibre_visionos_apply_prepared_geojson(MaplibreVisionOSMap *map, const char *source_name,
+                                              MaplibrePreparedGeoJson *prepared);
+void maplibre_visionos_free_prepared_geojson(MaplibrePreparedGeoJson *prepared);
+
 // Updates a named image source URL and optional 4-corner [NW, NE, SE, SW] coordinates
 // (8 contiguous doubles: nw_lon, nw_lat, ne_lon, ne_lat, se_lon, se_lat, sw_lon, sw_lat) in-place.
 bool maplibre_visionos_set_image_source(MaplibreVisionOSMap *map, const char *source_name,

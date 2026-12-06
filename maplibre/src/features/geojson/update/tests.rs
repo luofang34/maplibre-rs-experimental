@@ -376,3 +376,30 @@ fn non_drapeable_geojson_update_preserves_style_drape_revision() {
     .expect("update drapeable line source");
     assert_ne!(s.drape_revision(), drape_0);
 }
+
+#[test]
+fn prepared_geojson_swaps_inline_data_and_reuses_primed_index() {
+    let s = base();
+    let snapshot = s.geojson_source("places").expect("snapshot").clone();
+    let payload = br#"{"type":"FeatureCollection","features":[{"type":"Feature","id":1,"properties":{"name":"moved"},"geometry":{"type":"Point","coordinates":[2.0,2.0]}}]}"#;
+    let prepared = super::prepare_geojson_bytes_against(payload, &snapshot).expect("prepare");
+    let expected_gen = snapshot.generation;
+    assert_eq!(
+        prepared.precomputed_reach.as_ref().map(|r| r.0),
+        Some(expected_gen)
+    );
+    assert_eq!(names(&s), vec!["one", "two"]);
+
+    let before = super::GeoJsonVersions::of(&s);
+    let mut world = crate::tcs::world::World::default();
+    let mut map_ctx_style = s;
+    map_ctx_style
+        .set_prepared_geojson("places", prepared.document.clone(), prepared.index.clone())
+        .expect("swap prepared");
+    assert_eq!(names(&map_ctx_style), vec!["moved"]);
+    let pre = prepared
+        .precomputed_reach
+        .as_ref()
+        .map(|(g, b)| ("places", *g, b));
+    before.refresh_changed_with_reach(&map_ctx_style, &mut world, pre);
+}
