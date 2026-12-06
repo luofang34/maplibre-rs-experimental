@@ -125,7 +125,7 @@ impl HostTracks {
         true
     }
 
-    /// Clears all polylines and markers, returning whether anything was previously non-empty.
+    /// Clears all polylines and markers, returning whether there were any to clear.
     pub fn clear(&mut self) -> bool {
         if self.scene.is_empty() {
             return false;

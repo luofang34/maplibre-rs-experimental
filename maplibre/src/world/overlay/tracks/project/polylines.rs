@@ -113,15 +113,7 @@ impl<'a> Projector<'a> {
             return;
         };
 
-        let (max_depth, target_px) = if interp == PathInterpolation::Geodesic {
-            if alt_mode == AltitudeMode::ClampToGround && self.terrain.is_some() {
-                (MAX_TERRAIN_SUBDIV_DEPTH, TARGET_TERRAIN_PX)
-            } else {
-                (MAX_CURVE_SUBDIV_DEPTH, TARGET_CURVE_PX)
-            }
-        } else {
-            (0, f64::INFINITY)
-        };
+        let (max_depth, target_px) = self.subdivision_budget(interp, alt_mode);
         let px_len = f64::from((vis1.pos[0] - vis0.pos[0]).hypot(vis1.pos[1] - vis0.pos[1]));
         if depth < max_depth && (clipped_clip_space || px_len > target_px) {
             let um = slerp_unit(eff_u0, eff_u1, 0.5);
@@ -155,6 +147,19 @@ impl<'a> Projector<'a> {
             }
         } else {
             flush_chain(chains, active_chain);
+        }
+    }
+
+    /// How deep an arc may split and the screen length it splits down to: draped geodesics
+    /// follow the terrain finer than free-floating ones, and straight paths never split.
+    fn subdivision_budget(&self, interp: PathInterpolation, alt_mode: AltitudeMode) -> (u8, f64) {
+        if interp != PathInterpolation::Geodesic {
+            return (0, f64::INFINITY);
+        }
+        if alt_mode == AltitudeMode::ClampToGround && self.terrain.is_some() {
+            (MAX_TERRAIN_SUBDIV_DEPTH, TARGET_TERRAIN_PX)
+        } else {
+            (MAX_CURVE_SUBDIV_DEPTH, TARGET_CURVE_PX)
         }
     }
 

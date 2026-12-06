@@ -91,6 +91,38 @@ impl HttpClient for SyntheticDemAndZoomRaster {
     }
 }
 
+/// The active leg from SWR toward KTRK and its first waypoint, as a GeoJSON source.
+fn route_source() -> serde_json::Value {
+    json!({
+        "type": "geojson",
+        "maxzoom": 16,
+        "buffer": 128,
+        "data": {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": 1,
+                    "properties": {"kind": "active_leg"},
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[-120.26961, 39.18032], [-120.13956, 39.32006]]
+                    }
+                },
+                {
+                    "type": "Feature",
+                    "id": 2,
+                    "properties": {"kind": "active_waypoint"},
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [-120.26961, 39.18032]
+                    }
+                }
+            ]
+        }
+    })
+}
+
 fn build_route_and_sectional_style() -> Style {
     serde_json::from_value(json!({
         "version": 8,
@@ -116,34 +148,7 @@ fn build_route_and_sectional_style() -> Style {
                 "minzoom": 5,
                 "maxzoom": 12
             },
-            "flight_plan_route": {
-                "type": "geojson",
-                "maxzoom": 16,
-                "buffer": 128,
-                "data": {
-                    "type": "FeatureCollection",
-                    "features": [
-                        {
-                            "type": "Feature",
-                            "id": 1,
-                            "properties": {"kind": "active_leg"},
-                            "geometry": {
-                                "type": "LineString",
-                                "coordinates": [[-120.26961, 39.18032], [-120.13956, 39.32006]]
-                            }
-                        },
-                        {
-                            "type": "Feature",
-                            "id": 2,
-                            "properties": {"kind": "active_waypoint"},
-                            "geometry": {
-                                "type": "Point",
-                                "coordinates": [-120.26961, 39.18032]
-                            }
-                        }
-                    ]
-                }
-            }
+            "flight_plan_route": route_source(),
         },
         "layers": [
             {
@@ -274,6 +279,40 @@ fn count_channel_dominant_pixels(
     )
 }
 
+/// The frame draws vector shapes from z0 and from z10 or finer at once, the mix in which a
+/// coarse ancestor's quantized copy of the route could bleed into the foreground.
+fn assert_mixed_zoom_vector_shapes(map: &HeadlessMap) {
+    let mut vector_shapes: Vec<WorldTileCoords> = Vec::new();
+    if let Some(Initialized(pat)) = map
+        .world()
+        .resources
+        .get::<Eventually<WgpuTileViewPattern>>()
+    {
+        for vt in pat.iter() {
+            vt.render_kind(TileKind::Vector, |shape| vector_shapes.push(shape.coords()));
+        }
+    }
+    assert!(
+        vector_shapes.iter().any(|c| u8::from(c.z) == 0)
+            && vector_shapes.iter().any(|c| u8::from(c.z) >= 10),
+        "expected mixed z0 + z>=10 vector shapes, got {vector_shapes:?}"
+    );
+}
+
+/// Where `location` shows on screen, on the drawn ground, or 2000 m up where none is drawn.
+fn on_screen(
+    map: &HeadlessMap,
+    cam: &crate::projection::globe::camera::GlobeCameraState,
+    location: LatLon,
+) -> cgmath::Point2<f64> {
+    let elevation = map
+        .context()
+        .drawn_ground_cached(location)
+        .expect("ground")
+        .unwrap_or(2000.0);
+    cam.location_to_screen(location, elevation)
+}
+
 #[test]
 fn tilted_free_globe_route_and_sectional_stay_sharp_without_z0_duplication() {
     crate::headless::map::test_async::run_async(async {
@@ -282,29 +321,8 @@ fn tilted_free_globe_route_and_sectional_stay_sharp_without_z0_duplication() {
         let pixels = read_blocking(&map, tex, wgpu::TextureAspect::All).expect("readback");
         let cam = globe_camera_for_view(map.view_state()).expect("globe camera");
 
-        // Confirm mixed zoom (z0 + z>=10) active vector shapes are in WgpuTileViewPattern.
-        let mut vector_shapes: Vec<WorldTileCoords> = Vec::new();
-        if let Some(Initialized(pat)) = map
-            .world()
-            .resources
-            .get::<Eventually<WgpuTileViewPattern>>()
-        {
-            for vt in pat.iter() {
-                vt.render_kind(TileKind::Vector, |shape| vector_shapes.push(shape.coords()));
-            }
-        }
-        assert!(
-            vector_shapes.iter().any(|c| u8::from(c.z) == 0)
-                && vector_shapes.iter().any(|c| u8::from(c.z) >= 10),
-            "expected mixed z0 + z>=10 vector shapes, got {vector_shapes:?}"
-        );
-
-        let swr_elev = map
-            .context()
-            .drawn_ground_cached(swr())
-            .expect("ground")
-            .unwrap_or(2000.0);
-        let swr_px = cam.location_to_screen(swr(), swr_elev);
+        assert_mixed_zoom_vector_shapes(&map);
+        let swr_px = on_screen(&map, &cam, swr());
 
         // Exact blue circle at SWR.
         let (blue_cnt, blue_ctr) =
@@ -319,12 +337,7 @@ fn tilted_free_globe_route_and_sectional_stay_sharp_without_z0_duplication() {
         );
 
         // Exact red route leg emerging from SWR toward KTRK.
-        let ktrk_elev = map
-            .context()
-            .drawn_ground_cached(ktrk())
-            .expect("ground")
-            .unwrap_or(2000.0);
-        let ktrk_px = cam.location_to_screen(ktrk(), ktrk_elev);
+        let ktrk_px = on_screen(&map, &cam, ktrk());
         let mid_px = (0.5 * (swr_px.x + ktrk_px.x), 0.5 * (swr_px.y + ktrk_px.y));
         let (red_cnt, _) = count_channel_dominant_pixels(&pixels, mid_px, 16, |r, g, b| {
             r > 180 && g < 80 && b < 40
@@ -332,13 +345,7 @@ fn tilted_free_globe_route_and_sectional_stay_sharp_without_z0_duplication() {
         assert!(red_cnt >= 10, "missing exact route leg near midpoint");
 
         // Zero quantized z0 ghost circles or ghost route lines around SWR's z12 tile corner.
-        let ghost_ll = quantized_z0_latlon(swr());
-        let ghost_elev = map
-            .context()
-            .drawn_ground_cached(ghost_ll)
-            .expect("ground")
-            .unwrap_or(2000.0);
-        let ghost_px = cam.location_to_screen(ghost_ll, ghost_elev);
+        let ghost_px = on_screen(&map, &cam, quantized_z0_latlon(swr()));
         assert!(
             (ghost_px.x - swr_px.x).hypot(ghost_px.y - swr_px.y) > 40.0,
             "ghost corner too close to SWR to distinguish"

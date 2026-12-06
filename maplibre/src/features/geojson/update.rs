@@ -328,7 +328,7 @@ impl MapContext {
         bytes: &[u8],
         was_string: bool,
     ) -> Result<(), SourceUpdateError> {
-        if !was_string || trim_ascii_start(bytes).starts_with(b"{") {
+        if !was_string || bytes.trim_ascii_start().starts_with(b"{") {
             if dynamic_points::try_apply_stationary_bytes(
                 &self.style,
                 &mut self.world,
@@ -352,7 +352,7 @@ impl MapContext {
         bytes: Vec<u8>,
         was_string: bool,
     ) -> Result<(), SourceUpdateError> {
-        let bytes = if !was_string || trim_ascii_start(&bytes).starts_with(b"{") {
+        let bytes = if !was_string || bytes.trim_ascii_start().starts_with(b"{") {
             match dynamic_points::try_apply_stationary_bytes(
                 &self.style,
                 &mut self.world,
@@ -383,38 +383,6 @@ impl MapContext {
         before.refresh_changed(&self.style, &mut self.world);
         Ok(())
     }
-}
-
-fn trim_ascii_start(bytes: &[u8]) -> &[u8] {
-    bytes.trim_ascii_start()
-}
-
-fn parse_geojson_bytes_payload(
-    source_name: &str,
-    bytes: &[u8],
-    was_string: bool,
-) -> Result<GeoJsonData, SourceUpdateError> {
-    if was_string {
-        let trimmed = trim_ascii_start(bytes);
-        if !trimmed.starts_with(b"{") && !trimmed.starts_with(b"[") {
-            let url = std::str::from_utf8(bytes).map_err(|_| {
-                let err = serde_json::from_slice::<Value>(b"\xff")
-                    .err()
-                    .unwrap_or_else(|| serde::de::Error::custom("invalid UTF-8"));
-                SourceUpdateError::Invalid {
-                    source_name: source_name.to_owned(),
-                    source: GeoJsonError::Json(err),
-                }
-            })?;
-            return Ok(GeoJsonData::Url(url.to_owned()));
-        }
-    }
-    let value =
-        serde_json::from_slice::<Value>(bytes).map_err(|err| SourceUpdateError::Invalid {
-            source_name: source_name.to_owned(),
-            source: GeoJsonError::Json(err),
-        })?;
-    Ok(GeoJsonData::Inline(Arc::new(value)))
 }
 
 pub(super) use crate::style::source::promoted_geojson_property as promoted_property;
@@ -498,8 +466,10 @@ fn apply(
     Ok(())
 }
 
+mod payload;
 mod prepared;
 mod refresh;
+use payload::parse_geojson_bytes_payload;
 pub use prepared::{prepare_geojson_bytes_against, PreparedGeoJson};
 pub(crate) use refresh::GeoJsonVersions;
 

@@ -161,7 +161,12 @@ pub(crate) fn dem_request_budget(world: &World, has_raster: bool) -> usize {
     if !has_raster || available == 0 {
         return available;
     }
-    if has_raster_deferred(world)
+    // Without the raster feature no raster request is ever deferred.
+    #[cfg(feature = "raster")]
+    let raster_deferred = has_raster_deferred(world);
+    #[cfg(not(feature = "raster"))]
+    let raster_deferred = false;
+    if raster_deferred
         && tile_load::loading_count_for_kind(world, tile_load::RequestKind::Dem)
             > tile_load::loading_count_for_kind(world, tile_load::RequestKind::Raster)
     {

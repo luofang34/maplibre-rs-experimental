@@ -153,7 +153,7 @@ fn line_coords(bytes: &[u8]) -> Vec<Vec<(i32, i32)>> {
     lines
 }
 
-fn y_at_vertical_seam(lines: &[Vec<(i32, i32)>], seam_x: i32) -> f64 {
+fn y_at_vertical_seam(lines: &[Vec<(i32, i32)>], seam_x: i32) -> Option<f64> {
     for line in lines {
         for pair in line.windows(2) {
             let (x0, y0) = pair[0];
@@ -161,11 +161,11 @@ fn y_at_vertical_seam(lines: &[Vec<(i32, i32)>], seam_x: i32) -> f64 {
             let crosses = (x0 <= seam_x && seam_x <= x1) || (x1 <= seam_x && seam_x <= x0);
             if crosses && x0 != x1 {
                 let t = f64::from(seam_x - x0) / f64::from(x1 - x0);
-                return f64::from(y0) + t * f64::from(y1 - y0);
+                return Some(f64::from(y0) + t * f64::from(y1 - y0));
             }
         }
     }
-    panic!("no segment crosses x={seam_x} in {lines:?}");
+    None
 }
 
 #[test]
@@ -186,8 +186,11 @@ fn great_circle_line_matches_across_shared_tile_seams() {
         let left_y = y_at_vertical_seam(&left, extent);
         let right_y = y_at_vertical_seam(&right, 0);
         assert!(
-            (left_y - right_y).abs() <= 1.5,
-            "seam mismatch at z={z}: left_y={left_y} vs right_y={right_y}"
+            left_y
+                .zip(right_y)
+                .is_some_and(|(left_y, right_y)| (left_y - right_y).abs() <= 1.5),
+            "seam mismatch at z={z}: left_y={left_y:?} vs right_y={right_y:?} \
+             in {left:?} and {right:?}"
         );
     }
 }
