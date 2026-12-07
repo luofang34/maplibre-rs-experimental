@@ -32,7 +32,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
         let size = vec2<f32>(textureDimensions(t_diffuse));
         uv = (floor(uv * size) + 0.5) / size;
     }
-    let color = textureSampleBias(t_diffuse, s_diffuse, uv, -0.5);
+    let color = textureSample(t_diffuse, s_diffuse, uv);
     let alpha = color.a * paint.opacity;
     var rgb = color.rgb;
     let w = paint.spin_weights.xyz;
