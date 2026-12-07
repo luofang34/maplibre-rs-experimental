@@ -216,7 +216,7 @@ fn a_headless_surface_multisamples_like_a_window() {
     })
 }
 
-/// The plugins the visionOS host builds its map with, terrain included.
+/// The plugins a stereo XR host builds its map with, terrain included.
 fn device_plugins() -> Vec<Box<dyn crate::plugin::Plugin<crate::headless::HeadlessEnvironment>>> {
     vec![
         Box::new(RenderPlugin),

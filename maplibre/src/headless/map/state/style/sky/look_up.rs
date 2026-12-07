@@ -167,7 +167,7 @@ fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 3] {
     [pixels[at], pixels[at + 1], pixels[at + 2]]
 }
 
-/// Sokoly's moonlight case: the camera stands 2 m up at the observer, posed through
+/// Moonlight case: the camera stands 2 m up at the observer, posed through
 /// [`GlobePose`] to look at the moon 37° above the horizon, a pitch of 127°.
 #[test]
 fn looking_up_from_the_ground_centres_the_moon_above_the_drawn_horizon() {
