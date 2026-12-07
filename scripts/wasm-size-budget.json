@@ -22,20 +22,20 @@
     "webgl": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 4138104,
-          "gzipBytes": 1535226
+          "rawBytes": 4269193,
+          "gzipBytes": 1595712
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1731022,
-          "gzipBytes": 671396
+          "rawBytes": 1762335,
+          "gzipBytes": 689590
         },
         "module.js": {
-          "rawBytes": 193911,
-          "gzipBytes": 50310
+          "rawBytes": 193919,
+          "gzipBytes": 50167
         }
       },
-      "totalRawBytes": 6063037,
-      "totalGzipBytes": 2256932
+      "totalRawBytes": 6225447,
+      "totalGzipBytes": 2335469
     },
     "webgl-mt": {
       "artifacts": {
