@@ -1,6 +1,6 @@
 # Agent Rules, Architecture Gates & Verification Workflow
 
-`maplibre-rs-experimental` enforces unified Rust, WebAssembly, and TypeScript/JavaScript static and verification gates through [`evidence.toml`](../../../evidence.toml) (`cargo-evidence` v0.2, `Tier 2: verify`) and `evidence-mcp`.
+`maplibre-rs` enforces unified Rust, WebAssembly, and TypeScript/JavaScript static and verification gates through [`evidence.toml`](../../../evidence.toml) (`cargo-evidence` v0.2, `Tier 2: verify`) and `evidence-mcp`.
 
 ## 1. Progressive Context Discovery (Read On Demand)
 

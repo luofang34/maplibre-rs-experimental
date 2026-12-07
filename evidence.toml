@@ -1,8 +1,8 @@
-# Tiered evidence configuration for maplibre-rs-experimental (`Tier 2: verify`).
+# Tiered evidence configuration for maplibre-rs (`Tier 2: verify`).
 schema_version = 1
 
 [workspace]
-name = "maplibre-rs-experimental"
+name = "maplibre-rs"
 exclude_paths = [
     "target/**",
     "docs/**",

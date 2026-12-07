@@ -12,18 +12,18 @@
 <div style="text-align:center">
   <img src="https://img.shields.io/badge/stability-experimental-orange.svg?style=flat-square"
       alt="Stability" />
-  <a href="https://github.com/luofang34/maplibre-rs-experimental/actions/workflows/on_main_push.yml">
-    <img src="https://github.com/luofang34/maplibre-rs-experimental/actions/workflows/on_main_push.yml/badge.svg"
+  <a href="https://github.com/maplibre/maplibre-rs/actions/workflows/on_main_push.yml">
+    <img src="https://github.com/maplibre/maplibre-rs/actions/workflows/on_main_push.yml/badge.svg"
         alt="Build status" />
   </a>
 </div>
 
 <div style="text-align:center">
   <h3>
-    <a href="https://luofang34.github.io/maplibre-rs-experimental/docs/book/">
+    <a href="https://maplibre.org/maplibre-rs/docs/book/">
       Book
     </a> |
-    <a href="https://luofang34.github.io/maplibre-rs-experimental/docs/api/maplibre/">
+    <a href="https://maplibre.org/maplibre-rs/docs/api/maplibre/">
       API
     </a>
   </h3>
@@ -32,8 +32,6 @@
 ## Project
 
 `maplibre-rs` is a pure-Rust, data-oriented 2D/3D vector and raster map rendering engine built on [`wgpu`](https://wgpu.rs/) and WGSL. It targets MapLibre Style Specification conformance, takes MapLibre GL JS as its behavioural reference, and runs on desktop, mobile, XR/spatial, headless and WebAssembly hosts.
-
-This repository is an experimental fork of [maplibre-rs](https://github.com/maplibre/maplibre-rs). No crate is published and the API is unstable.
 
 ## Description
 
@@ -59,7 +57,7 @@ Globe projection, terrain draping, stereo and multi-view rendering, upload and m
 Clone the project
 
 ```bash
-git clone https://github.com/luofang34/maplibre-rs-experimental.git
+git clone https://github.com/maplibre/maplibre-rs.git
 ```
 
 Open an interactive map window
@@ -85,7 +83,7 @@ cargo run -p maplibre-demo --features headless -- snapshot --help
 cargo run -p maplibre-demo --features headless -- headless
 ```
 
-The [book](https://luofang34.github.io/maplibre-rs-experimental/docs/book/development-guide/how-to-run.html) describes running the demos on the other platforms.
+The [book](https://maplibre.org/maplibre-rs/docs/book/development-guide/how-to-run.html) describes running the demos on the other platforms.
 
 ## Cargo Features
 
@@ -117,11 +115,11 @@ The workspace builds on the stable toolchain named in [./rust-toolchain.toml](./
 cargo doc -p maplibre --no-deps --open
 ```
 
-The documentation of the main branch is published [here](https://luofang34.github.io/maplibre-rs-experimental/docs/api/maplibre/).
+The documentation of the main branch is published [here](https://maplibre.org/maplibre-rs/docs/api/maplibre/).
 
 ## Book
 
-The [book](https://luofang34.github.io/maplibre-rs-experimental/docs/book/) gives an overview of the project for users and developers, with runnable examples.
+The [book](https://maplibre.org/maplibre-rs/docs/book/) gives an overview of the project for users and developers, with runnable examples.
 
 ## RFCs
 
