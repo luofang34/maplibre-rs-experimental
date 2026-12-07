@@ -202,10 +202,10 @@ pub fn decode(bytes: &[u8]) -> Result<RgbaImage, PictureError> {
     Ok(RgbaImage::from_raw(width, height, converted).unwrap_or(picture))
 }
 
-/// Makes an image source's tiles again after its picture or corners changed. Every loaded tile
-/// drops its previous image layer/texture for `name` (so replaced or moved images never leave
-/// stale content or 1×1 transparent placeholders stuck), and tiles reached by the new corners
-/// refresh only `name` without re-fetching unrelated raster/DEM sources.
+/// Makes an image source's tiles again after its picture or corners changed. Tiles outside the
+/// new corners drop their previous layer and GPU texture immediately; tiles reached by the new
+/// corners drop stale `Empty`/`Missing` placeholders while keeping any `Available` picture
+/// visible until the refreshed tile arrives, and refresh only `name`.
 pub(crate) fn reload(
     world: &mut crate::tcs::world::World,
     style: &crate::style::Style,
@@ -213,7 +213,7 @@ pub(crate) fn reload(
 ) {
     use crate::{
         io::tile_retry::{self, RequestKind},
-        raster::{RasterLayersDataComponent, RasterSourceId},
+        raster::{RasterLayerData, RasterLayersDataComponent, RasterSourceId},
         render::eventually::Eventually,
         style::source::Source,
     };
@@ -227,18 +227,26 @@ pub(crate) fn reload(
     let coords: Vec<WorldTileCoords> = world.tiles.coords().collect();
     let mut affected = Vec::new();
     for coords in coords {
-        if render_tile_bounds_reach(coordinates, coords) {
+        let reached = render_tile_bounds_reach(coordinates, coords);
+        if reached {
             affected.push(coords);
         }
         if let Some(component) = world
             .tiles
             .query_mut::<&mut RasterLayersDataComponent>(coords)
         {
-            component.layers.retain(|layer| layer.source() != &source);
+            if reached {
+                component.layers.retain(|layer| {
+                    layer.source() != &source || matches!(layer, RasterLayerData::Available(_))
+                });
+            } else {
+                component.layers.retain(|layer| layer.source() != &source);
+            }
         }
-        if let Some(Eventually::Initialized(raster)) = world
-            .resources
-            .get_mut::<Eventually<crate::raster::resource::RasterResources>>()
+        if !reached
+            && let Some(Eventually::Initialized(raster)) = world
+                .resources
+                .get_mut::<Eventually<crate::raster::resource::RasterResources>>()
         {
             raster.remove_source_texture(&source, coords);
         }
