@@ -216,6 +216,7 @@ pub(crate) struct FrameUploads {
     geometry_tiles: usize,
     moving: bool,
     post_boot: bool,
+    pacing_disabled: bool,
 }
 
 impl FrameUploads {
@@ -246,10 +247,22 @@ impl FrameUploads {
         self.moving
     }
 
+    /// Disables or restores real-time per-frame upload pacing, returning the prior setting.
+    #[cfg(all(feature = "headless", feature = "raster"))]
+    pub(crate) fn set_pacing_disabled(&mut self, disabled: bool) -> bool {
+        std::mem::replace(&mut self.pacing_disabled, disabled)
+    }
+
+    /// Whether real-time per-frame upload count/time pacing is active.
+    pub(crate) fn is_paced(&self) -> bool {
+        !self.pacing_disabled
+    }
+
     /// Whether a large imagery texture (`>= 1.5 MB`) was already uploaded and mipmapped during
     /// this moving native frame, signaling secondary upload systems to defer non-critical work.
     pub(crate) fn heavy_moving_image_uploaded(&self) -> bool {
         !cfg!(test)
+            && !self.pacing_disabled
             && cfg!(not(target_arch = "wasm32"))
             && self.moving
             && self.image_bytes >= 1_500_000
@@ -280,6 +293,9 @@ impl FrameUploads {
         wasm_us: (u64, u64, u64),
         native_us: (u64, u64, u64),
     ) -> Option<std::time::Duration> {
+        if self.pacing_disabled {
+            return None;
+        }
         if cfg!(target_arch = "wasm32") {
             return Self::upload_time_budget_for_platform(
                 self.moving,

@@ -259,7 +259,7 @@ fn push_cached_or_prepare(
         &StyleLayer,
         StructureKind,
     ),
-    (stamp, frame_now, moving): (EntryStamp, u64, bool),
+    (stamp, frame_now, pacing): (EntryStamp, u64, (bool, bool)),
 ) {
     let key = (coords, layer.id.clone());
     if let Some(existing) = entries.get_mut(&key)
@@ -270,7 +270,7 @@ fn push_cached_or_prepare(
             .push((coords, layer.id.clone(), Arc::clone(&existing.buffer)));
         return;
     }
-    if structure_pacing_reached(pass.rebuilt_count, moving, &pass.started) {
+    if structure_pacing_reached(pass.rebuilt_count, pacing, &pass.started) {
         pass.deferred = true;
         if let Some(existing) = entries.get_mut(&key) {
             existing.last_used_frame = frame_now;
@@ -308,7 +308,7 @@ fn collect_structures(
     drawn: Option<&TerrainCoverageIndex>,
     dem: &DemSource,
     sources: &[WorldTileCoords],
-    (marker_sig, moving): (u64, bool),
+    (marker_sig, pacing): (u64, (bool, bool)),
     cache: &mut CachedProfiles,
 ) -> FrameStructures {
     let Some(meta) = cache.style_meta.as_ref() else {
@@ -365,7 +365,7 @@ fn collect_structures(
                 &mut pass,
                 &mut cache.entries,
                 (coords, bucket, layer, *layer_kind),
-                (stamp, frame_now, moving),
+                (stamp, frame_now, pacing),
             );
         }
     }
@@ -419,10 +419,10 @@ pub(crate) fn for_frame(
         };
     }
 
-    let moving = world
+    let pacing = world
         .resources
         .get::<crate::render::memory_budget::FrameUploads>()
-        .is_some_and(crate::render::memory_budget::FrameUploads::is_moving);
+        .map_or((false, true), |b| (b.is_moving(), b.is_paced()));
     let marker_sig = if has_markers {
         marker_drawn_signature(drawn)
     } else {
@@ -446,7 +446,7 @@ pub(crate) fn for_frame(
         drawn_ref,
         &dem,
         sources,
-        (marker_sig, moving),
+        (marker_sig, pacing),
         &mut cache,
     );
     prune_entries(&mut cache.entries, sources);

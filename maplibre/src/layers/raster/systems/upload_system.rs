@@ -202,7 +202,7 @@ const fn pacing_start() -> PacingStart {
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn native_pacing_reached(
-    moving: bool,
+    (moving, paced): (bool, bool),
     count: usize,
     max_count: usize,
     next_total_bytes: usize,
@@ -210,7 +210,7 @@ fn native_pacing_reached(
     started: PacingStart,
     max_elapsed: std::time::Duration,
 ) -> bool {
-    if cfg!(test) && !moving {
+    if !paced || (cfg!(test) && !moving) {
         return false;
     }
     count >= 1
@@ -222,7 +222,7 @@ fn native_pacing_reached(
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn native_raster_pacing_reached(
-    moving: bool,
+    (moving, paced): (bool, bool),
     count: usize,
     next_total_bytes: usize,
     started: PacingStart,
@@ -241,7 +241,7 @@ fn native_raster_pacing_reached(
         )
     };
     native_pacing_reached(
-        moving,
+        (moving, paced),
         count,
         max_count,
         next_total_bytes,
@@ -254,7 +254,7 @@ fn native_raster_pacing_reached(
 #[cfg(target_arch = "wasm32")]
 #[inline]
 const fn native_raster_pacing_reached(
-    _moving: bool,
+    _pacing: (bool, bool),
     _count: usize,
     _next_total_bytes: usize,
     _started: PacingStart,
@@ -264,7 +264,11 @@ const fn native_raster_pacing_reached(
 
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
-fn native_dem_pacing_reached(moving: bool, count: usize, started: PacingStart) -> bool {
+fn native_dem_pacing_reached(
+    (moving, paced): (bool, bool),
+    count: usize,
+    started: PacingStart,
+) -> bool {
     let (max_count, max_elapsed) = if moving {
         (
             MOVING_NATIVE_DEM_UPLOADS_PER_FRAME,
@@ -277,7 +281,7 @@ fn native_dem_pacing_reached(moving: bool, count: usize, started: PacingStart) -
         )
     };
     native_pacing_reached(
-        moving,
+        (moving, paced),
         count,
         max_count,
         0,
@@ -289,7 +293,11 @@ fn native_dem_pacing_reached(moving: bool, count: usize, started: PacingStart) -
 
 #[cfg(target_arch = "wasm32")]
 #[inline]
-const fn native_dem_pacing_reached(_moving: bool, _count: usize, _started: PacingStart) -> bool {
+const fn native_dem_pacing_reached(
+    _pacing: (bool, bool),
+    _count: usize,
+    _started: PacingStart,
+) -> bool {
     false
 }
 
@@ -305,7 +313,7 @@ fn upload_raster_layer(
 ) -> bool {
     let mut mipmapped = Vec::new();
     let mut deferred = false;
-    let moving = budget.is_moving();
+    let pacing = (budget.is_moving(), budget.is_paced());
     let started = pacing_start();
     let mut uploaded_count = 0_usize;
     let mut uploaded_bytes = 0_usize;
@@ -331,7 +339,7 @@ fn upload_raster_layer(
                 }
                 let tile_bytes = data.image.as_raw().len();
                 let next_total_bytes = uploaded_bytes.saturating_add(tile_bytes);
-                if native_raster_pacing_reached(moving, uploaded_count, next_total_bytes, started)
+                if native_raster_pacing_reached(pacing, uploaded_count, next_total_bytes, started)
                     || !budget.take(UploadKind::Image, tile_bytes)
                 {
                     deferred = true;
@@ -368,7 +376,7 @@ fn upload_dem_layers(
     budget: &mut FrameUploads,
 ) -> bool {
     let mut deferred = false;
-    let moving = budget.is_moving();
+    let pacing = (budget.is_moving(), budget.is_paced());
     let started = pacing_start();
     let mut uploaded_count = 0_usize;
     'tiles: for coords in dem_tiles {
@@ -386,7 +394,7 @@ fn upload_dem_layers(
             let dem_bytes = dem.pixels().len();
             if needs_gpu_write
                 && (budget.heavy_moving_image_uploaded()
-                    || native_dem_pacing_reached(moving, uploaded_count, started)
+                    || native_dem_pacing_reached(pacing, uploaded_count, started)
                     || !budget.take(UploadKind::Image, dem_bytes))
             {
                 deferred = true;

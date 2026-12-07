@@ -61,7 +61,19 @@ impl HeadlessMap {
         layers.insert_into_tiles(&context.style, &mut context.world.tiles)?;
 
         self.load_raster_layers(raster_layers)?;
-        self.advance_frames(frame_count)
+        let prev_pacing = self
+            .map_context
+            .world
+            .resources
+            .get_or_init_mut::<crate::render::memory_budget::FrameUploads>()
+            .set_pacing_disabled(true);
+        let result = self.advance_frames(frame_count);
+        self.map_context
+            .world
+            .resources
+            .get_or_init_mut::<crate::render::memory_budget::FrameUploads>()
+            .set_pacing_disabled(prev_pacing);
+        result
     }
 
     /// Fades out raster tiles a camera change left behind, drawing them over the tiles that

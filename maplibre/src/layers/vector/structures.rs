@@ -89,10 +89,10 @@ pub(crate) fn kind(layer: &StyleLayer) -> Option<StructureKind> {
 #[inline]
 pub(super) fn structure_pacing_reached(
     count: usize,
-    moving: bool,
+    (moving, paced): (bool, bool),
     started: &std::time::Instant,
 ) -> bool {
-    if cfg!(test) && !moving {
+    if !paced || (cfg!(test) && !moving) {
         return false;
     }
     let (max_count, max_elapsed) = if moving {
@@ -105,7 +105,11 @@ pub(super) fn structure_pacing_reached(
 
 #[cfg(target_arch = "wasm32")]
 #[inline]
-pub(super) fn structure_pacing_reached(_count: usize, _moving: bool, _started: &()) -> bool {
+pub(super) fn structure_pacing_reached(
+    _count: usize,
+    _pacing: (bool, bool),
+    _started: &(),
+) -> bool {
     false
 }
 
