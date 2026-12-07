@@ -23,7 +23,6 @@ The core `maplibre` crate keeps platform I/O and optional subsystems modular so 
 - `geojson` *(enabled by default)* — enables inline/URL GeoJSON source parsing, clustering, and tessellation (`GeoJsonPlugin`).
 - `mlt` *(enabled by default)* — decodes MapLibre Tiles (`.mlt`) alongside classic Mapbox Vector Tiles (`.mvt` / `.pbf`).
 - `headless` — enables `maplibre::headless` (`HeadlessMap`, `HostGpu`, `SharedMapAssets`, `MultiViewFrame`, and PNG readback). Works both with `native-io` and with `--no-default-features --features headless` using a custom `ResourceLoader`.
-- `experimental` *(opt-in)* — enables experimental spatial/astronomical plugins (`celestial`, `starfield`, and `overlay`).
 - `web-webgl` — configures `wgpu` limits and downlevel compatibility for WebGL2 contexts on `wasm32-unknown-unknown`.
 - `thread-safe-futures` — requires `Send` bounds on `Scheduler` and `HttpClient` futures for multi-threaded native hosts (omitted on single-threaded `wasm32`).
 - `pmtiles` — supports HTTP range-request reading from single-file `.pmtiles` archives.

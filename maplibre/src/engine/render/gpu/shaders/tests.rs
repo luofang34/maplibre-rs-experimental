@@ -32,11 +32,6 @@ fn stages() -> Vec<Stage> {
         ),
         ("sky", Box::new(SkyShader { format })),
         ("atmosphere", Box::new(AtmosphereShader { format })),
-        #[cfg(feature = "experimental")]
-        (
-            "globe daylight",
-            Box::new(crate::background::daylight::GlobeDaylightShader { format }),
-        ),
         ("heatmap density", Box::new(HeatmapDensityShader)),
         (
             "heatmap composite",
@@ -202,57 +197,11 @@ fn stages() -> Vec<Stage> {
             )),
         ),
         (
-            "overlay",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/overlay.wgsl"
-            )),
-        ),
-        (
-            "depth probe",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/depth_probe.wgsl"
-            )),
-        ),
-        (
-            "depth probe",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/depth_probe_multisampled.wgsl"
-            )),
-        ),
-        (
             "layer composite",
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/layer_composite.wgsl"
             )),
-        ),
-    ] {
-        stages.push((name, source.to_owned(), ""));
-    }
-    #[cfg(not(feature = "experimental"))]
-    for (name, source) in [
-        (
-            "globe daylight vertex",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/globe_daylight.vertex.wgsl"
-            )),
-        ),
-        (
-            "globe daylight fragment",
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/daylight.wgsl.part"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/globe_daylight.fragment.wgsl"
-                ))
-            ),
         ),
     ] {
         stages.push((name, source.to_owned(), ""));

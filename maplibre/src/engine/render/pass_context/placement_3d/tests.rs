@@ -10,7 +10,7 @@ use crate::{
     tcs::world::World,
 };
 
-#[cfg(all(feature = "headless", feature = "experimental"))]
+#[cfg(feature = "headless")]
 fn runs_before(order: &[&str], first: &str, then: &str) -> bool {
     let position = |name| order.iter().position(|pass| *pass == name);
     matches!((position(first), position(then)), (Some(a), Some(b)) if a < b)
@@ -18,18 +18,12 @@ fn runs_before(order: &[&str], first: &str, then: &str) -> bool {
 
 #[cfg(feature = "headless")]
 #[tokio::test]
-#[cfg(feature = "experimental")]
 async fn scene_3d_pass_locks_canonical_draw_graph_ordering_across_plugins() {
     use std::rc::Rc;
 
     use crate::{
-        background::{daylight::GLOBE_DAYLIGHT, BackgroundPlugin},
-        map::RenderPlugin,
-        overlay::{OverlayPlugin, DEPTH_PROBE_PASS, OVERLAY_PASS},
-        plugin::Plugin,
-        render::draw_graph,
+        background::BackgroundPlugin, map::RenderPlugin, plugin::Plugin, render::draw_graph,
         schedule::Schedule,
-        starfield::{sun::depth::SUN_DEPTH_COPY, StarfieldPlugin},
     };
     let size = crate::window::PhysicalSize::new(64, 64).expect("size");
     let kernel = Rc::new(
@@ -40,12 +34,7 @@ async fn scene_3d_pass_locks_canonical_draw_graph_ordering_across_plugins() {
     let (_, mut renderer) = crate::headless::create_headless_renderer(64, 64, None)
         .await
         .expect("renderer");
-    let plugins: [&dyn Plugin<_>; 4] = [
-        &RenderPlugin,
-        &BackgroundPlugin,
-        &OverlayPlugin,
-        &StarfieldPlugin,
-    ];
+    let plugins: [&dyn Plugin<_>; 2] = [&RenderPlugin, &BackgroundPlugin];
     for plugin in plugins {
         plugin
             .build(&mut schedule, Rc::clone(&kernel), &mut world, &mut renderer)
@@ -56,37 +45,11 @@ async fn scene_3d_pass_locks_canonical_draw_graph_ordering_across_plugins() {
     assert!(runs_before(
         &draw,
         draw_graph::node::MAIN_PASS,
-        GLOBE_DAYLIGHT
-    ));
-    assert!(runs_before(
-        &draw,
-        GLOBE_DAYLIGHT,
-        draw_graph::node::SCENE_3D_PASS
-    ));
-    assert!(runs_before(
-        &draw,
-        draw_graph::node::MAIN_PASS,
         draw_graph::node::SCENE_3D_PASS
     ));
     assert!(runs_before(
         &draw,
         draw_graph::node::SCENE_3D_PASS,
-        OVERLAY_PASS
-    ));
-    assert!(runs_before(&draw, OVERLAY_PASS, DEPTH_PROBE_PASS));
-    assert!(runs_before(
-        &draw,
-        DEPTH_PROBE_PASS,
-        draw_graph::node::TRANSLUCENT_PASS
-    ));
-    assert!(runs_before(
-        &draw,
-        draw_graph::node::SCENE_3D_PASS,
-        SUN_DEPTH_COPY
-    ));
-    assert!(runs_before(
-        &draw,
-        SUN_DEPTH_COPY,
         draw_graph::node::TRANSLUCENT_PASS
     ));
     assert!(runs_before(

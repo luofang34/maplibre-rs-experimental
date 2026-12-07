@@ -8,7 +8,6 @@ use crate::{
     headless::{create_headless_renderer_on_host_gpu_with_shared_assets, SharedMapAssets},
     io::resource_loader::SharedLoader,
     map::{RenderPlugin, TerrainPlugin},
-    overlay::OverlayPlugin,
     raster::{DefaultRasterTransferables, RasterPlugin},
     render::settings::{BufferPoolSizes, Msaa, RendererSettings},
     terrain::{transferables::DefaultDemTransferables, DemTileComponent},
@@ -49,7 +48,6 @@ fn shared_map_assets_deduplicates_static_dem_and_pipelines_across_isolated_world
                     Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
                     Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
                     Box::new(TerrainPlugin::<DefaultDemTransferables>::default()),
-                    Box::new(OverlayPlugin),
                 ],
             )
             .expect("domain map")
@@ -103,7 +101,7 @@ fn shared_map_assets_deduplicates_static_dem_and_pipelines_across_isolated_world
             "decoded DemTile data must match across domains"
         );
 
-        // Verify strict domain isolation for Style, GeoJsonSource, and OverlayMesh.
+        // Verify strict domain isolation for Style and GeoJsonSource.
         truth_map
             .mutate_style(|style| {
                 style.set_paint_property("bg", "background-color", "#00ff00".into())
@@ -124,7 +122,6 @@ fn shared_map_assets_deduplicates_static_dem_and_pipelines_across_isolated_world
             .into()),
         )
         .expect("set truth geojson");
-        truth_map.set_overlay(fullscreen_overlay(96, 64, [0.0, 0.0, 1.0, 1.0]));
 
         truth_map.run_frame().expect("truth isolated frame");
         belief_map.run_frame().expect("belief isolated frame");
@@ -143,7 +140,7 @@ fn shared_map_assets_deduplicates_static_dem_and_pipelines_across_isolated_world
         .expect("read belief");
         assert_ne!(
             truth_px, belief_px,
-            "TruthScene overlay/GeoJSON/style mutations must never leak into BeliefAvionics"
+            "TruthScene GeoJSON/style mutations must never leak into BeliefAvionics"
         );
     })
 }

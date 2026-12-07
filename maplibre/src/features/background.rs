@@ -6,8 +6,6 @@ use crate::{environment::Environment, plugin::Plugin};
 
 pub mod altitude;
 pub mod buffers;
-#[cfg(feature = "experimental")]
-pub mod daylight;
 pub mod globe_sky;
 pub(crate) mod pattern;
 pub mod queue_system;
@@ -31,7 +29,7 @@ impl<E: Environment> Plugin<E> for BackgroundPlugin {
         schedule: &mut crate::schedule::Schedule,
         _kernel: std::rc::Rc<crate::kernel::Kernel<E>>,
         world: &mut crate::tcs::world::World,
-        renderer: &mut crate::render::Renderer,
+        _renderer: &mut crate::render::Renderer,
     ) -> Result<(), crate::plugin::PluginError> {
         world.resources.insert(
             crate::render::eventually::Eventually::<
@@ -60,17 +58,6 @@ impl<E: Environment> Plugin<E> for BackgroundPlugin {
             populate_background_pass_refs,
         );
 
-        #[cfg(not(feature = "experimental"))]
-        let _ = renderer;
-        #[cfg(feature = "experimental")]
-        {
-            world.resources.insert(
-                crate::render::eventually::Eventually::<daylight::GlobeDaylightPipeline>::Uninitialized,
-            );
-            world.resources.init::<daylight::GlobeDaylightGpu>();
-            crate::render::register_persistent_depth_check(world, has_globe_daylight_frame);
-            crate::render::register_persistent_depth_check(world, has_celestial_sun);
-        }
         schedule.add_system_to_stage(
             crate::schedule::RenderStageLabel::Queue,
             queue_system::queue_system,
@@ -79,20 +66,6 @@ impl<E: Environment> Plugin<E> for BackgroundPlugin {
             crate::schedule::RenderStageLabel::PhaseSort,
             queue_system::flush_atmosphere_system,
         )?;
-        #[cfg(not(feature = "experimental"))]
-        let _ = renderer;
-        #[cfg(feature = "experimental")]
-        {
-            schedule.add_system_to_stage(
-                crate::schedule::RenderStageLabel::Queue,
-                daylight::queue_system,
-            )?;
-            schedule.add_system_to_stage(
-                crate::schedule::RenderStageLabel::Prepare,
-                daylight::resource_system,
-            )?;
-            daylight::add_to_graph(&mut renderer.render_graph)?;
-        }
         schedule.add_system_to_stage(
             crate::schedule::RenderStageLabel::Prepare,
             crate::background::resource_system::resource_system,
@@ -111,17 +84,4 @@ fn populate_background_pass_refs<'w>(
             .resources
             .get::<crate::vector::pattern::PatternResources>(),
     );
-}
-
-#[cfg(feature = "experimental")]
-fn has_globe_daylight_frame(world: &crate::tcs::world::World) -> bool {
-    world
-        .resources
-        .get::<daylight::GlobeDaylightGpu>()
-        .is_some_and(daylight::GlobeDaylightGpu::has_frame)
-}
-
-#[cfg(feature = "experimental")]
-fn has_celestial_sun(world: &crate::tcs::world::World) -> bool {
-    crate::celestial::lighting(world).sun.is_some()
 }

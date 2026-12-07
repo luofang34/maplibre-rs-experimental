@@ -46,7 +46,7 @@ Globe projection, terrain draping, stereo and multi-view rendering, upload and m
 * **Platforms**: macOS, Linux and Windows through `maplibre-winit` and `maplibre-demo`; WebAssembly (`web/`) on WebGPU or WebGL2, single- or multi-threaded; Android (`android/`) and iOS/macOS (`apple/`) launchers; headless offscreen rendering (`headless` feature).
 * **Embedding**: `HeadlessMap` renders on its own device or on a host-supplied `wgpu` device, into host textures, for one view or several view slots sharing one tile world (`run_multi_view_frame`, `run_xr_frame`). A host reports free memory with `set_available_memory`, and the engine lowers drape, in-flight tile and upload budgets under pressure.
 * **Optional native I/O**: the default `native-io` feature supplies the Tokio scheduler and Reqwest HTTP client. Without it a native host supplies its own scheduler and tile loader.
-* **Projections and terrain**: Mercator, globe and vertical-perspective projections, including projection expressions; raster-DEM terrain with draping and exaggeration; hillshade, color-relief, sky and atmosphere; stars and celestial bodies (`experimental` feature).
+* **Projections and terrain**: Mercator, globe and vertical-perspective projections, including projection expressions; raster-DEM terrain with draping and exaggeration; hillshade, color-relief, sky and atmosphere.
 * **Layers**: `background`, `fill` (`earcut` triangulation with a `lyon` fallback, outlines, patterns), `line` (dashes, gradients, patterns, data-driven widths), `circle`, `heatmap`, `fill-extrusion`, `raster`, `hillshade`, `color-relief` and `symbol` (SDF and bitmap glyphs, icons, variable anchors, line labels, collision detection).
 * **Sources and formats**: vector tiles as MVT or MLT (`mlt` feature), GeoJSON (inline or by URL, `promoteId`, `generateId`, clustering), raster, raster-dem (Mapbox Terrain-RGB and Terrarium), image sources, and PMTiles archives through `pmtiles://`.
 * **Expressions**: parser, type checker, constant folder and evaluator for the style-spec operators, including `let`/`var`, `match`, `case`, `coalesce`, `interpolate`, `interpolate-hcl`, `interpolate-lab`, `step`, `format`, `collator`, `number-format`, `within`, `distance`, `at`, `split`, `join`, `error`, `feature-state` and `global-state`.
@@ -99,7 +99,6 @@ Features of the `maplibre` crate:
 | `mlt` | yes | MapLibre Tiles decoding |
 | `font-shaping` | yes | In-process OpenType text shaping and SDF glyph rasterization |
 | `webgpu` | yes | WebGPU backend |
-| `experimental` | no | Celestial bodies, starfield and overlay plugins |
 | `headless` | no | Offscreen rendering, readback and `HeadlessMap` |
 | `web-webgl` | no | WebGL2 backend for the browser |
 | `thread-safe-futures` | no | `Send` futures for multi-threaded hosts |

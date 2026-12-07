@@ -61,8 +61,6 @@ pub struct Map<E: Environment> {
     max_pitch: cgmath::Deg<f64>,
     camera_bounds: crate::render::view_state::CameraBounds,
     style_swap_count: u64,
-    #[cfg(feature = "experimental")]
-    sun: Option<crate::celestial::EcefDirection>,
 }
 
 impl<E: Environment> Map<E>
@@ -101,8 +99,6 @@ where
             max_pitch: DEFAULT_MAX_PITCH,
             camera_bounds: crate::render::view_state::CameraBounds::default(),
             style_swap_count: 0,
-            #[cfg(feature = "experimental")]
-            sun: None,
         };
         Ok(map)
     }
@@ -123,15 +119,6 @@ where
     /// Sets the largest pitch the camera accepts, in degrees.
     pub fn set_max_pitch_degrees(&mut self, degrees: f64) {
         self.set_max_pitch(cgmath::Deg(degrees));
-    }
-
-    /// Sets the direction towards the sun, as [`MapContext::set_sun_direction`].
-    #[cfg(feature = "experimental")]
-    pub fn set_sun_direction(&mut self, sun: Option<crate::celestial::EcefDirection>) {
-        self.sun = sun;
-        if let CurrentMapContext::Ready(context) = &mut self.map_context {
-            context.set_sun_direction(sun);
-        }
     }
 
     /// Moves the map at once to the center, zoom and angles given, keeping the others, as GL

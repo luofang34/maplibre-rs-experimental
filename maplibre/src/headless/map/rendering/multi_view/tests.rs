@@ -19,7 +19,6 @@ use crate::{
         source_client::{HttpClient, SourceFetchError},
     },
     map::{RenderPlugin, TerrainPlugin},
-    overlay::{OverlayMesh, OverlayPlugin, OverlayVertex},
     raster::{DefaultRasterTransferables, RasterPlugin},
     render::{
         camera::EyeFrustum,
@@ -154,36 +153,6 @@ pub(super) fn terrain_raster_style(bg_hex: &str) -> Style {
     .expect("valid terrain style")
 }
 
-pub(super) fn fullscreen_overlay(width: u32, height: u32, color: [f32; 4]) -> OverlayMesh {
-    let w = width as f32;
-    let h = height as f32;
-    OverlayMesh {
-        vertices: vec![
-            OverlayVertex {
-                position: [0.0, 0.0],
-                depth: 1.0,
-                color,
-            },
-            OverlayVertex {
-                position: [w, 0.0],
-                depth: 1.0,
-                color,
-            },
-            OverlayVertex {
-                position: [w, h],
-                depth: 1.0,
-                color,
-            },
-            OverlayVertex {
-                position: [0.0, h],
-                depth: 1.0,
-                color,
-            },
-        ],
-        indices: vec![0, 1, 2, 0, 2, 3],
-    }
-}
-
 pub(super) fn loaded_dem_coords(map: &HeadlessMap) -> HashSet<WorldTileCoords> {
     let tiles = &map.world().tiles;
     tiles
@@ -222,7 +191,6 @@ fn heterogeneous_multi_view_renders_otw_and_sensor_without_skipped_slot_eviction
                 Box::new(BackgroundPlugin),
                 Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
                 Box::new(TerrainPlugin::<DefaultDemTransferables>::default()),
-                Box::new(OverlayPlugin),
             ],
         )
         .expect("headless map");
@@ -322,52 +290,6 @@ fn heterogeneous_multi_view_renders_otw_and_sensor_without_skipped_slot_eviction
         assert!(map.view_slot_depth_texture(otw_right).is_none());
         assert_eq!(map.view_slot_has_readback_buffer(otw_slot), Some(false));
         assert_eq!(map.view_slot_has_readback_buffer(sensor_slot), Some(false));
-
-        // Per-slot OverlayMesh isolation: green on OTW, red on Sensor.
-        map.set_view_slot_overlay(otw_slot, fullscreen_overlay(160, 90, [0.0, 1.0, 0.0, 1.0]))
-            .expect("set otw overlay");
-        map.set_view_slot_overlay(
-            sensor_slot,
-            fullscreen_overlay(80, 60, [1.0, 0.0, 0.0, 1.0]),
-        )
-        .expect("set sensor overlay");
-        map.run_multi_view_frame(MultiViewFrame {
-            slots: vec![
-                ViewSlotEntry {
-                    slot: otw_slot,
-                    view: otw_view,
-                    policy: CoveringPolicy::Independent,
-                },
-                ViewSlotEntry {
-                    slot: sensor_slot,
-                    view: sensor_view,
-                    policy: CoveringPolicy::Independent,
-                },
-            ],
-            ..Default::default()
-        })
-        .expect("overlay frame");
-
-        let otw_rgba = crate::headless::map::readback::read_blocking(
-            &map,
-            map.view_slot_color_texture(otw_slot).expect("otw"),
-            wgpu::TextureAspect::All,
-        )
-        .expect("read otw");
-        let sensor_rgba = crate::headless::map::readback::read_blocking(
-            &map,
-            map.view_slot_color_texture(sensor_slot).expect("sensor"),
-            wgpu::TextureAspect::All,
-        )
-        .expect("read sensor");
-        assert!(
-            otw_rgba[1] > 240 && otw_rgba[0] < 10,
-            "OTW slot must show green overlay"
-        );
-        assert!(
-            sensor_rgba[0] > 240 && sensor_rgba[1] < 10,
-            "Sensor slot must show red overlay"
-        );
 
         // Capture southern-hemisphere DEM tiles belonging exclusively to sensor_slot (y >= 2^(z-1)).
         let sensor_dem_before: HashSet<WorldTileCoords> = loaded_dem_coords(&map)

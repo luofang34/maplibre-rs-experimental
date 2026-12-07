@@ -348,8 +348,6 @@ fn run_worker_loop(
 fn standard_headless_plugins() -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
     vec![
         Box::new(RenderPlugin),
-        #[cfg(feature = "experimental")]
-        Box::new(crate::starfield::StarfieldPlugin),
         Box::new(BackgroundPlugin),
         Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
         Box::new(SdfPlugin::<DefaultVectorTransferables>::default()),

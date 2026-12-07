@@ -260,7 +260,7 @@ maplibre = { proptest_count = 12 }
 [floors.per_crate_ceilings]
 apple = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 benchmarks = { unwrap = 5, expect = 44, panic = 15, todo = 0, unimplemented = 0 }
-maplibre = { unwrap = 0, expect = 624, panic = 0, todo = 0, unimplemented = 0 }
+maplibre = { unwrap = 0, expect = 455, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-android = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-build-tools = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-coords = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
@@ -286,18 +286,6 @@ web-tile-worker = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented =
 "benchmarks/benches/xr_readback.rs" = { panic = 12 }
 "maplibre/src/headless/map/suites/injected_loader.rs" = { expect = 26 }
 "maplibre/src/headless/map/state/signals/terrain_idle.rs" = { expect = 13 }
-"maplibre/src/headless/map/state/style/sky/bright_moon.rs" = { expect = 13 }
-"maplibre/src/headless/map/state/style/sky/daylight.rs" = { expect = 13 }
-"maplibre/src/headless/map/state/style/sky/eclipse.rs" = { expect = 14 }
-"maplibre/src/headless/map/state/style/sky/eye_ground.rs" = { expect = 10 }
-"maplibre/src/headless/map/state/style/sky/globe_daylight.rs" = { expect = 11 }
-"maplibre/src/headless/map/state/style/sky/globe_sky.rs" = { expect = 8 }
-"maplibre/src/headless/map/state/style/sky/host_atmosphere.rs" = { expect = 20 }
-"maplibre/src/headless/map/state/style/sky/look_up.rs" = { expect = 15 }
-"maplibre/src/headless/map/state/style/sky/lunar_eclipse.rs" = { expect = 10 }
-"maplibre/src/headless/map/state/style/sky/moon.rs" = { expect = 9 }
-"maplibre/src/headless/map/state/style/sky/starfield.rs" = { expect = 16 }
-"maplibre/src/headless/map/state/style/sky/sun.rs" = { expect = 14 }
 "maplibre/src/headless/map/suites/symbol_worker/anchor_depth/navigation.rs" = { expect = 5 }
 "maplibre/src/headless/map/suites/symbol_worker/anchor_depth/ridge.rs" = { expect = 3 }
 "maplibre/src/headless/map/suites/symbol_worker/anchor_depth.rs" = { expect = 3 }
@@ -331,13 +319,12 @@ web-tile-worker = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented =
 "maplibre/src/headless/map/suites/terrain_coverage/unified_dem.rs" = { expect = 21 }
 "maplibre/src/headless/map/suites/terrain_coverage.rs" = { expect = 12 }
 "maplibre/src/headless/map/suites/vertical_perspective/ground.rs" = { expect = 3 }
-"maplibre/src/headless/map/suites/vertical_perspective/occlusion.rs" = { expect = 6 }
 "maplibre/src/headless/map/suites/vertical_perspective/poles.rs" = { expect = 6 }
 "maplibre/src/headless/map/suites/vertical_perspective/poles/raised.rs" = { expect = 4 }
-"maplibre/src/headless/map/suites/vertical_perspective/sight.rs" = { expect = 8 }
+"maplibre/src/headless/map/suites/vertical_perspective/sight.rs" = { expect = 2 }
 "maplibre/src/headless/map/suites/vertical_perspective/unclamped.rs" = { expect = 30 }
 "maplibre/src/headless/map/suites/vertical_perspective/zoom.rs" = { expect = 7 }
-"maplibre/src/headless/map/suites/vertical_perspective.rs" = { expect = 18 }
+"maplibre/src/headless/map/suites/vertical_perspective.rs" = { expect = 14 }
 "maplibre/src/headless/map/rendering/xr/poles/caps.rs" = { expect = 7 }
 "maplibre/src/headless/map/rendering/xr/regression/binned_phase.rs" = { expect = 14 }
 "maplibre/src/headless/map/rendering/xr/surface/ocean.rs" = { expect = 6 }

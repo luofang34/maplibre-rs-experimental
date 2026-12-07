@@ -87,8 +87,6 @@ where
                 kernel: &self.kernel,
                 request_attempts: &self.request_attempts,
                 event_bus: &self.event_bus,
-                #[cfg(feature = "experimental")]
-                sun: self.sun,
             },
             scale_factor,
             &mut renderer,
@@ -170,8 +168,6 @@ struct WorldInitParts<'a, E: Environment> {
     kernel: &'a std::rc::Rc<crate::kernel::Kernel<E>>,
     request_attempts: &'a crate::io::tile_retry::RequestAttempts,
     event_bus: &'a crate::event::MapEventBus,
-    #[cfg(feature = "experimental")]
-    sun: Option<crate::celestial::EcefDirection>,
 }
 
 fn build_world<E: Environment>(
@@ -185,8 +181,6 @@ fn build_world<E: Environment>(
     world.resources.insert(parts.event_bus.clone());
     world.resources.insert(std::mem::take(parts.custom_layers));
     crate::sdf::provided::set_pixel_ratio(&mut world, scale_factor);
-    #[cfg(feature = "experimental")]
-    crate::celestial::set_sun_direction(&mut world, parts.sun);
 
     for plugin in parts.plugins {
         if let Err(error) = plugin.build(parts.schedule, parts.kernel.clone(), &mut world, renderer)

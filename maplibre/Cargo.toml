@@ -51,7 +51,6 @@ font-shaping = [
     "dep:brotli-decompressor",
     "dep:fontdb",
 ]
-experimental = []
 
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos", target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]

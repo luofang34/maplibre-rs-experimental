@@ -53,14 +53,10 @@ mod world;
 pub use engine::{context, custom_layer, environment, io, kernel, platform, render, schedule};
 #[cfg(feature = "geojson")]
 pub use features::geojson;
-#[cfg(feature = "experimental")]
-pub use features::starfield;
 pub use features::{background, benchmarking, heatmap, input};
 pub use foundation::{coords, event_loop, font, projection, style, tcs, util, window};
 #[cfg(feature = "raster")]
 pub use layers::raster;
 pub use layers::{hillshade, navigation, query, sdf, vector};
 pub use map::{BinnedRenderPhasePlugin, RenderPlugin};
-#[cfg(feature = "experimental")]
-pub use world::{celestial, overlay};
 pub use world::{debug, event, hud, plugin, terrain};

@@ -1,12 +1,7 @@
-//! World-space subsystems, plugin registry, events, terrain draping, sky/celestial helpers,
-//! and overlays.
+//! World-space subsystems, plugin registry, events, HUD, debug overlays, and terrain draping.
 
-#[cfg(feature = "experimental")]
-pub mod celestial;
 pub mod debug;
 pub mod event;
 pub mod hud;
-#[cfg(feature = "experimental")]
-pub mod overlay;
 pub mod plugin;
 pub mod terrain;
