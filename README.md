@@ -130,23 +130,19 @@ Major changes are described through the RFC process in [rfc/0001-rfc-process.md]
 
 ## License
 
-This repository is a fork of [maplibre-rs](https://github.com/maplibre/maplibre-rs), taken at
-upstream commit `96b50a09d4925f46bd68e184e754d22ac3e356a2`.
+`maplibre-rs` is dual-licensed under either [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option (Web packages under `web/` are licensed under
+[MIT](LICENSE-MIT)).
 
-- Code as it stands at that upstream commit is licensed under either [MIT](LICENSE-MIT) or
-  [Apache-2.0](LICENSE-APACHE), at your option.
-- Changes and additions made in this fork since that commit are Copyright (C) 2026 Fang Luo and
-  Sokoly Systems, and licensed under the [GNU Affero General Public License, version 3 or any
-  later version](LICENSE-AGPL). The fork as a whole is therefore distributed under
-  AGPL-3.0-or-later; the upstream code it contains remains available under its own licenses.
-- Third-party material bundled in the fork keeps its own license:
-  - render fixtures and assets under `render-tests/` taken from maplibre-gl-js, under the terms
-    maplibre-gl-js distributes them on (see
-    [render-tests/LICENSE-maplibre-gl-js.txt](render-tests/LICENSE-maplibre-gl-js.txt)); the map
-    data, imagery, sprites and fonts within them remain under their owners' terms;
-  - expression conformance cases under `maplibre/tests/expressions` taken from
-    maplibre-style-spec: BSD-3-Clause, see
-    [LICENSE-maplibre-style-spec.txt](maplibre/tests/expressions/LICENSE-maplibre-style-spec.txt).
+Third-party test fixtures bundled in this repository keep their own licenses:
+
+- render fixtures and assets under `render-tests/` taken from maplibre-gl-js, under the terms
+  maplibre-gl-js distributes them on (see
+  [render-tests/LICENSE-maplibre-gl-js.txt](render-tests/LICENSE-maplibre-gl-js.txt)); the map
+  data, imagery, sprites and fonts within them remain under their owners' terms;
+- expression conformance cases under `maplibre/tests/expressions` taken from
+  maplibre-style-spec: BSD-3-Clause, see
+  [LICENSE-maplibre-style-spec.txt](maplibre/tests/expressions/LICENSE-maplibre-style-spec.txt).
 
 ## Acknowledgements
 
