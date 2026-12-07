@@ -270,7 +270,6 @@ pub(crate) fn compute_needs_persistent_depth(
         || world_needs
         || !render_graph.has_main_before_translucent()
         || render_graph.has_custom_scene_depth_writers()
-        || render_graph.has_named_depth_reader_passes()
     {
         return true;
     }

@@ -18,9 +18,8 @@ pub mod draw_graph {
     pub mod node {
         /// Draws tile masks and map-layer items into the frame attachments.
         pub const MAIN_PASS: &str = "main_pass";
-        /// Canonical 3D scene pass slot for dynamic 3D entities (e.g. glTF aircraft and ground
-        /// vehicles), ordered after `MAIN_PASS` (and `GLOBE_DAYLIGHT`) and before `OVERLAY_PASS`,
-        /// `DEPTH_PROBE_PASS`, `SUN_DEPTH_COPY`, `TRANSLUCENT_PASS`, and `DEPTH_COPY`.
+        /// Canonical 3D scene pass slot for dynamic 3D entities (e.g. glTF models), ordered
+        /// after `MAIN_PASS` and before `TRANSLUCENT_PASS` and `DEPTH_COPY`.
         pub const SCENE_3D_PASS: &str = "scene_3d_pass";
         /// Draws translucent items using the attachments populated by the main pass.
         pub const TRANSLUCENT_PASS: &str = "translucent_pass";
@@ -111,7 +110,6 @@ pub struct RenderGraph {
     /// Resolved run order and pass-fusion indices, updated after passes or edges change.
     order: Option<ResolvedOrder>,
     has_custom_depth_writers: bool,
-    has_named_depth_readers: bool,
 }
 
 impl RenderGraph {
@@ -127,10 +125,6 @@ impl RenderGraph {
             return Err(RenderGraphError::DuplicateNode(name));
         }
         self.has_custom_depth_writers |= node.writes_custom_scene_depth();
-        self.has_named_depth_readers |= matches!(
-            name.as_ref(),
-            "overlay_pass" | "depth_probe_pass" | "sun_depth_copy"
-        );
         self.passes.push(Pass {
             name,
             node: Box::new(node),
@@ -160,12 +154,6 @@ impl RenderGraph {
     /// Whether any registered pass may write custom 3D scene depth outside `main_pass`.
     pub(crate) fn has_custom_scene_depth_writers(&self) -> bool {
         self.has_custom_depth_writers
-    }
-
-    /// Whether any built-in depth-reading pass (`overlay_pass`, `depth_probe_pass`, or
-    /// `sun_depth_copy`) is present in the graph.
-    pub(crate) fn has_named_depth_reader_passes(&self) -> bool {
-        self.has_named_depth_readers
     }
 
     /// Whether `main_pass` runs before `translucent_pass`, required for inline pass fusion.

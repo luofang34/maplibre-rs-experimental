@@ -116,7 +116,7 @@ fn draw_layers<'w>(
         .get::<crate::render::ground::FrameGround>()
         .and_then(|ground| ground.0);
     let mut ground_pending = ground.is_some();
-    // Pass hooks at the beginning of main pass (e.g. starfield).
+    // Pass hooks at the beginning of main pass (e.g. custom background or sky hooks).
     if let Some(hooks) = world.resources.get::<crate::render::PassDrawHooks>() {
         for hook in hooks.hooks(crate::render::PassHookPoint::MainPassBegin) {
             if hook.has_work(world) {
