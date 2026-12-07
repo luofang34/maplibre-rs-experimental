@@ -57,8 +57,6 @@ pub use features::geojson;
 pub use features::starfield;
 pub use features::{background, benchmarking, heatmap, input};
 pub use foundation::{coords, event_loop, font, projection, style, tcs, util, window};
-#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-pub use layers::chartpack;
 #[cfg(feature = "raster")]
 pub use layers::raster;
 pub use layers::{hillshade, navigation, query, sdf, vector};

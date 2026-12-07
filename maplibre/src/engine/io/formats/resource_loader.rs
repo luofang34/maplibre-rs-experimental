@@ -4,8 +4,7 @@
 //! workers fetch tiles, glyphs and sprites with clones of the same handle. Any
 //! [`HttpClient`] is a loader, so a host can pass its own transport or an in-process fake;
 //! `pmtiles://` URLs are read out of their archive with range requests through it, and native
-//! builds with `native-io` also serve local SQLite `mbtiles://` archives directly, and with
-//! `chartpack` render `chartpack://` tiles from chart packs read the same way.
+//! builds with `native-io` also serve local SQLite `mbtiles://` archives directly.
 
 use std::{
     collections::HashMap,
@@ -16,8 +15,6 @@ use std::{
 use async_trait::async_trait;
 use futures::channel::oneshot;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-use crate::io::chartpack::{ChartpackReader, ChartpackUrl};
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 use crate::io::mbtiles::{MbtilesReader, MbtilesUrl};
 use crate::io::{
@@ -95,8 +92,6 @@ struct Inner {
     loader: Box<dyn ResourceLoader>,
     in_flight: Mutex<HashMap<Key, Vec<oneshot::Sender<Outcome>>>>,
     pmtiles: PmtilesReader,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-    chartpack: ChartpackReader,
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
     mbtiles: MbtilesReader,
     #[cfg(not(target_arch = "wasm32"))]
@@ -255,8 +250,6 @@ impl SharedLoader {
             loader: Box::new(loader),
             in_flight: Mutex::default(),
             pmtiles: PmtilesReader::default(),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-            chartpack: ChartpackReader::default(),
             #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
             mbtiles: MbtilesReader::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -307,14 +300,6 @@ impl HttpClient for SharedLoader {
                     .0
                     .pmtiles
                     .fetch_with_context(self, req, status, pmtiles_req)
-                    .await;
-            }
-            #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-            if let Some(chart_req) = ChartpackUrl::parse(&req.url) {
-                return self
-                    .0
-                    .chartpack
-                    .fetch_with_context(self, req, status, chart_req)
                     .await;
             }
         }

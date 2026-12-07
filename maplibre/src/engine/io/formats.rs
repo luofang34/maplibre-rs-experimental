@@ -1,7 +1,5 @@
 //! Tile container formats, static tile bundles, resource loaders, and MVT/MLT codecs.
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-pub mod chartpack;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 pub mod mbtiles;
 pub mod offline;

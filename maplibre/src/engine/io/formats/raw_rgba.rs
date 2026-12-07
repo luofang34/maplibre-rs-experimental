@@ -1,6 +1,6 @@
 //! Uncompressed RGBA8 tile bodies for in-process tile producers.
 //!
-//! A source that renders tiles itself (such as `chartpack`) hands back pixels rather than
+//! A source that renders tiles itself hands back pixels rather than
 //! an encoded image, so the raster pipeline must not run them through an image decoder. The body
 //! is a fixed magic, width and height, then the pixels.
 

@@ -7,8 +7,6 @@ pub use geozero::mvt::tile::Layer as RawLayer;
 pub mod apc;
 pub mod cpu_work;
 mod formats;
-#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-pub use formats::chartpack;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 pub use formats::mbtiles;
 #[cfg(feature = "embed-static-tiles")]
