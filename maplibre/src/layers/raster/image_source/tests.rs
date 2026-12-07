@@ -263,3 +263,43 @@ fn reload_clears_stale_image_layers_and_scopes_refresh_to_image_source() {
         Some("satellite")
     ));
 }
+
+#[test]
+fn minified_thin_lines_on_rotated_plate_preserve_continuous_contrast() {
+    let mut plate = RgbaImage::from_pixel(1024, 1024, Rgba([255, 255, 255, 255]));
+    for i in (64..1024).step_by(64) {
+        for p in 0..1024 {
+            plate.put_pixel(i, p, Rgba([0, 0, 0, 255]));
+            plate.put_pixel(p, i, Rgba([0, 0, 0, 255]));
+        }
+    }
+    // Rotated quad spanning ~140 px inside a 512x512 tile (~7.3:1 minification).
+    let quad = [
+        [-121.30, 44.72],
+        [-121.02, 44.66],
+        [-121.08, 44.36],
+        [-121.36, 44.42],
+    ];
+    let tile = render_tile(&plate, quad, WorldTileCoords::from((41, 92, 8u8.into())))
+        .expect("plate covers zoom 8 tile");
+
+    let dark_pixels = tile
+        .pixels()
+        .filter(|px| px.0[3] == 255 && px.0[0] < 245)
+        .count();
+    let darkest_luma = tile
+        .pixels()
+        .filter(|px| px.0[3] == 255)
+        .map(|px| px.0[0])
+        .min()
+        .unwrap_or(255);
+
+    assert!(
+        dark_pixels >= 2500,
+        "expected continuous antialiased grid lines at ~7x minification, got {dark_pixels} dark pixels"
+    );
+    assert!(
+        darkest_luma <= 215,
+        "expected visible darkened strokes on grid intersections, got min luma {darkest_luma}"
+    );
+}
