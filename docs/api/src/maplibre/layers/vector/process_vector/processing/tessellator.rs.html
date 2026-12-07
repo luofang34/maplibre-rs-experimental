@@ -113,18 +113,19 @@
 <a href=#113 id=113 data-nosnippet>113</a>            cfg.style_property = paint.line_color.clone();
 <a href=#114 id=114 data-nosnippet>114</a>            cfg.is_line_layer = <span class="bool-val">true</span>;
 <a href=#115 id=115 data-nosnippet>115</a>            cfg.line_gradient = paint.line_gradient.is_some();
-<a href=#116 id=116 data-nosnippet>116</a>            cfg.sharp_corner_offset =
-<a href=#117 id=117 data-nosnippet>117</a>                <span class="kw">crate</span>::vector::tessellation::sharp_corner_offset(request.overscaling());
-<a href=#118 id=118 data-nosnippet>118</a>            cfg.split_corners = paint.line_gradient.is_some()
-<a href=#119 id=119 data-nosnippet>119</a>                || paint.line_pattern.is_some()
-<a href=#120 id=120 data-nosnippet>120</a>                || paint.line_dasharray.is_some();
-<a href=#121 id=121 data-nosnippet>121</a>            cfg.line_feature_style =
-<a href=#122 id=122 data-nosnippet>122</a>                <span class="kw">crate</span>::vector::tessellation::LineFeatureStyle::for_paint(paint, style_zoom);
-<a href=#123 id=123 data-nosnippet>123</a>            cfg.line_elevation =
-<a href=#124 id=124 data-nosnippet>124</a>                <span class="kw">crate</span>::vector::tessellation::LineElevationOptions::for_paint(paint, style_zoom);
-<a href=#125 id=125 data-nosnippet>125</a>        }
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">_ </span>=&gt; {}
-<a href=#127 id=127 data-nosnippet>127</a>    }
-<a href=#128 id=128 data-nosnippet>128</a>    tessellator.apply_paint_config(cfg);
-<a href=#129 id=129 data-nosnippet>129</a>}
+<a href=#116 id=116 data-nosnippet>116</a>            cfg.line_pattern = paint.line_pattern.is_some();
+<a href=#117 id=117 data-nosnippet>117</a>            cfg.sharp_corner_offset =
+<a href=#118 id=118 data-nosnippet>118</a>                <span class="kw">crate</span>::vector::tessellation::sharp_corner_offset(request.overscaling());
+<a href=#119 id=119 data-nosnippet>119</a>            cfg.split_corners = paint.line_gradient.is_some()
+<a href=#120 id=120 data-nosnippet>120</a>                || paint.line_pattern.is_some()
+<a href=#121 id=121 data-nosnippet>121</a>                || paint.line_dasharray.is_some();
+<a href=#122 id=122 data-nosnippet>122</a>            cfg.line_feature_style =
+<a href=#123 id=123 data-nosnippet>123</a>                <span class="kw">crate</span>::vector::tessellation::LineFeatureStyle::for_paint(paint, style_zoom);
+<a href=#124 id=124 data-nosnippet>124</a>            cfg.line_elevation =
+<a href=#125 id=125 data-nosnippet>125</a>                <span class="kw">crate</span>::vector::tessellation::LineElevationOptions::for_paint(paint, style_zoom);
+<a href=#126 id=126 data-nosnippet>126</a>        }
+<a href=#127 id=127 data-nosnippet>127</a>        <span class="kw">_ </span>=&gt; {}
+<a href=#128 id=128 data-nosnippet>128</a>    }
+<a href=#129 id=129 data-nosnippet>129</a>    tessellator.apply_paint_config(cfg);
+<a href=#130 id=130 data-nosnippet>130</a>}
 </code></pre></div></section></main></body></html>

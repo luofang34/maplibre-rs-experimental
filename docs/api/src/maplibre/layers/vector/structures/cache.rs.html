@@ -259,7 +259,7 @@
 <a href=#259 id=259 data-nosnippet>259</a>        <span class="kw-2">&amp;</span>StyleLayer,
 <a href=#260 id=260 data-nosnippet>260</a>        StructureKind,
 <a href=#261 id=261 data-nosnippet>261</a>    ),
-<a href=#262 id=262 data-nosnippet>262</a>    (stamp, frame_now, moving): (EntryStamp, u64, bool),
+<a href=#262 id=262 data-nosnippet>262</a>    (stamp, frame_now, pacing): (EntryStamp, u64, (bool, bool)),
 <a href=#263 id=263 data-nosnippet>263</a>) {
 <a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span>key = (coords, layer.id.clone());
 <a href=#265 id=265 data-nosnippet>265</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(existing) = entries.get_mut(<span class="kw-2">&amp;</span>key)
@@ -270,7 +270,7 @@
 <a href=#270 id=270 data-nosnippet>270</a>            .push((coords, layer.id.clone(), Arc::clone(<span class="kw-2">&amp;</span>existing.buffer)));
 <a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">return</span>;
 <a href=#272 id=272 data-nosnippet>272</a>    }
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">if </span>structure_pacing_reached(pass.rebuilt_count, moving, <span class="kw-2">&amp;</span>pass.started) {
+<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">if </span>structure_pacing_reached(pass.rebuilt_count, pacing, <span class="kw-2">&amp;</span>pass.started) {
 <a href=#274 id=274 data-nosnippet>274</a>        pass.deferred = <span class="bool-val">true</span>;
 <a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(existing) = entries.get_mut(<span class="kw-2">&amp;</span>key) {
 <a href=#276 id=276 data-nosnippet>276</a>            existing.last_used_frame = frame_now;
@@ -308,7 +308,7 @@
 <a href=#308 id=308 data-nosnippet>308</a>    drawn: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>TerrainCoverageIndex&gt;,
 <a href=#309 id=309 data-nosnippet>309</a>    dem: <span class="kw-2">&amp;</span>DemSource,
 <a href=#310 id=310 data-nosnippet>310</a>    sources: <span class="kw-2">&amp;</span>[WorldTileCoords],
-<a href=#311 id=311 data-nosnippet>311</a>    (marker_sig, moving): (u64, bool),
+<a href=#311 id=311 data-nosnippet>311</a>    (marker_sig, pacing): (u64, (bool, bool)),
 <a href=#312 id=312 data-nosnippet>312</a>    cache: <span class="kw-2">&amp;mut </span>CachedProfiles,
 <a href=#313 id=313 data-nosnippet>313</a>) -&gt; FrameStructures {
 <a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(meta) = cache.style_meta.as_ref() <span class="kw">else </span>{
@@ -365,7 +365,7 @@
 <a href=#365 id=365 data-nosnippet>365</a>                <span class="kw-2">&amp;mut </span>pass,
 <a href=#366 id=366 data-nosnippet>366</a>                <span class="kw-2">&amp;mut </span>cache.entries,
 <a href=#367 id=367 data-nosnippet>367</a>                (coords, bucket, layer, <span class="kw-2">*</span>layer_kind),
-<a href=#368 id=368 data-nosnippet>368</a>                (stamp, frame_now, moving),
+<a href=#368 id=368 data-nosnippet>368</a>                (stamp, frame_now, pacing),
 <a href=#369 id=369 data-nosnippet>369</a>            );
 <a href=#370 id=370 data-nosnippet>370</a>        }
 <a href=#371 id=371 data-nosnippet>371</a>    }
@@ -419,10 +419,10 @@
 <a href=#419 id=419 data-nosnippet>419</a>        };
 <a href=#420 id=420 data-nosnippet>420</a>    }
 <a href=#421 id=421 data-nosnippet>421</a>
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="kw">let </span>moving = world
+<a href=#422 id=422 data-nosnippet>422</a>    <span class="kw">let </span>pacing = world
 <a href=#423 id=423 data-nosnippet>423</a>        .resources
 <a href=#424 id=424 data-nosnippet>424</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::FrameUploads&gt;()
-<a href=#425 id=425 data-nosnippet>425</a>        .is_some_and(<span class="kw">crate</span>::render::memory_budget::FrameUploads::is_moving);
+<a href=#425 id=425 data-nosnippet>425</a>        .map_or((<span class="bool-val">false</span>, <span class="bool-val">true</span>), |b| (b.is_moving(), b.is_paced()));
 <a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">let </span>marker_sig = <span class="kw">if </span>has_markers {
 <a href=#427 id=427 data-nosnippet>427</a>        marker_drawn_signature(drawn)
 <a href=#428 id=428 data-nosnippet>428</a>    } <span class="kw">else </span>{
@@ -446,7 +446,7 @@
 <a href=#446 id=446 data-nosnippet>446</a>        drawn_ref,
 <a href=#447 id=447 data-nosnippet>447</a>        <span class="kw-2">&amp;</span>dem,
 <a href=#448 id=448 data-nosnippet>448</a>        sources,
-<a href=#449 id=449 data-nosnippet>449</a>        (marker_sig, moving),
+<a href=#449 id=449 data-nosnippet>449</a>        (marker_sig, pacing),
 <a href=#450 id=450 data-nosnippet>450</a>        <span class="kw-2">&amp;mut </span>cache,
 <a href=#451 id=451 data-nosnippet>451</a>    );
 <a href=#452 id=452 data-nosnippet>452</a>    prune_entries(<span class="kw-2">&amp;mut </span>cache.entries, sources);
