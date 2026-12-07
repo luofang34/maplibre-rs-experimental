@@ -28,7 +28,6 @@ updates:
     directories:
       - "/web/lib"
       - "/web/demo"
-      - "/web/xr"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
