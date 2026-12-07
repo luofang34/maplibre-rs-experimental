@@ -65,7 +65,7 @@ pub(crate) fn target_specs_arc(
     let (tiles, uniform_globe) = select_frame_drape_tiles(style, view_state, world, &view_region);
     let steep_pitch = view_state.camera().get_pitch().0.to_degrees() >= 25.0
         || view_state.free_globe_pitch().is_some_and(|p| p.0 >= 25.0);
-    let max_descendant_depth = if steep_pitch {
+    let max_descendant_depth = if cfg!(target_arch = "wasm32") && steep_pitch {
         3
     } else {
         crate::terrain::drape_targets::DEFAULT_DESCENDANT_DEPTH

@@ -136,11 +136,16 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 elevated_headroom_meters: crate::render::projection::style_elevated_headroom_meters(
                     style,
                 ),
+                has_visible_symbol_layer: style
+                    .layers
+                    .iter()
+                    .any(|l| !l.is_hidden() && l.type_ == "symbol"),
             });
-        // View-space 3D volumes (`fill-extrusion`) and elevated 3D paths (`line-elevation`)
-        // draw from `view_tiles` (which carry vertical headroom) rather than terrain drapes.
+        // View-space 3D volumes (`fill-extrusion`), elevated 3D paths (`line-elevation`), and
+        // screen-space symbol layers draw from `view_tiles` rather than terrain drapes.
         let needs_view_tiles = !draped
             || derived.elevated_headroom_meters > 0.0
+            || (!symbols_disabled && derived.has_visible_symbol_layer)
             || (!renderer.settings.terrain_drape_mode.is_procedural_relief() && drapes_empty);
         let magnifies = derived.depends_on_overscaling;
 

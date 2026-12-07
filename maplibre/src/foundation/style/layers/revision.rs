@@ -100,6 +100,7 @@ pub(crate) struct TileKindSummary {
 pub(crate) struct DerivedStyleFacts {
     pub depends_on_overscaling: bool,
     pub elevated_headroom_meters: f64,
+    pub has_visible_symbol_layer: bool,
 }
 
 /// Monotonic revision and lazy worker-snapshot cache owned by [`Style`].
