@@ -9,7 +9,6 @@
 | `maplibre` | Core engine: style parser & expression evaluator, Tile Component System (`tcs`), `wgpu` renderer, 3D terrain, globe/Mercator projections, and `headless` offscreen / multi-view / XR APIs. |
 | `maplibre-winit` | Cross-platform windowed event loop (`winit`), pointer/touch/keyboard navigation, floating HUD controls, and native Tokio + `reqwest` tile workers. |
 | `web` | Browser `wasm-bindgen` bindings supporting WebGPU and WebGL2 (`web-webgl`) with dedicated Web Worker tile decoding. |
-| `apple/visionos` | C ABI (`maplibre_visionos.h`) sharing a host `MTLDevice` / `MTLCommandQueue` and per-eye `MTLTexture` targets for Apple Vision Pro. |
 
 ## Desktop Quickstart (`maplibre-winit`)
 

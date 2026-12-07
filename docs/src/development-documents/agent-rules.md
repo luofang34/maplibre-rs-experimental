@@ -47,7 +47,7 @@ Five declarative `[[architecture.dep_closures]]` rules inspect `wasm32-unknown-u
 ## 5. Web Boundaries & Deterministic Async Lifecycle
 
 - `[[web_boundaries]]` isolates browser workers from main-thread DOM modules (`browser.ts`, `canvas.ts`, `map.ts`, `offscreen-client.ts`, `offscreen-coalesce.mjs`, `index.ts`), keeps tile pool workers (`pool.worker.ts`, `multithreaded-pool.worker.ts`) free of WebGPU/render-worker code, and prevents DOM helpers from importing internal worker bundles directly.
-- `[[banned_patterns]]` bans `setTimeout(...)` across `web/**` (except the CLI build watcher in `web/lib/build.mjs`) and bans ad-hoc `requestAnimationFrame(...)` outside `web/lib/src/offscreen-coalesce.mjs` and `web/xr/src/main.ts`. Use explicit Worker completion/destroyed events or `AbortSignal.timeout` instead of arbitrary sleeps or polling timers.
+- `[[banned_patterns]]` bans `setTimeout(...)` across `web/**` (except the CLI build watcher in `web/lib/build.mjs`) and bans ad-hoc `requestAnimationFrame(...)` outside `web/lib/src/offscreen-coalesce.mjs`. Use explicit Worker completion/destroyed events or `AbortSignal.timeout` instead of arbitrary sleeps or polling timers.
 
 ## 6. Verification Harnesses, Disk Budget & Git Hooks
 
@@ -57,4 +57,4 @@ Five declarative `[[architecture.dep_closures]]` rules inspect `wasm32-unknown-u
   - `RUSTUP_TOOLCHAIN=nightly cargo fmt -- --check` — formatting parity with CI.
   - `cargo evidence gate --format=jsonl` — Tier 1 static/architecture/floor/web/comment gate (also wired into `.githooks/pre-commit` via `git config core.hooksPath .githooks` and `.claude/settings.json` `PostToolUse`).
   - `cargo evidence check --tier=verify --format=jsonl` — Tier 2 full verification running `wasm32-clippy`, `web-lib` (`tsc` + unit tests), `native-nextest`, `proptest` (`min_proptests >= 16`), and representative `render-tests` frames, indexing screenshots, diffs, and lifecycle telemetry into `artifacts/manifest.json`.
-  - `./scripts/verify-phase.sh` — parallel local PR gate delegating static checks to `cargo evidence gate` alongside `check-release-version.py`, `check-immersive-stability.py`, Web/WASM Clippy, and native tests.
+  - `./scripts/verify-phase.sh` — parallel local PR gate delegating static checks to `cargo evidence gate` alongside `check-release-version.py`, Web/WASM Clippy, and native tests.

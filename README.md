@@ -43,7 +43,7 @@ Globe projection, terrain draping, stereo and multi-view rendering, upload and m
 
 ## Features
 
-* **Platforms**: macOS, Linux and Windows through `maplibre-winit` and `maplibre-demo`; WebAssembly (`web/`) on WebGPU or WebGL2, single- or multi-threaded; Android (`android/`) and iOS/macOS (`apple/`) launchers; visionOS (`apple/visionos`) as a C ABI static library with a Swift host app; headless offscreen rendering (`headless` feature).
+* **Platforms**: macOS, Linux and Windows through `maplibre-winit` and `maplibre-demo`; WebAssembly (`web/`) on WebGPU or WebGL2, single- or multi-threaded; Android (`android/`) and iOS/macOS (`apple/`) launchers; headless offscreen rendering (`headless` feature).
 * **Embedding**: `HeadlessMap` renders on its own device or on a host-supplied `wgpu` device, into host textures, for one view or several view slots sharing one tile world (`run_multi_view_frame`, `run_xr_frame`). A host reports free memory with `set_available_memory`, and the engine lowers drape, in-flight tile and upload budgets under pressure.
 * **Optional native I/O**: the default `native-io` feature supplies the Tokio scheduler and Reqwest HTTP client. Without it a native host supplies its own scheduler and tile loader.
 * **Projections and terrain**: Mercator, globe and vertical-perspective projections, including projection expressions; raster-DEM terrain with draping and exaggeration; hillshade, color-relief, sky and atmosphere; stars and celestial bodies (`experimental` feature).
@@ -94,8 +94,12 @@ Features of the `maplibre` crate:
 | Feature | Default | Purpose |
 | --- | --- | --- |
 | `native-io` | yes | Tokio scheduler and Reqwest HTTP client on native targets |
+| `raster` | yes | Raster imagery decoding, upload and rendering |
+| `geojson` | yes | Inline and URL GeoJSON sources, clustering and tessellation |
 | `mlt` | yes | MapLibre Tiles decoding |
-| `experimental` | yes | Celestial bodies, starfield and overlay plugins |
+| `font-shaping` | yes | In-process OpenType text shaping and SDF glyph rasterization |
+| `webgpu` | yes | WebGPU backend |
+| `experimental` | no | Celestial bodies, starfield and overlay plugins |
 | `headless` | no | Offscreen rendering, readback and `HeadlessMap` |
 | `web-webgl` | no | WebGL2 backend for the browser |
 | `thread-safe-futures` | no | `Send` futures for multi-threaded hosts |
@@ -106,7 +110,7 @@ Features of the `maplibre` crate:
 
 Install [rustup](https://rustup.rs/) because this is the recommended way of setting up Rust toolchains.
 
-The workspace builds on the stable toolchain named in [./rust-toolchain.toml](./rust-toolchain.toml), which rustup downloads automatically. The web and Android recipes in the [justfile](./justfile) and the visionOS crate use nightly.
+The workspace builds on the stable toolchain named in [./rust-toolchain.toml](./rust-toolchain.toml), which rustup downloads automatically. The web and Android recipes in the [justfile](./justfile) use nightly.
 
 ## API Documentation
 
@@ -143,13 +147,7 @@ upstream commit `96b50a09d4925f46bd68e184e754d22ac3e356a2`.
     data, imagery, sprites and fonts within them remain under their owners' terms;
   - expression conformance cases under `maplibre/tests/expressions` taken from
     maplibre-style-spec: BSD-3-Clause, see
-    [LICENSE-maplibre-style-spec.txt](maplibre/tests/expressions/LICENSE-maplibre-style-spec.txt);
-  - the Indicate snapshot under `apple/visionos/MapLibreVision/IndicateOverlay/vendor/indicate`,
-    from the repository its `SOURCE.json` records, is not covered by this repository's licenses;
-    no license has been granted for it;
-  - the replay data listed in
-    [ATTRIBUTION.txt](apple/visionos/MapLibreVision/MapLibreVision/Resources/ATTRIBUTION.txt),
-    under the terms stated there.
+    [LICENSE-maplibre-style-spec.txt](maplibre/tests/expressions/LICENSE-maplibre-style-spec.txt).
 
 ## Acknowledgements
 

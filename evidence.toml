@@ -6,7 +6,6 @@ name = "maplibre-rs-experimental"
 exclude_paths = [
     "target/**",
     "docs/**",
-    "apple/visionos/**",
     "web/lib/src/wasm/**",
     "web/**/dist/**",
     "web/**/node_modules/**",
@@ -37,7 +36,7 @@ module_cycle_allowlist = []
 
 [[architecture.layers]]
 name = "foundation"
-crates = ["maplibre-build-tools", "maplibre-chartpack", "maplibre-coords", "maplibre-tcs"]
+crates = ["maplibre-build-tools", "maplibre-coords", "maplibre-tcs"]
 allow_same_layer = true
 
 [[architecture.layers]]
@@ -59,7 +58,7 @@ allow_same_layer = true
 
 [[architecture.layers]]
 name = "apps_and_tests"
-crates = ["maplibre-demo", "benchmarks", "render-tests", "maplibre-chartpack-build"]
+crates = ["maplibre-demo", "benchmarks", "render-tests"]
 allow_same_layer = false
 
 [[architecture.dep_closures]]
@@ -137,7 +136,6 @@ forbid_import_globs = [
     "web/lib/src/offscreen-client*",
     "web/lib/src/offscreen-coalesce*",
     "web/demo/**",
-    "web/xr/**",
 ]
 reason = "Web Worker modules must stay DOM- and main-thread-free; communicate only through Worker postMessage/MessagePort channels and WASM worker bindings."
 
@@ -183,14 +181,13 @@ languages = ["ts", "js"]
 include_globs = ["web/**"]
 exclude_globs = [
     "web/lib/src/offscreen-coalesce.mjs",
-    "web/xr/src/main.ts",
     "web/**/dist/**",
     "web/**/node_modules/**",
     "web/lib/src/wasm/**",
 ]
 context = "code"
 allow_in_tests = true
-reason = "Ban ad-hoc requestAnimationFrame retries in Web modules; drive rendering via offscreen-coalesce.mjs or the canonical XR loop in web/xr/src/main.ts."
+reason = "Ban ad-hoc requestAnimationFrame retries in Web modules; drive rendering via offscreen-coalesce.mjs."
 
 [steering]
 enabled = true
@@ -230,7 +227,7 @@ modules = ["maplibre/src/engine/io.rs", "web/src/platform.rs"]
 verify_targets = ["maplibre", "harness:proptest", "harness:wasm32-clippy"]
 
 [feature_map.web_platform]
-description = "WASM bindings, single/multi-threaded Web Workers, WebGPU/WebGL2 DOM shell, XR companion"
+description = "WASM bindings, single/multi-threaded Web Workers, WebGPU/WebGL2 DOM shell"
 crates = ["web", "web-tile-worker", "maplibre-winit"]
 modules = ["web", "crates/web-tile-worker"]
 verify_targets = [
@@ -388,8 +385,8 @@ cwd = "web/lib"
 command = ["sh", "-c", "npx tsc --noEmit && node --test test/*.test.mjs"]
 timeout_secs = 120
 
-# Every feature at once: the chart-pack layer and other optional modules compile only when
-# their feature is on, so the default clippy runs never see them.
+# Every feature at once: optional modules compile only when their feature is on,
+# so default clippy runs never see them.
 [[verify.harnesses]]
 name = "native-clippy-all-features"
 kind = "artifact-cmd"
