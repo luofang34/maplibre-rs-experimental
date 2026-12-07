@@ -27,6 +27,7 @@ pub(crate) struct ZeroTessellatorPaintConfig {
     pub outline_property: Option<StyleProperty<csscolorparser::Color>>,
     pub is_line_layer: bool,
     pub line_gradient: bool,
+    pub line_pattern: bool,
     pub premultiply_extrusion_rgb: bool,
     pub sharp_corner_offset: f32,
     pub split_corners: bool,
@@ -43,6 +44,7 @@ impl Default for ZeroTessellatorPaintConfig {
             outline_property: None,
             is_line_layer: false,
             line_gradient: false,
+            line_pattern: false,
             premultiply_extrusion_rgb: false,
             sharp_corner_offset: super::line::sharp_corners::UNMAGNIFIED_OFFSET,
             split_corners: false,
@@ -111,6 +113,7 @@ impl<I: std::ops::Add + From<lyon::tessellation::VertexId> + MaxIndex> ZeroTesse
         self.outline_property = cfg.outline_property;
         self.is_line_layer = cfg.is_line_layer;
         self.line_gradient = cfg.line_gradient;
+        self.line_pattern = cfg.line_pattern;
         self.premultiply_extrusion_rgb = cfg.premultiply_extrusion_rgb;
         self.sharp_corner_offset = cfg.sharp_corner_offset;
         self.split_corners = cfg.split_corners;

@@ -141,6 +141,7 @@ pub(super) fn build_tessellator(
             cfg.style_property = p.line_color.clone();
             cfg.is_line_layer = true;
             cfg.line_gradient = p.line_gradient.is_some();
+            cfg.line_pattern = p.line_pattern.is_some();
             cfg.split_corners =
                 p.line_gradient.is_some() || p.line_pattern.is_some() || p.line_dasharray.is_some();
             cfg.line_feature_style = LineFeatureStyle::for_paint(p, style_zoom);

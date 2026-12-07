@@ -48,6 +48,7 @@ enum GeometryBucketKey {
         miter_bits: u32,
         round_bits: u32,
         split_corners: bool,
+        line_pattern: bool,
     },
 }
 
@@ -271,6 +272,7 @@ fn bucket_key(
                 miter_bits: stroke.miter_limit.to_bits(),
                 round_bits: stroke.round_limit.to_bits(),
                 split_corners: line.line_pattern.is_some() || line.line_dasharray.is_some(),
+                line_pattern: line.line_pattern.is_some(),
             })
         }
         _ => None,

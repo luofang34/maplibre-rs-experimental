@@ -164,7 +164,9 @@ where
             self.line_length = self.line_length.max(seg_len);
         }
 
-        let origins = if self.line_gradient || seg_len <= clip::MAX_LINE_METRIC_LENGTH {
+        let origins = if self.line_gradient
+            || (!self.line_pattern && seg_len <= clip::MAX_LINE_METRIC_LENGTH)
+        {
             Vec::new()
         } else {
             line_origin::entry_distances(&path)

@@ -113,6 +113,7 @@ fn configure_tessellator_paint(
             cfg.style_property = paint.line_color.clone();
             cfg.is_line_layer = true;
             cfg.line_gradient = paint.line_gradient.is_some();
+            cfg.line_pattern = paint.line_pattern.is_some();
             cfg.sharp_corner_offset =
                 crate::vector::tessellation::sharp_corner_offset(request.overscaling());
             cfg.split_corners = paint.line_gradient.is_some()
