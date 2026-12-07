@@ -382,14 +382,20 @@ fn globe_view_region(
         world, style, view_state,
     )?;
     let max_tiles = if request.is_raster && style.terrain.is_some() {
-        192
+        if cfg!(target_arch = "wasm32") {
+            192
+        } else {
+            384
+        }
     } else {
         512
     };
     let options = GlobeCoveringOptions {
         zoom: visible_level,
         requested_zoom: request.requested_zoom,
-        variable_zoom: u8::from(visible_level) > 4,
+        variable_zoom: u8::from(visible_level) > 4
+            || ((request.surface || (request.is_raster && style.terrain.is_some()))
+                && u8::from(visible_level) >= 3),
         rounding: request.rounding,
         zoom_range: request.zoom_range,
         padding: match padding {

@@ -31,11 +31,13 @@ pub(super) struct FrameUploadSources {
 }
 
 mod cache;
+mod terrain_merge;
 
 use cache::{
     append_missing_gpu_stand_ins, build_frame_sources_key, is_near_gpu_stand_in,
-    sort_tiles_center_out, terrain_sources, update_loose_tight_tiles, FrameSourcesCache,
+    sort_tiles_center_out, update_loose_tight_tiles, FrameSourcesCache,
 };
+use terrain_merge::merge_terrain_and_view_sources;
 
 type FreshTightTiles = (ZoomLevel, Arc<[WorldTileCoords]>);
 
@@ -137,18 +139,13 @@ fn compute_frame_sources_with_tiles(
         crate::vector::UploadedVectorGeometry::for_world(world),
     );
     if style.terrain.is_some() {
-        let (src, uncov) = terrain_sources(world, style);
-        let mut painted = src.clone();
-        if let Some(tiles) = view_tiles {
-            append_missing_gpu_stand_ins(world, tiles, &gpu_vector, &mut painted);
-        }
-        let painted_arc: Arc<[WorldTileCoords]> = Arc::from(painted);
-        return Ok(FrameUploadSources {
-            source_tiles: Arc::from(src),
-            painted_tiles: Arc::clone(&painted_arc),
-            active_painted_tiles: painted_arc,
-            uncovered: Arc::new(uncov),
-        });
+        return Ok(merge_terrain_and_view_sources(
+            world,
+            style,
+            view_tiles,
+            &cpu_vector,
+            &gpu_vector,
+        ));
     }
     let (source_tiles, mut active_painted, retained_only, uncovered, all_view_painted) =
         partition_non_terrain_sources(world, view_tiles, &cpu_vector, &gpu_vector);
@@ -469,3 +466,19 @@ fn collect_fallback_sources(
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(
+    test,
+    feature = "headless",
+    feature = "geojson",
+    feature = "raster",
+    feature = "thread-safe-futures"
+))]
+mod terrain_overview_tests;
+#[cfg(all(
+    test,
+    feature = "headless",
+    feature = "geojson",
+    feature = "raster",
+    feature = "thread-safe-futures"
+))]
+mod terrain_pan_tests;
