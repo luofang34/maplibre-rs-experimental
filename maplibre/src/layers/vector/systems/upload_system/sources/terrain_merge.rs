@@ -60,7 +60,11 @@ pub(super) fn merge_terrain_and_view_sources(
         &mut seen_src,
         view_src.iter().copied().filter(|c| uncov.contains(c)),
     );
-    extend_unique(&mut source_tiles, &mut seen_src, terrain_src.iter().copied());
+    extend_unique(
+        &mut source_tiles,
+        &mut seen_src,
+        terrain_src.iter().copied(),
+    );
     extend_unique(&mut source_tiles, &mut seen_src, view_src);
 
     let mut seen_painted = FxHashSet::default();

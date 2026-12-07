@@ -8,7 +8,10 @@ use image::RgbaImage;
 
 use crate::coords::WorldTileCoords;
 
+mod pyramid;
 mod warp;
+
+use pyramid::ImagePyramid;
 
 /// Pixels per side of a resampled tile.
 pub const IMAGE_TILE_SIZE: u32 = 512;
@@ -23,31 +26,6 @@ fn mercator([longitude, latitude]: [f64; 2]) -> [f64; 2] {
     [x, y]
 }
 
-fn sample(image: &RgbaImage, u: f64, v: f64) -> [f32; 4] {
-    let (width, height) = image.dimensions();
-    let x = (u * f64::from(width) - 0.5).clamp(0.0, f64::from(width - 1));
-    let y = (v * f64::from(height) - 0.5).clamp(0.0, f64::from(height - 1));
-    let (x0, y0) = (x.floor() as u32, y.floor() as u32);
-    let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
-    let (fx, fy) = ((x - f64::from(x0)) as f32, (y - f64::from(y0)) as f32);
-    let mut premultiplied = [0.0_f32; 4];
-    for ((px, py), weight) in [
-        ((x0, y0), (1.0 - fx) * (1.0 - fy)),
-        ((x1, y0), fx * (1.0 - fy)),
-        ((x0, y1), (1.0 - fx) * fy),
-        ((x1, y1), fx * fy),
-    ] {
-        let [r, g, b, a] = image
-            .get_pixel(px, py)
-            .0
-            .map(|channel| f32::from(channel) / 255.0);
-        for (out, value) in premultiplied.iter_mut().zip([r * a, g * a, b * a, a]) {
-            *out += value * weight;
-        }
-    }
-    premultiplied
-}
-
 /// Draws one triangle of the warped picture into the tile: each pixel whose centre it covers
 /// takes the picture at the texture coordinates interpolated across it and divided by the
 /// interpolated weight, as GPU interpolation of GL JS's `v_pos0` gives them. A pixel an earlier
@@ -55,13 +33,29 @@ fn sample(image: &RgbaImage, u: f64, v: f64) -> [f32; 4] {
 fn fill(
     tile: &mut RgbaImage,
     drawn: &mut [bool],
-    image: &RgbaImage,
+    pyramid: &ImagePyramid,
     [(a, ta), (b, tb), (c, tc)]: [([f64; 2], [f64; 3]); 3],
 ) {
     let determinant = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
     if determinant == 0.0 || !determinant.is_finite() {
         return;
     }
+    let dl1_dx = (c[1] - a[1]) / determinant;
+    let dl1_dy = -(c[0] - a[0]) / determinant;
+    let dl2_dx = -(b[1] - a[1]) / determinant;
+    let dl2_dy = (b[0] - a[0]) / determinant;
+    let dl0_dx = -dl1_dx - dl2_dx;
+    let dl0_dy = -dl1_dy - dl2_dy;
+    let dt_dx = [
+        dl0_dx * ta[0] + dl1_dx * tb[0] + dl2_dx * tc[0],
+        dl0_dx * ta[1] + dl1_dx * tb[1] + dl2_dx * tc[1],
+        dl0_dx * ta[2] + dl1_dx * tb[2] + dl2_dx * tc[2],
+    ];
+    let dt_dy = [
+        dl0_dy * ta[0] + dl1_dy * tb[0] + dl2_dy * tc[0],
+        dl0_dy * ta[1] + dl1_dy * tb[1] + dl2_dy * tc[1],
+        dl0_dy * ta[2] + dl1_dy * tb[2] + dl2_dy * tc[2],
+    ];
     let size = f64::from(IMAGE_TILE_SIZE);
     let lo = |values: [f64; 3]| values.into_iter().fold(f64::MAX, f64::min).floor().max(0.0);
     let hi = |values: [f64; 3]| values.into_iter().fold(f64::MIN, f64::max).ceil().min(size);
@@ -83,20 +77,23 @@ fn fill(
             let [ta0, ta1, ta2] = ta;
             let [tb0, tb1, tb2] = tb;
             let [tc0, tc1, tc2] = tc;
-            let texture = [
-                l0 * ta0 + l1 * tb0 + l2 * tc0,
-                l0 * ta1 + l1 * tb1 + l2 * tc1,
-                l0 * ta2 + l1 * tb2 + l2 * tc2,
-            ];
-            let [r, g, blue, alpha] =
-                sample(image, texture[0] / texture[2], texture[1] / texture[2]);
+            let t0 = l0 * ta0 + l1 * tb0 + l2 * tc0;
+            let t1 = l0 * ta1 + l1 * tb1 + l2 * tc1;
+            let w = l0 * ta2 + l1 * tb2 + l2 * tc2;
+            let w_sq = w * w;
+            let (u, v) = (t0 / w, t1 / w);
+            let du_dx = (dt_dx[0] * w - t0 * dt_dx[2]) / w_sq;
+            let dv_dx = (dt_dx[1] * w - t1 * dt_dx[2]) / w_sq;
+            let du_dy = (dt_dy[0] * w - t0 * dt_dy[2]) / w_sq;
+            let dv_dy = (dt_dy[1] * w - t1 * dt_dy[2]) / w_sq;
+            let [r, g, blue, alpha] = pyramid.sample_filtered(u, v, du_dx, dv_dx, du_dy, dv_dy);
             if alpha > 0.0 {
                 tile.put_pixel(
                     px,
                     py,
                     image::Rgba(
                         [r / alpha, g / alpha, blue / alpha, alpha]
-                            .map(|c| (c * 255.0).round() as u8),
+                            .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
                     ),
                 );
                 if let Some(slot) = drawn.get_mut(index) {
@@ -113,6 +110,15 @@ const MAX_WORLD_SHIFTS: usize = 4;
 /// The part of the image inside `tile`, or `None` when the image does not touch it.
 pub fn render_tile(
     image: &RgbaImage,
+    coordinates: [[f64; 2]; 4],
+    tile: WorldTileCoords,
+) -> Option<RgbaImage> {
+    let pyramid = ImagePyramid::from_image(image);
+    render_tile_pyramid(&pyramid, coordinates, tile)
+}
+
+fn render_tile_pyramid(
+    pyramid: &ImagePyramid,
     coordinates: [[f64; 2]; 4],
     tile: WorldTileCoords,
 ) -> Option<RgbaImage> {
@@ -150,7 +156,7 @@ pub fn render_tile(
         let to_tile = |[x, y]: [f64; 2]| [(x - left - shift) * pixels, (y - top) * pixels];
         for triangle in &triangles {
             let corners = triangle.map(|(position, texture)| (to_tile(position), texture));
-            fill(&mut tile_image, &mut drawn, image, corners);
+            fill(&mut tile_image, &mut drawn, pyramid, corners);
         }
     }
     Some(tile_image)
@@ -292,35 +298,41 @@ pub(crate) async fn load_tile<HC: crate::io::source_client::HttpClient>(
 ) -> Result<Option<RgbaImage>, crate::io::source_client::AssetFailure> {
     use crate::io::{cpu_work::run_cpu_bound, source_client::AssetFailure};
     let url = source.url.as_str();
-    let picture = client
+    let pyramid = client
         .assets()
         .load(
             format!("image-source:{url}#{}", source.generation),
             || async {
                 let bytes = client.fetch_asset(url, "image source").await?;
                 #[cfg(not(target_arch = "wasm32"))]
-                let picture = run_cpu_bound(move || decode(&bytes))
-                    .await
-                    .map_err(|error| AssetFailure::Terminal(format!("decoding {url}: {error}")))?
-                    .map_err(|error| {
-                        tracing::warn!(%url, %error, "invalid image source picture");
-                        AssetFailure::Terminal(format!("invalid image {url}: {error}"))
-                    })?;
-                #[cfg(target_arch = "wasm32")]
-                let picture =
-                    crate::platform::decode_rgba_bytes(&bytes)
+                let pyramid =
+                    run_cpu_bound(move || decode(&bytes).map(|img| ImagePyramid::from_image(&img)))
                         .await
+                        .map_err(|error| {
+                            AssetFailure::Terminal(format!("decoding {url}: {error}"))
+                        })?
                         .map_err(|error| {
                             tracing::warn!(%url, %error, "invalid image source picture");
                             AssetFailure::Terminal(format!("invalid image {url}: {error}"))
                         })?;
-                let bytes = picture.as_raw().len();
-                Ok((picture, bytes))
+                #[cfg(target_arch = "wasm32")]
+                let pyramid = {
+                    let picture =
+                        crate::platform::decode_rgba_bytes(&bytes)
+                            .await
+                            .map_err(|error| {
+                                tracing::warn!(%url, %error, "invalid image source picture");
+                                AssetFailure::Terminal(format!("invalid image {url}: {error}"))
+                            })?;
+                    ImagePyramid::from_image(&picture)
+                };
+                let bytes = pyramid.byte_size();
+                Ok((pyramid, bytes))
             },
         )
         .await?;
     let coordinates = source.coordinates;
-    run_cpu_bound(move || render_tile(&picture, coordinates, coords))
+    run_cpu_bound(move || render_tile_pyramid(&pyramid, coordinates, coords))
         .await
         .map_err(|error| AssetFailure::Terminal(format!("resampling {url}: {error}")))
 }

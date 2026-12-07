@@ -38,12 +38,18 @@ pub fn raster_source_regions(
     let mut regions = Vec::new();
     let mut memo: RasterRegionMemo = Vec::new();
     let histories = world.resources.get::<FrameLodHistory>();
+    let pixel_ratio = world
+        .resources
+        .get::<crate::sdf::provided::DisplayPixelRatio>()
+        .map_or(1.0_f64, |r| f64::from(r.0))
+        .clamp(1.0, 2.0);
     for (source_name, layer_indices) in raster_source_layer_indices(style).iter() {
         if !any_layer_visible(style, layer_indices, style_zoom) {
             continue;
         }
         let source = RasterSourceId::new(source_name.clone());
-        let request = raster_request_for_source(style, &source, view_state, zoom, style_zoom);
+        let request =
+            raster_request_for_source(style, &source, view_state, zoom, style_zoom, pixel_ratio);
         let tiles = covering_tiles_for_source(
             style,
             view_state,
@@ -64,9 +70,13 @@ fn any_layer_visible(style: &Style, layer_indices: &[usize], style_zoom: f64) ->
         .any(|layer| layer.is_visible_at(style_zoom))
 }
 
-fn nadir_raster_zoom_bias(view_state: &ViewState, source: Option<&Source>) -> f64 {
-    let is_hi_dpi_raster =
-        matches!(source, Some(Source::Raster(s)) if s.tile_size.is_some_and(|ts| ts <= 128));
+fn nadir_raster_zoom_bias(
+    view_state: &ViewState,
+    source: Option<&Source>,
+    pixel_ratio: f64,
+) -> f64 {
+    let is_hi_dpi_raster = matches!(source, Some(Source::Raster(s)) if s.tile_size.is_some_and(|ts| ts <= 128))
+        || (pixel_ratio > 1.0 && matches!(source, Some(Source::Image(_))));
     if !is_hi_dpi_raster {
         return 0.0;
     }
@@ -90,12 +100,13 @@ fn raster_request_for_source(
     view_state: &ViewState,
     zoom: f64,
     style_zoom: f64,
+    pixel_ratio: f64,
 ) -> CoveringRequest {
     let definition = source.name().and_then(|name| style.sources.get(name));
-    let bias = nadir_raster_zoom_bias(view_state, definition);
-    let mut request = raster_covering_request(zoom + bias, definition);
+    let bias = nadir_raster_zoom_bias(view_state, definition, pixel_ratio);
+    let mut request = raster_covering_request(zoom + bias, definition, pixel_ratio);
     if !request.zoom_range.serves(request.level) && style_zoom > zoom {
-        request.level = raster_covering_request(style_zoom + bias, definition).level;
+        request.level = raster_covering_request(style_zoom + bias, definition, pixel_ratio).level;
     }
     request
 }
@@ -169,7 +180,11 @@ fn covering_tiles_for_source(
     Ok(tiles)
 }
 
-fn raster_covering_request(zoom: f64, source: Option<&Source>) -> CoveringRequest {
+fn raster_covering_request(
+    zoom: f64,
+    source: Option<&Source>,
+    pixel_ratio: f64,
+) -> CoveringRequest {
     let (tile_size, minzoom, maxzoom) = match source {
         Some(Source::Raster(source)) => (
             source.tile_size.map_or(TILE_SIZE, f64::from),
@@ -181,6 +196,7 @@ fn raster_covering_request(zoom: f64, source: Option<&Source>) -> CoveringReques
             source.minzoom,
             source.maxzoom,
         ),
+        Some(Source::Image(_)) => (TILE_SIZE / pixel_ratio.clamp(1.0, 2.0), None, None),
         _ => (TILE_SIZE, None, None),
     };
     CoveringRequest::raster_source(zoom, tile_size, minzoom, maxzoom)
@@ -188,7 +204,8 @@ fn raster_covering_request(zoom: f64, source: Option<&Source>) -> CoveringReques
 
 #[cfg(test)]
 mod tests {
-    use super::nadir_zoom_bias_for_pitch;
+    use super::{nadir_zoom_bias_for_pitch, raster_covering_request};
+    use crate::style::source::{ImageSource, Source};
 
     #[test]
     fn nadir_zoom_bias_tapers_smoothly_to_zero_at_steep_pitch() {
@@ -197,5 +214,27 @@ mod tests {
         assert!((nadir_zoom_bias_for_pitch(20.0) - 0.14).abs() < 1e-9);
         assert!((nadir_zoom_bias_for_pitch(30.0) - 0.0).abs() < 1e-9);
         assert!((nadir_zoom_bias_for_pitch(81.5) - 0.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn image_source_requests_256px_retina_covering_level() {
+        let img = Source::Image(ImageSource {
+            url: "https://example.invalid/plate.png".to_owned(),
+            coordinates: [
+                [-122.0, 45.0],
+                [-121.0, 45.0],
+                [-121.0, 44.0],
+                [-122.0, 44.0],
+            ],
+            generation: 1,
+        });
+        assert_eq!(
+            u8::from(raster_covering_request(10.0, Some(&img), 1.0).level),
+            10
+        );
+        assert_eq!(
+            u8::from(raster_covering_request(10.0, Some(&img), 2.0).level),
+            11
+        );
     }
 }

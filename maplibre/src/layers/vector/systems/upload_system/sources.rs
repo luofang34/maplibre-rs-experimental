@@ -464,8 +464,6 @@ fn collect_fallback_sources(
     (coarse_uncovered, retained_only)
 }
 
-#[cfg(test)]
-mod tests;
 #[cfg(all(
     test,
     feature = "headless",
@@ -482,3 +480,5 @@ mod terrain_overview_tests;
     feature = "thread-safe-futures"
 ))]
 mod terrain_pan_tests;
+#[cfg(test)]
+mod tests;

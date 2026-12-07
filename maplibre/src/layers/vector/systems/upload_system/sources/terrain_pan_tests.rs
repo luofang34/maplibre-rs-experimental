@@ -7,9 +7,7 @@ use super::frame_upload_sources;
 use crate::{
     coords::{LatLon, WorldCoords, WorldTileCoords, Zoom, ZoomLevel},
     geojson::update::prepare_geojson_bytes_against,
-    headless::{
-        create_headless_renderer, create_headless_renderer_with_loader, map::HeadlessMap,
-    },
+    headless::{create_headless_renderer, create_headless_renderer_with_loader, map::HeadlessMap},
     io::{
         resource_loader::SharedLoader,
         source_client::{HttpClient, SourceFetchError},
@@ -44,7 +42,8 @@ impl HttpClient for FlatDem512 {
     async fn fetch(&self, _url: &str) -> Result<Vec<u8>, SourceFetchError> {
         let img = image::RgbaImage::from_pixel(512, 512, image::Rgba([128, 0, 0, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut png, image::ImageFormat::Png).expect("png");
+        img.write_to(&mut png, image::ImageFormat::Png)
+            .expect("png");
         Ok(png.into_inner())
     }
 }
@@ -142,9 +141,7 @@ async fn terrain_mode_uploads_elevated_view_tiles_absent_from_drape_requests() {
         y: target_z8.y >> 3,
         z: ZoomLevel::new(5),
     };
-    world
-        .resources
-        .insert(DrapeRequests(vec![coarse_z5]));
+    world.resources.insert(DrapeRequests(vec![coarse_z5]));
     seed_cpu_tile(&mut world, coarse_z5);
     seed_cpu_tile(&mut world, target_z8);
 
@@ -180,10 +177,9 @@ async fn settle_for(map: &mut HeadlessMap, max_frames: usize) {
         map.device()
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll");
-        for _ in 0..4 {
+        for _ in 0..8 {
             crate::headless::map::test_async::yield_once().await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         let ready = map.take_ready_resources();
         let idle = !map.needs_redraw()
             && !map.has_ready_work()
@@ -317,10 +313,11 @@ fn assert_atlanta_uploaded(map: &HeadlessMap) {
         panic!("VectorBufferPool not initialized");
     };
     let extrusion_uploaded = required.iter().any(|coords| {
-        vpool
-            .as_ref()
-            .get_layers(*coords)
-            .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id.as_str() == "airspace-volumes"))
+        vpool.as_ref().get_layers(*coords).is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|e| e.style_layer_id.as_str() == "airspace-volumes")
+        })
     });
     assert!(
         extrusion_uploaded,
@@ -341,10 +338,11 @@ fn assert_atlanta_uploaded(map: &HeadlessMap) {
         .get::<SymbolCovering>()
         .expect("SymbolCovering");
     let symbols_uploaded = covering.tiles.iter().any(|coords| {
-        spool
-            .as_ref()
-            .get_layers(*coords)
-            .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id.as_str() == "aero-points"))
+        spool.as_ref().get_layers(*coords).is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|e| e.style_layer_id.as_str() == "aero-points")
+        })
     });
     assert!(
         symbols_uploaded,

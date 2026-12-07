@@ -45,7 +45,8 @@ impl HttpClient for OverviewMockHttp {
         };
         let img = image::RgbaImage::from_pixel(size, size, pixel);
         let mut png = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut png, image::ImageFormat::Png).expect("png");
+        img.write_to(&mut png, image::ImageFormat::Png)
+            .expect("png");
         Ok(png.into_inner())
     }
 }
@@ -59,7 +60,7 @@ impl StyleImageProvider for AeroImageProvider {
 
     fn provide(&self, request: ImageRequest) -> ProvideFuture<'_> {
         Box::pin(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            crate::headless::map::test_async::yield_once().await;
             if request.id.is_empty() {
                 return Err(ImageProviderError::Failed("empty id".to_owned()));
             }
@@ -303,10 +304,9 @@ async fn settle_overview(map: &mut HeadlessMap, max_frames: usize) {
         map.device()
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll");
-        for _ in 0..4 {
+        for _ in 0..8 {
             crate::headless::map::test_async::yield_once().await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         let ready = map.take_ready_resources();
         let idle = !map.needs_redraw()
             && !map.has_ready_work()
@@ -335,9 +335,10 @@ struct OverviewMetrics {
 
 fn collect_metrics(map: &mut HeadlessMap, style: &Style) -> OverviewMetrics {
     let world = map.world();
-    let terrain_tiles = terrain_region(style, map.view_state(), world, 512, ViewStatePadding::Tight)
-        .expect("terrain_region")
-        .expect("non-empty terrain_region");
+    let terrain_tiles =
+        terrain_region(style, map.view_state(), world, 512, ViewStatePadding::Tight)
+            .expect("terrain_region")
+            .expect("non-empty terrain_region");
     let t_coords: Vec<_> = terrain_tiles.iter().collect();
     let t_z_min = t_coords.iter().map(|c| u8::from(c.z)).min().unwrap_or(0);
     let t_z_max = t_coords.iter().map(|c| u8::from(c.z)).max().unwrap_or(0);
@@ -405,9 +406,13 @@ fn assert_overview_healthy(label: &str, m: &OverviewMetrics) {
             );
         }
     }
-    assert!(max_rz >= 7, "{label}: foreground raster must reach z>=7, got {max_rz}");
     assert!(
-        !m.sym_covering.contains(&WorldTileCoords::from((0, 0, ZoomLevel::new(0)))),
+        max_rz >= 7,
+        "{label}: foreground raster must reach z>=7, got {max_rz}"
+    );
+    assert!(
+        !m.sym_covering
+            .contains(&WorldTileCoords::from((0, 0, ZoomLevel::new(0)))),
         "{label}: sym_covering fell back to WT(0,0,0): {:?}",
         m.sym_covering
     );
@@ -449,10 +454,9 @@ async fn pitched_conus_overview_crisp_drapes_and_all_tiles_with_and_without_airs
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn zoom_out_to_conus_overview_with_prepared_geojson_covers_all_tiles() {
-    for (with_airspace, start_lat, start_lon) in [
-        (false, 33.6407, -84.4277),
-        (true, 40.6895, -74.1745),
-    ] {
+    for (with_airspace, start_lat, start_lon) in
+        [(false, 33.6407, -84.4277), (true, 40.6895, -74.1745)]
+    {
         let local_pts = json!({
             "type": "FeatureCollection",
             "features": [{
@@ -478,9 +482,11 @@ async fn zoom_out_to_conus_overview_with_prepared_geojson_covers_all_tiles() {
         let conus_pose = globe_pose_at(&map, 37.5, -85.5, 5.15, 52.0, 348.0);
         map.restore_globe_pose(conus_pose).expect("conus pose");
         map.run_frame().expect("mid frame");
-        let snap = map.geojson_source_snapshot("aero_nav_points").expect("snap");
-        let bytes = serde_json::to_vec(&nationwide_airports_json("aero:apt_ov_b_f_lh"))
-            .expect("bytes");
+        let snap = map
+            .geojson_source_snapshot("aero_nav_points")
+            .expect("snap");
+        let bytes =
+            serde_json::to_vec(&nationwide_airports_json("aero:apt_ov_b_f_lh")).expect("bytes");
         let prepared = prepare_geojson_bytes_against(&bytes, &snap).expect("prepare");
         map.set_prepared_geojson("aero_nav_points", prepared)
             .expect("apply");
