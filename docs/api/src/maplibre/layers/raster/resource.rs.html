@@ -54,8 +54,8 @@
 <a href=#54 id=54 data-nosnippet>54</a>            address_mode_w: wgpu::AddressMode::ClampToEdge,
 <a href=#55 id=55 data-nosnippet>55</a>            mag_filter: wgpu::FilterMode::Linear,
 <a href=#56 id=56 data-nosnippet>56</a>            min_filter: wgpu::FilterMode::Linear,
-<a href=#57 id=57 data-nosnippet>57</a>            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-<a href=#58 id=58 data-nosnippet>58</a>            anisotropy_clamp: <span class="number">4</span>,
+<a href=#57 id=57 data-nosnippet>57</a>            <span class="comment">// GL JS picks the nearest level for raster tiles rather than blending two.
+<a href=#58 id=58 data-nosnippet>58</a>            </span>mipmap_filter: wgpu::MipmapFilterMode::Nearest,
 <a href=#59 id=59 data-nosnippet>59</a>            ..Default::default()
 <a href=#60 id=60 data-nosnippet>60</a>        });
 <a href=#61 id=61 data-nosnippet>61</a>        <span class="kw">let </span>nearest_sampler = device.create_sampler(<span class="kw-2">&amp;</span>wgpu::SamplerDescriptor {
