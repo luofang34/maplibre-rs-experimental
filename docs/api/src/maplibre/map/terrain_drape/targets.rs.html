@@ -65,7 +65,7 @@
 <a href=#65 id=65 data-nosnippet>65</a>    <span class="kw">let </span>(tiles, uniform_globe) = select_frame_drape_tiles(style, view_state, world, <span class="kw-2">&amp;</span>view_region);
 <a href=#66 id=66 data-nosnippet>66</a>    <span class="kw">let </span>steep_pitch = view_state.camera().get_pitch().<span class="number">0</span>.to_degrees() &gt;= <span class="number">25.0
 <a href=#67 id=67 data-nosnippet>67</a>        </span>|| view_state.free_globe_pitch().is_some_and(|p| p.<span class="number">0 </span>&gt;= <span class="number">25.0</span>);
-<a href=#68 id=68 data-nosnippet>68</a>    <span class="kw">let </span>max_descendant_depth = <span class="kw">if </span>steep_pitch {
+<a href=#68 id=68 data-nosnippet>68</a>    <span class="kw">let </span>max_descendant_depth = <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) &amp;&amp; steep_pitch {
 <a href=#69 id=69 data-nosnippet>69</a>        <span class="number">3
 <a href=#70 id=70 data-nosnippet>70</a>    </span>} <span class="kw">else </span>{
 <a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">crate</span>::terrain::drape_targets::DEFAULT_DESCENDANT_DEPTH

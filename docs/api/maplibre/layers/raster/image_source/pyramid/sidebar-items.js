@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["average_box","downsample_area","premultiply_pixel"],"struct":["ImagePyramid","PremulLevel"]};
