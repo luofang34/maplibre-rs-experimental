@@ -96,11 +96,26 @@ pub(super) fn build_slot_view_state(
 struct CoveringAccum {
     extract: MultiViewExtractCovering,
     floor: SlotResidencyFloor,
-    vector_seen: FxHashSet<WorldTileCoords>,
-    terrain_seen: FxHashSet<WorldTileCoords>,
-    drape_requests_seen: FxHashSet<WorldTileCoords>,
-    drape_requests: Vec<WorldTileCoords>,
-    raster_by_source: BTreeMap<RasterSourceId, (FxHashSet<WorldTileCoords>, Vec<WorldTileCoords>)>,
+    vector_slots: Vec<Vec<WorldTileCoords>>,
+    terrain_slots: Vec<Vec<WorldTileCoords>>,
+    drape_slots: Vec<Vec<WorldTileCoords>>,
+    raster_slots: BTreeMap<RasterSourceId, Vec<Vec<WorldTileCoords>>>,
+}
+
+fn interleave_unique(lists: &[Vec<WorldTileCoords>]) -> Vec<WorldTileCoords> {
+    let mut seen = FxHashSet::default();
+    let mut out = Vec::new();
+    let max_len = lists.iter().map(Vec::len).max().unwrap_or(0);
+    for rank in 0..max_len {
+        for list in lists {
+            if let Some(&coords) = list.get(rank)
+                && seen.insert(coords)
+            {
+                out.push(coords);
+            }
+        }
+    }
+    out
 }
 
 fn grant_drape_shares(
@@ -205,11 +220,13 @@ fn collect_slot_dem_and_drapes(
         terrain_region(style, slot_view, world, tile_size, ViewStatePadding::Tight)
     {
         if let Some(region) = &region_opt {
+            let mut slot_terrain = Vec::new();
             for coords in region.iter() {
                 slot_wanted_dem.insert(coords);
-                if acc.terrain_seen.insert(coords) {
-                    acc.extract.terrain_tiles.push(coords);
-                }
+                slot_terrain.push(coords);
+            }
+            if !slot_terrain.is_empty() {
+                acc.terrain_slots.push(slot_terrain);
             }
         }
         if !procedural_relief {
@@ -226,14 +243,16 @@ fn collect_slot_dem_and_drapes(
     if !procedural_relief {
         if let Ok(specs) = target_specs(style, slot_view, world) {
             let mut slot_drapes = FxHashSet::default();
+            let mut slot_drape_list = Vec::with_capacity(specs.len());
             for spec in &specs {
                 slot_drapes.insert(spec.coords);
                 acc.floor.retained_drapes.insert(spec.coords);
                 drape_wanted_vec.insert(spec.coords);
                 slot_wanted_dem.insert(spec.coords);
-                if acc.drape_requests_seen.insert(spec.coords) {
-                    acc.drape_requests.push(spec.coords);
-                }
+                slot_drape_list.push(spec.coords);
+            }
+            if !slot_drape_list.is_empty() {
+                acc.drape_slots.push(slot_drape_list);
             }
             if let Some(state) = registry.get_mut(&entry.slot) {
                 state.last_retained_drapes = slot_drapes;
@@ -268,23 +287,24 @@ fn collect_slot_covering(
     if let Ok(Some(region)) =
         view_region_for_projection(style, slot_view, world, level, ViewStatePadding::Loose)
     {
+        let mut slot_vector = Vec::new();
         for coords in region.iter() {
             slot_wanted_vec.insert(coords);
-            if acc.vector_seen.insert(coords) {
-                acc.extract.vector_tiles.push(coords);
-            }
+            slot_vector.push(coords);
+        }
+        if !slot_vector.is_empty() {
+            acc.vector_slots.push(slot_vector);
         }
     }
 
     let mut slot_wanted_ras = FxHashSet::default();
     if let Ok(regions) = raster_source_regions(style, slot_view, world, ViewStatePadding::Loose) {
         for (source_id, tiles) in regions {
-            let (seen, list) = acc.raster_by_source.entry(source_id).or_default();
-            for coords in tiles {
+            for &coords in &tiles {
                 slot_wanted_ras.insert(coords);
-                if seen.insert(coords) {
-                    list.push(coords);
-                }
+            }
+            if !tiles.is_empty() {
+                acc.raster_slots.entry(source_id).or_default().push(tiles);
             }
         }
     }
@@ -339,13 +359,16 @@ pub(super) fn build_multi_view_coverings(
         }
     }
 
+    acc.extract.vector_tiles = interleave_unique(&acc.vector_slots);
+    acc.extract.terrain_tiles = interleave_unique(&acc.terrain_slots);
     acc.extract.raster_regions = acc
-        .raster_by_source
+        .raster_slots
         .into_iter()
-        .map(|(source_id, (_, list))| (source_id, list))
+        .map(|(source_id, lists)| (source_id, interleave_unique(&lists)))
         .collect::<RasterCoverings>();
-    if !acc.drape_requests.is_empty() {
-        world.resources.insert(DrapeRequests(acc.drape_requests));
+    let drape_requests = interleave_unique(&acc.drape_slots);
+    if !drape_requests.is_empty() {
+        world.resources.insert(DrapeRequests(drape_requests));
     }
     (acc.extract, acc.floor)
 }
