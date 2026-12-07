@@ -104,7 +104,8 @@ fn shared_map_assets_deduplicates_static_dem_and_pipelines_across_isolated_world
         // Verify strict domain isolation for Style and GeoJsonSource.
         truth_map
             .mutate_style(|style| {
-                style.set_paint_property("bg", "background-color", "#00ff00".into())
+                style.set_paint_property("bg", "background-color", "#00ff00".into())?;
+                style.set_layout_property("imagery", "visibility", "none".into())
             })
             .expect("mutate truth style");
         truth_map
