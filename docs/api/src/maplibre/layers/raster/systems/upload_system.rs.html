@@ -147,7 +147,7 @@
 <a href=#147 id=147 data-nosnippet>147</a></span><span class="attr">#[cfg(all(not(target_arch = <span class="string">"wasm32"</span>), test))]
 <a href=#148 id=148 data-nosnippet>148</a></span><span class="kw">const </span>MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = <span class="number">16</span>;
 <a href=#149 id=149 data-nosnippet>149</a><span class="attr">#[cfg(all(not(target_arch = <span class="string">"wasm32"</span>), not(test)))]
-<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">const </span>MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = <span class="number">2</span>;
+<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">const </span>MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = <span class="number">4</span>;
 <a href=#151 id=151 data-nosnippet>151</a><span class="doccomment">/// Maximum raw imagery pixel bytes uploaded in a single moving frame on native hosts (`1024x1024`
 <a href=#152 id=152 data-nosnippet>152</a>/// 4.19 MB sectional sheets strictly pace at 1/frame while moving since a 2nd sheet hits 8.39 MB;
 <a href=#153 id=153 data-nosnippet>153</a>/// small `256x256` 262 KB test/drape tiles can fill a viewport jump without single-frame holes).
@@ -159,7 +159,7 @@
 <a href=#159 id=159 data-nosnippet>159</a><span class="doccomment">/// Maximum imagery textures uploaded in a single stationary frame on native hosts so cold-boot
 <a href=#160 id=160 data-nosnippet>160</a>/// and post-pan backfill never dump tens of megabytes in one frame.
 <a href=#161 id=161 data-nosnippet>161</a></span><span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
-<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">const </span>STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = <span class="number">2</span>;
+<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">const </span>STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = <span class="number">8</span>;
 <a href=#163 id=163 data-nosnippet>163</a><span class="doccomment">/// Maximum raw imagery pixel bytes uploaded in a single stationary frame on native hosts.
 <a href=#164 id=164 data-nosnippet>164</a></span><span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
 <a href=#165 id=165 data-nosnippet>165</a></span><span class="kw">const </span>STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME: usize = <span class="number">4_500_000</span>;
