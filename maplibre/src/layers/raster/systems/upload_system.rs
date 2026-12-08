@@ -147,7 +147,7 @@ pub fn upload_system(
 #[cfg(all(not(target_arch = "wasm32"), test))]
 const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 16;
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]
-const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 2;
+const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 4;
 /// Maximum raw imagery pixel bytes uploaded in a single moving frame on native hosts (`1024x1024`
 /// 4.19 MB sectional sheets strictly pace at 1/frame while moving since a 2nd sheet hits 8.39 MB;
 /// small `256x256` 262 KB test/drape tiles can fill a viewport jump without single-frame holes).
@@ -159,7 +159,7 @@ const MOVING_NATIVE_RASTER_BUDGET: std::time::Duration = std::time::Duration::fr
 /// Maximum imagery textures uploaded in a single stationary frame on native hosts so cold-boot
 /// and post-pan backfill never dump tens of megabytes in one frame.
 #[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 2;
+const STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 8;
 /// Maximum raw imagery pixel bytes uploaded in a single stationary frame on native hosts.
 #[cfg(not(target_arch = "wasm32"))]
 const STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME: usize = 4_500_000;
