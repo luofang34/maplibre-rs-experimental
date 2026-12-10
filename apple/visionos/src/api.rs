@@ -4,6 +4,7 @@ mod diagnostics;
 mod frame;
 mod geojson_async;
 mod metal_texture;
+mod style_props;
 mod terrain;
 use std::{
     ffi::{c_char, c_void, CStr},
@@ -42,6 +43,9 @@ use maplibre::{
     },
     style::Style,
     RenderPlugin,
+};
+pub use style_props::{
+    maplibre_visionos_set_layout_property, maplibre_visionos_set_paint_property,
 };
 pub use terrain::{maplibre_visionos_set_pole_elevations, maplibre_visionos_terrain_elevation};
 

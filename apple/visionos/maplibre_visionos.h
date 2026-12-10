@@ -249,6 +249,14 @@ bool maplibre_visionos_set_layer_opacity_ramp(MaplibreVisionOSMap *map, const ch
                                               double fade_start_zoom, double fade_end_zoom,
                                               double max_opacity);
 
+// Updates an arbitrary paint property (JSON-encoded value or expression) on a named layer in-place.
+bool maplibre_visionos_set_paint_property(MaplibreVisionOSMap *map, const char *layer_id,
+                                          const char *property_name, const char *value_json);
+
+// Updates an arbitrary layout property (JSON-encoded value, e.g. "\"visible\"" or "\"none\"") in-place.
+bool maplibre_visionos_set_layout_property(MaplibreVisionOSMap *map, const char *layer_id,
+                                           const char *property_name, const char *value_json);
+
 void maplibre_visionos_destroy(MaplibreVisionOSMap *map);
 
 // Images labels name in a namespace, made by the host on request, such as road shields drawn
