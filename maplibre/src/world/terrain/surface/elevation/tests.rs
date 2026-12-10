@@ -319,3 +319,28 @@ fn eye_dem_arriving_before_center_dem_does_not_zoom_camera_into_space() {
         view.zoom().value()
     );
 }
+
+#[test]
+fn falls_back_to_finer_loaded_dem_when_coarser_center_tile_is_absent() {
+    use crate::tcs::world::World;
+    let mut world = World::default();
+    let fine_dem = WorldTileCoords {
+        x: 8,
+        y: 0,
+        z: ZoomLevel::new(4),
+    };
+    world
+        .tiles
+        .spawn_mut(fine_dem)
+        .expect("fine dem")
+        .insert(DemTileComponent::Loaded(LoadedDem::new(flat_tile(500.0))));
+    world
+        .resources
+        .insert(TerrainCoverageIndex::build([], &world.tiles, &source(1.0)));
+
+    let (elev, dem_zoom) =
+        super::ground_at_mercator_with_dem_zoom(&world, (8.5) / 16.0, (0.5) / 16.0, 3.93)
+            .expect("finer DEM covers center");
+    assert!((elev - 500.0).abs() < 1e-6);
+    assert_eq!(dem_zoom, Some(4));
+}
