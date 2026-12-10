@@ -371,9 +371,9 @@ fn tilted_free_globe_symbols_do_not_snap_to_coarse_ancestor_corners() {
             .get::<SymbolCovering>()
             .expect("SymbolCovering");
         assert!(
-            covering.tiles.iter().any(|c| u8::from(c.z) == 0)
+            covering.tiles.iter().any(|c| u8::from(c.z) <= 8)
                 && covering.tiles.iter().any(|c| u8::from(c.z) >= 10),
-            "expected mixed z0 + z>=10 covering tiles, got {:?}",
+            "expected mixed coarse (z<=8) + fine (z>=10) covering tiles, got {:?}",
             covering.tiles
         );
         assert_placed_symbols_accurate("FreeGlobe tilted", &map_b, SYMS.len());

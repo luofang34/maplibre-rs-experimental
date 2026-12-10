@@ -293,6 +293,13 @@ fn center_ground_with_dem_zoom(view_state: &ViewState, world: &World) -> Option<
                 crate::terrain::DemDetail::Tile(dem_detail_zoom(view_state.zoom().value()));
             return index
                 .polar_ground_cached(&world.tiles, pose.center, (detail, view_state.body()))
+                .or_else(|| {
+                    index.polar_ground_cached(
+                        &world.tiles,
+                        pose.center,
+                        (crate::terrain::DemDetail::Finest, view_state.body()),
+                    )
+                })
                 .map(|elev| (elev, None));
         }
     }
@@ -332,7 +339,15 @@ pub(crate) fn ground_under(
             return Some(f64::from(meters));
         };
         let detail = crate::terrain::DemDetail::Tile(dem_detail_zoom(zoom));
-        return index.polar_ground_cached(&world.tiles, position, (detail, body));
+        return index
+            .polar_ground_cached(&world.tiles, position, (detail, body))
+            .or_else(|| {
+                index.polar_ground_cached(
+                    &world.tiles,
+                    position,
+                    (crate::terrain::DemDetail::Finest, body),
+                )
+            });
     }
     let mercator = WorldCoords::from_lat_lon(position, Zoom::new(0.0));
     ground_at_mercator(world, mercator.x / TILE_SIZE, mercator.y / TILE_SIZE, zoom)
@@ -355,18 +370,26 @@ fn ground_at_mercator_with_dem_zoom(
 ) -> Option<(f64, Option<u8>)> {
     let index = world.resources.get::<TerrainCoverageIndex>()?;
     let tile_zoom = dem_detail_zoom(zoom);
-    let elev = index.loaded_ground_cached(
+    let (elev, lookup_zoom) = if let Some(elev) = index.loaded_ground_cached(
         &world.tiles,
         x,
         y,
         crate::terrain::DemDetail::Tile(tile_zoom),
-    )?;
-    let scale = 2_f64.powi(i32::from(tile_zoom));
+    ) {
+        (elev, tile_zoom)
+    } else {
+        // Variable-LOD terrain covering on high-DPI or pitched views can load finer DEM tiles
+        // under the camera center without requesting a `<= tile_zoom` ancestor.
+        let elev =
+            index.loaded_ground_cached(&world.tiles, x, y, crate::terrain::DemDetail::Finest)?;
+        (elev, 24)
+    };
+    let scale = 2_f64.powi(i32::from(lookup_zoom));
     let wrapped_x = x - x.floor();
     let coords = WorldTileCoords {
         x: (wrapped_x * scale).floor() as i32,
         y: (y.clamp(0.0, 1.0 - f64::EPSILON) * scale).floor() as i32,
-        z: ZoomLevel::new(tile_zoom),
+        z: ZoomLevel::new(lookup_zoom),
     };
     let dem_zoom = index.loaded_dem_for(coords).map(|dem| u8::from(dem.z));
     Some((elev, dem_zoom))
