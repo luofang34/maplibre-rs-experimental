@@ -170,3 +170,35 @@ fn multiple_raster_sources_interleave_by_foreground_tile_rank() {
         vec![t0, b0, t1, b1, t2, b2],
     );
 }
+
+#[test]
+fn skips_coarse_stand_in_when_complete_finer_children_are_ready() {
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "sources": { "chart": { "type": "raster", "tiles": ["offline://chart"], "minzoom": 0, "maxzoom": 12 } },
+        "layers": [{ "id": "chart", "type": "raster", "source": "chart" }]
+    }))
+    .expect("style");
+    let target = WorldTileCoords::from((292, 390, 10_u8.into()));
+    let z11_children = target.get_children();
+    let z12_first = z11_children[0].get_children()[0];
+
+    let mut world = World::default();
+    for child in z11_children {
+        let mut data = RasterLayersDataComponent::default();
+        data.record(RasterLayerData::Available(AvailableRasterLayerData {
+            coords: child,
+            source: "chart".into(),
+            image: image::RgbaImage::new(1, 1),
+        }));
+        world.tiles.spawn_mut(child).expect("child").insert(data);
+    }
+
+    let wanted = wanted_tiles(
+        vec![("chart".into(), vec![z12_first])],
+        vec![target],
+        &style,
+        &world,
+    );
+    assert_eq!(wanted, vec![z12_first]);
+}

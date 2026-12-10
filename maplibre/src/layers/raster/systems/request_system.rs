@@ -457,6 +457,7 @@ fn wanted_tiles_with_sources_into(
                 continue;
             }
             if let Some(coords) = stand_in_tile(*target, minzoom, maxzoom)
+                && !memo::has_complete_ready_descendants(world, source, coords, 2)
                 && bounds.is_none_or(|b| crate::io::tile_sources::tile_in_bounds(coords, b))
             {
                 record_wanted_source(&mut acc.sources_by_coord, coords, source);
