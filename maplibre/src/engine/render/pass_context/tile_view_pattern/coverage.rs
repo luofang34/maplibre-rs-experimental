@@ -25,6 +25,51 @@ pub(crate) fn loaded_cover(
     }
 }
 
+/// The finest complete loaded cover under `coords` up to `max_descendant_depth`, or its nearest
+/// loaded ancestor. Unlike [`loaded_cover`], a loaded coarse `coords` never shadows an already
+/// complete finer child pyramid during zoom-in transitions.
+pub(crate) fn finest_loaded_cover(
+    sources: &impl HasTile,
+    coords: WorldTileCoords,
+    max_descendant_depth: usize,
+    world: &World,
+) -> Option<Vec<WorldTileCoords>> {
+    finest_complete_descendants(sources, coords, max_descendant_depth, world)
+        .or_else(|| sources.get_complete_children(coords, world, COMPLETE_CHILDREN_SEARCH_DEPTH))
+        .or_else(|| {
+            sources
+                .get_available_parent(coords, world)
+                .map(|parent| vec![parent])
+        })
+}
+
+fn finest_complete_descendants(
+    sources: &impl HasTile,
+    coords: WorldTileCoords,
+    max_depth: usize,
+    world: &World,
+) -> Option<Vec<WorldTileCoords>> {
+    if max_depth > 0
+        && usize::from(u8::from(coords.z)) + 1 < crate::coords::MAX_ZOOM
+        && sources.has_descendant_candidates(coords, max_depth, world)
+    {
+        let mut finest = Vec::with_capacity(4);
+        let mut all_complete = true;
+        for child in coords.get_children() {
+            if let Some(sub) = finest_complete_descendants(sources, child, max_depth - 1, world) {
+                finest.extend(sub);
+            } else {
+                all_complete = false;
+                break;
+            }
+        }
+        if all_complete && !finest.is_empty() {
+            return Some(finest);
+        }
+    }
+    sources.has_tile(coords, world).then(|| vec![coords])
+}
+
 /// [`loaded_cover`], or else whichever descendants have loaded: GL JS draws the vector tiles it
 /// has over the parts they cover and leaves the rest empty rather than drawing none of them.
 pub(crate) fn loaded_or_partial_cover(

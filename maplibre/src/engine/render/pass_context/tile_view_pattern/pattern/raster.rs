@@ -30,6 +30,17 @@ pub(super) fn generate_raster_shapes(
                 availability: sources.of_kind(TileKind::Raster),
             };
             index.shapes_for_into(coords, covered_scratch);
+            let max_wanted_z = covered_scratch
+                .iter()
+                .map(|tile| u8::from(tile.z))
+                .max()
+                .unwrap_or_else(|| u8::from(coords.z));
+            let stand_in_depth = usize::from(
+                max_wanted_z
+                    .saturating_sub(1)
+                    .saturating_sub(u8::from(coords.z))
+                    .min(4),
+            );
             let covered: Vec<WorldTileCoords> = covered_scratch
                 .iter()
                 .copied()
@@ -39,6 +50,7 @@ pub(super) fn generate_raster_shapes(
                 &availability,
                 coords,
                 covered,
+                stand_in_depth,
                 zoom,
                 world,
                 raster_parents.entry(((*source).clone(), wrap)).or_default(),
@@ -112,6 +124,7 @@ fn raster_shapes<T: HasTile>(
     sources: &T,
     coords: WorldTileCoords,
     covered: Vec<WorldTileCoords>,
+    stand_in_depth: usize,
     zoom: Zoom,
     world: &World,
     used_parents: &mut FxHashSet<WorldTileCoords>,
@@ -121,15 +134,16 @@ fn raster_shapes<T: HasTile>(
     if let Some(tiles) = complete {
         selected_shapes(coords, CoverTiles::Many(tiles), zoom, used_parents)
     } else if covered.is_empty() {
-        match super::super::coverage::loaded_cover(sources, coords, world) {
+        match super::super::coverage::finest_loaded_cover(sources, coords, stand_in_depth, world) {
             Some(tiles) => selected_shapes(coords, CoverTiles::Many(tiles), zoom, used_parents),
             None => source_shapes(sources, coords, zoom, world, used_parents),
         }
     } else {
-        // What the view needs of this tile is loaded in part: the nearest loaded tile above or
-        // at it stays underneath, and the part's own tiles are drawn over it.
+        // What the view needs of this tile is loaded in part: the finest loaded stand-in under or
+        // above it stays underneath, and the part's own tiles are drawn over it.
         let mut tiles =
-            super::super::coverage::loaded_cover(sources, coords, world).unwrap_or_default();
+            super::super::coverage::finest_loaded_cover(sources, coords, stand_in_depth, world)
+                .unwrap_or_default();
         tiles.retain(|tile| !covered.contains(tile));
         tiles.extend(covered);
         tiles.sort_by_key(|tile| tile.z);
