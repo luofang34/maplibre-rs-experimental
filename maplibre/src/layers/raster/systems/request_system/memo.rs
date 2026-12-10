@@ -254,6 +254,21 @@ pub(super) fn has_ready_raster_ancestor(
     false
 }
 
+pub(super) fn has_complete_ready_descendants(
+    world: &World,
+    source: &RasterSourceId,
+    coords: WorldTileCoords,
+    depth: u8,
+) -> bool {
+    if depth == 0 || usize::from(u8::from(coords.z)) + 1 >= crate::coords::MAX_ZOOM {
+        return false;
+    }
+    coords.get_children().into_iter().all(|child| {
+        super::source_ready_at(world, source, child)
+            || has_complete_ready_descendants(world, source, child, depth - 1)
+    })
+}
+
 pub(super) fn finalize_wanted_order(acc: &mut WantedTilesAcc) {
     acc.coarse_ancestors
         .retain(|ancestor| acc.needed_coarse.contains(ancestor));

@@ -247,7 +247,12 @@ fn raster_shapes<H: HasTile>(
         )
     });
     let (under, over, view_complete) = resolve_partial_cover(
-        (coords, minzoom, arrivals),
+        (
+            coords,
+            minzoom,
+            arrivals,
+            stand_in_depth_for(coords, wanted, max_descendant_depth),
+        ),
         (&raster_sources, world),
         (loaded, all_loaded, settled),
     );
@@ -262,15 +267,34 @@ fn raster_shapes<H: HasTile>(
         .collect()
 }
 
+fn stand_in_depth_for(
+    coords: WorldTileCoords,
+    wanted: &[WorldTileCoords],
+    max_descendant_depth: u8,
+) -> usize {
+    let max_wanted_z = wanted
+        .iter()
+        .map(|tile| u8::from(tile.z))
+        .max()
+        .unwrap_or_else(|| u8::from(coords.z));
+    usize::from(
+        max_wanted_z
+            .saturating_sub(1)
+            .saturating_sub(u8::from(coords.z))
+            .min(max_descendant_depth),
+    )
+}
+
 fn resolve_partial_cover<H: HasTile>(
-    (coords, minzoom, arrivals): (WorldTileCoords, u8, Arrivals),
+    (coords, minzoom, arrivals, stand_in_depth): (WorldTileCoords, u8, Arrivals, usize),
     (raster_sources, world): (&SourceTiles<'_, H>, &World),
     (loaded, all_loaded, settled): (Vec<WorldTileCoords>, bool, bool),
 ) -> (Vec<WorldTileCoords>, Vec<WorldTileCoords>, bool) {
     if let Some(complete) = coverage::complete_cover(coords, loaded.clone()) {
         return (Vec::new(), complete, false);
     }
-    let under = coverage::loaded_cover(raster_sources, coords, world).unwrap_or_default();
+    let under = coverage::finest_loaded_cover(raster_sources, coords, stand_in_depth, world)
+        .unwrap_or_default();
     let over_stand_in = arrivals == Arrivals::OverStandIn && !under.is_empty();
     let keep_high_minzoom_partial = minzoom > u8::from(coords.z) && !loaded.is_empty();
     let over = if all_loaded || settled || over_stand_in || keep_high_minzoom_partial {
@@ -305,11 +329,15 @@ fn tile_settled(
     }
 }
 
-/// `tiles` without those the stand-in already holds.
+/// `tiles` without those the stand-in already holds or would overwrite with a coarser tile.
 fn disjoint_from(tiles: Vec<WorldTileCoords>, under: &[WorldTileCoords]) -> Vec<WorldTileCoords> {
     tiles
         .into_iter()
-        .filter(|tile| !under.contains(tile))
+        .filter(|tile| {
+            !under
+                .iter()
+                .any(|u| *u == *tile || crate::projection::tile_covering::covers(*tile, *u))
+        })
         .collect()
 }
 

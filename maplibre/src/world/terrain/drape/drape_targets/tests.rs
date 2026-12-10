@@ -388,3 +388,72 @@ fn depth_four_terrain_to_hidpi_raster_stabilizes_panning() {
     assert_eq!(coords_a.len(), 160);
     assert_eq!(coords_a, coords_b);
 }
+
+#[test]
+fn zoom_in_partial_z12_keeps_loaded_z11_instead_of_degrading_to_coarse_target() {
+    let target = WorldTileCoords::from((292, 390, 10_u8.into()));
+    let z11_children = target.get_children();
+    let z12_covering: Vec<WorldTileCoords> =
+        z11_children.iter().flat_map(|c| c.get_children()).collect();
+    let mut loaded = vec![target];
+    loaded.extend(z11_children);
+    loaded.extend(z12_covering[..8].iter().copied());
+
+    let together = selected_as(
+        target,
+        z12_covering.clone(),
+        loaded.clone(),
+        Arrivals::Together,
+    );
+    assert_eq!(
+        together.iter().copied().collect::<HashSet<_>>(),
+        z11_children.into_iter().collect::<HashSet<_>>()
+    );
+    assert!(
+        !together.contains(&target),
+        "must not fall back to blurry z10 parent when z11 children cover the terrain tile"
+    );
+
+    let over_stand_in = selected_as(target, z12_covering.clone(), loaded, Arrivals::OverStandIn);
+    let expected_over: HashSet<_> = z11_children
+        .into_iter()
+        .chain(z12_covering[..8].iter().copied())
+        .collect();
+    assert_eq!(
+        over_stand_in.iter().copied().collect::<HashSet<_>>(),
+        expected_over
+    );
+    assert!(!over_stand_in.contains(&target));
+}
+
+#[test]
+fn zoom_in_depth_three_keeps_finest_complete_per_quadrant() {
+    let target = WorldTileCoords::from((146, 195, 9_u8.into()));
+    let z10 = target.get_children();
+    let z11: Vec<WorldTileCoords> = z10.iter().flat_map(|c| c.get_children()).collect();
+    let z12: Vec<WorldTileCoords> = z11.iter().flat_map(|c| c.get_children()).collect();
+
+    let mut loaded = vec![target];
+    loaded.extend(z10);
+    loaded.extend(z11.iter().copied());
+    let full_z11 = selected(target, z12.clone(), loaded);
+    assert_eq!(
+        full_z11.iter().copied().collect::<HashSet<_>>(),
+        z11.iter().copied().collect::<HashSet<_>>()
+    );
+
+    let mut mixed_loaded = vec![target];
+    mixed_loaded.extend(z10);
+    mixed_loaded.extend(z10[0].get_children());
+    let mixed = selected(target, z12, mixed_loaded);
+    let expected_mixed: HashSet<_> = z10[0]
+        .get_children()
+        .into_iter()
+        .chain([z10[1], z10[2], z10[3]])
+        .collect();
+    assert_eq!(
+        mixed.iter().copied().collect::<HashSet<_>>(),
+        expected_mixed
+    );
+    assert!(!mixed.contains(&target));
+}
