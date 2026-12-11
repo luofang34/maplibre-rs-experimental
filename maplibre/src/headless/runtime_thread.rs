@@ -351,6 +351,7 @@ fn standard_headless_plugins() -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
         Box::new(BackgroundPlugin),
         Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
         Box::new(SdfPlugin::<DefaultVectorTransferables>::default()),
+        Box::new(crate::mesh::MeshPlugin::<DefaultVectorTransferables>::default()),
         #[cfg(feature = "raster")]
         Box::new(crate::raster::RasterPlugin::<
             crate::raster::DefaultRasterTransferables,

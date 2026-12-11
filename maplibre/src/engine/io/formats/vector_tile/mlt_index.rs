@@ -1,8 +1,9 @@
 #[cfg(feature = "mlt")]
-use mlt_core::{Decoder, Layer, LendingIterator, Parser};
+use mlt_core::{Decoder, LendingIterator, Parser};
 
-use super::mlt::stream::{
-    decode_columnar_layer, geometry_type_of, prop_ref_to_value, stream_layer_slice,
+use super::mlt::{
+    stream::{geometry_type_of, prop_ref_to_value, stream_layer_slice},
+    v2::{decode_mlt_layer, DecodedMltLayer},
 };
 use crate::{
     io::geometry_index::{IndexProcessor, IndexedGeometry, LayerIndexConfig},
@@ -25,10 +26,7 @@ pub(crate) fn index_mlt_bytes(
     let mut decoder = Decoder::default();
     let mut index = IndexProcessor::new();
     for layer in raw_layers {
-        let Layer::Tag01(layer01) = layer else {
-            continue;
-        };
-        let Ok(col) = decode_columnar_layer(layer01, &mut decoder) else {
+        let Ok(Some(DecodedMltLayer::Vector(col))) = decode_mlt_layer(layer, &mut decoder) else {
             continue;
         };
         let name = col.parsed.name();
@@ -82,32 +80,53 @@ pub(crate) fn visit_mlt_features(
     let empty = empty_feature_properties();
     let mut scratch = FeatureProperties::default();
     for layer in raw_layers {
-        let Layer::Tag01(layer01) = layer else {
+        let Some(name) = layer.name() else {
             continue;
         };
-        let name = layer01.name();
         if !keep_layer(name) {
             continue;
         }
-        let Ok(parsed) = layer01.decode_all(&mut decoder) else {
-            continue;
-        };
-        let col_names: Vec<String> = parsed.iterate_prop_names().map(|n| n.to_string()).collect();
-        let mut iter = parsed.iter_features();
-        while let Some(Ok(feat)) = iter.next() {
-            scratch.clear();
-            for (col_idx, opt_val) in feat.iter_all_properties().enumerate() {
-                if let (Some(col_name), Some(val)) = (col_names.get(col_idx), opt_val) {
-                    scratch.insert(col_name.clone(), prop_ref_to_value(val));
+        match decode_mlt_layer(layer, &mut decoder) {
+            Ok(Some(DecodedMltLayer::Vector(col))) => {
+                visit_parsed_layer01(&col.parsed, name, empty, &mut scratch, &mut visit);
+            }
+            Ok(Some(DecodedMltLayer::Mesh(mesh))) => {
+                for idx in 0..mesh.feature_count() {
+                    let id = mesh.ids().get(idx).copied().flatten();
+                    let props: &FeatureProperties = mesh
+                        .base_props()
+                        .get(idx)
+                        .map_or(empty.as_ref(), std::sync::Arc::as_ref);
+                    visit(name, id, GeometryType::Mesh, props);
                 }
             }
-            let props_ref: &FeatureProperties = if scratch.is_empty() { empty } else { &scratch };
-            visit(
-                name,
-                feat.id(),
-                geometry_type_of(feat.geometry()),
-                props_ref,
-            );
+            _ => continue,
         }
+    }
+}
+
+fn visit_parsed_layer01(
+    parsed: &mlt_core::ParsedLayer01<'_>,
+    name: &str,
+    empty: &FeatureProperties,
+    scratch: &mut FeatureProperties,
+    visit: &mut impl FnMut(&str, Option<u64>, GeometryType, &FeatureProperties),
+) {
+    let col_names: Vec<String> = parsed.iterate_prop_names().map(|n| n.to_string()).collect();
+    let mut iter = parsed.iter_features();
+    while let Some(Ok(feat)) = iter.next() {
+        scratch.clear();
+        for (col_idx, opt_val) in feat.iter_all_properties().enumerate() {
+            if let (Some(col_name), Some(val)) = (col_names.get(col_idx), opt_val) {
+                scratch.insert(col_name.clone(), prop_ref_to_value(val));
+            }
+        }
+        let props_ref: &FeatureProperties = if scratch.is_empty() { empty } else { scratch };
+        visit(
+            name,
+            feat.id(),
+            geometry_type_of(feat.geometry()),
+            props_ref,
+        );
     }
 }

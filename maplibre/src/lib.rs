@@ -57,6 +57,6 @@ pub use features::{background, benchmarking, heatmap, input};
 pub use foundation::{coords, event_loop, font, projection, style, tcs, util, window};
 #[cfg(feature = "raster")]
 pub use layers::raster;
-pub use layers::{hillshade, navigation, query, sdf, vector};
+pub use layers::{hillshade, mesh, navigation, query, sdf, vector};
 pub use map::{BinnedRenderPhasePlugin, RenderPlugin};
 pub use world::{debug, event, hud, plugin, terrain};

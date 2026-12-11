@@ -34,6 +34,8 @@ pub enum WebMessageTag {
     CallFinished = 13,
     /// Packed sequence of per-tile layer payloads and their trailing completion marker.
     BatchPayload = 14,
+    /// 3D landmark mesh geometry, vertex colors, and per-feature spans from an MLT v2 layer.
+    MeshLayerTessellated = 15,
 }
 
 impl WebMessageTag {
@@ -44,6 +46,7 @@ impl WebMessageTag {
                 | WebMessageTag::LayerTessellated
                 | WebMessageTag::LayerIndexed
                 | WebMessageTag::SymbolLayerTessellated
+                | WebMessageTag::MeshLayerTessellated
         )
     }
 
@@ -63,6 +66,7 @@ impl WebMessageTag {
             WebMessageTag::ProvidedImages => &WebMessageTag::ProvidedImages,
             WebMessageTag::CallFinished => &WebMessageTag::CallFinished,
             WebMessageTag::BatchPayload => &WebMessageTag::BatchPayload,
+            WebMessageTag::MeshLayerTessellated => &WebMessageTag::MeshLayerTessellated,
         }
     }
 
@@ -88,6 +92,9 @@ impl WebMessageTag {
             x if x == WebMessageTag::ProvidedImages as u32 => Ok(WebMessageTag::ProvidedImages),
             x if x == WebMessageTag::CallFinished as u32 => Ok(WebMessageTag::CallFinished),
             x if x == WebMessageTag::BatchPayload as u32 => Ok(WebMessageTag::BatchPayload),
+            x if x == WebMessageTag::MeshLayerTessellated as u32 => {
+                Ok(WebMessageTag::MeshLayerTessellated)
+            }
             _ => Err(MessageTagDeserializeError),
         }
     }

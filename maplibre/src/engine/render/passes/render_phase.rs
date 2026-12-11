@@ -179,6 +179,14 @@ pub enum LayerDrawKind {
     ExtrusionTranslucentFront,
     /// Imagery raster tile (`DrawRasterTiles`).
     Raster,
+    /// Opaque 3D MLT v2 landmark mesh single-pass draw (`DrawMeshOpaque`).
+    MeshOpaque,
+    /// Translucent 3D MLT v2 landmark mesh depth pre-pass (`DrawMeshDepth`).
+    MeshDepth,
+    /// Translucent 3D MLT v2 landmark mesh lit colour pass (`DrawMeshColor`).
+    MeshColor,
+    /// Full-screen stencil mark clear following a translucent 3D mesh layer (`DrawMeshStencilClear`).
+    MeshStencilClear,
 }
 
 /// Main-pass draw sorted by style index, then interiors before borders within each layer.

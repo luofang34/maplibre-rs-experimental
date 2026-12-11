@@ -22,7 +22,6 @@ use crate::{
         tile_sources::{source_max_zoom, TileKind},
     },
     render::{
-        eventually::{Eventually, Eventually::Initialized},
         memory_budget::{MemoryBudget, MemoryPressure},
         tile_view_pattern::DEFAULT_TILE_SIZE,
         view_state::{ViewState, ViewStatePadding},
@@ -30,7 +29,6 @@ use crate::{
     schedule::system::SystemResult,
     style::Style,
     tcs::world::World,
-    vector::VectorBufferPool,
 };
 
 mod ancestors;
@@ -387,25 +385,24 @@ pub(crate) fn evict_beyond<S: BuildHasher>(
             .collect()
     };
 
-    let vector_pool = match resources.get::<Eventually<VectorBufferPool>>() {
-        Some(Initialized(pool)) => Some(pool),
-        _ => None,
-    };
-    let symbol_pool = match resources.get::<Eventually<crate::sdf::SymbolBufferPool>>() {
-        Some(Initialized(pool)) => Some(pool),
-        _ => None,
-    };
-    if vector_pool.is_some() || symbol_pool.is_some() {
+    let (vector_pool, symbol_pool, mesh_pool) = policy::gpu_pools(resources);
+    if vector_pool.is_some() || symbol_pool.is_some() || mesh_pool.is_some() {
         for (_, coords, bytes) in &mut candidates {
             let gpu_bytes = vector_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords))
-                + symbol_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords));
+                + symbol_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords))
+                + mesh_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords));
             *bytes = bytes.saturating_add(gpu_bytes);
         }
     }
     let mut kept = candidates.len();
     let mut kept_bytes: usize = candidates.iter().map(|(_, _, bytes)| bytes).sum();
-    let bytes_limit =
-        policy::effective_bytes_budget(budget.bytes, kept_bytes, vector_pool, symbol_pool);
+    let bytes_limit = policy::effective_bytes_budget(
+        budget.bytes,
+        kept_bytes,
+        vector_pool,
+        symbol_pool,
+        mesh_pool,
+    );
     if kept <= budget.tiles && kept_bytes <= bytes_limit {
         return Vec::new();
     }

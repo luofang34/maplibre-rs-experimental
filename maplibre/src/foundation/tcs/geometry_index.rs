@@ -5,6 +5,7 @@
 mod clip;
 mod lazy_mvt;
 mod lookup;
+mod mesh;
 mod processor;
 pub mod wire;
 use std::{collections::BTreeMap, sync::Arc};
@@ -14,6 +15,8 @@ use geo::{prelude::*, Distance, Euclidean};
 use geo_types::{Coord, CoordFloat, LineString, Point, Polygon};
 pub(crate) use lazy_mvt::register_mvt_materializer;
 pub use lazy_mvt::LazyMvtIndex;
+pub(crate) use lookup::properties_bytes;
+pub use mesh::IndexedMesh;
 pub use processor::IndexProcessor;
 pub(crate) use processor::LayerIndexConfig;
 use rstar::{Envelope, PointDistance, RTree, RTreeObject, AABB};
@@ -318,7 +321,7 @@ impl TileIndex {
         let matches = |geometry: &&IndexedGeometry<f64>| match &geometry.exact {
             ExactGeometry::Polygon(exact) => exact.contains(&coordinate),
             ExactGeometry::LineString(exact) => exact.distance_2(&point) <= 64.0,
-            ExactGeometry::Point(_) => false,
+            ExactGeometry::Point(_) | ExactGeometry::Mesh(_) => false,
         };
 
         match self {
@@ -381,6 +384,8 @@ where
     LineString(LineString<T>),
     /// One point, as each point of a multi-point is its own part.
     Point(Point<T>),
+    /// Unclipped 3D triangle mesh from an MLT v2 `Meshes` layer.
+    Mesh(IndexedMesh),
 }
 
 impl<T> IndexedGeometry<T>
@@ -396,19 +401,17 @@ where
     /// Memory of the geometry alone.
     pub(super) fn geometry_bytes(&self) -> usize {
         const TREE_OVERHEAD: usize = 32;
-        let coordinates = match &self.exact {
+        let payload = match &self.exact {
             ExactGeometry::Polygon(polygon) => {
-                polygon.exterior().0.len()
-                    + polygon
-                        .interiors()
-                        .iter()
-                        .map(|ring| ring.0.len())
-                        .sum::<usize>()
+                (polygon.exterior().0.len()
+                    + polygon.interiors().iter().map(|r| r.0.len()).sum::<usize>())
+                    * std::mem::size_of::<Coord<T>>()
             }
-            ExactGeometry::LineString(line) => line.0.len(),
-            ExactGeometry::Point(_) => 1,
+            ExactGeometry::LineString(line) => line.0.len() * std::mem::size_of::<Coord<T>>(),
+            ExactGeometry::Point(_) => std::mem::size_of::<Coord<T>>(),
+            ExactGeometry::Mesh(mesh) => mesh.geometry_bytes(),
         };
-        std::mem::size_of::<Self>() + coordinates * std::mem::size_of::<Coord<T>>() + TREE_OVERHEAD
+        std::mem::size_of::<Self>() + payload + TREE_OVERHEAD
     }
 
     /// Builds an indexed polygon part when its exterior ring has finite, non-empty bounds.
@@ -452,22 +455,6 @@ where
     }
 }
 
-/// Memory of a feature's properties: keys, values and the map entries that carry them.
-pub(crate) fn properties_bytes(properties: &FeatureProperties) -> usize {
-    const ENTRY_OVERHEAD: usize = 2 * std::mem::size_of::<String>() + 16;
-    properties
-        .iter()
-        .map(|(key, value)| {
-            key.capacity()
-                + match value {
-                    crate::style::expression::Value::String(text) => text.capacity(),
-                    _ => 0,
-                }
-                + ENTRY_OVERHEAD
-        })
-        .sum()
-}
-
 impl<T> RTreeObject for IndexedGeometry<T>
 where
     T: CoordFloat + Bounded + Signed + PartialOrd,
@@ -491,6 +478,13 @@ where
             ExactGeometry::Polygon(polygon) => Euclidean.distance(polygon, point),
             ExactGeometry::LineString(line) => Euclidean.distance(line, point),
             ExactGeometry::Point(at) => Euclidean.distance(at, point),
+            ExactGeometry::Mesh(mesh) => {
+                let d = mesh.distance_2d(
+                    point.x().to_f64().unwrap_or(0.0),
+                    point.y().to_f64().unwrap_or(0.0),
+                );
+                T::from(d).unwrap_or_else(T::zero)
+            }
         };
         distance * distance
     }

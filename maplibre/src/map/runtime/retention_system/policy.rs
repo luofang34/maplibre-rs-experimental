@@ -63,14 +63,38 @@ pub(super) fn should_skip_moving_eviction(world: &mut World, tiles_len: usize) -
     true
 }
 
+pub(super) fn gpu_pools(
+    resources: &crate::tcs::resources::Resources,
+) -> (
+    Option<&VectorBufferPool>,
+    Option<&crate::sdf::SymbolBufferPool>,
+    Option<&crate::mesh::MeshBufferPool>,
+) {
+    let vector = match resources.get::<Eventually<VectorBufferPool>>() {
+        Some(Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    let symbol = match resources.get::<Eventually<crate::sdf::SymbolBufferPool>>() {
+        Some(Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    let mesh = match resources.get::<Eventually<crate::mesh::MeshBufferPool>>() {
+        Some(Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    (vector, symbol, mesh)
+}
+
 pub(super) fn effective_bytes_budget(
     budget_bytes: usize,
     kept_bytes: usize,
     vector_pool: Option<&VectorBufferPool>,
     symbol_pool: Option<&crate::sdf::SymbolBufferPool>,
+    mesh_pool: Option<&crate::mesh::MeshBufferPool>,
 ) -> usize {
     let total_gpu = vector_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
-        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize);
+        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+        + mesh_pool.map_or(0, |p| p.device_buffer_bytes() as usize);
     tighten_bytes_for_gpu_cap(
         budget_bytes,
         kept_bytes,

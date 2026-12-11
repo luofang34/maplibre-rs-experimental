@@ -19,7 +19,7 @@ impl Style {
         let cutoff = self
             .layers
             .iter()
-            .find(|candidate| candidate.type_ == "fill-extrusion")
+            .find(|candidate| matches!(candidate.type_.as_str(), "fill-extrusion" | "mesh"))
             .map_or(u32::MAX, |candidate| candidate.index);
         if layer.index >= cutoff {
             return None;

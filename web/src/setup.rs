@@ -26,6 +26,9 @@ where
         Box::<maplibre::background::BackgroundPlugin>::default(),
         Box::<maplibre::vector::VectorPlugin<platform::UsedVectorTransferables>>::default(),
         Box::new(maplibre::sdf::SdfPlugin::<platform::UsedVectorTransferables>::default()),
+        Box::new(maplibre::mesh::MeshPlugin::<
+            platform::UsedVectorTransferables,
+        >::default()),
         Box::new(maplibre::heatmap::HeatmapPlugin),
         Box::new(maplibre::raster::RasterPlugin::<
             platform::UsedRasterTransferables,

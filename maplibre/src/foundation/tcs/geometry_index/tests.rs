@@ -60,6 +60,7 @@ fn a_multipoint_feature_does_not_swallow_the_geometry_after_it() {
                 super::ExactGeometry::Point(_) => "point",
                 super::ExactGeometry::LineString(_) => "line",
                 super::ExactGeometry::Polygon(_) => "polygon",
+                super::ExactGeometry::Mesh(_) => "mesh",
             };
             (kind, part.id, part.feature_index)
         })

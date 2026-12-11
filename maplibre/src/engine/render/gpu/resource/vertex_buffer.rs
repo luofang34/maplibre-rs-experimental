@@ -7,6 +7,7 @@ use lyon::tessellation::VertexBuffers;
 
 pub mod formats;
 pub mod gpu_vertex;
+pub mod mesh_vertex;
 pub mod symbol_vertex;
 
 /// Vertex buffers index data type (`u32`, matching `INDEX_FORMAT`).

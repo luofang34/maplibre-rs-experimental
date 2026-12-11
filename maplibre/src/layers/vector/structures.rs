@@ -14,7 +14,6 @@ use std::{
 };
 
 mod cache;
-mod dem_lookup;
 pub(crate) use cache::for_frame;
 
 use super::{
@@ -131,7 +130,7 @@ fn is_pure_msl_bucket(kind: StructureKind, vertices: &[ShaderVertex]) -> bool {
 
 struct DemSampleContext<'tiles, 'lookup> {
     tiles: &'tiles Tiles,
-    lookup: &'lookup dem_lookup::DemLookup<'tiles>,
+    lookup: &'lookup crate::terrain::dem_lookup::DemLookup<'tiles>,
     drawn: Option<&'tiles TerrainCoverageIndex>,
 }
 

@@ -22,6 +22,7 @@ use crate::{
 use crate::{render::view_state::ViewState, style::Style};
 
 mod face;
+pub(super) mod mesh;
 
 #[cfg(test)]
 use face::{clip_face_to_box, face_depth};

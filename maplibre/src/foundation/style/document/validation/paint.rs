@@ -48,6 +48,10 @@ impl LayerValidation<'_> {
             LayerPaint::Heatmap(p) => self.heatmap(p),
             LayerPaint::Symbol(p) => self.symbol(p),
             LayerPaint::Raster(p) => self.raster(p),
+            LayerPaint::Mesh(p) => {
+                self.property("paint.mesh-color", p.mesh_color.as_ref(), Feature);
+                self.property("paint.mesh-opacity", p.mesh_opacity.as_ref(), Feature);
+            }
             LayerPaint::Custom(_) => {}
         }
     }

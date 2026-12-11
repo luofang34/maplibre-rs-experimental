@@ -6,15 +6,16 @@ use std::sync::Arc;
 
 use geo_types::Geometry as Geo;
 use geozero::{error::Result as GeoResult, FeatureProcessor, GeomProcessor};
-use mlt_core::{Decoder, Layer01, LendingIterator, MltError, ParsedLayer01, PropValueRef};
-use rustc_hash::FxHashMap;
+use mlt_core::{Decoder, Layer01, LendingIterator, MltError, ParsedLayer01};
 
+pub(crate) use super::prop_intern::prop_ref_to_value;
+use super::prop_intern::{intern_layer_properties, lonlat_i32};
 use crate::{
     coords::{WorldTileCoords, EXTENT},
     style::{
         expression::{
-            empty_feature_properties, FeatureProperties, Geometry as ExprGeometry, Value,
-            GEOMETRY_PROPERTY, GEOMETRY_TYPE_PROPERTY, ID_PROPERTY,
+            empty_feature_properties, FeatureProperties, Value, GEOMETRY_PROPERTY,
+            GEOMETRY_TYPE_PROPERTY, ID_PROPERTY,
         },
         feature_state::FeatureStateSyncContext,
         filter::GeometryType,
@@ -31,97 +32,31 @@ pub(crate) struct ColumnarLayer<'a> {
     pub(crate) has_hide_3d: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum PropAtom<'a> {
-    Bool(bool),
-    Bits(u64),
-    Str(&'a str),
-}
-
-impl<'a> PropAtom<'a> {
-    #[inline]
-    fn from_ref(val: PropValueRef<'a>) -> Self {
-        match val {
-            PropValueRef::Bool(b) => Self::Bool(b),
-            PropValueRef::Str(s) => Self::Str(s),
-            other => {
-                let Value::Number(n) = prop_ref_to_value(other) else {
-                    return Self::Bits(0);
-                };
-                Self::Bits(if n == 0.0 { 0 } else { n.to_bits() })
-            }
-        }
-    }
-
-    #[inline]
-    fn to_value(self) -> Value {
-        match self {
-            Self::Bool(b) => Value::Bool(b),
-            Self::Bits(bits) => Value::Number(f64::from_bits(bits)),
-            Self::Str(s) => Value::String(s.to_owned()),
-        }
-    }
-}
-
 pub(crate) fn decode_columnar_layer<'a>(
     layer: Layer01<'a>,
     decoder: &mut Decoder,
 ) -> Result<ColumnarLayer<'a>, MltError> {
     let parsed = layer.decode_all(decoder)?;
+    decode_columnar_parsed(parsed)
+}
+
+pub(crate) fn decode_columnar_parsed<'a>(
+    parsed: ParsedLayer01<'a>,
+) -> Result<ColumnarLayer<'a>, MltError> {
     let extent_u32 = parsed.extent().get();
     let extent_scale = if extent_u32 > 0 {
         EXTENT / f64::from(extent_u32)
     } else {
         1.0
     };
-    let col_names: Vec<String> = parsed.iterate_prop_names().map(|n| n.to_string()).collect();
-    let has_hide_3d = col_names.iter().any(|name| name == "hide_3d");
-    let count = parsed.feature_count();
-    let mut ids = Vec::with_capacity(count);
-    let mut geom_types = Vec::with_capacity(count);
-    let mut base_props = Vec::with_capacity(count);
-    let empty = empty_feature_properties();
-
-    {
-        let mut memo: FxHashMap<Vec<(u16, PropAtom<'_>)>, Arc<FeatureProperties>> =
-            FxHashMap::default();
-        let mut key_scratch: Vec<(u16, PropAtom<'_>)> = Vec::with_capacity(col_names.len());
-        let mut iter = parsed.iter_features();
-        while let Some(feat_res) = iter.next() {
-            let feat = feat_res?;
-            ids.push(feat.id());
-            geom_types.push(geometry_type_of(feat.geometry()));
-
-            key_scratch.clear();
-            for (col_idx, opt_val) in feat.iter_all_properties().enumerate() {
-                if let Some(val) = opt_val {
-                    key_scratch.push((col_idx as u16, PropAtom::from_ref(val)));
-                }
-            }
-            if key_scratch.is_empty() {
-                base_props.push(Arc::clone(empty));
-                continue;
-            }
-            if let Some(existing) = memo.get(key_scratch.as_slice()) {
-                base_props.push(Arc::clone(existing));
-                continue;
-            }
-            let mut props = FeatureProperties::default();
-            for &(col_idx, atom) in &key_scratch {
-                if let Some(name) = col_names.get(usize::from(col_idx)) {
-                    props.insert(name.clone(), atom.to_value());
-                }
-            }
-            let arc = if props.is_empty() {
-                Arc::clone(empty)
-            } else {
-                Arc::new(props)
-            };
-            memo.insert(key_scratch.clone(), Arc::clone(&arc));
-            base_props.push(arc);
-        }
-    }
-
+    let interned = intern_layer_properties(&parsed);
+    let geom_types: Vec<GeometryType> = parsed
+        .geometry_values()
+        .vector_types()
+        .iter()
+        .copied()
+        .map(mlt_geom_type_to_filter)
+        .collect();
     let header = geozero::mvt::tile::Layer {
         version: 2,
         name: parsed.name().to_owned(),
@@ -133,11 +68,25 @@ pub(crate) fn decode_columnar_layer<'a>(
         parsed,
         extent_scale,
         header,
-        ids,
+        ids: interned.ids,
         geom_types,
-        base_props,
-        has_hide_3d,
+        base_props: interned.base_props,
+        has_hide_3d: interned.has_hide_3d,
     })
+}
+
+#[inline]
+pub(crate) fn mlt_geom_type_to_filter(kind: mlt_core::GeometryType) -> GeometryType {
+    match kind {
+        mlt_core::GeometryType::Point | mlt_core::GeometryType::MultiPoint => GeometryType::Point,
+        mlt_core::GeometryType::LineString | mlt_core::GeometryType::MultiLineString => {
+            GeometryType::LineString
+        }
+        mlt_core::GeometryType::Polygon | mlt_core::GeometryType::MultiPolygon => {
+            GeometryType::Polygon
+        }
+        mlt_core::GeometryType::Mesh => GeometryType::Mesh,
+    }
 }
 
 pub(crate) fn props_for_style(
@@ -420,64 +369,5 @@ pub(crate) fn geometry_type_of(geom: &Geo<i32>) -> GeometryType {
             GeometryType::Polygon
         }
         Geo::GeometryCollection(gc) => gc.0.first().map_or(GeometryType::Unknown, geometry_type_of),
-    }
-}
-
-#[inline]
-pub(crate) fn prop_ref_to_value(val: PropValueRef<'_>) -> Value {
-    match val {
-        PropValueRef::Bool(b) => Value::Bool(b),
-        PropValueRef::I8(i) => Value::Number(f64::from(i)),
-        PropValueRef::U8(u) => Value::Number(f64::from(u)),
-        PropValueRef::I32(i) => Value::Number(f64::from(i)),
-        PropValueRef::U32(u) => Value::Number(f64::from(u)),
-        PropValueRef::I64(i) => Value::Number(i as f64),
-        PropValueRef::U64(u) => Value::Number(u as f64),
-        PropValueRef::F32(f) => Value::Number(f64::from(f)),
-        PropValueRef::F64(f) => Value::Number(f),
-        PropValueRef::Str(s) => Value::String(s.to_owned()),
-    }
-}
-
-fn lonlat_i32(geometry: &Geo<i32>, coords: WorldTileCoords, extent: f64) -> ExprGeometry {
-    let tiles = 2_f64.powi(i32::from(u8::from(coords.z)));
-    let convert = |c: &geo_types::Coord<i32>| {
-        let x = (f64::from(coords.x) + f64::from(c.x) / extent) / tiles;
-        let y = (f64::from(coords.y) + f64::from(c.y) / extent) / tiles;
-        let longitude = x * 360.0 - 180.0;
-        let latitude = (std::f64::consts::PI * (1.0 - 2.0 * y))
-            .sinh()
-            .atan()
-            .to_degrees();
-        [longitude, latitude]
-    };
-    let mut out = ExprGeometry::default();
-    collect_i32(geometry, &convert, &mut out);
-    out
-}
-
-fn collect_i32(
-    geometry: &Geo<i32>,
-    convert: &dyn Fn(&geo_types::Coord<i32>) -> [f64; 2],
-    out: &mut ExprGeometry,
-) {
-    let line = |ls: &geo_types::LineString<i32>| ls.0.iter().map(convert).collect::<Vec<_>>();
-    let polygon = |poly: &geo_types::Polygon<i32>| {
-        std::iter::once(poly.exterior())
-            .chain(poly.interiors())
-            .map(line)
-            .collect::<Vec<_>>()
-    };
-    match geometry {
-        Geo::Point(p) => out.points.push(convert(&p.0)),
-        Geo::MultiPoint(mp) => out.points.extend(mp.0.iter().map(|p| convert(&p.0))),
-        Geo::Line(seg) => out.lines.push(vec![convert(&seg.start), convert(&seg.end)]),
-        Geo::LineString(ls) => out.lines.push(line(ls)),
-        Geo::MultiLineString(mls) => out.lines.extend(mls.0.iter().map(line)),
-        Geo::Polygon(p) => out.polygons.push(polygon(p)),
-        Geo::MultiPolygon(mp) => out.polygons.extend(mp.0.iter().map(polygon)),
-        Geo::GeometryCollection(gc) => gc.0.iter().for_each(|part| collect_i32(part, convert, out)),
-        Geo::Rect(r) => out.polygons.push(polygon(&r.to_polygon())),
-        Geo::Triangle(t) => out.polygons.push(polygon(&t.to_polygon())),
     }
 }

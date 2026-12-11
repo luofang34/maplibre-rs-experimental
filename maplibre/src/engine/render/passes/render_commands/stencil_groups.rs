@@ -161,8 +161,10 @@ pub(crate) fn same_layer(left: &LayerItem, right: &LayerItem) -> bool {
 
 /// Computes the union of `PassFrameRefs::DOMAIN_*` bits required to draw `items`.
 pub(crate) fn layer_items_ref_domains(items: &[LayerItem], mut domains: u8) -> u8 {
-    let full =
-        PassFrameRefs::DOMAIN_VECTOR | PassFrameRefs::DOMAIN_RASTER | PassFrameRefs::DOMAIN_TERRAIN;
+    let full = PassFrameRefs::DOMAIN_VECTOR
+        | PassFrameRefs::DOMAIN_RASTER
+        | PassFrameRefs::DOMAIN_TERRAIN
+        | PassFrameRefs::DOMAIN_MESH;
     for item in items {
         let need = match item.draw_kind {
             LayerDrawKind::VectorLine => {
@@ -177,6 +179,10 @@ pub(crate) fn layer_items_ref_domains(items: &[LayerItem], mut domains: u8) -> u
             | LayerDrawKind::ExtrusionPatternColor
             | LayerDrawKind::ExtrusionTranslucentBack
             | LayerDrawKind::ExtrusionTranslucentFront => PassFrameRefs::DOMAIN_VECTOR,
+            LayerDrawKind::MeshOpaque
+            | LayerDrawKind::MeshDepth
+            | LayerDrawKind::MeshColor
+            | LayerDrawKind::MeshStencilClear => PassFrameRefs::DOMAIN_MESH,
             LayerDrawKind::Raster => PassFrameRefs::DOMAIN_RASTER,
             LayerDrawKind::Other => PassFrameRefs::DOMAIN_DRAPE,
         };
