@@ -129,11 +129,15 @@ impl HeadlessMap {
         layers: ProcessedLayers,
     ) -> Result<(), HeadlessMapOperationError> {
         let context = &mut self.map_context;
+        let has_meshes = !layers.meshes.is_empty();
         if let Err(error) = layers.insert_into_tiles(&context.style, &mut context.world.tiles) {
             context
                 .event_bus()
                 .emit_error(crate::event::MapErrorKind::Source, error.to_string());
             return Err(error);
+        }
+        if has_meshes {
+            crate::tcs::tile_epochs::bump_mesh_arrival_epoch(&mut context.world);
         }
         let bus = context.event_bus();
         bus.mark_busy();

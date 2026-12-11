@@ -236,6 +236,7 @@ impl HasTile for VectorTilesDone {
             .query::<&VectorLayerBucketComponent>(coords)
             .is_some_and(|buckets| buckets.done && !buckets.failed)
             && !content::has_evicted_cpu_released_vector_layers(coords, world)
+            && !crate::mesh::has_evicted_released_mesh_layers(coords, world)
     }
 
     fn is_in_flight(&self, coords: WorldTileCoords, world: &World) -> bool {

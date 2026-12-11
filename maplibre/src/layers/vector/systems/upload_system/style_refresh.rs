@@ -73,6 +73,12 @@ pub(super) fn apply_dirty_style(
     };
     let mut needs_worker_refresh = false;
     let mut recolor_layers = dirty.paint_layers;
+    recolor_layers.retain(|id| {
+        !style
+            .layers
+            .iter()
+            .any(|layer| layer.id == *id && layer.type_ == "mesh")
+    });
 
     if !dirty.feature_state_sources.is_empty() {
         let mut memo = FeatureStateArcMemo::default();
@@ -94,7 +100,10 @@ pub(super) fn apply_dirty_style(
             if layer_geometry_reads_feature_state(layer) {
                 needs_worker_refresh = true;
             }
-            if layer.type_ != "symbol" && layer_paint_reads_feature_state(layer) {
+            if layer.type_ != "symbol"
+                && layer.type_ != "mesh"
+                && layer_paint_reads_feature_state(layer)
+            {
                 recolor_layers.insert(layer.id.clone());
             }
         }

@@ -154,6 +154,11 @@ fn collect_layer_paint_keys(paint: &LayerPaint, keys: &mut FxHashSet<String>) ->
                 && collect_prop(&p.heatmap_opacity, keys)
                 && collect_prop(&p.heatmap_color, keys)
         }
+        LayerPaint::Mesh(p) => {
+            collect_prop(&p.mesh_color, keys)
+                && collect_prop(&p.mesh_opacity, keys)
+                && collect_translation(&p.mesh_translate, keys)
+        }
         LayerPaint::Symbol(_)
         | LayerPaint::Raster(_)
         | LayerPaint::Hillshade(_)

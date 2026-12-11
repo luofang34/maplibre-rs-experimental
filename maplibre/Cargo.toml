@@ -163,6 +163,7 @@ brotli-decompressor = { workspace = true, optional = true }
 flate2.workspace = true
 futures = { workspace = true, features = ["executor", "async-await"] }
 geozero = { workspace = true, features = ["with-geojson"] }
+mlt-core = { workspace = true, features = ["full-encoding"] }
 # Shaders stay WGSL; a native render node gets them through naga's own backends.
 naga = { workspace = true, features = ["msl-out", "spv-out", "spv-in", "glsl-out"] }
 

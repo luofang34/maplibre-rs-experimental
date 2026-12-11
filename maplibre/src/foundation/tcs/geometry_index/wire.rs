@@ -14,7 +14,10 @@ use geo_types::{Coord, LineString, Point, Polygon};
 use rstar::RTree;
 use rustc_hash::FxHashMap;
 
-use super::{ExactGeometry, FeatureMeta, IndexedGeometry, TileIndex};
+use super::{
+    mesh::{decode_mesh_wire, push_mesh_wire, KIND_MESH_ABSOLUTE, KIND_MESH_GROUND},
+    ExactGeometry, FeatureMeta, IndexedGeometry, TileIndex,
+};
 use crate::style::expression::FeatureProperties;
 
 mod codec;
@@ -173,6 +176,7 @@ impl WireTileIndex {
                 }
                 (KIND_POLYGON, 1 + poly.interiors().len() as u32, rel_coords)
             }
+            ExactGeometry::Mesh(mesh) => push_mesh_wire(mesh, &mut self.xy, &mut self.ring_ends),
         };
 
         self.geometries.push(WireGeometry {
@@ -272,6 +276,14 @@ impl WireTileIndex {
                 let (exterior, interiors) = decode_polygon_rings(xy, ends, coord_start, coord_end)?;
                 IndexedGeometry::from_polygon(Polygon::new(exterior, interiors), meta)
             }
+            KIND_MESH_ABSOLUTE | KIND_MESH_GROUND => decode_mesh_wire(
+                xy,
+                ring_ends,
+                (coord_start, g.coord_count as usize),
+                (g.ring_start as usize, g.ring_count as usize),
+                g.kind == KIND_MESH_GROUND,
+                meta,
+            ),
             _ => None,
         }
     }

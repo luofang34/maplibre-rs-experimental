@@ -33,6 +33,12 @@ pub(super) fn drop_gpu_data_with_queue(
     {
         pool.remove_evicted_tiles_batch(&evicted_set);
     }
+    if let Some(Initialized(pool)) = world
+        .resources
+        .get_mut::<Eventually<crate::mesh::MeshBufferPool>>()
+    {
+        pool.remove_evicted_tiles_batch(&evicted_set);
+    }
     #[cfg(feature = "raster")]
     if let Some(Initialized(raster)) = world.resources.get_mut::<Eventually<RasterResources>>() {
         for coords in evicted {
@@ -81,6 +87,12 @@ pub(super) fn reclaim_pool_pages(world: &mut World, queue: Option<&UploadQueue>)
     if let Some(Initialized(pool)) = world
         .resources
         .get_mut::<Eventually<crate::sdf::SymbolBufferPool>>()
+    {
+        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+    }
+    if let Some(Initialized(pool)) = world
+        .resources
+        .get_mut::<Eventually<crate::mesh::MeshBufferPool>>()
     {
         pool.reclaim_empty_pages_with_queue(keep_spare, queue);
     }

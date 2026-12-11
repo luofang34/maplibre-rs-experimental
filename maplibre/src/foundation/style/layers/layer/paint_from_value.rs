@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
 use super::paint::{BackgroundPaint, RasterPaint, RasterResampling};
 use super::{
-    paint::{FillExtrusionPaint, FillPaint, LinePaint, SymbolPaint, TranslateAnchor},
+    paint::{FillExtrusionPaint, FillPaint, LinePaint, MeshPaint, SymbolPaint, TranslateAnchor},
     LayerBlend, LayerPaint, LayerVisibility, PropertyValue, StyleProperty,
 };
 #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
@@ -235,6 +235,20 @@ fn parse_circle(
     }))
 }
 
+fn parse_mesh(
+    map: &Map<String, Value>,
+    extra: &mut Map<String, Value>,
+) -> Result<LayerPaint, serde_json::Error> {
+    use super::symbol_serde::KnownPaintKeys;
+    push_extras(map, MeshPaint::KNOWN_KEYS, extra);
+    Ok(LayerPaint::Mesh(MeshPaint {
+        mesh_color: parse_opt_color(map, "mesh-color"),
+        mesh_opacity: parse_opt_f32(map, "mesh-opacity"),
+        mesh_translate: parse_opt_translation(map, "mesh-translate"),
+        mesh_translate_anchor: parse_translate_anchor(map, "mesh-translate-anchor")?,
+    }))
+}
+
 fn parse_heatmap(map: &Map<String, Value>, extra: &mut Map<String, Value>) -> LayerPaint {
     use super::symbol_serde::KnownPaintKeys;
     push_extras(map, HeatmapPaint::KNOWN_KEYS, extra);
@@ -377,6 +391,7 @@ pub(super) fn parse_layer_paint_from_value(
             #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
             "color-relief" => Some(LayerPaint::ColorRelief(Default::default())),
             "symbol" => Some(LayerPaint::Symbol(Default::default())),
+            "mesh" => Some(LayerPaint::Mesh(Default::default())),
             "custom" => Some(LayerPaint::Custom(Default::default())),
             _ => None,
         });
@@ -412,6 +427,7 @@ pub(super) fn parse_layer_paint_from_value(
         "circle" => parse_circle(map, extra)?,
         "heatmap" => parse_heatmap(map, extra),
         "symbol" => parse_symbol(map),
+        "mesh" => parse_mesh(map, extra)?,
         "custom" => {
             for (k, v) in map {
                 if !k.ends_with("-transition") {

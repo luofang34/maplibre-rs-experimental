@@ -8,7 +8,7 @@ use crate::style::layer::{classify::per_feature_pattern, LayerPaint, StyleLayer,
 pub(crate) fn uses_layer_metadata_uniform_color(style_layer: &StyleLayer) -> bool {
     matches!(
         style_layer.type_.as_str(),
-        "fill" | "line" | "fill-extrusion" | "circle" | "heatmap"
+        "fill" | "line" | "fill-extrusion" | "circle" | "heatmap" | "mesh"
     )
 }
 
@@ -98,6 +98,14 @@ pub(crate) fn uniform_color_with_opacity(
             (&paint.circle_color, &paint.circle_opacity, override_opacity)
         }
         LayerPaint::Heatmap(_) => return Some([0.0, 0.0, 0.0, 1.0]),
+        LayerPaint::Mesh(paint) => {
+            let (opacity, ov) = if paint.has_per_feature_opacity() {
+                (&paint.mesh_opacity, override_opacity)
+            } else {
+                (&None, None)
+            };
+            (&paint.mesh_color, opacity, ov)
+        }
         _ => return None,
     };
     if color.as_ref().is_some_and(|v| !v.is_feature_constant())

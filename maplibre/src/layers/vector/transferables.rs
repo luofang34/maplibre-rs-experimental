@@ -13,7 +13,6 @@ pub use defaults::{
 };
 use geozero::mvt::tile::Layer;
 
-pub use crate::sdf::{DefaultSymbolLayerTessellated, SymbolLayerTessellated, SymbolTransferables};
 use crate::{
     coords::WorldTileCoords,
     io::{
@@ -27,6 +26,10 @@ use crate::{
     vector::{
         feature_paint::BucketFeatureEntry, AvailableVectorLayerBucket, MissingVectorLayerBucket,
     },
+};
+pub use crate::{
+    mesh::{DefaultMeshLayerTessellated, MeshLayerTessellated, MeshTransferables},
+    sdf::{DefaultSymbolLayerTessellated, SymbolLayerTessellated, SymbolTransferables},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -254,10 +257,16 @@ pub trait VectorTransferables: Copy + Clone + 'static {
     type LayerTessellated: LayerTessellated;
     /// Text/icon geometry, atlas and placement metadata.
     type SymbolLayerTessellated: SymbolLayerTessellated;
+    /// 3D landmark mesh geometry, vertex colors and per-feature spans.
+    type MeshLayerTessellated: MeshLayerTessellated;
     /// Tile geometry indexed for queries.
     type LayerIndexed: LayerIndexed;
 }
 
 impl<T: VectorTransferables> SymbolTransferables for T {
     type SymbolLayerTessellated = T::SymbolLayerTessellated;
+}
+
+impl<T: VectorTransferables> MeshTransferables for T {
+    type MeshLayerTessellated = T::MeshLayerTessellated;
 }

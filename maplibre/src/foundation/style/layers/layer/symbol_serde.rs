@@ -11,8 +11,8 @@ use serde_json::{Map, Value};
 
 use super::{
     paint::{
-        BackgroundPaint, CustomPaint, FillExtrusionPaint, FillPaint, LinePaint, RasterPaint,
-        SymbolPaint,
+        BackgroundPaint, CustomPaint, FillExtrusionPaint, FillPaint, LinePaint, MeshPaint,
+        RasterPaint, SymbolPaint,
     },
     FormattedText, StyleProperty,
 };
@@ -144,6 +144,15 @@ impl KnownPaintKeys for HeatmapPaint {
         "heatmap-intensity",
         "heatmap-opacity",
         "heatmap-color",
+    ];
+}
+
+impl KnownPaintKeys for MeshPaint {
+    const KNOWN_KEYS: &'static [&'static str] = &[
+        "mesh-color",
+        "mesh-opacity",
+        "mesh-translate",
+        "mesh-translate-anchor",
     ];
 }
 

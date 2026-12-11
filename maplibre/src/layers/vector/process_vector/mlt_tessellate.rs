@@ -21,7 +21,10 @@ use crate::{
         layer::{LayerPaint, StyleLayer},
     },
     vector::{
-        mlt::stream::{decode_columnar_layer, props_for_style, stream_layer_slice, ColumnarLayer},
+        mlt::{
+            stream::{props_for_style, stream_layer_slice, ColumnarLayer},
+            v2::{decode_mlt_layer, DecodedMltLayer},
+        },
         process_vector::{
             process_layer_from_mvt, ProcessVectorContext, ProcessVectorError, VectorTileRequest,
         },
@@ -84,20 +87,27 @@ pub(crate) fn process_mlt_tile_with_assets<T: VectorTransferables, C: Context>(
     Ok(())
 }
 
+fn raw_layer_name<'a>(layer: &Layer<'a>) -> Option<&'a str> {
+    match layer {
+        Layer::Tag01(l) => Some(l.name()),
+        Layer::Tag02(l) => Some(l.layer().name()),
+        _ => None,
+    }
+}
+
 fn decode_wanted_mlt_layers<'a>(
     raw_layers: Vec<Layer<'a>>,
     ordered_layers: &[&StyleLayer],
     index_all: bool,
     coords: crate::coords::WorldTileCoords,
     decoder: &mut Decoder,
-) -> Result<(FxHashMap<&'a str, ColumnarLayer<'a>>, Vec<&'a str>), ProcessVectorError> {
+) -> Result<(FxHashMap<&'a str, DecodedMltLayer<'a>>, Vec<&'a str>), ProcessVectorError> {
     let mut decoded_layers = FxHashMap::default();
     let mut decode_order = Vec::new();
     for layer in raw_layers {
-        let Layer::Tag01(layer01) = layer else {
+        let Some(name) = raw_layer_name(&layer) else {
             continue;
         };
-        let name = layer01.name();
         let wanted = index_all
             || ordered_layers
                 .iter()
@@ -105,20 +115,24 @@ fn decode_wanted_mlt_layers<'a>(
         if !wanted {
             continue;
         }
-        let col = decode_columnar_layer(layer01, decoder).map_err(|err| {
-            ProcessVectorError::Decoding {
-                coords,
-                source: Box::new(err),
+        let is_tag02 = matches!(layer, Layer::Tag02(_));
+        let decoded = match decode_mlt_layer(layer, decoder) {
+            Ok(Some(decoded)) => decoded,
+            Ok(None) => continue,
+            Err(source) if is_tag02 => {
+                tracing::warn!(%coords, layer = %name, %source, "skipping malformed MLT v2 layer");
+                continue;
             }
-        })?;
+            Err(source) => return Err(ProcessVectorError::Decoding { coords, source }),
+        };
         decode_order.push(name);
-        decoded_layers.insert(name, col);
+        decoded_layers.insert(name, decoded);
     }
     Ok((decoded_layers, decode_order))
 }
 
 fn process_style_entry<T: VectorTransferables, C: Context>(
-    decoded_layers: &FxHashMap<&str, ColumnarLayer<'_>>,
+    decoded_layers: &FxHashMap<&str, DecodedMltLayer<'_>>,
     style: &StyleLayer,
     tile_request: &VectorTileRequest,
     context: &mut ProcessVectorContext<T, C>,
@@ -128,34 +142,131 @@ fn process_style_entry<T: VectorTransferables, C: Context>(
         tracing::error!(layer = %style.id, "vector style layer misses a required attribute");
         return Ok(());
     };
-    if style.paint.is_none() {
+    if style.paint.is_none() && style.type_ != "mesh" {
         tracing::error!(layer = %style.id, "vector style layer misses a required attribute");
         return Ok(());
     }
-    let Some(col) = decoded_layers.get(layer_name) else {
-        return context.layer_missing(&tile_request.coords, layer_name);
+    let is_mesh_style = style.type_ == "mesh" || matches!(style.paint, Some(LayerPaint::Mesh(_)));
+    let send_empty_mesh = |ctx: &mut ProcessVectorContext<T, C>| {
+        ctx.mesh_layer_tessellation_finished(crate::mesh::MeshLayerPayload::empty(
+            tile_request.coords,
+            layer_name,
+            &style.id,
+        ))
     };
-    // Stepped extrusion podium bases with `hide_3d` reuse the exact polygon-part unhider.
-    if col.has_hide_3d && matches!(style.paint, Some(LayerPaint::FillExtrusion(_))) {
-        let mut mvt_decoder = Decoder::default();
-        if let Ok(tile_layer) = col.parsed.clone().into_tile(&mut mvt_decoder) {
-            let mvt_layer = crate::vector::mlt::convert_layer(&tile_layer);
-            return process_layer_from_mvt(
-                Some(&mvt_layer),
-                layer_name,
-                None,
+    let Some(decoded) = decoded_layers.get(layer_name) else {
+        return if is_mesh_style {
+            send_empty_mesh(context)
+        } else {
+            context.layer_missing(&tile_request.coords, layer_name)
+        };
+    };
+    match decoded {
+        DecodedMltLayer::Mesh(mesh) => {
+            if !is_mesh_style {
+                return Ok(());
+            }
+            let state_ctx = context.state_context_for_layer(layer_name);
+            match crate::mesh::build::build_mesh_layer(
+                mesh,
+                tile_request.coords,
                 style,
-                tile_request,
-                context,
-                atlases,
-            );
+                tile_request.style_zoom(),
+                state_ctx.as_ref(),
+            ) {
+                Ok(Some(payload)) => context.mesh_layer_tessellation_finished(payload),
+                Ok(None) => send_empty_mesh(context),
+                Err(error) => {
+                    tracing::error!(layer = %style.id, %error, "unsupported mesh filter; the layer renders nothing");
+                    send_empty_mesh(context)
+                }
+            }
+        }
+        DecodedMltLayer::Vector(col) => {
+            if is_mesh_style {
+                return send_empty_mesh(context);
+            }
+            // Stepped extrusion podium bases with `hide_3d` reuse the exact polygon-part unhider.
+            if col.has_hide_3d && matches!(style.paint, Some(LayerPaint::FillExtrusion(_))) {
+                let mut mvt_decoder = Decoder::default();
+                if let Ok(tile_layer) = col.parsed.clone().into_tile(&mut mvt_decoder) {
+                    let mvt_layer = crate::vector::mlt::convert_layer(&tile_layer);
+                    return process_layer_from_mvt(
+                        Some(&mvt_layer),
+                        layer_name,
+                        None,
+                        style,
+                        tile_request,
+                        context,
+                        atlases,
+                    );
+                }
+            }
+            process_columnar_style_layer(col, layer_name, style, tile_request, context, atlases)
         }
     }
-    process_columnar_style_layer(col, layer_name, style, tile_request, context, atlases)
+}
+
+fn append_mesh_query_geometries(
+    mesh: &crate::io::vector_tile::mlt::mesh::DecodedMeshLayer<'_>,
+    state_ctx: Option<&FeatureStateSyncContext>,
+    out: &mut Vec<crate::io::geometry_index::IndexedGeometry<f64>>,
+) {
+    let source_layer: Arc<str> = Arc::from(mesh.name());
+    let props = mesh.props_for_style(state_ctx, false);
+    let ground_relative = mesh.height_mode() == crate::io::vector_tile::MeshHeightMode::Ground;
+    for feature_idx in 0..mesh.feature_count() {
+        let (Some(v_range), Some(tris), Some(bbox_center), Some(feature_props)) = (
+            mesh.vertex_range(feature_idx),
+            mesh.feature_triangles(feature_idx),
+            mesh.feature_bbox_center(feature_idx),
+            props.get(feature_idx),
+        ) else {
+            continue;
+        };
+        if v_range.is_empty() || tris.is_empty() {
+            continue;
+        }
+        let v_start = v_range.start;
+        let vertices: Vec<[f32; 3]> = v_range
+            .map(|abs_v| {
+                let ([x, y], z) = mesh.vertex_pos_meters(abs_v).unwrap_or(([0.0, 0.0], 0.0));
+                [x, y, z]
+            })
+            .collect();
+        let triangles: Vec<[u32; 3]> = tris
+            .iter()
+            .filter_map(|&[a, b, c]| {
+                let la = u32::try_from((a as usize).checked_sub(v_start)?).ok()?;
+                let lb = u32::try_from((b as usize).checked_sub(v_start)?).ok()?;
+                let lc = u32::try_from((c as usize).checked_sub(v_start)?).ok()?;
+                Some([la, lb, lc])
+            })
+            .collect();
+        let Some(indexed_mesh) = crate::io::geometry_index::IndexedMesh::new(
+            vertices,
+            triangles,
+            bbox_center,
+            ground_relative,
+        ) else {
+            continue;
+        };
+        let meta = crate::io::geometry_index::FeatureMeta {
+            properties: Arc::clone(feature_props),
+            source_layer: Arc::clone(&source_layer),
+            id: mesh.ids().get(feature_idx).copied().flatten(),
+            feature_index: u32::try_from(feature_idx).unwrap_or(u32::MAX),
+        };
+        if let Some(geom) =
+            crate::io::geometry_index::IndexedGeometry::from_mesh(indexed_mesh, meta)
+        {
+            out.push(geom);
+        }
+    }
 }
 
 fn emit_mlt_query_index<T: VectorTransferables, C: Context>(
-    decoded_layers: &FxHashMap<&str, ColumnarLayer<'_>>,
+    decoded_layers: &FxHashMap<&str, DecodedMltLayer<'_>>,
     decode_order: Vec<&str>,
     index_all: bool,
     tile_request: &VectorTileRequest,
@@ -163,24 +274,33 @@ fn emit_mlt_query_index<T: VectorTransferables, C: Context>(
 ) -> Result<(), ProcessVectorError> {
     let geometries = if index_all {
         let mut index = IndexProcessor::new();
+        let mut mesh_geoms = Vec::new();
         for name in decode_order {
-            let Some(col) = decoded_layers.get(name) else {
-                continue;
-            };
             let state_ctx = context.state_context_for_layer(name);
-            let props = props_for_style(col, tile_request.coords, state_ctx.as_ref(), false, false)
-                .unwrap_or_else(|_| col.base_props.clone());
-            index.begin_layer(name, col.ids.clone());
-            index.configure_layer(LayerIndexConfig {
-                coordinate_scale: col.extent_scale,
-                feature_state_ctx: state_ctx,
-                shared_properties: props,
-            });
-            if let Err(error) = stream_layer_slice(col, None, &mut index) {
-                tracing::warn!(coords = %tile_request.coords, layer = %name, ?error, "skipping MLT query index for layer");
+            match decoded_layers.get(name) {
+                Some(DecodedMltLayer::Vector(col)) => {
+                    let props =
+                        props_for_style(col, tile_request.coords, state_ctx.as_ref(), false, false)
+                            .unwrap_or_else(|_| col.base_props.clone());
+                    index.begin_layer(name, col.ids.clone());
+                    index.configure_layer(LayerIndexConfig {
+                        coordinate_scale: col.extent_scale,
+                        feature_state_ctx: state_ctx,
+                        shared_properties: props,
+                    });
+                    if let Err(error) = stream_layer_slice(col, None, &mut index) {
+                        tracing::warn!(coords = %tile_request.coords, layer = %name, ?error, "skipping MLT query index for layer");
+                    }
+                }
+                Some(DecodedMltLayer::Mesh(mesh)) => {
+                    append_mesh_query_geometries(mesh, state_ctx.as_ref(), &mut mesh_geoms);
+                }
+                None => {}
             }
         }
-        index.get_geometries()
+        let mut all = index.get_geometries();
+        all.extend(mesh_geoms);
+        all
     } else {
         Vec::new()
     };
@@ -317,3 +437,6 @@ fn slice_ids_and_props(
         None => (ids.to_vec(), props.to_vec()),
     }
 }
+
+#[cfg(test)]
+mod tests;

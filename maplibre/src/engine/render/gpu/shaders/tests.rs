@@ -2,12 +2,13 @@
 //! same WGSL through naga instead of a second copy of the shader.
 
 use super::{
-    fill_extrusion::ExtrusionPass, texture::DemShading, AtmosphereShader, BackgroundPatternShader,
-    BackgroundShader, CircleDynamicRadiusShader, CircleFeatureStrokeShader, CircleShader,
-    FillExtrusionShader, FillPatternShader, FillShader, FlatTileMaskShader,
-    GlobeBackgroundPatternShader, GlobeBackgroundShader, HeatmapCompositeShader,
-    HeatmapDensityShader, LineShader, PlainLineShader, RasterShader, Shader, ShaderTileMetadata,
-    SkyShader, StencilClearShader, SymbolShader, TerrainLineShader, TerrainShader, TileMaskShader,
+    fill_extrusion::ExtrusionPass, mesh::MeshPass, texture::DemShading, AtmosphereShader,
+    BackgroundPatternShader, BackgroundShader, CircleDynamicRadiusShader,
+    CircleFeatureStrokeShader, CircleShader, FillExtrusionShader, FillPatternShader, FillShader,
+    FlatTileMaskShader, GlobeBackgroundPatternShader, GlobeBackgroundShader,
+    HeatmapCompositeShader, HeatmapDensityShader, LineShader, MeshShader, PlainLineShader,
+    RasterShader, Shader, ShaderTileMetadata, SkyShader, StencilClearShader, SymbolShader,
+    TerrainLineShader, TerrainShader, TileMaskShader,
 };
 
 /// A stage's WGSL and its entry point.
@@ -116,8 +117,13 @@ fn stages() -> Vec<Stage> {
             Box::new(FillExtrusionShader { format, pass }),
         )
     });
+    let meshes = [MeshPass::Opaque, MeshPass::Depth, MeshPass::Color].map(
+        |pass| -> (&'static str, Box<dyn Shader>) {
+            ("mesh", Box::new(MeshShader { format, pass }))
+        },
+    );
     let mut stages = Vec::new();
-    for (name, shader) in shaders.into_iter().chain(extrusions) {
+    for (name, shader) in shaders.into_iter().chain(extrusions).chain(meshes) {
         let vertex = shader.describe_vertex();
         stages.push((name, vertex.source.to_owned(), vertex.entry_point));
         let fragment = shader.describe_fragment();
@@ -164,6 +170,17 @@ fn stages() -> Vec<Stage> {
         symbol_f.source.to_owned(),
         symbol_f.entry_point,
     ));
+    for (name, pass) in [
+        ("mesh opaque flat", MeshPass::Opaque),
+        ("mesh depth flat", MeshPass::Depth),
+        ("mesh color flat", MeshPass::Color),
+    ] {
+        let mesh_shader = MeshShader { format, pass };
+        let vertex = mesh_shader.describe_vertex_for_globe(false);
+        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        let fragment = mesh_shader.describe_fragment_for_globe(false);
+        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
+    }
     // Passes that build their pipelines without the trait.
     for (name, source) in [
         (

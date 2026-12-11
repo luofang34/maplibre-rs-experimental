@@ -110,6 +110,12 @@ pub(crate) fn style_elevated_headroom_meters(style: &Style) -> f64 {
             Some(LayerPaint::FillExtrusion(_)) if !layer.is_hidden() => {
                 headroom = headroom.max(OPAQUE_EXTRUSION_HEADROOM_METERS);
             }
+            Some(LayerPaint::Mesh(_)) if !layer.is_hidden() => {
+                headroom = headroom.max(OPAQUE_EXTRUSION_HEADROOM_METERS);
+            }
+            None if layer.type_ == "mesh" && !layer.is_hidden() => {
+                headroom = headroom.max(OPAQUE_EXTRUSION_HEADROOM_METERS);
+            }
             Some(LayerPaint::Line(paint)) if paint.line_elevation.is_some() => {
                 return ELEVATED_3D_HEADROOM_METERS;
             }

@@ -7,6 +7,7 @@ mod fill;
 mod fill_extrusion;
 mod heatmap;
 mod line;
+mod mesh;
 mod symbol;
 mod terrain;
 mod texture;
@@ -27,6 +28,7 @@ pub use fill_extrusion::{
 };
 pub use heatmap::{HeatmapCompositeShader, HeatmapDensityShader, DENSITY_FORMAT};
 pub use line::{LineShader, PlainLineShader, TerrainLineShader};
+pub use mesh::{MeshPass, MeshShader};
 pub use symbol::SymbolShader;
 pub use terrain::{TerrainShader, TerrainVertex};
 pub use texture::{tile_texture_vertex_buffers, DemShader, DemShading, RasterShader};
@@ -54,6 +56,7 @@ pub use crate::render::resource::vertex_buffer::{
         unpack_compact_outlined_fill_vertices, CompactVertexFormat, EmptyLayerMetadata,
         GpuShaderVertex, PoolVertex,
     },
+    mesh_vertex::{decode_octahedral_normal, encode_octahedral_normal, MeshVertex},
     symbol_vertex::{GpuSymbolQuad, ShaderSymbolVertex, SymbolTileUniform},
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};

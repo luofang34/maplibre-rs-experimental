@@ -117,6 +117,7 @@ pub(super) fn geometry_hit(
         ExactGeometry::Polygon(polygon) => std::iter::once(polygon.exterior())
             .chain(polygon.interiors())
             .any(|ring| ring.points().any(hit)),
+        ExactGeometry::Mesh(_) => false,
     }
 }
 
@@ -141,6 +142,7 @@ pub(super) fn heatmap_hit(
         ExactGeometry::Polygon(polygon) => std::iter::once(polygon.exterior())
             .chain(polygon.interiors())
             .any(|ring| ring.points().any(reaches)),
+        ExactGeometry::Mesh(_) => false,
     }
 }
 

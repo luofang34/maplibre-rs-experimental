@@ -7,6 +7,7 @@ use rustc_hash::FxHashSet;
 use crate::raster::{RasterLayerData, RasterLayersDataComponent};
 use crate::{
     coords::WorldTileCoords,
+    mesh::MeshLayerBucketComponent,
     sdf::{SymbolLayerReplacements, SymbolLayersDataComponent},
     style::expression::FeatureProperties,
     tcs::tiles::Tiles,
@@ -70,8 +71,18 @@ pub(crate) fn tile_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
         .map_or(0, |pending| {
             pending.vector.iter().map(vector_bytes).sum::<usize>()
         });
+    let meshes = tiles
+        .query::<&MeshLayerBucketComponent>(coords)
+        .map_or(0, |comp| {
+            comp.layers
+                .iter()
+                .chain(comp.pending_replacements.iter())
+                .map(|layer| layer.cpu_bytes())
+                .sum::<usize>()
+        });
     vector
         + pending
+        + meshes
         + raster
         + dem
         + symbols(tiles, coords)

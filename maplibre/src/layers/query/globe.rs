@@ -241,7 +241,7 @@ pub(super) fn visible_in_screen_box(
                 ring_hits_line(poly.exterior(), true)
                     || poly.interiors().iter().any(|r| ring_hits_line(r, true))
             }
-            ExactGeometry::Point(_) => false,
+            ExactGeometry::Point(_) | ExactGeometry::Mesh(_) => false,
         };
     }
 
@@ -259,6 +259,7 @@ pub(super) fn visible_in_screen_box(
             ExactGeometry::Polygon(poly) => std::iter::once(poly.exterior())
                 .chain(poly.interiors())
                 .any(|ring| ring.coords().any(|c| pt_hits(c.x, c.y))),
+            ExactGeometry::Mesh(_) => false,
         };
     }
 
@@ -271,6 +272,7 @@ pub(super) fn visible_in_screen_box(
             project_win(wp).is_some_and(|win| screen.reaches(win, reach))
         }
         ExactGeometry::LineString(line) => ring_hits_line(line, false),
+        ExactGeometry::Mesh(_) => false,
         ExactGeometry::Polygon(poly) => {
             let project_ring = |ring: &LineString<f64>| {
                 let r_3d: Vec<([f64; 2], f64)> =

@@ -323,6 +323,7 @@ pub(crate) type LayerGroupDrawHook = for<'w> fn(
 pub(crate) struct LayerPassHooks {
     pub try_draw_vector_group: Option<LayerGroupDrawHook>,
     pub try_draw_raster_group: Option<LayerGroupDrawHook>,
+    pub try_draw_mesh_group: Option<LayerGroupDrawHook>,
 }
 
 impl LayerPassHooks {
@@ -353,6 +354,12 @@ impl LayerPassHooks {
             LayerDrawKind::Raster => self
                 .try_draw_raster_group
                 .is_some_and(|draw_group| draw_group(world, group, pass)),
+            LayerDrawKind::MeshOpaque
+            | LayerDrawKind::MeshDepth
+            | LayerDrawKind::MeshColor
+            | LayerDrawKind::MeshStencilClear => self
+                .try_draw_mesh_group
+                .is_some_and(|draw_group| draw_group(world, group, pass)),
             LayerDrawKind::Other if group.iter().any(|i| i.draw_kind == LayerDrawKind::Raster) => {
                 self.try_draw_raster_group
                     .is_some_and(|draw_group| draw_group(world, group, pass))
@@ -360,7 +367,15 @@ impl LayerPassHooks {
             LayerDrawKind::Other
                 if group.len() > 1
                     && group.iter().any(|i| {
-                        !matches!(i.draw_kind, LayerDrawKind::Other | LayerDrawKind::Raster)
+                        !matches!(
+                            i.draw_kind,
+                            LayerDrawKind::Other
+                                | LayerDrawKind::Raster
+                                | LayerDrawKind::MeshOpaque
+                                | LayerDrawKind::MeshDepth
+                                | LayerDrawKind::MeshColor
+                                | LayerDrawKind::MeshStencilClear
+                        )
                     }) =>
             {
                 self.try_draw_vector_group

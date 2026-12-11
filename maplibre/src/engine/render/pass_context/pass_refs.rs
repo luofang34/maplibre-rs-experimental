@@ -1,13 +1,15 @@
 //! Collision-free lightweight handle identifiers and pass-scoped resource snapshots so
 //! `Stage::Render` avoids per-draw `wgpu` handle clones and `World::resources` hash lookups.
 
-use std::{
-    any::Any,
-    hash::{Hash, Hasher},
-};
+use std::any::Any;
 
-use smallvec::SmallVec;
 use wgpu::{Adapter, Device, DownlevelFlags, Features, Limits};
+
+mod binding;
+pub(in crate::engine::render) use binding::{
+    update_bound_bind_group, update_bound_slice, update_extra_bind_group,
+    update_extra_vertex_buffer, BoundBindGroup, BoundSlice, HandleId,
+};
 
 use crate::{
     render::{
@@ -40,6 +42,16 @@ pub(crate) type SymbolPoolRef = crate::render::resource::BufferPool<
     crate::render::shaders::SDFShaderFeatureMetadata,
 >;
 
+/// Direct typed pool reference matching `MeshBufferPool` without erasing through `dyn Any`.
+pub(crate) type MeshPoolRef = crate::render::resource::BufferPool<
+    crate::render::upload_queue::UploadQueue,
+    wgpu::Buffer,
+    crate::render::shaders::MeshVertex,
+    crate::render::resource::IndexDataType,
+    crate::render::shaders::ShaderLayerMetadata,
+    crate::render::shaders::FillShaderFeatureMetadata,
+>;
+
 /// Typed pass-scoped slot indices populated by domain plugins once per render pass.
 #[repr(usize)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,16 +67,17 @@ pub(crate) enum DomainPassSlot {
     SymbolDepth = 8,
     SymbolCovering = 9,
     SymbolTextures = 10,
+    MeshPipeline = 11,
     #[cfg(feature = "raster")]
-    RasterResources = 11,
+    RasterResources = 12,
     #[cfg(feature = "raster")]
-    RasterCrossFade = 12,
+    RasterCrossFade = 13,
 }
 
 #[cfg(feature = "raster")]
-const DOMAIN_SLOT_COUNT: usize = 13;
+const DOMAIN_SLOT_COUNT: usize = 14;
 #[cfg(not(feature = "raster"))]
-const DOMAIN_SLOT_COUNT: usize = 11;
+const DOMAIN_SLOT_COUNT: usize = 12;
 
 /// Callback populating one domain's slots into [`PassFrameRefs`] at render-pass start.
 pub(crate) type PassRefPopulator = for<'w> fn(&'w World, &mut PassFrameRefs<'w>);
@@ -170,6 +183,7 @@ pub(crate) struct PassFrameRefs<'w> {
     pub mask_pipeline: Option<&'w MaskPipeline>,
     pub vector_pool: Option<&'w VectorPoolRef>,
     pub symbol_pool: Option<&'w SymbolPoolRef>,
+    pub mesh_pool: Option<&'w MeshPoolRef>,
     pub terrain_active: bool,
     is_drape_pass: bool,
     domain_slots: [Option<&'w dyn Any>; DOMAIN_SLOT_COUNT],
@@ -183,14 +197,16 @@ impl<'w> PassFrameRefs<'w> {
     pub(crate) const DOMAIN_RASTER: u8 = 1 << 3;
     pub(crate) const DOMAIN_DRAPE: u8 = Self::DOMAIN_VECTOR | Self::DOMAIN_RASTER;
     pub(crate) const DOMAIN_DRAPE_PASS: u8 = 1 << 4;
+    pub(crate) const DOMAIN_MESH: u8 = 1 << 5;
 
     /// Snapshots only the resource domains listed in `domains` at render-pass start.
     pub(crate) fn from_world_for(world: &'w World, domains: u8) -> Self {
         let needs_drape = (domains & Self::DOMAIN_DRAPE) != 0;
+        let needs_pattern = needs_drape || (domains & Self::DOMAIN_MESH) != 0;
         let mut refs = Self {
             capabilities: world.resources.get::<DrawCapabilities>(),
             projection: initialized::<ProjectionGpuResources>(world),
-            tile_view_pattern: needs_drape
+            tile_view_pattern: needs_pattern
                 .then(|| initialized::<WgpuTileViewPattern>(world))
                 .flatten(),
             tile_mesh_cache: world.resources.get::<GlobeTileMeshCache>(),
@@ -202,6 +218,9 @@ impl<'w> PassFrameRefs<'w> {
                 .flatten(),
             symbol_pool: ((domains & Self::DOMAIN_SDF) != 0)
                 .then(|| initialized::<SymbolPoolRef>(world))
+                .flatten(),
+            mesh_pool: ((domains & Self::DOMAIN_MESH) != 0)
+                .then(|| initialized::<MeshPoolRef>(world))
                 .flatten(),
             terrain_active: false,
             is_drape_pass: (domains & Self::DOMAIN_DRAPE_PASS) != 0,
@@ -269,6 +288,14 @@ impl<'w> PassFrameRefs<'w> {
         refs.map_or_else(|| initialized(world), |r| r.symbol_pool)
     }
 
+    #[inline(always)]
+    pub(crate) fn resolve_mesh_pool(
+        refs: Option<&Self>,
+        world: &'w World,
+    ) -> Option<&'w MeshPoolRef> {
+        refs.map_or_else(|| initialized(world), |r| r.mesh_pool)
+    }
+
     #[inline]
     pub(crate) fn resolve_projection(
         refs: Option<&Self>,
@@ -302,199 +329,5 @@ impl<'w> PassFrameRefs<'w> {
         world: &'w World,
     ) -> Option<&'w MaskPipeline> {
         refs.map_or_else(|| initialized(world), |r| r.mask_pipeline)
-    }
-}
-
-/// Compact handle identity captured from `wgpu` resource `Hash` implementations without cloning
-/// underlying `JsValue` / `Arc` wrappers inside `TrackedRenderPass`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::engine::render) struct HandleId {
-    first: u64,
-    second: u64,
-    tail: u64,
-}
-
-impl HandleId {
-    #[inline]
-    pub(in crate::engine::render) fn of<T: Hash + ?Sized>(value: &T) -> Self {
-        let mut hasher = HandleIdHasher {
-            count: 0,
-            first: 0,
-            second: 0,
-            tail: 0,
-        };
-        value.hash(&mut hasher);
-        Self {
-            first: hasher.first,
-            second: hasher.second,
-            tail: hasher.tail,
-        }
-    }
-}
-
-struct HandleIdHasher {
-    count: u8,
-    first: u64,
-    second: u64,
-    tail: u64,
-}
-
-impl HandleIdHasher {
-    #[inline]
-    fn push(&mut self, value: u64) {
-        match self.count {
-            0 => {
-                self.first = value;
-                self.count = 1;
-            }
-            1 => {
-                self.second = value;
-                self.count = 2;
-            }
-            _ => {
-                self.tail = self
-                    .tail
-                    .rotate_left(7)
-                    .wrapping_add(value)
-                    .wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            }
-        }
-    }
-}
-
-impl Hasher for HandleIdHasher {
-    fn finish(&self) -> u64 {
-        self.second ^ self.first.rotate_left(13) ^ self.tail
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        if bytes.is_empty() {
-            self.push(0);
-            return;
-        }
-        let len_tag = (bytes.len() as u64).rotate_left(56);
-        for (idx, chunk) in bytes.chunks(8).enumerate() {
-            let mut word = 0_u64;
-            for (i, &byte) in chunk.iter().enumerate() {
-                word |= u64::from(byte) << (i * 8);
-            }
-            self.push(if idx == 0 { word ^ len_tag } else { word });
-        }
-    }
-
-    fn write_u8(&mut self, i: u8) {
-        self.push(u64::from(i));
-    }
-
-    fn write_u32(&mut self, i: u32) {
-        self.push(u64::from(i));
-    }
-
-    fn write_u64(&mut self, i: u64) {
-        self.push(i);
-    }
-
-    fn write_usize(&mut self, i: usize) {
-        self.push(i as u64);
-    }
-}
-
-/// A bound buffer range, compared by buffer identity, offset and size.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::engine::render) struct BoundSlice {
-    buffer: HandleId,
-    offset: wgpu::BufferAddress,
-    size: wgpu::BufferAddress,
-}
-
-impl BoundSlice {
-    #[inline]
-    pub(in crate::engine::render) fn of(slice: &wgpu::BufferSlice<'_>) -> Self {
-        Self {
-            buffer: HandleId::of(slice.buffer()),
-            offset: slice.offset(),
-            size: slice.size(),
-        }
-    }
-}
-
-pub(in crate::engine::render) type BoundBindGroup = (HandleId, SmallVec<[wgpu::DynamicOffset; 2]>);
-
-#[inline]
-pub(in crate::engine::render) fn update_bound_bind_group(
-    slot: &mut Option<BoundBindGroup>,
-    bg_id: HandleId,
-    offsets: &[wgpu::DynamicOffset],
-) -> bool {
-    match slot {
-        Some((bound_bg, bound_offsets)) if *bound_bg == bg_id => {
-            if bound_offsets.as_slice() == offsets {
-                false
-            } else {
-                bound_offsets.clear();
-                bound_offsets.extend_from_slice(offsets);
-                true
-            }
-        }
-        _ => {
-            *slot = Some((bg_id, SmallVec::from_slice(offsets)));
-            true
-        }
-    }
-}
-
-pub(in crate::engine::render) fn update_extra_bind_group(
-    extra: &mut SmallVec<[(u32, BoundBindGroup); 0]>,
-    index: u32,
-    bg_id: HandleId,
-    offsets: &[wgpu::DynamicOffset],
-) -> bool {
-    if let Some((_, bound)) = extra.iter_mut().find(|(slot, _)| *slot == index) {
-        if bound.0 == bg_id {
-            if bound.1.as_slice() == offsets {
-                false
-            } else {
-                bound.1.clear();
-                bound.1.extend_from_slice(offsets);
-                true
-            }
-        } else {
-            *bound = (bg_id, SmallVec::from_slice(offsets));
-            true
-        }
-    } else {
-        extra.push((index, (bg_id, SmallVec::from_slice(offsets))));
-        true
-    }
-}
-
-#[inline]
-pub(in crate::engine::render) fn update_bound_slice(
-    slot: &mut Option<BoundSlice>,
-    next: BoundSlice,
-) -> bool {
-    if *slot == Some(next) {
-        false
-    } else {
-        *slot = Some(next);
-        true
-    }
-}
-
-pub(in crate::engine::render) fn update_extra_vertex_buffer(
-    extra: &mut SmallVec<[(u32, BoundSlice); 0]>,
-    slot_idx: u32,
-    next: BoundSlice,
-) -> bool {
-    if let Some((_, bound)) = extra.iter_mut().find(|(slot, _)| *slot == slot_idx) {
-        if *bound == next {
-            false
-        } else {
-            *bound = next;
-            true
-        }
-    } else {
-        extra.push((slot_idx, next));
-        true
     }
 }

@@ -69,7 +69,7 @@ fn select_candidates<'a>(
         .filter(|layer| {
             matches!(
                 layer.type_.as_str(),
-                "fill" | "line" | "fill-extrusion" | "circle" | "heatmap"
+                "fill" | "line" | "fill-extrusion" | "circle" | "heatmap" | "mesh"
             ) && layer.is_visible_at(zoom)
                 && options
                     .layers
@@ -130,7 +130,7 @@ pub(super) fn vector_features(
     let terrain_index = resolve_terrain_index(world, style, &resolved);
     let extrudes = candidates
         .iter()
-        .any(|candidate| candidate.layer.type_ == "fill-extrusion");
+        .any(|candidate| matches!(candidate.layer.type_.as_str(), "fill-extrusion" | "mesh"));
     let margin = candidates
         .iter()
         .map(|candidate| candidate.margin_pixels)
@@ -313,6 +313,9 @@ fn candidate_hit_depth(
             (&geometry.properties, search.screen, occlusion),
         )
         .map(Some),
+        (ExactGeometry::Mesh(mesh), "mesh") => {
+            extrusion::mesh::mesh_depth(mesh, tile, candidate, (search.screen, occlusion)).map(Some)
+        }
         (exact, "heatmap") => match &layer.paint {
             Some(LayerPaint::Heatmap(paint))
                 if circle::heatmap_hit(exact, tile, (paint, &geometry.properties), zoom_val)
@@ -350,6 +353,7 @@ fn collect(
         ExactGeometry::Polygon(_) => GeometryType::Polygon,
         ExactGeometry::LineString(_) => GeometryType::LineString,
         ExactGeometry::Point(_) => GeometryType::Point,
+        ExactGeometry::Mesh(_) => GeometryType::Mesh,
     };
     let promote_prop = source_promote_property(search.style, source, &geometry.source_layer);
     let queried_id = if let Some(prop) = promote_prop {
@@ -410,6 +414,7 @@ fn record_query_hit(
         ExactGeometry::Polygon(_) => "Polygon",
         ExactGeometry::LineString(_) => "LineString",
         ExactGeometry::Point(_) => "Point",
+        ExactGeometry::Mesh(_) => "Mesh",
     };
     let identity = match queried_id {
         Some(id) => Identity::Id(id.clone()),

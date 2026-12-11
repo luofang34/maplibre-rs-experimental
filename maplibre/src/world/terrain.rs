@@ -11,7 +11,6 @@ mod surface;
 mod systems;
 
 pub use backfill::backfill_neighbours;
-pub(crate) use data::loaded_dem::DemRevision;
 pub use data::{
     backfill, dem,
     dem::{dem_tile_coords, DemError, DemTile},
@@ -24,6 +23,7 @@ pub use data::{
         DemTransferables, LayerDem, LayerDemMissing,
     },
 };
+pub(crate) use data::{dem_lookup, loaded_dem::DemRevision};
 pub(crate) use drape::{
     drape_cache,
     drape_pass::{DrapePassNode, DRAPE_PASS},
