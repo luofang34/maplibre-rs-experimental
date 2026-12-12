@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["draw_mesh_subchunk","resolve_mesh_pipeline","select_pipeline","try_draw_mesh_group"],"struct":["DrawMeshColor","DrawMeshDepth","DrawMeshOpaque","DrawMeshStencilClear","MeshGroupResources","MeshGroupState"]};

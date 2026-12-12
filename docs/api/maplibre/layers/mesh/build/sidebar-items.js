@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_mesh_layer","emit_single_feature"],"mod":["coloring","normals"],"struct":["FeatureEmitContext"]};

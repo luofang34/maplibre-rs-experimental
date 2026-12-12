@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CREASE_ANGLE_COS","DEGENERATE_NORMAL_LEN_SQ","EARTH_RADIUS_METERS"],"fn":["average_cluster_normal","build_non_degenerate_faces","build_vertex_adjacency","compute_face_normal","emit_feature_mesh","extract_local_vertices","grow_smooth_cluster","meters_per_tile_unit","split_vertex_clusters"],"struct":["FaceGeom","MeshBuildBuffers"]};

@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>uses_layer_metadata_uniform_color(style_layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
 <a href=#9 id=9 data-nosnippet>9</a>    <span class="macro">matches!</span>(
 <a href=#10 id=10 data-nosnippet>10</a>        style_layer.type_.as_str(),
-<a href=#11 id=11 data-nosnippet>11</a>        <span class="string">"fill" </span>| <span class="string">"line" </span>| <span class="string">"fill-extrusion" </span>| <span class="string">"circle" </span>| <span class="string">"heatmap"
+<a href=#11 id=11 data-nosnippet>11</a>        <span class="string">"fill" </span>| <span class="string">"line" </span>| <span class="string">"fill-extrusion" </span>| <span class="string">"circle" </span>| <span class="string">"heatmap" </span>| <span class="string">"mesh"
 <a href=#12 id=12 data-nosnippet>12</a>    </span>)
 <a href=#13 id=13 data-nosnippet>13</a>}
 <a href=#14 id=14 data-nosnippet>14</a>
@@ -98,25 +98,33 @@
 <a href=#98 id=98 data-nosnippet>98</a>            (<span class="kw-2">&amp;</span>paint.circle_color, <span class="kw-2">&amp;</span>paint.circle_opacity, override_opacity)
 <a href=#99 id=99 data-nosnippet>99</a>        }
 <a href=#100 id=100 data-nosnippet>100</a>        LayerPaint::Heatmap(<span class="kw">_</span>) =&gt; <span class="kw">return </span><span class="prelude-val">Some</span>([<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0</span>]),
-<a href=#101 id=101 data-nosnippet>101</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
-<a href=#102 id=102 data-nosnippet>102</a>    };
-<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">if </span>color.as_ref().is_some_and(|v| !v.is_feature_constant())
-<a href=#104 id=104 data-nosnippet>104</a>        || opacity.as_ref().is_some_and(|v| !v.is_feature_constant())
-<a href=#105 id=105 data-nosnippet>105</a>    {
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#107 id=107 data-nosnippet>107</a>    }
-<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>color = color
-<a href=#109 id=109 data-nosnippet>109</a>        .as_ref()
-<a href=#110 id=110 data-nosnippet>110</a>        .and_then(|v| v.evaluate_at_zoom(zoom))
-<a href=#111 id=111 data-nosnippet>111</a>        .unwrap_or_default();
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">let </span>opacity = override_op
-<a href=#113 id=113 data-nosnippet>113</a>        .unwrap_or_else(|| {
-<a href=#114 id=114 data-nosnippet>114</a>            opacity
-<a href=#115 id=115 data-nosnippet>115</a>                .as_ref()
-<a href=#116 id=116 data-nosnippet>116</a>                .and_then(|v| v.evaluate_at_zoom(zoom))
-<a href=#117 id=117 data-nosnippet>117</a>                .unwrap_or(<span class="number">1.0</span>)
-<a href=#118 id=118 data-nosnippet>118</a>        })
-<a href=#119 id=119 data-nosnippet>119</a>        .clamp(<span class="number">0.0</span>, <span class="number">1.0</span>);
-<a href=#120 id=120 data-nosnippet>120</a>    <span class="prelude-val">Some</span>([color.r, color.g, color.b, color.a * opacity])
-<a href=#121 id=121 data-nosnippet>121</a>}
+<a href=#101 id=101 data-nosnippet>101</a>        LayerPaint::Mesh(paint) =&gt; {
+<a href=#102 id=102 data-nosnippet>102</a>            <span class="kw">let </span>(opacity, ov) = <span class="kw">if </span>paint.has_per_feature_opacity() {
+<a href=#103 id=103 data-nosnippet>103</a>                (<span class="kw-2">&amp;</span>paint.mesh_opacity, override_opacity)
+<a href=#104 id=104 data-nosnippet>104</a>            } <span class="kw">else </span>{
+<a href=#105 id=105 data-nosnippet>105</a>                (<span class="kw-2">&amp;</span><span class="prelude-val">None</span>, <span class="prelude-val">None</span>)
+<a href=#106 id=106 data-nosnippet>106</a>            };
+<a href=#107 id=107 data-nosnippet>107</a>            (<span class="kw-2">&amp;</span>paint.mesh_color, opacity, ov)
+<a href=#108 id=108 data-nosnippet>108</a>        }
+<a href=#109 id=109 data-nosnippet>109</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#110 id=110 data-nosnippet>110</a>    };
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="kw">if </span>color.as_ref().is_some_and(|v| !v.is_feature_constant())
+<a href=#112 id=112 data-nosnippet>112</a>        || opacity.as_ref().is_some_and(|v| !v.is_feature_constant())
+<a href=#113 id=113 data-nosnippet>113</a>    {
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#115 id=115 data-nosnippet>115</a>    }
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="kw">let </span>color = color
+<a href=#117 id=117 data-nosnippet>117</a>        .as_ref()
+<a href=#118 id=118 data-nosnippet>118</a>        .and_then(|v| v.evaluate_at_zoom(zoom))
+<a href=#119 id=119 data-nosnippet>119</a>        .unwrap_or_default();
+<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">let </span>opacity = override_op
+<a href=#121 id=121 data-nosnippet>121</a>        .unwrap_or_else(|| {
+<a href=#122 id=122 data-nosnippet>122</a>            opacity
+<a href=#123 id=123 data-nosnippet>123</a>                .as_ref()
+<a href=#124 id=124 data-nosnippet>124</a>                .and_then(|v| v.evaluate_at_zoom(zoom))
+<a href=#125 id=125 data-nosnippet>125</a>                .unwrap_or(<span class="number">1.0</span>)
+<a href=#126 id=126 data-nosnippet>126</a>        })
+<a href=#127 id=127 data-nosnippet>127</a>        .clamp(<span class="number">0.0</span>, <span class="number">1.0</span>);
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="prelude-val">Some</span>([color.r, color.g, color.b, color.a * opacity])
+<a href=#129 id=129 data-nosnippet>129</a>}
 </code></pre></div></section></main></body></html>

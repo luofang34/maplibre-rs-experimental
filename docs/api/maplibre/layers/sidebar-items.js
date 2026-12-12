@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["hillshade","navigation","query","raster","sdf","vector"]};
+window.SIDEBAR_ITEMS = {"mod":["hillshade","mesh","navigation","query","raster","sdf","vector"]};

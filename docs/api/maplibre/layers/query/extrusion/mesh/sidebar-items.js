@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["broad_phase_bbox_hits","mesh_depth","project_mesh_vertices","to_projected","tri_polygon"],"struct":["ProjectedMeshVertices"]};

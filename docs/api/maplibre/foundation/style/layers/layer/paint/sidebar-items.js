@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["BackgroundPaint","CustomPaint","FillExtrusionPaint","FillPaint","LinePaint","RasterPaint"]};
+window.SIDEBAR_ITEMS = {"struct":["BackgroundPaint","CustomPaint","FillExtrusionPaint","FillPaint","LinePaint","MeshPaint","RasterPaint"]};

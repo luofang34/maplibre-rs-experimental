@@ -69,7 +69,7 @@
 <a href=#69 id=69 data-nosnippet>69</a>        .filter(|layer| {
 <a href=#70 id=70 data-nosnippet>70</a>            <span class="macro">matches!</span>(
 <a href=#71 id=71 data-nosnippet>71</a>                layer.type_.as_str(),
-<a href=#72 id=72 data-nosnippet>72</a>                <span class="string">"fill" </span>| <span class="string">"line" </span>| <span class="string">"fill-extrusion" </span>| <span class="string">"circle" </span>| <span class="string">"heatmap"
+<a href=#72 id=72 data-nosnippet>72</a>                <span class="string">"fill" </span>| <span class="string">"line" </span>| <span class="string">"fill-extrusion" </span>| <span class="string">"circle" </span>| <span class="string">"heatmap" </span>| <span class="string">"mesh"
 <a href=#73 id=73 data-nosnippet>73</a>            </span>) &amp;&amp; layer.is_visible_at(zoom)
 <a href=#74 id=74 data-nosnippet>74</a>                &amp;&amp; options
 <a href=#75 id=75 data-nosnippet>75</a>                    .layers
@@ -130,7 +130,7 @@
 <a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">let </span>terrain_index = resolve_terrain_index(world, style, <span class="kw-2">&amp;</span>resolved);
 <a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">let </span>extrudes = candidates
 <a href=#132 id=132 data-nosnippet>132</a>        .iter()
-<a href=#133 id=133 data-nosnippet>133</a>        .any(|candidate| candidate.layer.type_ == <span class="string">"fill-extrusion"</span>);
+<a href=#133 id=133 data-nosnippet>133</a>        .any(|candidate| <span class="macro">matches!</span>(candidate.layer.type_.as_str(), <span class="string">"fill-extrusion" </span>| <span class="string">"mesh"</span>));
 <a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">let </span>margin = candidates
 <a href=#135 id=135 data-nosnippet>135</a>        .iter()
 <a href=#136 id=136 data-nosnippet>136</a>        .map(|candidate| candidate.margin_pixels)
@@ -313,144 +313,149 @@
 <a href=#313 id=313 data-nosnippet>313</a>            (<span class="kw-2">&amp;</span>geometry.properties, search.screen, occlusion),
 <a href=#314 id=314 data-nosnippet>314</a>        )
 <a href=#315 id=315 data-nosnippet>315</a>        .map(<span class="prelude-val">Some</span>),
-<a href=#316 id=316 data-nosnippet>316</a>        (exact, <span class="string">"heatmap"</span>) =&gt; <span class="kw">match </span><span class="kw-2">&amp;</span>layer.paint {
-<a href=#317 id=317 data-nosnippet>317</a>            <span class="prelude-val">Some</span>(LayerPaint::Heatmap(paint))
-<a href=#318 id=318 data-nosnippet>318</a>                <span class="kw">if </span>circle::heatmap_hit(exact, tile, (paint, <span class="kw-2">&amp;</span>geometry.properties), zoom_val)
-<a href=#319 id=319 data-nosnippet>319</a>                    &amp;&amp; is_visible() =&gt;
-<a href=#320 id=320 data-nosnippet>320</a>            {
-<a href=#321 id=321 data-nosnippet>321</a>                <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>)
-<a href=#322 id=322 data-nosnippet>322</a>            }
-<a href=#323 id=323 data-nosnippet>323</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#324 id=324 data-nosnippet>324</a>        },
-<a href=#325 id=325 data-nosnippet>325</a>        (exact, <span class="string">"circle"</span>) =&gt; <span class="kw">match </span><span class="kw-2">&amp;</span>layer.paint {
-<a href=#326 id=326 data-nosnippet>326</a>            <span class="prelude-val">Some</span>(LayerPaint::Circle(paint))
-<a href=#327 id=327 data-nosnippet>327</a>                <span class="kw">if </span>circle::geometry_hit(
-<a href=#328 id=328 data-nosnippet>328</a>                    exact,
-<a href=#329 id=329 data-nosnippet>329</a>                    (tile, candidate),
-<a href=#330 id=330 data-nosnippet>330</a>                    (paint, <span class="kw-2">&amp;</span>geometry.properties),
-<a href=#331 id=331 data-nosnippet>331</a>                    (search.screen, occlusion, search.whole_visible_hemisphere),
-<a href=#332 id=332 data-nosnippet>332</a>                ) =&gt;
-<a href=#333 id=333 data-nosnippet>333</a>            {
-<a href=#334 id=334 data-nosnippet>334</a>                <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>)
-<a href=#335 id=335 data-nosnippet>335</a>            }
-<a href=#336 id=336 data-nosnippet>336</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#337 id=337 data-nosnippet>337</a>        },
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw">_ if </span>flat_hit(geometry, tile, candidate, zoom_val) &amp;&amp; is_visible() =&gt; <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>),
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#340 id=340 data-nosnippet>340</a>    }
-<a href=#341 id=341 data-nosnippet>341</a>}
-<a href=#342 id=342 data-nosnippet>342</a>
-<a href=#343 id=343 data-nosnippet>343</a><span class="kw">fn </span>collect(
-<a href=#344 id=344 data-nosnippet>344</a>    geometry: <span class="kw-2">&amp;</span>IndexedGeometry&lt;f64&gt;,
-<a href=#345 id=345 data-nosnippet>345</a>    source: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
-<a href=#346 id=346 data-nosnippet>346</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
-<a href=#347 id=347 data-nosnippet>347</a>    search: <span class="kw-2">&amp;mut </span>Search,
-<a href=#348 id=348 data-nosnippet>348</a>) {
-<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">let </span>kind = <span class="kw">match </span><span class="kw-2">&amp;</span>geometry.exact {
-<a href=#350 id=350 data-nosnippet>350</a>        ExactGeometry::Polygon(<span class="kw">_</span>) =&gt; GeometryType::Polygon,
-<a href=#351 id=351 data-nosnippet>351</a>        ExactGeometry::LineString(<span class="kw">_</span>) =&gt; GeometryType::LineString,
-<a href=#352 id=352 data-nosnippet>352</a>        ExactGeometry::Point(<span class="kw">_</span>) =&gt; GeometryType::Point,
-<a href=#353 id=353 data-nosnippet>353</a>    };
-<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">let </span>promote_prop = source_promote_property(search.style, source, <span class="kw-2">&amp;</span>geometry.source_layer);
-<a href=#355 id=355 data-nosnippet>355</a>    <span class="kw">let </span>queried_id = <span class="kw">if let </span><span class="prelude-val">Some</span>(prop) = promote_prop {
-<a href=#356 id=356 data-nosnippet>356</a>        geometry
-<a href=#357 id=357 data-nosnippet>357</a>            .properties
-<a href=#358 id=358 data-nosnippet>358</a>            .get(prop)
-<a href=#359 id=359 data-nosnippet>359</a>            .and_then(QueriedFeatureId::from_expr_value)
-<a href=#360 id=360 data-nosnippet>360</a>    } <span class="kw">else </span>{
-<a href=#361 id=361 data-nosnippet>361</a>        geometry.id.map(QueriedFeatureId::Number)
-<a href=#362 id=362 data-nosnippet>362</a>    };
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>context = FeatureContext {
-<a href=#364 id=364 data-nosnippet>364</a>        properties: <span class="kw-2">&amp;</span>geometry.properties,
-<a href=#365 id=365 data-nosnippet>365</a>        geometry_type: kind,
-<a href=#366 id=366 data-nosnippet>366</a>        id: queried_id.as_ref().map(QueriedFeatureId::to_expr_value),
-<a href=#367 id=367 data-nosnippet>367</a>        zoom: f64::from(tile.zoom_level),
-<a href=#368 id=368 data-nosnippet>368</a>    };
-<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">let </span>zoom_val = search.resolved.zoom_value();
-<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">let </span><span class="kw-2">mut </span>hits = Vec::new();
-<a href=#371 id=371 data-nosnippet>371</a>    <span class="kw">for </span>candidate <span class="kw">in </span><span class="kw-2">&amp;</span>search.candidates {
-<a href=#372 id=372 data-nosnippet>372</a>        <span class="kw">if </span>!candidate_matches(
-<a href=#373 id=373 data-nosnippet>373</a>            candidate,
-<a href=#374 id=374 data-nosnippet>374</a>            geometry,
-<a href=#375 id=375 data-nosnippet>375</a>            source,
-<a href=#376 id=376 data-nosnippet>376</a>            <span class="kw-2">&amp;</span>context,
-<a href=#377 id=377 data-nosnippet>377</a>            search.query_filter.as_ref(),
-<a href=#378 id=378 data-nosnippet>378</a>        ) {
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="kw">continue</span>;
-<a href=#380 id=380 data-nosnippet>380</a>        }
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(depth) = candidate_hit_depth(candidate, geometry, tile, search, zoom_val) <span class="kw">else </span>{
-<a href=#382 id=382 data-nosnippet>382</a>            <span class="kw">continue</span>;
-<a href=#383 id=383 data-nosnippet>383</a>        };
-<a href=#384 id=384 data-nosnippet>384</a>        hits.push((
-<a href=#385 id=385 data-nosnippet>385</a>            candidate.layer.index,
-<a href=#386 id=386 data-nosnippet>386</a>            <span class="kw-2">&amp;</span>candidate.layer.id,
-<a href=#387 id=387 data-nosnippet>387</a>            <span class="kw-2">&amp;</span>candidate.layer.source,
-<a href=#388 id=388 data-nosnippet>388</a>            depth,
-<a href=#389 id=389 data-nosnippet>389</a>        ));
-<a href=#390 id=390 data-nosnippet>390</a>    }
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">for </span>(layer_index, layer_id, layer_source, depth) <span class="kw">in </span>hits {
-<a href=#392 id=392 data-nosnippet>392</a>        record_query_hit(
-<a href=#393 id=393 data-nosnippet>393</a>            geometry,
-<a href=#394 id=394 data-nosnippet>394</a>            tile,
-<a href=#395 id=395 data-nosnippet>395</a>            <span class="kw-2">&amp;</span>queried_id,
-<a href=#396 id=396 data-nosnippet>396</a>            (layer_index, layer_id, layer_source, depth),
-<a href=#397 id=397 data-nosnippet>397</a>            search,
-<a href=#398 id=398 data-nosnippet>398</a>        );
-<a href=#399 id=399 data-nosnippet>399</a>    }
-<a href=#400 id=400 data-nosnippet>400</a>}
-<a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a><span class="kw">fn </span>record_query_hit(
-<a href=#403 id=403 data-nosnippet>403</a>    geometry: <span class="kw-2">&amp;</span>IndexedGeometry&lt;f64&gt;,
-<a href=#404 id=404 data-nosnippet>404</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
-<a href=#405 id=405 data-nosnippet>405</a>    queried_id: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;QueriedFeatureId&gt;,
-<a href=#406 id=406 data-nosnippet>406</a>    (layer_index, layer_id, layer_source, depth): (u32, <span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;String&gt;, <span class="prelude-ty">Option</span>&lt;f64&gt;),
-<a href=#407 id=407 data-nosnippet>407</a>    search: <span class="kw-2">&amp;mut </span>Search,
-<a href=#408 id=408 data-nosnippet>408</a>) {
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">let </span>geometry_type = <span class="kw">match </span><span class="kw-2">&amp;</span>geometry.exact {
-<a href=#410 id=410 data-nosnippet>410</a>        ExactGeometry::Polygon(<span class="kw">_</span>) =&gt; <span class="string">"Polygon"</span>,
-<a href=#411 id=411 data-nosnippet>411</a>        ExactGeometry::LineString(<span class="kw">_</span>) =&gt; <span class="string">"LineString"</span>,
-<a href=#412 id=412 data-nosnippet>412</a>        ExactGeometry::Point(<span class="kw">_</span>) =&gt; <span class="string">"Point"</span>,
-<a href=#413 id=413 data-nosnippet>413</a>    };
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="kw">let </span>identity = <span class="kw">match </span>queried_id {
-<a href=#415 id=415 data-nosnippet>415</a>        <span class="prelude-val">Some</span>(id) =&gt; Identity::Id(id.clone()),
-<a href=#416 id=416 data-nosnippet>416</a>        <span class="prelude-val">None </span>=&gt; Identity::Part(std::sync::Arc::as_ptr(<span class="kw-2">&amp;</span>geometry.properties) <span class="kw">as </span>usize),
-<a href=#417 id=417 data-nosnippet>417</a>    };
-<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">let </span>key = (layer_id.to_owned(), tile.coords, identity);
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>existing_idx) = search.seen.get(<span class="kw-2">&amp;</span>key) {
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(new_depth), <span class="prelude-val">Some</span>((<span class="kw">_</span>, (<span class="kw">_</span>, existing_depth, <span class="kw">_</span>)))) =
-<a href=#421 id=421 data-nosnippet>421</a>            (depth, search.found.get_mut(existing_idx))
-<a href=#422 id=422 data-nosnippet>422</a>        {
-<a href=#423 id=423 data-nosnippet>423</a>            <span class="kw">if </span>existing_depth.is_none_or(|old| new_depth &lt; old) {
-<a href=#424 id=424 data-nosnippet>424</a>                <span class="kw-2">*</span>existing_depth = <span class="prelude-val">Some</span>(new_depth);
-<a href=#425 id=425 data-nosnippet>425</a>            }
-<a href=#426 id=426 data-nosnippet>426</a>        }
-<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">return</span>;
-<a href=#428 id=428 data-nosnippet>428</a>    }
-<a href=#429 id=429 data-nosnippet>429</a>    <span class="kw">let </span>idx = search.found.len();
-<a href=#430 id=430 data-nosnippet>430</a>    search.seen.insert(key, idx);
-<a href=#431 id=431 data-nosnippet>431</a>    <span class="kw">let </span>order = (
-<a href=#432 id=432 data-nosnippet>432</a>        u8::from(tile.coords.z),
-<a href=#433 id=433 data-nosnippet>433</a>        tile.coords.y,
-<a href=#434 id=434 data-nosnippet>434</a>        tile.wrap,
-<a href=#435 id=435 data-nosnippet>435</a>        tile.coords.x,
-<a href=#436 id=436 data-nosnippet>436</a>        Reverse(geometry.feature_index),
-<a href=#437 id=437 data-nosnippet>437</a>    );
-<a href=#438 id=438 data-nosnippet>438</a>    search.found.push((
-<a href=#439 id=439 data-nosnippet>439</a>        order,
-<a href=#440 id=440 data-nosnippet>440</a>        (
-<a href=#441 id=441 data-nosnippet>441</a>            layer_index,
-<a href=#442 id=442 data-nosnippet>442</a>            depth,
-<a href=#443 id=443 data-nosnippet>443</a>            QueriedFeature {
-<a href=#444 id=444 data-nosnippet>444</a>                layer: layer_id.to_owned(),
-<a href=#445 id=445 data-nosnippet>445</a>                source: layer_source.clone(),
-<a href=#446 id=446 data-nosnippet>446</a>                source_layer: geometry.source_layer.to_string(),
-<a href=#447 id=447 data-nosnippet>447</a>                id: queried_id.clone(),
-<a href=#448 id=448 data-nosnippet>448</a>                properties: source_properties(<span class="kw-2">&amp;</span>geometry.properties),
-<a href=#449 id=449 data-nosnippet>449</a>                state: <span class="kw">crate</span>::style::feature_state::extract_feature_state(<span class="kw-2">&amp;</span>geometry.properties),
-<a href=#450 id=450 data-nosnippet>450</a>                geometry_type,
-<a href=#451 id=451 data-nosnippet>451</a>                text: <span class="prelude-val">None</span>,
-<a href=#452 id=452 data-nosnippet>452</a>            },
-<a href=#453 id=453 data-nosnippet>453</a>        ),
-<a href=#454 id=454 data-nosnippet>454</a>    ));
-<a href=#455 id=455 data-nosnippet>455</a>}
+<a href=#316 id=316 data-nosnippet>316</a>        (ExactGeometry::Mesh(mesh), <span class="string">"mesh"</span>) =&gt; {
+<a href=#317 id=317 data-nosnippet>317</a>            extrusion::mesh::mesh_depth(mesh, tile, candidate, (search.screen, occlusion)).map(<span class="prelude-val">Some</span>)
+<a href=#318 id=318 data-nosnippet>318</a>        }
+<a href=#319 id=319 data-nosnippet>319</a>        (exact, <span class="string">"heatmap"</span>) =&gt; <span class="kw">match </span><span class="kw-2">&amp;</span>layer.paint {
+<a href=#320 id=320 data-nosnippet>320</a>            <span class="prelude-val">Some</span>(LayerPaint::Heatmap(paint))
+<a href=#321 id=321 data-nosnippet>321</a>                <span class="kw">if </span>circle::heatmap_hit(exact, tile, (paint, <span class="kw-2">&amp;</span>geometry.properties), zoom_val)
+<a href=#322 id=322 data-nosnippet>322</a>                    &amp;&amp; is_visible() =&gt;
+<a href=#323 id=323 data-nosnippet>323</a>            {
+<a href=#324 id=324 data-nosnippet>324</a>                <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>)
+<a href=#325 id=325 data-nosnippet>325</a>            }
+<a href=#326 id=326 data-nosnippet>326</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#327 id=327 data-nosnippet>327</a>        },
+<a href=#328 id=328 data-nosnippet>328</a>        (exact, <span class="string">"circle"</span>) =&gt; <span class="kw">match </span><span class="kw-2">&amp;</span>layer.paint {
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="prelude-val">Some</span>(LayerPaint::Circle(paint))
+<a href=#330 id=330 data-nosnippet>330</a>                <span class="kw">if </span>circle::geometry_hit(
+<a href=#331 id=331 data-nosnippet>331</a>                    exact,
+<a href=#332 id=332 data-nosnippet>332</a>                    (tile, candidate),
+<a href=#333 id=333 data-nosnippet>333</a>                    (paint, <span class="kw-2">&amp;</span>geometry.properties),
+<a href=#334 id=334 data-nosnippet>334</a>                    (search.screen, occlusion, search.whole_visible_hemisphere),
+<a href=#335 id=335 data-nosnippet>335</a>                ) =&gt;
+<a href=#336 id=336 data-nosnippet>336</a>            {
+<a href=#337 id=337 data-nosnippet>337</a>                <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>)
+<a href=#338 id=338 data-nosnippet>338</a>            }
+<a href=#339 id=339 data-nosnippet>339</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#340 id=340 data-nosnippet>340</a>        },
+<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">_ if </span>flat_hit(geometry, tile, candidate, zoom_val) &amp;&amp; is_visible() =&gt; <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>),
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#343 id=343 data-nosnippet>343</a>    }
+<a href=#344 id=344 data-nosnippet>344</a>}
+<a href=#345 id=345 data-nosnippet>345</a>
+<a href=#346 id=346 data-nosnippet>346</a><span class="kw">fn </span>collect(
+<a href=#347 id=347 data-nosnippet>347</a>    geometry: <span class="kw-2">&amp;</span>IndexedGeometry&lt;f64&gt;,
+<a href=#348 id=348 data-nosnippet>348</a>    source: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#349 id=349 data-nosnippet>349</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
+<a href=#350 id=350 data-nosnippet>350</a>    search: <span class="kw-2">&amp;mut </span>Search,
+<a href=#351 id=351 data-nosnippet>351</a>) {
+<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">let </span>kind = <span class="kw">match </span><span class="kw-2">&amp;</span>geometry.exact {
+<a href=#353 id=353 data-nosnippet>353</a>        ExactGeometry::Polygon(<span class="kw">_</span>) =&gt; GeometryType::Polygon,
+<a href=#354 id=354 data-nosnippet>354</a>        ExactGeometry::LineString(<span class="kw">_</span>) =&gt; GeometryType::LineString,
+<a href=#355 id=355 data-nosnippet>355</a>        ExactGeometry::Point(<span class="kw">_</span>) =&gt; GeometryType::Point,
+<a href=#356 id=356 data-nosnippet>356</a>        ExactGeometry::Mesh(<span class="kw">_</span>) =&gt; GeometryType::Mesh,
+<a href=#357 id=357 data-nosnippet>357</a>    };
+<a href=#358 id=358 data-nosnippet>358</a>    <span class="kw">let </span>promote_prop = source_promote_property(search.style, source, <span class="kw-2">&amp;</span>geometry.source_layer);
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="kw">let </span>queried_id = <span class="kw">if let </span><span class="prelude-val">Some</span>(prop) = promote_prop {
+<a href=#360 id=360 data-nosnippet>360</a>        geometry
+<a href=#361 id=361 data-nosnippet>361</a>            .properties
+<a href=#362 id=362 data-nosnippet>362</a>            .get(prop)
+<a href=#363 id=363 data-nosnippet>363</a>            .and_then(QueriedFeatureId::from_expr_value)
+<a href=#364 id=364 data-nosnippet>364</a>    } <span class="kw">else </span>{
+<a href=#365 id=365 data-nosnippet>365</a>        geometry.id.map(QueriedFeatureId::Number)
+<a href=#366 id=366 data-nosnippet>366</a>    };
+<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">let </span>context = FeatureContext {
+<a href=#368 id=368 data-nosnippet>368</a>        properties: <span class="kw-2">&amp;</span>geometry.properties,
+<a href=#369 id=369 data-nosnippet>369</a>        geometry_type: kind,
+<a href=#370 id=370 data-nosnippet>370</a>        id: queried_id.as_ref().map(QueriedFeatureId::to_expr_value),
+<a href=#371 id=371 data-nosnippet>371</a>        zoom: f64::from(tile.zoom_level),
+<a href=#372 id=372 data-nosnippet>372</a>    };
+<a href=#373 id=373 data-nosnippet>373</a>    <span class="kw">let </span>zoom_val = search.resolved.zoom_value();
+<a href=#374 id=374 data-nosnippet>374</a>    <span class="kw">let </span><span class="kw-2">mut </span>hits = Vec::new();
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">for </span>candidate <span class="kw">in </span><span class="kw-2">&amp;</span>search.candidates {
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">if </span>!candidate_matches(
+<a href=#377 id=377 data-nosnippet>377</a>            candidate,
+<a href=#378 id=378 data-nosnippet>378</a>            geometry,
+<a href=#379 id=379 data-nosnippet>379</a>            source,
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="kw-2">&amp;</span>context,
+<a href=#381 id=381 data-nosnippet>381</a>            search.query_filter.as_ref(),
+<a href=#382 id=382 data-nosnippet>382</a>        ) {
+<a href=#383 id=383 data-nosnippet>383</a>            <span class="kw">continue</span>;
+<a href=#384 id=384 data-nosnippet>384</a>        }
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(depth) = candidate_hit_depth(candidate, geometry, tile, search, zoom_val) <span class="kw">else </span>{
+<a href=#386 id=386 data-nosnippet>386</a>            <span class="kw">continue</span>;
+<a href=#387 id=387 data-nosnippet>387</a>        };
+<a href=#388 id=388 data-nosnippet>388</a>        hits.push((
+<a href=#389 id=389 data-nosnippet>389</a>            candidate.layer.index,
+<a href=#390 id=390 data-nosnippet>390</a>            <span class="kw-2">&amp;</span>candidate.layer.id,
+<a href=#391 id=391 data-nosnippet>391</a>            <span class="kw-2">&amp;</span>candidate.layer.source,
+<a href=#392 id=392 data-nosnippet>392</a>            depth,
+<a href=#393 id=393 data-nosnippet>393</a>        ));
+<a href=#394 id=394 data-nosnippet>394</a>    }
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">for </span>(layer_index, layer_id, layer_source, depth) <span class="kw">in </span>hits {
+<a href=#396 id=396 data-nosnippet>396</a>        record_query_hit(
+<a href=#397 id=397 data-nosnippet>397</a>            geometry,
+<a href=#398 id=398 data-nosnippet>398</a>            tile,
+<a href=#399 id=399 data-nosnippet>399</a>            <span class="kw-2">&amp;</span>queried_id,
+<a href=#400 id=400 data-nosnippet>400</a>            (layer_index, layer_id, layer_source, depth),
+<a href=#401 id=401 data-nosnippet>401</a>            search,
+<a href=#402 id=402 data-nosnippet>402</a>        );
+<a href=#403 id=403 data-nosnippet>403</a>    }
+<a href=#404 id=404 data-nosnippet>404</a>}
+<a href=#405 id=405 data-nosnippet>405</a>
+<a href=#406 id=406 data-nosnippet>406</a><span class="kw">fn </span>record_query_hit(
+<a href=#407 id=407 data-nosnippet>407</a>    geometry: <span class="kw-2">&amp;</span>IndexedGeometry&lt;f64&gt;,
+<a href=#408 id=408 data-nosnippet>408</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
+<a href=#409 id=409 data-nosnippet>409</a>    queried_id: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;QueriedFeatureId&gt;,
+<a href=#410 id=410 data-nosnippet>410</a>    (layer_index, layer_id, layer_source, depth): (u32, <span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;String&gt;, <span class="prelude-ty">Option</span>&lt;f64&gt;),
+<a href=#411 id=411 data-nosnippet>411</a>    search: <span class="kw-2">&amp;mut </span>Search,
+<a href=#412 id=412 data-nosnippet>412</a>) {
+<a href=#413 id=413 data-nosnippet>413</a>    <span class="kw">let </span>geometry_type = <span class="kw">match </span><span class="kw-2">&amp;</span>geometry.exact {
+<a href=#414 id=414 data-nosnippet>414</a>        ExactGeometry::Polygon(<span class="kw">_</span>) =&gt; <span class="string">"Polygon"</span>,
+<a href=#415 id=415 data-nosnippet>415</a>        ExactGeometry::LineString(<span class="kw">_</span>) =&gt; <span class="string">"LineString"</span>,
+<a href=#416 id=416 data-nosnippet>416</a>        ExactGeometry::Point(<span class="kw">_</span>) =&gt; <span class="string">"Point"</span>,
+<a href=#417 id=417 data-nosnippet>417</a>        ExactGeometry::Mesh(<span class="kw">_</span>) =&gt; <span class="string">"Mesh"</span>,
+<a href=#418 id=418 data-nosnippet>418</a>    };
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">let </span>identity = <span class="kw">match </span>queried_id {
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="prelude-val">Some</span>(id) =&gt; Identity::Id(id.clone()),
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="prelude-val">None </span>=&gt; Identity::Part(std::sync::Arc::as_ptr(<span class="kw-2">&amp;</span>geometry.properties) <span class="kw">as </span>usize),
+<a href=#422 id=422 data-nosnippet>422</a>    };
+<a href=#423 id=423 data-nosnippet>423</a>    <span class="kw">let </span>key = (layer_id.to_owned(), tile.coords, identity);
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>existing_idx) = search.seen.get(<span class="kw-2">&amp;</span>key) {
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(new_depth), <span class="prelude-val">Some</span>((<span class="kw">_</span>, (<span class="kw">_</span>, existing_depth, <span class="kw">_</span>)))) =
+<a href=#426 id=426 data-nosnippet>426</a>            (depth, search.found.get_mut(existing_idx))
+<a href=#427 id=427 data-nosnippet>427</a>        {
+<a href=#428 id=428 data-nosnippet>428</a>            <span class="kw">if </span>existing_depth.is_none_or(|old| new_depth &lt; old) {
+<a href=#429 id=429 data-nosnippet>429</a>                <span class="kw-2">*</span>existing_depth = <span class="prelude-val">Some</span>(new_depth);
+<a href=#430 id=430 data-nosnippet>430</a>            }
+<a href=#431 id=431 data-nosnippet>431</a>        }
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="kw">return</span>;
+<a href=#433 id=433 data-nosnippet>433</a>    }
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="kw">let </span>idx = search.found.len();
+<a href=#435 id=435 data-nosnippet>435</a>    search.seen.insert(key, idx);
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="kw">let </span>order = (
+<a href=#437 id=437 data-nosnippet>437</a>        u8::from(tile.coords.z),
+<a href=#438 id=438 data-nosnippet>438</a>        tile.coords.y,
+<a href=#439 id=439 data-nosnippet>439</a>        tile.wrap,
+<a href=#440 id=440 data-nosnippet>440</a>        tile.coords.x,
+<a href=#441 id=441 data-nosnippet>441</a>        Reverse(geometry.feature_index),
+<a href=#442 id=442 data-nosnippet>442</a>    );
+<a href=#443 id=443 data-nosnippet>443</a>    search.found.push((
+<a href=#444 id=444 data-nosnippet>444</a>        order,
+<a href=#445 id=445 data-nosnippet>445</a>        (
+<a href=#446 id=446 data-nosnippet>446</a>            layer_index,
+<a href=#447 id=447 data-nosnippet>447</a>            depth,
+<a href=#448 id=448 data-nosnippet>448</a>            QueriedFeature {
+<a href=#449 id=449 data-nosnippet>449</a>                layer: layer_id.to_owned(),
+<a href=#450 id=450 data-nosnippet>450</a>                source: layer_source.clone(),
+<a href=#451 id=451 data-nosnippet>451</a>                source_layer: geometry.source_layer.to_string(),
+<a href=#452 id=452 data-nosnippet>452</a>                id: queried_id.clone(),
+<a href=#453 id=453 data-nosnippet>453</a>                properties: source_properties(<span class="kw-2">&amp;</span>geometry.properties),
+<a href=#454 id=454 data-nosnippet>454</a>                state: <span class="kw">crate</span>::style::feature_state::extract_feature_state(<span class="kw-2">&amp;</span>geometry.properties),
+<a href=#455 id=455 data-nosnippet>455</a>                geometry_type,
+<a href=#456 id=456 data-nosnippet>456</a>                text: <span class="prelude-val">None</span>,
+<a href=#457 id=457 data-nosnippet>457</a>            },
+<a href=#458 id=458 data-nosnippet>458</a>        ),
+<a href=#459 id=459 data-nosnippet>459</a>    ));
+<a href=#460 id=460 data-nosnippet>460</a>}
 </code></pre></div></section></main></body></html>

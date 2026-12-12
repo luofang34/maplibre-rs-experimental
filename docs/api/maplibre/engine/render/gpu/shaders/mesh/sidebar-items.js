@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["MeshPass"],"fn":["mesh_feature_layout","mesh_layer_layout","mesh_vertex_layout","mesh_vertex_source"],"struct":["MeshShader"]};

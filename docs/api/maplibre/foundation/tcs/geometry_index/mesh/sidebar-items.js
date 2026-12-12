@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KIND_MESH_ABSOLUTE","KIND_MESH_GROUND"],"fn":["decode_mesh_wire","push_mesh_wire"],"struct":["IndexedMesh"]};

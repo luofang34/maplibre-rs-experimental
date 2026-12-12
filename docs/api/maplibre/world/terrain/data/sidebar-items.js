@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["backfill","dem","dem_store","loaded_dem","mesh","source","transferables"]};
+window.SIDEBAR_ITEMS = {"mod":["backfill","dem","dem_lookup","dem_store","loaded_dem","mesh","source","transferables"]};

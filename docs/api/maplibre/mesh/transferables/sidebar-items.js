@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["DefaultMeshLayerTessellated","MeshLayerPayload"],"trait":["MeshLayerTessellated","MeshTransferables"]};

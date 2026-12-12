@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_mesh_style_layers","current_style_and_view_keys","mesh_layer_metadata","sync_pool_style_layers","update_pool_layer_metadata"],"struct":["MeshStyleKey","MeshUploadState","MeshViewKey"],"type":["GenericMeshPool"]};

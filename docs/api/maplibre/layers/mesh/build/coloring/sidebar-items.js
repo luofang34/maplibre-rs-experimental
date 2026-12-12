@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MESH_COLOR"],"fn":["active_spans","evaluate_scoped_colors"],"struct":["MeshColorEvaluator","ReferencedMValues"]};

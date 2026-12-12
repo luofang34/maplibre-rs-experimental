@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["update_bound_bind_group","update_bound_slice","update_extra_bind_group","update_extra_vertex_buffer"],"struct":["BoundSlice","HandleId","HandleIdHasher"],"type":["BoundBindGroup"]};

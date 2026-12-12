@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["has_evicted_released_mesh_layers","populate_mesh_pass_refs","style_has_mesh_layers"],"mod":["build","elevation","systems","transferables"],"struct":["AvailableMeshLayerBucket","MeshFeatureSpan","MeshLayerBucketComponent","MeshModePipelines","MeshPipeline","MeshPlugin"],"type":["MeshBufferPool"]};

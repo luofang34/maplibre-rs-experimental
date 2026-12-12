@@ -376,7 +376,57 @@
 <a href=#376 id=376 data-nosnippet>376</a>    }
 <a href=#377 id=377 data-nosnippet>377</a>}
 <a href=#378 id=378 data-nosnippet>378</a>
-<a href=#379 id=379 data-nosnippet>379</a><span class="doccomment">/// Empty typed paint marker for `"type": "custom"` layers rendered by host [`CustomStyleLayer`](crate::custom_layer::CustomStyleLayer) implementations.
-<a href=#380 id=380 data-nosnippet>380</a></span><span class="attr">#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-<a href=#381 id=381 data-nosnippet>381</a></span><span class="kw">pub struct </span>CustomPaint {}
+<a href=#379 id=379 data-nosnippet>379</a><span class="doccomment">/// 3D landmark triangle mesh appearance for MLT v2 `Meshes` layers.
+<a href=#380 id=380 data-nosnippet>380</a></span><span class="attr">#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+<a href=#381 id=381 data-nosnippet>381</a></span><span class="kw">pub struct </span>MeshPaint {
+<a href=#382 id=382 data-nosnippet>382</a>    <span class="doccomment">/// Surface color of triangles or vertices, optionally reading feature properties or m-values.
+<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="attr">#[serde(rename = <span class="string">"mesh-color"</span>)]
+<a href=#384 id=384 data-nosnippet>384</a>    #[serde(
+<a href=#385 id=385 data-nosnippet>385</a>        default,
+<a href=#386 id=386 data-nosnippet>386</a>        deserialize_with = <span class="string">"StyleProperty::&lt;Color&gt;::deserialize_color_or_none"
+<a href=#387 id=387 data-nosnippet>387</a>    </span>)]
+<a href=#388 id=388 data-nosnippet>388</a>    #[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#389 id=389 data-nosnippet>389</a>    </span><span class="kw">pub </span>mesh_color: <span class="prelude-ty">Option</span>&lt;StyleProperty&lt;Color&gt;&gt;,
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="doccomment">/// Opacity multiplier in `0..=1` applied across the mesh layer or per feature/part.
+<a href=#391 id=391 data-nosnippet>391</a>    </span><span class="attr">#[serde(rename = <span class="string">"mesh-opacity"</span>)]
+<a href=#392 id=392 data-nosnippet>392</a>    #[serde(
+<a href=#393 id=393 data-nosnippet>393</a>        default,
+<a href=#394 id=394 data-nosnippet>394</a>        deserialize_with = <span class="string">"StyleProperty::&lt;f32&gt;::deserialize_f32_or_none"
+<a href=#395 id=395 data-nosnippet>395</a>    </span>)]
+<a href=#396 id=396 data-nosnippet>396</a>    #[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#397 id=397 data-nosnippet>397</a>    </span><span class="kw">pub </span>mesh_opacity: <span class="prelude-ty">Option</span>&lt;StyleProperty&lt;f32&gt;&gt;,
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="doccomment">/// Horizontal translation in screen pixels before conversion to tile units.
+<a href=#399 id=399 data-nosnippet>399</a>    </span><span class="attr">#[serde(
+<a href=#400 id=400 data-nosnippet>400</a>        rename = <span class="string">"mesh-translate"</span>,
+<a href=#401 id=401 data-nosnippet>401</a>        default,
+<a href=#402 id=402 data-nosnippet>402</a>        skip_serializing_if = <span class="string">"Option::is_none"
+<a href=#403 id=403 data-nosnippet>403</a>    </span>)]
+<a href=#404 id=404 data-nosnippet>404</a>    </span><span class="kw">pub </span>mesh_translate: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::style::translation::Translation&gt;,
+<a href=#405 id=405 data-nosnippet>405</a>    <span class="doccomment">/// Coordinate frame for `mesh_translate`.
+<a href=#406 id=406 data-nosnippet>406</a>    </span><span class="attr">#[serde(rename = <span class="string">"mesh-translate-anchor"</span>, default)]
+<a href=#407 id=407 data-nosnippet>407</a>    </span><span class="kw">pub </span>mesh_translate_anchor: TranslateAnchor,
+<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#409 id=409 data-nosnippet>409</a>
+<a href=#410 id=410 data-nosnippet>410</a><span class="kw">impl </span>MeshPaint {
+<a href=#411 id=411 data-nosnippet>411</a>    <span class="doccomment">/// Returns the layer-wide opacity at `zoom` when feature-constant, defaulting to `1.0`.
+<a href=#412 id=412 data-nosnippet>412</a>    </span><span class="kw">pub fn </span>layer_opacity_at(<span class="kw-2">&amp;</span><span class="self">self</span>, zoom: f64) -&gt; f32 {
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="self">self</span>.mesh_opacity
+<a href=#414 id=414 data-nosnippet>414</a>            .as_ref()
+<a href=#415 id=415 data-nosnippet>415</a>            .filter(|prop| prop.is_feature_constant())
+<a href=#416 id=416 data-nosnippet>416</a>            .and_then(|prop| prop.evaluate_at_zoom(zoom))
+<a href=#417 id=417 data-nosnippet>417</a>            .unwrap_or(<span class="number">1.0</span>)
+<a href=#418 id=418 data-nosnippet>418</a>            .clamp(<span class="number">0.0</span>, <span class="number">1.0</span>)
+<a href=#419 id=419 data-nosnippet>419</a>    }
+<a href=#420 id=420 data-nosnippet>420</a>
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="doccomment">/// Returns `true` when `mesh-opacity` varies per feature or per triangle/vertex m-value.
+<a href=#422 id=422 data-nosnippet>422</a>    </span><span class="kw">pub fn </span>has_per_feature_opacity(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="self">self</span>.mesh_opacity
+<a href=#424 id=424 data-nosnippet>424</a>            .as_ref()
+<a href=#425 id=425 data-nosnippet>425</a>            .is_some_and(|prop| !prop.is_feature_constant())
+<a href=#426 id=426 data-nosnippet>426</a>    }
+<a href=#427 id=427 data-nosnippet>427</a>}
+<a href=#428 id=428 data-nosnippet>428</a>
+<a href=#429 id=429 data-nosnippet>429</a><span class="doccomment">/// Empty typed paint marker for `"type": "custom"` layers rendered by host [`CustomStyleLayer`](crate::custom_layer::CustomStyleLayer) implementations.
+<a href=#430 id=430 data-nosnippet>430</a></span><span class="attr">#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+<a href=#431 id=431 data-nosnippet>431</a></span><span class="kw">pub struct </span>CustomPaint {}
 </code></pre></div></section></main></body></html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["PASS_KEY_CLEAR","PASS_KEY_COLOR","PASS_KEY_DEPTH"],"fn":["collect_active_descendants","collect_active_mesh_shapes","emit_mesh_items","emit_opaque_mesh_items","emit_translucent_mesh_items","is_mesh_entry_visible","make_mesh_item","mesh_entry_is_translucent","queue_system","uncovered_feature_runs"],"struct":["MeshEmitTarget"]};

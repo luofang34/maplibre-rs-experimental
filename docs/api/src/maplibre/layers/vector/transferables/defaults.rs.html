@@ -5,8 +5,8 @@
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>geozero::mvt::tile::Layer;
 <a href=#6 id=6 data-nosnippet>6</a>
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{
-<a href=#8 id=8 data-nosnippet>8</a>    DefaultSymbolLayerTessellated, LayerIndexed, LayerMissing, LayerTessellated, TileTessellated,
-<a href=#9 id=9 data-nosnippet>9</a>    VectorMessageTag, VectorTransferables,
+<a href=#8 id=8 data-nosnippet>8</a>    DefaultMeshLayerTessellated, DefaultSymbolLayerTessellated, LayerIndexed, LayerMissing,
+<a href=#9 id=9 data-nosnippet>9</a>    LayerTessellated, TileTessellated, VectorMessageTag, VectorTransferables,
 <a href=#10 id=10 data-nosnippet>10</a>};
 <a href=#11 id=11 data-nosnippet>11</a><span class="kw">use crate</span>::{
 <a href=#12 id=12 data-nosnippet>12</a>    coords::WorldTileCoords,
@@ -366,9 +366,10 @@
 <a href=#366 id=366 data-nosnippet>366</a>    <span class="kw">type </span>LayerMissing = DefaultLayerMissing;
 <a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">type </span>LayerTessellated = DefaultLayerTessellated;
 <a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">type </span>SymbolLayerTessellated = DefaultSymbolLayerTessellated;
-<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">type </span>LayerIndexed = DefaultLayerIndexed;
-<a href=#370 id=370 data-nosnippet>370</a>}
-<a href=#371 id=371 data-nosnippet>371</a>
-<a href=#372 id=372 data-nosnippet>372</a><span class="attr">#[cfg(test)]
-<a href=#373 id=373 data-nosnippet>373</a></span><span class="kw">mod </span>tests;
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">type </span>MeshLayerTessellated = DefaultMeshLayerTessellated;
+<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">type </span>LayerIndexed = DefaultLayerIndexed;
+<a href=#371 id=371 data-nosnippet>371</a>}
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a><span class="attr">#[cfg(test)]
+<a href=#374 id=374 data-nosnippet>374</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["DecodedVectorTile"],"fn":["extent_scale","feature_properties"],"mod":["decode","mlt","mlt_index","mvt_slice","property","rescale"]};
+window.SIDEBAR_ITEMS = {"enum":["DecodedVectorTile","MeshHeightMode"],"fn":["extent_scale","feature_properties"],"mod":["decode","mlt","mlt_index","mvt_slice","property","rescale"]};

@@ -117,33 +117,35 @@
 <a href=#117 id=117 data-nosnippet>117</a>        ExactGeometry::Polygon(polygon) =&gt; std::iter::once(polygon.exterior())
 <a href=#118 id=118 data-nosnippet>118</a>            .chain(polygon.interiors())
 <a href=#119 id=119 data-nosnippet>119</a>            .any(|ring| ring.points().any(hit)),
-<a href=#120 id=120 data-nosnippet>120</a>    }
-<a href=#121 id=121 data-nosnippet>121</a>}
-<a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a><span class="doccomment">/// Whether a heatmap point, or vertex, comes within its `heatmap-radius` of the query on the
-<a href=#124 id=124 data-nosnippet>124</a>/// ground, as GL JS `HeatmapStyleLayer.queryIntersectsFeature` tests it with the circle test of
-<a href=#125 id=125 data-nosnippet>125</a>/// a circle lying on the map.
-<a href=#126 id=126 data-nosnippet>126</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>heatmap_hit(
-<a href=#127 id=127 data-nosnippet>127</a>    geometry: <span class="kw-2">&amp;</span><span class="kw">crate</span>::io::geometry_index::ExactGeometry&lt;f64&gt;,
-<a href=#128 id=128 data-nosnippet>128</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
-<a href=#129 id=129 data-nosnippet>129</a>    (paint, properties): (<span class="kw-2">&amp;</span><span class="kw">crate</span>::style::heatmap::HeatmapPaint, <span class="kw-2">&amp;</span>FeatureProperties),
-<a href=#130 id=130 data-nosnippet>130</a>    zoom: f64,
-<a href=#131 id=131 data-nosnippet>131</a>) -&gt; bool {
-<a href=#132 id=132 data-nosnippet>132</a>    <span class="kw">use </span><span class="kw">crate</span>::io::geometry_index::ExactGeometry;
-<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(footprint) = <span class="kw-2">&amp;</span>tile.footprint <span class="kw">else </span>{
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#135 id=135 data-nosnippet>135</a>    };
-<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">let </span>radius = heatmap_radius(paint, properties, zoom) * tile.units_per_pixel;
-<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">let </span>reaches = |point: Point&lt;f64&gt;| footprint.reaches(point, radius);
-<a href=#138 id=138 data-nosnippet>138</a>    <span class="kw">match </span>geometry {
-<a href=#139 id=139 data-nosnippet>139</a>        ExactGeometry::Point(point) =&gt; reaches(<span class="kw-2">*</span>point),
-<a href=#140 id=140 data-nosnippet>140</a>        ExactGeometry::LineString(line) =&gt; line.points().any(reaches),
-<a href=#141 id=141 data-nosnippet>141</a>        ExactGeometry::Polygon(polygon) =&gt; std::iter::once(polygon.exterior())
-<a href=#142 id=142 data-nosnippet>142</a>            .chain(polygon.interiors())
-<a href=#143 id=143 data-nosnippet>143</a>            .any(|ring| ring.points().any(reaches)),
-<a href=#144 id=144 data-nosnippet>144</a>    }
-<a href=#145 id=145 data-nosnippet>145</a>}
-<a href=#146 id=146 data-nosnippet>146</a>
-<a href=#147 id=147 data-nosnippet>147</a><span class="attr">#[cfg(test)]
-<a href=#148 id=148 data-nosnippet>148</a></span><span class="kw">mod </span>tests;
+<a href=#120 id=120 data-nosnippet>120</a>        ExactGeometry::Mesh(<span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#121 id=121 data-nosnippet>121</a>    }
+<a href=#122 id=122 data-nosnippet>122</a>}
+<a href=#123 id=123 data-nosnippet>123</a>
+<a href=#124 id=124 data-nosnippet>124</a><span class="doccomment">/// Whether a heatmap point, or vertex, comes within its `heatmap-radius` of the query on the
+<a href=#125 id=125 data-nosnippet>125</a>/// ground, as GL JS `HeatmapStyleLayer.queryIntersectsFeature` tests it with the circle test of
+<a href=#126 id=126 data-nosnippet>126</a>/// a circle lying on the map.
+<a href=#127 id=127 data-nosnippet>127</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>heatmap_hit(
+<a href=#128 id=128 data-nosnippet>128</a>    geometry: <span class="kw-2">&amp;</span><span class="kw">crate</span>::io::geometry_index::ExactGeometry&lt;f64&gt;,
+<a href=#129 id=129 data-nosnippet>129</a>    tile: <span class="kw-2">&amp;</span>QueryTile,
+<a href=#130 id=130 data-nosnippet>130</a>    (paint, properties): (<span class="kw-2">&amp;</span><span class="kw">crate</span>::style::heatmap::HeatmapPaint, <span class="kw-2">&amp;</span>FeatureProperties),
+<a href=#131 id=131 data-nosnippet>131</a>    zoom: f64,
+<a href=#132 id=132 data-nosnippet>132</a>) -&gt; bool {
+<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">use </span><span class="kw">crate</span>::io::geometry_index::ExactGeometry;
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(footprint) = <span class="kw-2">&amp;</span>tile.footprint <span class="kw">else </span>{
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#136 id=136 data-nosnippet>136</a>    };
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">let </span>radius = heatmap_radius(paint, properties, zoom) * tile.units_per_pixel;
+<a href=#138 id=138 data-nosnippet>138</a>    <span class="kw">let </span>reaches = |point: Point&lt;f64&gt;| footprint.reaches(point, radius);
+<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">match </span>geometry {
+<a href=#140 id=140 data-nosnippet>140</a>        ExactGeometry::Point(point) =&gt; reaches(<span class="kw-2">*</span>point),
+<a href=#141 id=141 data-nosnippet>141</a>        ExactGeometry::LineString(line) =&gt; line.points().any(reaches),
+<a href=#142 id=142 data-nosnippet>142</a>        ExactGeometry::Polygon(polygon) =&gt; std::iter::once(polygon.exterior())
+<a href=#143 id=143 data-nosnippet>143</a>            .chain(polygon.interiors())
+<a href=#144 id=144 data-nosnippet>144</a>            .any(|ring| ring.points().any(reaches)),
+<a href=#145 id=145 data-nosnippet>145</a>        ExactGeometry::Mesh(<span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>}
+<a href=#148 id=148 data-nosnippet>148</a>
+<a href=#149 id=149 data-nosnippet>149</a><span class="attr">#[cfg(test)]
+<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
