@@ -132,23 +132,27 @@ impl PipelineSetup<'_> {
         name: &'static str,
         globe: bool,
         opaque: bool,
+        unmasked: bool,
     ) -> crate::render::resource::FeaturePipelinePair {
         let shader = shaders::FillShader {
             format: self.format,
+        };
+        let frag = if unmasked {
+            shader.describe_fragment_clipped(opaque)
+        } else if opaque {
+            shader.describe_fragment_opaque()
+        } else {
+            shader.describe_fragment()
         };
         let pipeline = TilePipeline::new(
             name.into(),
             self.settings,
             shader.describe_vertex_for_globe(globe),
-            if opaque {
-                shader.describe_fragment_opaque()
-            } else {
-                shader.describe_fragment()
-            },
+            frag,
             crate::render::resource::TilePipelineOptions {
                 depth_stencil_enabled: true,
                 update_stencil: false,
-                debug_stencil: false,
+                debug_stencil: unmasked,
                 wireframe: false,
                 multisampling: self.multisampling,
                 textured: false,
@@ -166,9 +170,7 @@ impl PipelineSetup<'_> {
     fn create_compact_fill(
         &self,
         name: &'static str,
-        globe: bool,
-        opaque: bool,
-        outlined: bool,
+        (globe, opaque, outlined, unmasked): (bool, bool, bool, bool),
     ) -> wgpu::RenderPipeline {
         let shader = shaders::FillShader {
             format: self.format,
@@ -178,19 +180,22 @@ impl PipelineSetup<'_> {
         } else {
             shader.describe_vertex_compact(globe)
         };
+        let frag = if unmasked {
+            shader.describe_fragment_clipped(opaque)
+        } else if opaque {
+            shader.describe_fragment_opaque()
+        } else {
+            shader.describe_fragment()
+        };
         let pipeline = TilePipeline::new(
             name.into(),
             self.settings,
             vertex,
-            if opaque {
-                shader.describe_fragment_opaque()
-            } else {
-                shader.describe_fragment()
-            },
+            frag,
             crate::render::resource::TilePipelineOptions {
                 depth_stencil_enabled: true,
                 update_stencil: false,
-                debug_stencil: false,
+                debug_stencil: unmasked,
                 wireframe: false,
                 multisampling: self.multisampling,
                 textured: false,
@@ -203,14 +208,46 @@ impl PipelineSetup<'_> {
 
     fn create_fill_variants(
         &self,
-        names: (&'static str, &'static str, &'static str),
         globe: bool,
         opaque: bool,
+        unmasked: bool,
     ) -> crate::vector::FillVariantPipelines {
+        let names = match (globe, opaque, unmasked) {
+            (false, true, false) => (
+                "vector_flat_opaque",
+                "vector_flat_compact_opaque",
+                "vector_flat_compact_outlined_opaque",
+            ),
+            (false, true, true) => (
+                "vector_flat_opaque_unmasked",
+                "vector_flat_compact_opaque_unmasked",
+                "vector_flat_compact_outlined_opaque_unmasked",
+            ),
+            (false, false, false) => (
+                "vector_flat_blended",
+                "vector_flat_compact_blended",
+                "vector_flat_compact_outlined_blended",
+            ),
+            (false, false, true) => (
+                "vector_flat_blended_unmasked",
+                "vector_flat_compact_blended_unmasked",
+                "vector_flat_compact_outlined_blended_unmasked",
+            ),
+            (true, true, _) => (
+                "vector_globe_opaque",
+                "vector_globe_compact_opaque",
+                "vector_globe_compact_outlined_opaque",
+            ),
+            (true, false, _) => (
+                "vector_globe_blended",
+                "vector_globe_compact_blended",
+                "vector_globe_compact_outlined_blended",
+            ),
+        };
         crate::vector::FillVariantPipelines {
-            standard: self.create_fill(names.0, globe, opaque),
-            compact: self.create_compact_fill(names.1, globe, opaque, false),
-            compact_outlined: self.create_compact_fill(names.2, globe, opaque, true),
+            standard: self.create_fill(names.0, globe, opaque, unmasked),
+            compact: self.create_compact_fill(names.1, (globe, opaque, false, unmasked)),
+            compact_outlined: self.create_compact_fill(names.2, (globe, opaque, true, unmasked)),
         }
     }
 
@@ -241,56 +278,24 @@ impl PipelineSetup<'_> {
         }
         let vp = vector.initialize(VectorPipeline::default);
         if needs.flat_fill_opaque {
-            vp.flat_opaque.get_or_insert_with(|| {
-                self.create_fill_variants(
-                    (
-                        "vector_flat_opaque",
-                        "vector_flat_compact_opaque",
-                        "vector_flat_compact_outlined_opaque",
-                    ),
-                    false,
-                    true,
-                )
-            });
+            vp.flat_opaque
+                .get_or_insert_with(|| self.create_fill_variants(false, true, false));
+            vp.flat_opaque_unmasked
+                .get_or_insert_with(|| self.create_fill_variants(false, true, true));
         }
         if needs.flat_fill_blended {
-            vp.flat_blended.get_or_insert_with(|| {
-                self.create_fill_variants(
-                    (
-                        "vector_flat_blended",
-                        "vector_flat_compact_blended",
-                        "vector_flat_compact_outlined_blended",
-                    ),
-                    false,
-                    false,
-                )
-            });
+            vp.flat_blended
+                .get_or_insert_with(|| self.create_fill_variants(false, false, false));
+            vp.flat_blended_unmasked
+                .get_or_insert_with(|| self.create_fill_variants(false, false, true));
         }
         if needs.globe_fill_opaque {
-            vp.globe_opaque.get_or_insert_with(|| {
-                self.create_fill_variants(
-                    (
-                        "vector_globe_opaque",
-                        "vector_globe_compact_opaque",
-                        "vector_globe_compact_outlined_opaque",
-                    ),
-                    true,
-                    true,
-                )
-            });
+            vp.globe_opaque
+                .get_or_insert_with(|| self.create_fill_variants(true, true, false));
         }
         if needs.globe_fill_blended {
-            vp.globe_blended.get_or_insert_with(|| {
-                self.create_fill_variants(
-                    (
-                        "vector_globe_blended",
-                        "vector_globe_compact_blended",
-                        "vector_globe_compact_outlined_blended",
-                    ),
-                    true,
-                    false,
-                )
-            });
+            vp.globe_blended
+                .get_or_insert_with(|| self.create_fill_variants(true, false, false));
         }
     }
 
@@ -313,8 +318,10 @@ impl PipelineSetup<'_> {
         };
         let line = line.initialize(|| LinePipeline {
             flat_plain: None,
+            flat_plain_unmasked: None,
             globe_plain: None,
             flat: None,
+            flat_unmasked: None,
             structure: None,
             elevated: None,
             terrain: None,
@@ -331,8 +338,22 @@ impl PipelineSetup<'_> {
                     &shaders::PlainLineShader {
                         format: self.format,
                         globe: false,
+                        clipped: false,
                     },
                     &[self.projection],
+                    false,
+                )
+            });
+            line.flat_plain_unmasked.get_or_insert_with(|| {
+                self.create_with_clipping(
+                    "plain_line_flat_unmasked_pipeline",
+                    &shaders::PlainLineShader {
+                        format: self.format,
+                        globe: false,
+                        clipped: true,
+                    },
+                    &[self.projection],
+                    false,
                     false,
                 )
             });
@@ -344,6 +365,7 @@ impl PipelineSetup<'_> {
                     &shaders::PlainLineShader {
                         format: self.format,
                         globe: true,
+                        clipped: false,
                     },
                     &[self.projection],
                     false,
@@ -367,6 +389,15 @@ impl PipelineSetup<'_> {
                     "line_pipeline",
                     &line_shader,
                     &[self.projection, dashes],
+                    false,
+                )
+            });
+            line.flat_unmasked.get_or_insert_with(|| {
+                self.create_with_clipping(
+                    "line_unmasked_pipeline",
+                    &line_shader,
+                    &[self.projection, dashes],
+                    false,
                     false,
                 )
             });

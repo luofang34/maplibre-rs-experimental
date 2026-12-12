@@ -60,21 +60,33 @@ fn bind_line_pipeline<'w>(
 ) -> bool {
     let (chosen, needs_dash_group) = match mode {
         LineMode::Flat => {
+            let globe = projection_resources.is_globe_active(item.projection_binding());
+            let unmasked = item.mask_group == crate::render::render_phase::MaskGroup::Unmasked;
+            let flat_styled = if !globe && unmasked {
+                pipeline.flat_unmasked.as_ref().or(pipeline.flat.as_ref())
+            } else {
+                pipeline.flat.as_ref()
+            };
             let is_plain = item.run.is_none()
                 && dashes.is_some_and(|dashes| dashes.is_plain_solid(item.style_layer));
             if is_plain {
-                let plain = if projection_resources.is_globe_active(item.projection_binding()) {
+                let plain = if globe {
                     pipeline.globe_plain.as_ref()
+                } else if unmasked {
+                    pipeline
+                        .flat_plain_unmasked
+                        .as_ref()
+                        .or(pipeline.flat_plain.as_ref())
                 } else {
                     pipeline.flat_plain.as_ref()
                 };
                 if let Some(plain) = plain {
                     (Some(plain), false)
                 } else {
-                    (pipeline.flat.as_ref(), true)
+                    (flat_styled, true)
                 }
             } else {
-                (pipeline.flat.as_ref(), true)
+                (flat_styled, true)
             }
         }
         LineMode::Structure => (pipeline.structure.as_ref(), true),

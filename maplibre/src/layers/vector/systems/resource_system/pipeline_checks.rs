@@ -223,8 +223,10 @@ fn vector_pipeline_needed(
         && !matches!(
             world.resources.get::<Eventually<VectorPipeline>>(),
             Some(Initialized(vp)) if
-                (!setup_needs.flat_fill_opaque || vp.flat_opaque.is_some())
-                && (!setup_needs.flat_fill_blended || vp.flat_blended.is_some())
+                (!setup_needs.flat_fill_opaque
+                    || (vp.flat_opaque.is_some() && vp.flat_opaque_unmasked.is_some()))
+                && (!setup_needs.flat_fill_blended
+                    || (vp.flat_blended.is_some() && vp.flat_blended_unmasked.is_some()))
                 && (!setup_needs.globe_fill_opaque || vp.globe_opaque.is_some())
                 && (!setup_needs.globe_fill_blended || vp.globe_blended.is_some())
         )
@@ -239,9 +241,11 @@ fn line_pipeline_needed(
         && !matches!(
             world.resources.get::<Eventually<LinePipeline>>(),
             Some(Initialized(lp)) if
-                (!setup_needs.plain_flat_lines || lp.flat_plain.is_some())
+                (!setup_needs.plain_flat_lines
+                    || (lp.flat_plain.is_some() && lp.flat_plain_unmasked.is_some()))
                 && (!setup_needs.plain_globe_lines || lp.globe_plain.is_some())
-                && (!setup_needs.flat_lines || lp.flat.is_some())
+                && (!setup_needs.flat_lines
+                    || (lp.flat.is_some() && lp.flat_unmasked.is_some()))
                 && (!setup_needs.terrain_lines || (lp.structure.is_some() && lp.terrain.is_some()))
                 && (!setup_needs.elevated_lines || lp.elevated.is_some())
         )

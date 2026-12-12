@@ -143,6 +143,17 @@ impl FillShader {
             ..self.describe_fragment()
         }
     }
+
+    /// Returns the fragment state with WGSL `[0, 4096)` tile-bounds clipping for no-stencil flat draws.
+    pub fn describe_fragment_clipped(&self, opaque: bool) -> FragmentState {
+        let mut frag = if opaque {
+            self.describe_fragment_opaque()
+        } else {
+            self.describe_fragment()
+        };
+        frag.entry_point = "main_clipped";
+        frag
+    }
 }
 
 fn fill_vertex_layout() -> VertexBufferLayout {

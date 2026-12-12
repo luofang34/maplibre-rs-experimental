@@ -6,7 +6,7 @@ struct PlainGlobeLineVertexOutput {
     @location(1) v_normal: vec2<f32>,
     @location(2) @interpolate(flat) v_width2: vec2<f32>,
     @location(3) @interpolate(flat) blur: f32,
-    @location(4) tile_x: f32,
+    @location(4) tile_pos: vec2<f32>,
     @location(5) @interpolate(flat) clip_antimeridian: u32,
 };
 
@@ -82,7 +82,7 @@ fn main(
         normal / max(extent, 1.0),
         vec2<f32>(outset, inset),
         blur_width,
-        position.x,
+        vec2<f32>(position.x, 2048.0),
         clip_antimeridian,
     );
 }

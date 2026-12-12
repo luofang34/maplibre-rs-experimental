@@ -23,6 +23,27 @@ pub(super) struct VectorPhaseCacheKey {
     pub(super) paint_transition_rev: u64,
     pub(super) needs_mask_borders: bool,
     pub(super) skip_draped: bool,
+    pub(super) all_exact_2d: bool,
+}
+
+/// Returns `true` when flat 2D Mercator tiles are exact, disjoint `[0, 4096)` squares with no
+/// ancestor/descendant fallback overlap, allowing WGSL tile-bounds clipping without stencil masks.
+pub(super) fn all_exact_2d_vector_tiles(
+    tile_view_pattern: &crate::render::tile_view_pattern::WgpuTileViewPattern,
+) -> bool {
+    let mut all_exact = true;
+    for view_tile in tile_view_pattern.iter() {
+        let target = view_tile.coords();
+        view_tile.render_kind(crate::io::tile_sources::TileKind::Vector, |shape| {
+            if shape.within_tile().is_some() || shape.coords() != target {
+                all_exact = false;
+            }
+        });
+        if !all_exact {
+            break;
+        }
+    }
+    all_exact
 }
 
 #[derive(Default)]
@@ -213,6 +234,37 @@ pub(super) fn admit_overlay_line(
     layer_index: u32,
 ) -> bool {
     queued.insert((wrap, coords, within, layer_index))
+}
+
+pub(super) fn has_active_ancestor(
+    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    wrap: i32,
+    coords: crate::coords::WorldTileCoords,
+    layer_index: u32,
+) -> bool {
+    let mut current = coords.get_parent();
+    while let Some(ancestor) = current {
+        if active.contains(&(wrap, ancestor, layer_index)) {
+            return true;
+        }
+        current = ancestor.get_parent();
+    }
+    false
+}
+
+pub(super) fn has_active_descendant(
+    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    wrap: i32,
+    coords: crate::coords::WorldTileCoords,
+    layer_index: u32,
+) -> bool {
+    let parent_z = u8::from(coords.z);
+    active.iter().any(|&(w, cand, idx)| {
+        w == wrap && idx == layer_index && u8::from(cand.z) > parent_z && {
+            let dz = u8::from(cand.z) - parent_z;
+            (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
+        }
+    })
 }
 
 #[derive(Default)]

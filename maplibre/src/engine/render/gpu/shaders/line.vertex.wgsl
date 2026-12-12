@@ -159,6 +159,7 @@ fn main(
     let miter = max(extent, 1.0);
     let offset_miter = min(miter, 4.0);
     let moved = outset * miter + side * line_offset * offset_miter;
+    var flat_tile_pos = vec2<f32>(2048.0);
     if spatial && elevated_line {
         // Elevated 3D paths (`line-elevation`) keep crisp screen-pixel widths at all pitches and
         // when viewed from above, eye level, or below by rotating the projected path tangent 90°
@@ -218,7 +219,11 @@ fn main(
         if is_globe {
             line_units *= project_symbol_scale_from_cos_lat(sp.cos_lat);
         }
-        let offset = tangent * (moved * line_units / max(extent, 1e-6));
+        let scale = moved * line_units / max(extent, 1e-6);
+        if !is_globe {
+            flat_tile_pos = pos_2d + normal * scale;
+        }
+        let offset = tangent * scale;
         let out_w = center.w + offset.w;
         center = vec4<f32>(
             center.xy + offset.xy,
@@ -269,7 +274,7 @@ fn main(
         blur_width,
         floor_width,
         select(
-            vec4<f32>(2048.0),
+            vec4<f32>(2048.0, 2048.0, flat_tile_pos.x, flat_tile_pos.y),
             vec4<f32>(
                 ground.terrain_position,
                 (position - clip_region.xy) * 4096.0 / (clip_region.zw - clip_region.xy),

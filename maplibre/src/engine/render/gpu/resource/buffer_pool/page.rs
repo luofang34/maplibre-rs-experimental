@@ -28,12 +28,33 @@ pub(super) const DEFAULT_PAGE_INDICES: u64 = 96 * 1024;
 /// Steady-state records per on-demand GPU layer-metadata slab (`1,024` records = `64 KiB` at `64 B` stride).
 pub(super) const DEFAULT_PAGE_LAYER_META: u64 = 1024;
 
-/// Steady-state records per standalone feature-metadata slab (`32 Ki` native, `8 Ki` on `wasm32`).
+/// Steady-state records per standalone feature-metadata slab (`32 Ki` native, `4 Ki` on `wasm32`).
 #[cfg(target_arch = "wasm32")]
-pub(super) const DEFAULT_PAGE_FEATURE_META: u64 = 8 * 1024;
+pub(super) const DEFAULT_PAGE_FEATURE_META: u64 = 4 * 1024;
 /// Steady-state records per standalone feature-metadata slab (`32 Ki`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) const DEFAULT_PAGE_FEATURE_META: u64 = 32 * 1024;
+
+/// Computes the default steady-state vertex slab element cap scaled by GPU vertex stride
+/// (targeting `~128 KiB` on `wasm32` and `~512 KiB` on native, rounded to `1 Ki` multiples).
+pub(super) const fn default_page_vertices_for_stride(vertex_stride: usize) -> u64 {
+    if vertex_stride == 0 {
+        return DEFAULT_PAGE_VERTICES;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let target_bytes: u64 = 128 * 1024;
+    #[cfg(not(target_arch = "wasm32"))]
+    let target_bytes: u64 = 512 * 1024;
+    let raw = target_bytes / (vertex_stride as u64);
+    let rounded = (raw / 1024) * 1024;
+    if rounded < 1024 {
+        1024
+    } else if rounded > DEFAULT_PAGE_VERTICES {
+        DEFAULT_PAGE_VERTICES
+    } else {
+        rounded
+    }
+}
 
 /// Where an [`IndexEntry`](super::IndexEntry)'s `feature_metadata` bytes reside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

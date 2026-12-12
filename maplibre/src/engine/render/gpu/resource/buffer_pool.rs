@@ -15,9 +15,9 @@ use std::{
 
 use bytemuck::Pod;
 use page::{
-    BufferSlab, ElementStrides, FmStorageKind, PageFactory, SlabAllocation, SlabDestroyer,
-    SlabRequest, VertexSlab, DEFAULT_PAGE_FEATURE_META, DEFAULT_PAGE_INDICES,
-    DEFAULT_PAGE_LAYER_META, DEFAULT_PAGE_VERTICES, NO_SLAB,
+    default_page_vertices_for_stride, BufferSlab, ElementStrides, FmStorageKind, PageFactory,
+    SlabAllocation, SlabDestroyer, SlabRequest, VertexSlab, DEFAULT_PAGE_FEATURE_META,
+    DEFAULT_PAGE_INDICES, DEFAULT_PAGE_LAYER_META, NO_SLAB,
 };
 
 use crate::{
@@ -157,7 +157,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             feature_slabs,
             max_elements,
             max_page_bytes: u64::MAX,
-            page_vertices: DEFAULT_PAGE_VERTICES,
+            page_vertices: default_page_vertices_for_stride(size_of::<V::Gpu>()),
             page_indices: DEFAULT_PAGE_INDICES,
             page_factory: None,
             slab_destroyer: None,
@@ -198,7 +198,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             feature_slabs: Vec::new(),
             max_elements: sizes,
             max_page_bytes,
-            page_vertices: DEFAULT_PAGE_VERTICES,
+            page_vertices: default_page_vertices_for_stride(size_of::<V::Gpu>()),
             page_indices: DEFAULT_PAGE_INDICES,
             page_factory: has_any.then(|| PageFactory(Box::new(factory))),
             slab_destroyer: None,

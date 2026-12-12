@@ -52,6 +52,8 @@ pub struct PlainLineShader {
     pub format: wgpu::TextureFormat,
     /// Uses globe projection when `true`, or pure Mercator projection when `false`.
     pub globe: bool,
+    /// Clips fragments directly to `[0, 4096)` tile bounds instead of relying on stencil masks.
+    pub clipped: bool,
 }
 
 impl Shader for PlainLineShader {
@@ -82,13 +84,17 @@ impl Shader for PlainLineShader {
     }
 
     fn describe_fragment(&self) -> FragmentState {
-        line_fragment(
+        let mut frag = line_fragment(
             self.format,
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/line_plain.fragment.wgsl"
             )),
-        )
+        );
+        if self.clipped {
+            frag.entry_point = "main_clipped";
+        }
+        frag
     }
 }
 

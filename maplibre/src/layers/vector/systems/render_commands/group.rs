@@ -31,11 +31,13 @@ fn draw_fill_group<'w>(
         };
         let globe = res.projection_resources.is_globe_active(item.projection);
         let compact = entry.compact_format();
+        let unmasked = item.mask_group == crate::render::render_phase::MaskGroup::Unmasked;
         let Some(selected) = pipeline.select(
             globe,
             entry.is_opaque_color(),
             entry.is_uniform_feature_metadata(),
             compact,
+            unmasked,
         ) else {
             continue;
         };
@@ -105,23 +107,34 @@ fn select_line_pipeline<'w>(
     proj_res: &ProjectionGpuResources,
     proj: ProjectionBinding,
     mode: LineMode,
-    (is_plain, uniform): (bool, bool),
+    (is_plain, uniform, unmasked): (bool, bool, bool),
 ) -> Option<(&'w wgpu::RenderPipeline, bool)> {
     let (chosen, needs_dash_group) = match mode {
         LineMode::Flat => {
+            let globe = proj_res.is_globe_active(proj);
+            let flat_styled = if !globe && unmasked {
+                pipeline.flat_unmasked.as_ref().or(pipeline.flat.as_ref())
+            } else {
+                pipeline.flat.as_ref()
+            };
             if is_plain {
-                let plain = if proj_res.is_globe_active(proj) {
+                let plain = if globe {
                     pipeline.globe_plain.as_ref()
+                } else if unmasked {
+                    pipeline
+                        .flat_plain_unmasked
+                        .as_ref()
+                        .or(pipeline.flat_plain.as_ref())
                 } else {
                     pipeline.flat_plain.as_ref()
                 };
                 if let Some(plain) = plain {
                     (Some(plain), false)
                 } else {
-                    (pipeline.flat.as_ref(), true)
+                    (flat_styled, true)
                 }
             } else {
-                (pipeline.flat.as_ref(), true)
+                (flat_styled, true)
             }
         }
         LineMode::Structure => (pipeline.structure.as_ref(), true),
@@ -158,13 +171,16 @@ fn draw_line_group<'w>(
         };
         let mode =
             *cached_mode.get_or_insert_with(|| line_mode_for_entry(Some(entry), terrain_active));
-        let is_plain = item.run.is_none() && layer_plain_solid;
         let Some((selected, needs_dash)) = select_line_pipeline(
             pipeline,
             res.projection_resources,
             item.projection,
             mode,
-            (is_plain, entry.is_uniform_feature_metadata()),
+            (
+                item.run.is_none() && layer_plain_solid,
+                entry.is_uniform_feature_metadata(),
+                item.mask_group == crate::render::render_phase::MaskGroup::Unmasked,
+            ),
         ) else {
             continue;
         };
@@ -183,40 +199,49 @@ fn draw_line_group<'w>(
                 continue;
             };
             state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-            let tile = item.source_shape.coords();
-            let within = item.source_shape.within_tile();
-            let active_tile = within.unwrap_or(tile);
-            if terrain
-                .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
-                    if !overlaps(draw_coords, active_tile)
-                        || terrain_tile_has_finer_vector_cover(
-                            res.tile_view_pattern,
-                            res.buffer_pool,
-                            item.style_layer,
-                            item.source_shape.wrap,
-                            tile,
-                            within,
-                            draw_coords,
-                        )
-                    {
-                        return Ok(());
-                    }
-                    pass.set_bind_group(2, bind_group, &[uniform_offset]);
-                    if state.draw_entry(res, item, entry, pass, (Some(3), true)) {
-                        Ok(())
-                    } else {
-                        Err(())
-                    }
-                })
-                .is_err()
-            {
-                continue;
-            }
+            draw_terrain_line_item(res, terrain, item, entry, state, pass);
         } else {
             state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
             let _ = state.draw_entry(res, item, entry, pass, (Some(3), true));
         }
     }
+}
+
+fn draw_terrain_line_item<'w>(
+    res: &VectorGroupResources<'w>,
+    terrain: &'w crate::terrain::resources::TerrainResources,
+    item: &LayerItem,
+    entry: &'w crate::vector::resource::IndexEntry,
+    state: &mut VectorGroupState,
+    pass: &mut TrackedRenderPass<'w>,
+) {
+    let tile = item.source_shape.coords();
+    let within = item.source_shape.within_tile();
+    let active_tile = within.unwrap_or(tile);
+    if terrain
+        .try_for_each_draw(|draw_coords, bind_group, uniform_offset| {
+            if !overlaps(draw_coords, active_tile)
+                || terrain_tile_has_finer_vector_cover(
+                    res.tile_view_pattern,
+                    res.buffer_pool,
+                    item.style_layer,
+                    item.source_shape.wrap,
+                    tile,
+                    within,
+                    draw_coords,
+                )
+            {
+                return Ok(());
+            }
+            pass.set_bind_group(2, bind_group, &[uniform_offset]);
+            if state.draw_entry(res, item, entry, pass, (Some(3), true)) {
+                Ok(())
+            } else {
+                Err(())
+            }
+        })
+        .is_err()
+    {}
 }
 
 /// Batches a contiguous vector style-layer group, resolving frame refs and pipelines once per layer.

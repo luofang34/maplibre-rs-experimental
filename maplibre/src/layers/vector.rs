@@ -18,6 +18,7 @@ use crate::{
     plugin::Plugin,
     render::{
         eventually::Eventually,
+        resource::FeaturePipelinePair,
         shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
         tile_view_pattern::{HasTile, ViewTileSources},
         ShaderVertex,
@@ -86,11 +87,13 @@ impl FillVariantPipelines {
     }
 }
 
-/// Polygon fill pipelines separated by projection mode (flat/globe) and opacity (`blend: None`).
+/// Polygon fill pipelines separated by projection mode (flat/globe), opacity, and stencil clipping.
 #[derive(Default)]
 pub(crate) struct VectorPipeline {
     flat_opaque: Option<FillVariantPipelines>,
     flat_blended: Option<FillVariantPipelines>,
+    flat_opaque_unmasked: Option<FillVariantPipelines>,
+    flat_blended_unmasked: Option<FillVariantPipelines>,
     globe_opaque: Option<FillVariantPipelines>,
     globe_blended: Option<FillVariantPipelines>,
 }
@@ -103,12 +106,17 @@ impl VectorPipeline {
         opaque: bool,
         uniform: bool,
         compact: crate::render::shaders::CompactVertexFormat,
+        unmasked: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        let mode = match (globe, opaque) {
-            (false, true) => self.flat_opaque.as_ref().or(self.flat_blended.as_ref()),
-            (false, false) => self.flat_blended.as_ref(),
-            (true, true) => self.globe_opaque.as_ref().or(self.globe_blended.as_ref()),
-            (true, false) => self.globe_blended.as_ref(),
+        let (op, bl) = match (globe, unmasked) {
+            (true, _) => (&self.globe_opaque, &self.globe_blended),
+            (false, true) => (&self.flat_opaque_unmasked, &self.flat_blended_unmasked),
+            (false, false) => (&self.flat_opaque, &self.flat_blended),
+        };
+        let mode = if opaque {
+            op.as_ref().or(bl.as_ref())
+        } else {
+            bl.as_ref()
         }?;
         Some(mode.select(uniform, compact))
     }
@@ -116,35 +124,26 @@ impl VectorPipeline {
 
 /// The pipelines of stroked lines, by where a line lies.
 pub(crate) struct LinePipeline {
-    /// Plain solid lines on the flat Mercator plane (or into drape textures), without dash/pattern bindings.
-    flat_plain: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Plain solid lines projected onto the globe surface, without dash/pattern bindings.
-    globe_plain: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Full line pipeline (dashes, patterns, or gradients) on the map plane or draped textures.
-    flat: Option<crate::render::resource::FeaturePipelinePair>,
-    /// At heights of its own, as a bridge deck or tunnel is, tested against the terrain depth.
-    structure: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Elevated 3D paths (`line-elevation`) clipped to `[0, 4096]`, depth-tested without 2D
-    /// ground stencil clipping so high-altitude rims project freely under pitch.
-    elevated: Option<crate::render::resource::FeaturePipelinePair>,
-    /// On the terrain surface at its width in screen pixels, with a terrain tile bound third.
-    terrain: Option<crate::render::resource::FeaturePipelinePair>,
+    flat_plain: Option<FeaturePipelinePair>,
+    flat_plain_unmasked: Option<FeaturePipelinePair>,
+    globe_plain: Option<FeaturePipelinePair>,
+    flat: Option<FeaturePipelinePair>,
+    flat_unmasked: Option<FeaturePipelinePair>,
+    structure: Option<FeaturePipelinePair>,
+    elevated: Option<FeaturePipelinePair>,
+    terrain: Option<FeaturePipelinePair>,
 }
 
 #[derive(Default)]
 struct ExtrusionModePipelines {
-    depth: Option<crate::render::resource::FeaturePipelinePair>,
-    color: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Shaded extrusion pass evaluating per-fragment `["elevation"]` stops.
-    elevation: Option<crate::render::resource::FeaturePipelinePair>,
+    depth: Option<FeaturePipelinePair>,
+    color: Option<FeaturePipelinePair>,
+    elevation: Option<FeaturePipelinePair>,
     compact_depth: Option<wgpu::RenderPipeline>,
     compact_color: Option<wgpu::RenderPipeline>,
-    /// The colour pass with an image in place of the colour.
-    pattern: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Back-facing shell of a closed translucent 3D volume (`depth_write = false`).
-    translucent_back: Option<crate::render::resource::FeaturePipelinePair>,
-    /// Front-facing shell of a closed translucent 3D volume (`depth_write = false`).
-    translucent_front: Option<crate::render::resource::FeaturePipelinePair>,
+    pattern: Option<FeaturePipelinePair>,
+    translucent_back: Option<FeaturePipelinePair>,
+    translucent_front: Option<FeaturePipelinePair>,
     compact_translucent_back: Option<wgpu::RenderPipeline>,
     compact_translucent_front: Option<wgpu::RenderPipeline>,
 }

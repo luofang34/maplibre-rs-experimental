@@ -356,7 +356,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             rem_fm,
             max_fm_page,
             DEFAULT_PAGE_FEATURE_META,
-            [2 * 1024, 8 * 1024, DEFAULT_PAGE_FEATURE_META],
+            step_ladder(DEFAULT_PAGE_FEATURE_META, 1024),
             count,
         );
         let fm_bytes = fitting_buffer_size(
