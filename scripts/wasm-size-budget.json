@@ -4,20 +4,20 @@
     "webgpu": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 2863104,
-          "gzipBytes": 1056381
+          "rawBytes": 2973445,
+          "gzipBytes": 1092830
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1762355,
-          "gzipBytes": 690645
+          "rawBytes": 1765219,
+          "gzipBytes": 692544
         },
         "module.js": {
-          "rawBytes": 204878,
-          "gzipBytes": 59414
+          "rawBytes": 204818,
+          "gzipBytes": 59393
         }
       },
-      "totalRawBytes": 4830337,
-      "totalGzipBytes": 1806440
+      "totalRawBytes": 4943482,
+      "totalGzipBytes": 1844767
     },
     "webgl": {
       "artifacts": {
