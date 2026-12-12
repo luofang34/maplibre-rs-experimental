@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CachedBundleEntry"],"fn":["next_render_bundle_generation"],"struct":["LayerRunItemKey","LayerRunSignature","MainPassBundleCache","RenderBundleCache","RenderBundleFrameBaseKey","RenderBundleGenerationHook","RenderBundleGenerations","RenderBundleKey","RenderBundleSupport","RenderBundleTargetFormat"]};

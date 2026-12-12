@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["frame_input","gpu_timer","ground","pass_hooks","pass_refs","placement_3d","render_bundle","tile_view_pattern","tracked_pass"]};
+window.SIDEBAR_ITEMS = {"mod":["frame_input","gpu_timer","ground","pass_hooks","pass_refs","placement_3d","tile_view_pattern","tracked_pass"]};

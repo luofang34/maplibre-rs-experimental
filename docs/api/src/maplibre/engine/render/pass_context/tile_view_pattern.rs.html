@@ -299,7 +299,7 @@
 <a href=#299 id=299 data-nosnippet>299</a>///
 <a href=#300 id=300 data-nosnippet>300</a>/// Drops [`TileShape`]'s 128-byte CPU `Matrix4&lt;f64&gt;` transform once its GPU metadata slot has
 <a href=#301 id=301 data-nosnippet>301</a>/// been uploaded, shrinking phase items onto a single cache line with zero `Drop` glue.
-<a href=#302 id=302 data-nosnippet>302</a></span><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+<a href=#302 id=302 data-nosnippet>302</a></span><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 <a href=#303 id=303 data-nosnippet>303</a></span><span class="kw">pub struct </span>ShapeDrawData {
 <a href=#304 id=304 data-nosnippet>304</a>    coords_x: i32,
 <a href=#305 id=305 data-nosnippet>305</a>    coords_y: i32,

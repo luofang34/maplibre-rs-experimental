@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_CACHED_RUNS_PER_FRAME"],"enum":["CachedBundleEntry"],"fn":["hash_layer_run","is_bundle_eligible_item"],"struct":["BundleRecorder","MainPassBundleCache","RenderBundleCache","RenderBundleFrameBaseKey","RenderBundleGenerations","RenderBundleKey","RenderBundleSupport","RenderBundleTargetFormat"]};

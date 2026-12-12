@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["PassTarget"],"struct":["BoundState","PassStats","RenderStats","TrackedRenderPass"]};
+window.SIDEBAR_ITEMS = {"enum":["BundlePassFinish","PassTarget"],"mod":["render_bundle"],"struct":["BoundState","PassStats","RenderStats","TrackedRenderPass"]};
