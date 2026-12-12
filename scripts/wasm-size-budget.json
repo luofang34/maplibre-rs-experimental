@@ -4,38 +4,38 @@
     "webgpu": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 2973445,
-          "gzipBytes": 1092830
+          "rawBytes": 3357869,
+          "gzipBytes": 1201209
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1765219,
-          "gzipBytes": 692544
+          "rawBytes": 2340099,
+          "gzipBytes": 882245
         },
         "module.js": {
-          "rawBytes": 204818,
-          "gzipBytes": 59393
+          "rawBytes": 216600,
+          "gzipBytes": 63114
         }
       },
-      "totalRawBytes": 4943482,
-      "totalGzipBytes": 1844767
+      "totalRawBytes": 5914568,
+      "totalGzipBytes": 2146568
     },
     "webgl": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 4269193,
-          "gzipBytes": 1595712
+          "rawBytes": 4738565,
+          "gzipBytes": 1730715
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1762335,
-          "gzipBytes": 689590
+          "rawBytes": 2340099,
+          "gzipBytes": 882245
         },
         "module.js": {
-          "rawBytes": 193919,
-          "gzipBytes": 50167
+          "rawBytes": 198653,
+          "gzipBytes": 52204
         }
       },
-      "totalRawBytes": 6225447,
-      "totalGzipBytes": 2335469
+      "totalRawBytes": 7277317,
+      "totalGzipBytes": 2665164
     },
     "webgl-mt": {
       "artifacts": {
