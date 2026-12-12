@@ -159,6 +159,21 @@ impl Camera {
         self.position = self.clamp_position(self.position);
     }
 
+    pub(crate) fn world_bounds_px(&self) -> Option<(Point2<f64>, Point2<f64>)> {
+        let (min_m, max_m) = self.mercator_bounds?;
+        if self.world_size <= 0.0 {
+            return None;
+        }
+        Some((
+            Point2::new(min_m.x * self.world_size, min_m.y * self.world_size),
+            Point2::new(max_m.x * self.world_size, max_m.y * self.world_size),
+        ))
+    }
+
+    pub(crate) fn move_to_unclamped(&mut self, new_position: Point2<f64>) {
+        self.position = new_position;
+    }
+
     fn clamp_position(&self, position: Point2<f64>) -> Point2<f64> {
         let Some((min_m, max_m)) = self.mercator_bounds else {
             return position;

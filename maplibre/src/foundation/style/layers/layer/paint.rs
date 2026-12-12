@@ -181,6 +181,30 @@ pub struct FillExtrusionPaint {
     /// Coordinate frame for `fill_extrusion_translate`.
     #[serde(rename = "fill-extrusion-translate-anchor", default)]
     pub fill_extrusion_translate_anchor: TranslateAnchor,
+    /// Strength of wall/ground ambient occlusion in `0.0..=1.0`; `0.0` disables AO.
+    #[serde(
+        rename = "fill-extrusion-ambient-occlusion-intensity",
+        default,
+        deserialize_with = "StyleProperty::<f32>::deserialize_f32_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fill_extrusion_ambient_occlusion_intensity: Option<StyleProperty<f32>>,
+    /// Ambient occlusion radius in metres; defaults to `3.0`.
+    #[serde(
+        rename = "fill-extrusion-ambient-occlusion-radius",
+        default,
+        deserialize_with = "StyleProperty::<f32>::deserialize_f32_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fill_extrusion_ambient_occlusion_radius: Option<StyleProperty<f32>>,
+    /// Wall ambient occlusion radius in metres; overrides `fill-extrusion-ambient-occlusion-radius`.
+    #[serde(
+        rename = "fill-extrusion-ambient-occlusion-wall-radius",
+        default,
+        deserialize_with = "StyleProperty::<f32>::deserialize_f32_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fill_extrusion_ambient_occlusion_wall_radius: Option<StyleProperty<f32>>,
 }
 
 /// Path appearance with widths and translations expressed in screen pixels.

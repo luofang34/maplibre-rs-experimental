@@ -139,8 +139,20 @@ impl Filter {
     /// Whether the feature passes the filter; a filter that fails to evaluate drops the
     /// feature, as GL JS does.
     pub fn evaluate(&self, feature: &FeatureContext) -> bool {
+        self.evaluate_with_camera(feature, 0.0, 0.0)
+    }
+
+    /// Evaluates the filter with explicit camera `pitch_deg` and `bearing_deg` in degrees.
+    pub fn evaluate_with_camera(
+        &self,
+        feature: &FeatureContext,
+        pitch_deg: f64,
+        bearing_deg: f64,
+    ) -> bool {
         let context = EvaluationContext {
             zoom: feature.zoom,
+            pitch: pitch_deg,
+            bearing: bearing_deg,
             properties: Some(feature.properties),
             geometry_type: Some(feature.geometry_type.name()),
             id: feature.id.as_ref(),
@@ -151,6 +163,11 @@ impl Filter {
             .ok()
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
+    }
+
+    /// Whether this filter references `["pitch"]` or `["bearing"]`.
+    pub fn uses_camera_orientation(&self) -> bool {
+        self.expression.uses_camera_orientation()
     }
 
     /// The boolean expression the filter evaluates.

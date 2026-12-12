@@ -184,6 +184,11 @@ impl super::CollisionSystem {
             ctx.world
                 .resources
                 .insert(super::super::query::PlacementBearing(committed.bearing));
+            ctx.world
+                .resources
+                .insert(super::super::query::PlacementPitch(
+                    ctx.view_state.camera().get_pitch().0,
+                ));
             self.grid_cache = committed.grid;
             self.scratch.shrink_transient();
             sort_pending
@@ -406,6 +411,11 @@ impl super::CollisionSystem {
             ctx.world
                 .resources
                 .insert(super::super::query::PlacementBearing(bearing));
+            ctx.world
+                .resources
+                .insert(super::super::query::PlacementPitch(
+                    ctx.view_state.camera().get_pitch().0,
+                ));
             returned_grid = committed.grid;
             self.scratch.shrink_transient();
         } else {

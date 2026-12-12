@@ -51,12 +51,14 @@ pub(crate) fn select_filtered_features(
             props_ref,
             state_ctx.and_then(|c| c.promote_property.as_deref()),
         );
-        if filter.evaluate(&FeatureContext {
-            properties: props_ref,
-            geometry_type: GeometryType::from_mvt(feature.r#type.unwrap_or_default()),
-            id,
-            zoom,
-        }) {
+        if filter.uses_camera_orientation()
+            || filter.evaluate(&FeatureContext {
+                properties: props_ref,
+                geometry_type: GeometryType::from_mvt(feature.r#type.unwrap_or_default()),
+                id,
+                zoom,
+            })
+        {
             selected.push(index);
         }
     }

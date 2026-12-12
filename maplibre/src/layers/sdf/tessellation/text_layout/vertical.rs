@@ -21,27 +21,20 @@ const UPRIGHT_CENTRE: f32 = 7.0;
 /// Whether the first entry of `text-writing-mode` is `vertical`, which a label written both ways
 /// takes while it is placeable.
 pub(super) fn prefers_vertical(paint: &SymbolPaint) -> bool {
-    paint
-        .properties
-        .get("text-writing-mode")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|modes| modes.first())
-        .and_then(serde_json::Value::as_str)
-        == Some("vertical")
+    paint.text_writing_modes().first() == Some(&crate::style::symbol::TextWritingMode::Vertical)
 }
 
 /// The ways `text-writing-mode` allows, best first, as `[first, second]` with `true` for
 /// vertical; `None` unless it names both.
 pub(super) fn orientations(paint: &SymbolPaint) -> Option<[bool; 2]> {
-    let modes = paint
-        .properties
-        .get("text-writing-mode")?
-        .as_array()?
+    let modes = paint.text_writing_modes();
+    let v_pos = modes
         .iter()
-        .filter_map(serde_json::Value::as_str)
-        .collect::<Vec<_>>();
-    let vertical_first = modes.iter().position(|mode| *mode == "vertical")?
-        < modes.iter().position(|mode| *mode == "horizontal")?;
+        .position(|&mode| mode == crate::style::symbol::TextWritingMode::Vertical)?;
+    let h_pos = modes
+        .iter()
+        .position(|&mode| mode == crate::style::symbol::TextWritingMode::Horizontal)?;
+    let vertical_first = v_pos < h_pos;
     Some([vertical_first, !vertical_first])
 }
 

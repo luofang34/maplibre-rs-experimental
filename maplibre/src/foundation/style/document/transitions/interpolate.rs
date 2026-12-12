@@ -213,6 +213,8 @@ pub(crate) fn default_paint_json(layer: &StyleLayer, property: &str) -> Option<V
         | "fill-extrusion-translate"
         | "icon-translate"
         | "text-translate" => Some(serde_json::json!([0.0, 0.0])),
+        "fill-extrusion-ambient-occlusion-radius"
+        | "fill-extrusion-ambient-occlusion-wall-radius" => Some(Value::from(3.0)),
         "circle-blur"
         | "circle-stroke-width"
         | "line-blur"
@@ -221,6 +223,7 @@ pub(crate) fn default_paint_json(layer: &StyleLayer, property: &str) -> Option<V
         | "fill-extrusion-height"
         | "fill-extrusion-base"
         | "fill-extrusion-rounded-corner-distance"
+        | "fill-extrusion-ambient-occlusion-intensity"
         | "icon-halo-width"
         | "icon-halo-blur"
         | "text-halo-width"

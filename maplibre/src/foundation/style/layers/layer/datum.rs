@@ -145,6 +145,47 @@ impl FillExtrusionPaint {
             ElevationDatum::from_extrusion_str,
         )
     }
+
+    /// Evaluated wall/ground ambient occlusion intensity in `0.0..=1.0`; defaults to `0.0`.
+    pub fn ambient_occlusion_intensity_at(&self, zoom: f64) -> f32 {
+        self.fill_extrusion_ambient_occlusion_intensity
+            .as_ref()
+            .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
+    }
+
+    /// Evaluated ambient occlusion radius in metres; defaults to `3.0`.
+    /// Prefers `fill-extrusion-ambient-occlusion-wall-radius` when set.
+    pub fn ambient_occlusion_radius_at(&self, zoom: f64) -> f32 {
+        self.fill_extrusion_ambient_occlusion_wall_radius
+            .as_ref()
+            .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            .or_else(|| {
+                self.fill_extrusion_ambient_occlusion_radius
+                    .as_ref()
+                    .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            })
+            .unwrap_or(3.0)
+            .max(0.0)
+    }
+
+    /// Smooth wall ambient occlusion multiplier matching `fill_extrusion.fragment.wgsl`.
+    pub fn ambient_occlusion_wall_factor(
+        height_above_base: f32,
+        ao_intensity: f32,
+        ao_radius: f32,
+    ) -> f32 {
+        let intensity = ao_intensity.clamp(0.0, 1.0);
+        if intensity <= 0.0 {
+            return 1.0;
+        }
+        let radius = ao_radius.max(0.001);
+        let u = (height_above_base.max(0.0) / radius).clamp(0.0, 1.0);
+        let smooth = u * u * (3.0 - 2.0 * u);
+        let dark = 1.0 - 0.5 * intensity;
+        dark + (1.0 - dark) * smooth
+    }
 }
 
 impl LinePaint {
@@ -156,5 +197,66 @@ impl LinePaint {
                 self.line_elevation_datum.as_ref(),
                 ElevationDatum::from_line_str,
             )
+    }
+}
+
+#[cfg(test)]
+mod ao_tests {
+    use super::FillExtrusionPaint;
+    use crate::style::layer::{LayerPaint, StyleLayer};
+
+    #[test]
+    fn fill_extrusion_ao_defaults_and_json_roundtrip() -> Result<(), serde_json::Error> {
+        let default_paint = FillExtrusionPaint::default();
+        assert_eq!(default_paint.ambient_occlusion_intensity_at(14.0), 0.0);
+        assert_eq!(default_paint.ambient_occlusion_radius_at(14.0), 3.0);
+
+        let layer_json = serde_json::json!({
+            "id": "buildings",
+            "type": "fill-extrusion",
+            "source": "osm",
+            "paint": {
+                "fill-extrusion-color": "#cccccc",
+                "fill-extrusion-height": 24,
+                "fill-extrusion-ambient-occlusion-intensity": 0.6,
+                "fill-extrusion-ambient-occlusion-radius": 4.5,
+                "fill-extrusion-ambient-occlusion-wall-radius": 6.0
+            }
+        });
+        let layer: StyleLayer = serde_json::from_value(layer_json)?;
+        let Some(LayerPaint::FillExtrusion(ref paint)) = layer.paint else {
+            assert!(false, "expected fill-extrusion paint");
+            return Ok(());
+        };
+        assert!((paint.ambient_occlusion_intensity_at(15.0) - 0.6).abs() < 1e-5);
+        assert!((paint.ambient_occlusion_radius_at(15.0) - 6.0).abs() < 1e-5);
+
+        let serialized = serde_json::to_value(&layer)?;
+        let paint_obj = serialized
+            .get("paint")
+            .and_then(serde_json::Value::as_object);
+        assert!(paint_obj.is_some());
+        if let Some(obj) = paint_obj {
+            assert!(obj.contains_key("fill-extrusion-ambient-occlusion-intensity"));
+            assert!(obj.contains_key("fill-extrusion-ambient-occlusion-radius"));
+            assert!(obj.contains_key("fill-extrusion-ambient-occlusion-wall-radius"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fill_extrusion_ao_wall_factor_smooth_band() {
+        assert_eq!(
+            FillExtrusionPaint::ambient_occlusion_wall_factor(0.0, 0.0, 3.0),
+            1.0
+        );
+        let at_base = FillExtrusionPaint::ambient_occlusion_wall_factor(0.0, 0.8, 4.0);
+        assert!((at_base - 0.6).abs() < 1e-5);
+        let mid = FillExtrusionPaint::ambient_occlusion_wall_factor(2.0, 0.8, 4.0);
+        assert!((mid - 0.8).abs() < 1e-5);
+        let above = FillExtrusionPaint::ambient_occlusion_wall_factor(4.0, 0.8, 4.0);
+        assert!((above - 1.0).abs() < 1e-5);
+        let high = FillExtrusionPaint::ambient_occlusion_wall_factor(25.0, 0.8, 4.0);
+        assert!((high - 1.0).abs() < 1e-5);
     }
 }

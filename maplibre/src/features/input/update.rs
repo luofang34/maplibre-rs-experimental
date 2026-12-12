@@ -57,7 +57,8 @@ impl InputController {
             || self.pan_handler.is_coasting()
             || self.pinch_handler.is_coasting()
             || self.navigation_state.is_animating()
-            || self.shift_handler.is_active();
+            || self.shift_handler.is_active()
+            || self.elastic_state.is_active();
     }
 
     /// Advances accumulated gesture and animation state directly on a [`Style`] + [`ViewState`]
@@ -85,7 +86,8 @@ impl InputController {
             || self.pan_handler.is_coasting()
             || self.pinch_handler.is_coasting()
             || self.navigation_state.is_animating()
-            || self.shift_handler.is_active();
+            || self.shift_handler.is_active()
+            || self.elastic_state.is_active();
     }
 
     fn apply_handlers_at(
@@ -123,6 +125,17 @@ impl InputController {
         }
         self.query_handler.update_parts(style, view_state, world);
         self.debug_handler.update_parts(view_state, dt);
+
+        if self.elastic_config.enabled && !self.is_gesture_active() {
+            let max_zoom = crate::coords::MAX_ZOOM as f64;
+            self.elastic_state.step_spring_back(
+                view_state,
+                0.0,
+                max_zoom,
+                &self.elastic_config,
+                dt,
+            );
+        }
 
         if view_snapshot(view_state) != before {
             self.clamp_after_handlers(

@@ -18,6 +18,10 @@ pub type FormatSection = FormatSectionNode<Expression>;
 pub enum Global {
     /// The `zoom` operator.
     Zoom,
+    /// The `pitch` operator (camera tilt in degrees).
+    Pitch,
+    /// The `bearing` operator (camera rotation clockwise from north in degrees).
+    Bearing,
     /// The `elevation` operator.
     Elevation,
     /// The `heatmap-density` operator.

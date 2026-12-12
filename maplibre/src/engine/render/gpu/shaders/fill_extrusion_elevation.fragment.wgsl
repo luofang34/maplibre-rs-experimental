@@ -69,17 +69,30 @@ fn shade_elevation_fragment(
     return vec4<f32>(rgb * alpha, alpha);
 }
 
+fn apply_extrusion_ao(color: vec4<f32>, v_ao: vec3<f32>) -> vec4<f32> {
+    if v_ao.y <= 0.0 {
+        return color;
+    }
+    let t = smoothstep(0.0, max(v_ao.z, 0.001), max(v_ao.x, 0.0));
+    let factor = mix(1.0, 1.0 - 0.5 * v_ao.y, 1.0 - t);
+    return vec4<f32>(color.rgb * factor, color.a);
+}
+
 @fragment
 fn main(
     @location(0) elevation_meters: f32,
     @location(1) lighting_params: vec4<f32>,
     @location(2) light_rgb: vec3<f32>,
+    @location(3) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
 ) -> Output {
     if horizon_distance < 0.0 {
         discard;
     }
-    return Output(shade_elevation_fragment(elevation_meters, lighting_params, light_rgb));
+    return Output(apply_extrusion_ao(
+        shade_elevation_fragment(elevation_meters, lighting_params, light_rgb),
+        v_ao,
+    ));
 }
 
 @fragment
@@ -87,6 +100,10 @@ fn main_flat(
     @location(0) elevation_meters: f32,
     @location(1) lighting_params: vec4<f32>,
     @location(2) light_rgb: vec3<f32>,
+    @location(3) v_ao: vec3<f32>,
 ) -> Output {
-    return Output(shade_elevation_fragment(elevation_meters, lighting_params, light_rgb));
+    return Output(apply_extrusion_ao(
+        shade_elevation_fragment(elevation_meters, lighting_params, light_rgb),
+        v_ao,
+    ));
 }

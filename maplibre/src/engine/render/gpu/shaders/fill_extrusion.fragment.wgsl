@@ -7,22 +7,33 @@ struct Output {
 @group(1) @binding(1) var pattern_texture: texture_2d<f32>;
 @group(1) @binding(2) var pattern_sampler: sampler;
 
+fn apply_extrusion_ao(color: vec4<f32>, v_ao: vec3<f32>) -> vec4<f32> {
+    if v_ao.y <= 0.0 {
+        return color;
+    }
+    let t = smoothstep(0.0, max(v_ao.z, 0.001), max(v_ao.x, 0.0));
+    let factor = mix(1.0, 1.0 - 0.5 * v_ao.y, 1.0 - t);
+    return vec4<f32>(color.rgb * factor, color.a);
+}
+
 @fragment
 fn main(
     @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
 ) -> Output {
     if horizon_distance < 0.0 {
         discard;
     }
-    return Output(v_color);
+    return Output(apply_extrusion_ao(v_color, v_ao));
 }
 
 @fragment
 fn main_flat(
     @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
 ) -> Output {
-    return Output(v_color);
+    return Output(apply_extrusion_ao(v_color, v_ao));
 }
 
 @fragment
@@ -42,6 +53,7 @@ fn depth_globe(
 
 @fragment
 fn pattern_main(
+    @location(1) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
     @location(5) pattern_pixels: vec2<f32>,
     @location(6) @interpolate(flat) origin_upper: vec2<f32>,
@@ -59,5 +71,5 @@ fn pattern_main(
     let uv = fract((pattern_pixels + offset) / size);
     let texel = textureSample(pattern_texture, pattern_sampler, uv);
     // The image is premultiplied; the light and the opacity scale it as such.
-    return Output(texel * lighting);
+    return Output(apply_extrusion_ao(texel * lighting, v_ao));
 }

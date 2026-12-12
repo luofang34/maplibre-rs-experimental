@@ -139,6 +139,8 @@ fn apply_default_extrusion_metadata(
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
     let opacity = extrusion_opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+    layer_metadata.z_index = 0.0;
+    layer_metadata.line_width = 3.0;
     layer_metadata.stroke_color = [light.color[0], light.color[1], light.color[2], 1.0];
     layer_metadata.circle_params = [opacity, 1.0, light.intensity, 0.0];
     layer_metadata.circle_flags = [light.position[0], light.position[1], light.position[2], 0.0];
@@ -181,6 +183,8 @@ fn apply_extrusion_metadata(
         .as_ref()
         .and_then(|base| base.zoom_interpolation_factor(zoom))
         .map_or(0.0, |factor| 1.0 + factor);
+    layer_metadata.z_index = paint.ambient_occlusion_intensity_at(zoom);
+    layer_metadata.line_width = paint.ambient_occlusion_radius_at(zoom);
     layer_metadata.stroke_color = [
         light.color[0],
         light.color[1],

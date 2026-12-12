@@ -44,6 +44,8 @@ pub(in crate::layers::sdf::collision_system) struct SliceStepContext<'a> {
     pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
     pub(in crate::layers::sdf::collision_system) in_zoom_range: bool,
     pub(in crate::layers::sdf::collision_system) perspective_density: bool,
+    pub(in crate::layers::sdf::collision_system) camera_filter:
+        Option<&'a crate::style::filter::Filter>,
 }
 
 /// Mutable placement outputs updated across sliced symbol steps.
@@ -176,6 +178,28 @@ impl LayerSliceProgress {
             let Some(layer) = ctx.layers.get(position).copied().flatten() else {
                 continue;
             };
+            if let Some(filter) = ctx.camera_filter {
+                if let Some(feature) = layer.features.get(feature_index) {
+                    let pitch_deg = ctx.view_state.camera().get_pitch().0.to_degrees();
+                    let bearing_deg = ctx.view_state.camera().get_bearing().0.to_degrees();
+                    let id = feature
+                        .data
+                        .id
+                        .map(|id| crate::style::expression::Value::Number(id as f64));
+                    if !filter.evaluate_with_camera(
+                        &crate::style::filter::FeatureContext {
+                            properties: &feature.data.properties,
+                            geometry_type: feature.data.geometry_type,
+                            id,
+                            zoom: f64::from(u8::from(layer.coords.z)),
+                        },
+                        pitch_deg,
+                        bearing_deg,
+                    ) {
+                        continue;
+                    }
+                }
+            }
             self.place_fallback_chain(
                 (&frame, opacity_overrides),
                 (position, layer, feature_index, was_visible),

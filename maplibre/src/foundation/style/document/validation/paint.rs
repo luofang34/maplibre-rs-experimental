@@ -107,6 +107,21 @@ impl LayerValidation<'_> {
             p.fill_extrusion_opacity.as_ref(),
             Feature,
         );
+        self.property(
+            "paint.fill-extrusion-ambient-occlusion-intensity",
+            p.fill_extrusion_ambient_occlusion_intensity.as_ref(),
+            Zoom,
+        );
+        self.property(
+            "paint.fill-extrusion-ambient-occlusion-radius",
+            p.fill_extrusion_ambient_occlusion_radius.as_ref(),
+            Zoom,
+        );
+        self.property(
+            "paint.fill-extrusion-ambient-occlusion-wall-radius",
+            p.fill_extrusion_ambient_occlusion_wall_radius.as_ref(),
+            Zoom,
+        );
     }
 
     fn line(&mut self, p: &crate::style::layer::LinePaint) {

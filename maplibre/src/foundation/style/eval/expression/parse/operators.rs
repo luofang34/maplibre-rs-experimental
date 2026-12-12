@@ -88,6 +88,8 @@ const OPERATORS: &[&str] = &[
     "sqrt",
     "tan",
     "zoom",
+    "pitch",
+    "bearing",
     "elevation",
     "heatmap-density",
     "split",

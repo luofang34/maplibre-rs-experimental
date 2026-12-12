@@ -81,6 +81,11 @@ fn extrusion_vertex_source() -> &'static str {
 fn extrusion_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
     let mut attributes = vec![
         attribute(
+            std::mem::offset_of!(ShaderLayerMetadata, z_index) as u64,
+            wgpu::VertexFormat::Float32x2,
+            11,
+        ),
+        attribute(
             std::mem::offset_of!(ShaderLayerMetadata, translate) as u64,
             wgpu::VertexFormat::Float32x2,
             15,

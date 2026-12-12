@@ -55,6 +55,9 @@ impl ProjectionType {
         let spec = LegacyPropertySpec::interpolated(PropertyKind::ProjectionDefinition);
         let expression =
             parse_property(value, &spec).map_err(|error| unsupported(&error.message))?;
+        if expression.uses_camera_orientation() {
+            return Err(unsupported("projection expressions only support zoom"));
+        }
         match expression {
             Expression::Literal(folded) | Expression::Folded { value: folded, .. } => {
                 let Some(definition) = folded.to_projection_definition() else {
