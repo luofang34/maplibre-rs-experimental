@@ -37,10 +37,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-e372832f.js";
+            window.path_to_searchindex_js = "../searchindex-2f88de6d.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ae8692d6.js"></script>
+        <script src="../toc-74294f3a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -214,9 +214,13 @@ pub fn style() -&gt; Style {
             "satellite".to_string(),
             Source::Raster(VectorSource {
                 tiles: Some(vec![
-                    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg"
+                    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg"
                         .to_string(),
                 ]),
+                attribution: Some(
+                    "Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024 &amp; 2025)"
+                        .to_string(),
+                ),
                 ..Default::default()
             }),
         )]
@@ -274,8 +278,9 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
         },
         'sources': {
             'satellite': {
-                'tiles': ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],
-                'type': 'raster'
+                'tiles': ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg'],
+                'type': 'raster',
+                'attribution': '&lt;a href="https://s2maps.eu" target="_blank"&gt;Sentinel-2 cloudless&lt;/a&gt; by &lt;a href="https://eox.at" target="_blank"&gt;EOX IT Services GmbH&lt;/a&gt; (Contains modified Copernicus Sentinel data 2024 &amp;amp; 2025)'
             },
         },
         'layers': [
@@ -342,8 +347,9 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
                 },
                 'sources': {
                     'satellite': {
-                        'tiles': ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],
-                        'type': 'raster'
+                        'tiles': ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg'],
+                        'type': 'raster',
+                        'attribution': '&lt;a href="https://s2maps.eu" target="_blank"&gt;Sentinel-2 cloudless&lt;/a&gt; by &lt;a href="https://eox.at" target="_blank"&gt;EOX IT Services GmbH&lt;/a&gt; (Contains modified Copernicus Sentinel data 2024 &amp;amp; 2025)'
                     },
                 },
                 'layers': [
