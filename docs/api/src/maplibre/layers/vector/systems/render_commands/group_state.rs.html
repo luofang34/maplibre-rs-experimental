@@ -66,50 +66,54 @@
 <a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(tvp_range) = item.source_shape.buffer_range() <span class="kw">else </span>{
 <a href=#67 id=67 data-nosnippet>67</a>            <span class="kw">return </span><span class="bool-val">false</span>;
 <a href=#68 id=68 data-nosnippet>68</a>        };
-<a href=#69 id=69 data-nosnippet>69</a>        <span class="kw">let </span>reference = u32::from(item.source_shape.stencil_reference());
-<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">if </span><span class="self">self</span>.last_stencil != <span class="prelude-val">Some</span>(reference) {
-<a href=#71 id=71 data-nosnippet>71</a>            pass.set_stencil_reference(reference);
-<a href=#72 id=72 data-nosnippet>72</a>            <span class="self">self</span>.last_stencil = <span class="prelude-val">Some</span>(reference);
-<a href=#73 id=73 data-nosnippet>73</a>        }
-<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>(first, base_vertex) = res.buffer_pool.bind_layer_cached(
-<a href=#75 id=75 data-nosnippet>75</a>            pass,
-<a href=#76 id=76 data-nosnippet>76</a>            entry,
-<a href=#77 id=77 data-nosnippet>77</a>            (feature_slot, res.whole),
-<a href=#78 id=78 data-nosnippet>78</a>            <span class="kw-2">&amp;mut </span><span class="self">self</span>.slabs,
-<a href=#79 id=79 data-nosnippet>79</a>        );
-<a href=#80 id=80 data-nosnippet>80</a>        pass.set_vertex_buffer(<span class="number">1</span>, res.tile_view_pattern.buffer().slice(tvp_range));
-<a href=#81 id=81 data-nosnippet>81</a>        pass.set_vertex_buffer(
-<a href=#82 id=82 data-nosnippet>82</a>            <span class="number">2</span>,
-<a href=#83 id=83 data-nosnippet>83</a>            res.buffer_pool
-<a href=#84 id=84 data-nosnippet>84</a>                .metadata_for(entry)
-<a href=#85 id=85 data-nosnippet>85</a>                .slice(entry.layer_metadata_buffer_range()),
-<a href=#86 id=86 data-nosnippet>86</a>        );
-<a href=#87 id=87 data-nosnippet>87</a>        draw_vector_tile_runs(
-<a href=#88 id=88 data-nosnippet>88</a>            res.world,
-<a href=#89 id=89 data-nosnippet>89</a>            res.buffer_pool,
-<a href=#90 id=90 data-nosnippet>90</a>            res.whole,
-<a href=#91 id=91 data-nosnippet>91</a>            item,
-<a href=#92 id=92 data-nosnippet>92</a>            entry,
-<a href=#93 id=93 data-nosnippet>93</a>            pass,
-<a href=#94 id=94 data-nosnippet>94</a>            (first, base_vertex, <span class="number">0</span>..<span class="number">1</span>),
-<a href=#95 id=95 data-nosnippet>95</a>            runs,
-<a href=#96 id=96 data-nosnippet>96</a>        );
-<a href=#97 id=97 data-nosnippet>97</a>        <span class="bool-val">true
-<a href=#98 id=98 data-nosnippet>98</a>    </span>}
-<a href=#99 id=99 data-nosnippet>99</a>}
-<a href=#100 id=100 data-nosnippet>100</a>
-<a href=#101 id=101 data-nosnippet>101</a><span class="attr">#[inline]
-<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>valid_entry&lt;<span class="lifetime">'w</span>&gt;(
-<a href=#103 id=103 data-nosnippet>103</a>    pool: <span class="kw-2">&amp;</span><span class="lifetime">'w </span>VectorBufferPool,
-<a href=#104 id=104 data-nosnippet>104</a>    item: <span class="kw-2">&amp;</span>LayerItem,
-<a href=#105 id=105 data-nosnippet>105</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'w </span>IndexEntry&gt; {
-<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">let </span>entry = pool
-<a href=#107 id=107 data-nosnippet>107</a>        .as_ref()
-<a href=#108 id=108 data-nosnippet>108</a>        .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)<span class="question-mark">?</span>;
-<a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">if </span>entry.indices_buffer_range().is_empty() {
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="macro">tracing::error!</span>(<span class="string">"Tried to draw a vector tile without any vertices"</span>);
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#112 id=112 data-nosnippet>112</a>    }
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="prelude-val">Some</span>(entry)
-<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#69 id=69 data-nosnippet>69</a>        <span class="kw">let </span>skip_stencil = !res.projection_resources.is_globe_active(item.projection)
+<a href=#70 id=70 data-nosnippet>70</a>            &amp;&amp; <span class="kw">crate</span>::render::render_bundle::is_bundle_eligible_item(item);
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">if </span>!skip_stencil {
+<a href=#72 id=72 data-nosnippet>72</a>            <span class="kw">let </span>reference = u32::from(item.source_shape.stencil_reference());
+<a href=#73 id=73 data-nosnippet>73</a>            <span class="kw">if </span><span class="self">self</span>.last_stencil != <span class="prelude-val">Some</span>(reference) {
+<a href=#74 id=74 data-nosnippet>74</a>                pass.set_stencil_reference(reference);
+<a href=#75 id=75 data-nosnippet>75</a>                <span class="self">self</span>.last_stencil = <span class="prelude-val">Some</span>(reference);
+<a href=#76 id=76 data-nosnippet>76</a>            }
+<a href=#77 id=77 data-nosnippet>77</a>        }
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">let </span>(first, base_vertex) = res.buffer_pool.bind_layer_cached(
+<a href=#79 id=79 data-nosnippet>79</a>            pass,
+<a href=#80 id=80 data-nosnippet>80</a>            entry,
+<a href=#81 id=81 data-nosnippet>81</a>            (feature_slot, res.whole),
+<a href=#82 id=82 data-nosnippet>82</a>            <span class="kw-2">&amp;mut </span><span class="self">self</span>.slabs,
+<a href=#83 id=83 data-nosnippet>83</a>        );
+<a href=#84 id=84 data-nosnippet>84</a>        pass.set_vertex_buffer(<span class="number">1</span>, res.tile_view_pattern.buffer().slice(tvp_range));
+<a href=#85 id=85 data-nosnippet>85</a>        pass.set_vertex_buffer(
+<a href=#86 id=86 data-nosnippet>86</a>            <span class="number">2</span>,
+<a href=#87 id=87 data-nosnippet>87</a>            res.buffer_pool
+<a href=#88 id=88 data-nosnippet>88</a>                .metadata_for(entry)
+<a href=#89 id=89 data-nosnippet>89</a>                .slice(entry.layer_metadata_buffer_range()),
+<a href=#90 id=90 data-nosnippet>90</a>        );
+<a href=#91 id=91 data-nosnippet>91</a>        draw_vector_tile_runs(
+<a href=#92 id=92 data-nosnippet>92</a>            res.world,
+<a href=#93 id=93 data-nosnippet>93</a>            res.buffer_pool,
+<a href=#94 id=94 data-nosnippet>94</a>            res.whole,
+<a href=#95 id=95 data-nosnippet>95</a>            item,
+<a href=#96 id=96 data-nosnippet>96</a>            entry,
+<a href=#97 id=97 data-nosnippet>97</a>            pass,
+<a href=#98 id=98 data-nosnippet>98</a>            (first, base_vertex, <span class="number">0</span>..<span class="number">1</span>),
+<a href=#99 id=99 data-nosnippet>99</a>            runs,
+<a href=#100 id=100 data-nosnippet>100</a>        );
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="bool-val">true
+<a href=#102 id=102 data-nosnippet>102</a>    </span>}
+<a href=#103 id=103 data-nosnippet>103</a>}
+<a href=#104 id=104 data-nosnippet>104</a>
+<a href=#105 id=105 data-nosnippet>105</a><span class="attr">#[inline]
+<a href=#106 id=106 data-nosnippet>106</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>valid_entry&lt;<span class="lifetime">'w</span>&gt;(
+<a href=#107 id=107 data-nosnippet>107</a>    pool: <span class="kw-2">&amp;</span><span class="lifetime">'w </span>VectorBufferPool,
+<a href=#108 id=108 data-nosnippet>108</a>    item: <span class="kw-2">&amp;</span>LayerItem,
+<a href=#109 id=109 data-nosnippet>109</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'w </span>IndexEntry&gt; {
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">let </span>entry = pool
+<a href=#111 id=111 data-nosnippet>111</a>        .as_ref()
+<a href=#112 id=112 data-nosnippet>112</a>        .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)<span class="question-mark">?</span>;
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">if </span>entry.indices_buffer_range().is_empty() {
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="macro">tracing::error!</span>(<span class="string">"Tried to draw a vector tile without any vertices"</span>);
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#116 id=116 data-nosnippet>116</a>    }
+<a href=#117 id=117 data-nosnippet>117</a>    <span class="prelude-val">Some</span>(entry)
+<a href=#118 id=118 data-nosnippet>118</a>}
 </code></pre></div></section></main></body></html>

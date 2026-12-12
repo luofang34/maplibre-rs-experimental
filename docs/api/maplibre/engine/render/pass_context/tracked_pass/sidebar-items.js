@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["BoundState","PassStats","RenderStats","TrackedRenderPass"]};
+window.SIDEBAR_ITEMS = {"enum":["PassTarget"],"struct":["BoundState","PassStats","RenderStats","TrackedRenderPass"]};

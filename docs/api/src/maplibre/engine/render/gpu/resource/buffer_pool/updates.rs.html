@@ -275,64 +275,78 @@
 <a href=#275 id=275 data-nosnippet>275</a>        }
 <a href=#276 id=276 data-nosnippet>276</a>    }
 <a href=#277 id=277 data-nosnippet>277</a>
-<a href=#278 id=278 data-nosnippet>278</a>    <span class="doccomment">/// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color,
-<a href=#279 id=279 data-nosnippet>279</a>    /// propagating to sibling resident tiles that share its `(layer_page, style_layer_id, tile_z)` slot.
-<a href=#280 id=280 data-nosnippet>280</a>    </span><span class="kw">pub fn </span>set_layer_opaque_color_by_id(
-<a href=#281 id=281 data-nosnippet>281</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#282 id=282 data-nosnippet>282</a>        coords: WorldTileCoords,
-<a href=#283 id=283 data-nosnippet>283</a>        target_id: <span class="kw">crate</span>::style::StyleLayerId,
-<a href=#284 id=284 data-nosnippet>284</a>        opaque: bool,
-<a href=#285 id=285 data-nosnippet>285</a>    ) {
-<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">let </span><span class="kw-2">mut </span>shared_slot: <span class="prelude-ty">Option</span>&lt;(u16, u8)&gt; = <span class="prelude-val">None</span>;
-<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(layers) = <span class="self">self</span>.index.get_layers_mut(coords) {
-<a href=#288 id=288 data-nosnippet>288</a>            <span class="kw">for </span>entry <span class="kw">in </span>layers {
-<a href=#289 id=289 data-nosnippet>289</a>                <span class="kw">if </span>entry.style_layer_id == target_id {
-<a href=#290 id=290 data-nosnippet>290</a>                    entry.opaque_color = opaque;
-<a href=#291 id=291 data-nosnippet>291</a>                    <span class="kw">if </span><span class="self">self</span>.shared_layer_metadata
-<a href=#292 id=292 data-nosnippet>292</a>                        &amp;&amp; entry.layer_page != NO_SLAB
-<a href=#293 id=293 data-nosnippet>293</a>                        &amp;&amp; <span class="kw">crate</span>::style::layer::uniform_paint::uniform_color(
-<a href=#294 id=294 data-nosnippet>294</a>                            <span class="kw-2">&amp;</span>entry.style_layer,
-<a href=#295 id=295 data-nosnippet>295</a>                            <span class="number">0.0</span>,
-<a href=#296 id=296 data-nosnippet>296</a>                        )
-<a href=#297 id=297 data-nosnippet>297</a>                        .is_some()
-<a href=#298 id=298 data-nosnippet>298</a>                    {
-<a href=#299 id=299 data-nosnippet>299</a>                        shared_slot = <span class="prelude-val">Some</span>((entry.layer_page, u8::from(coords.z)));
-<a href=#300 id=300 data-nosnippet>300</a>                    }
-<a href=#301 id=301 data-nosnippet>301</a>                }
-<a href=#302 id=302 data-nosnippet>302</a>            }
-<a href=#303 id=303 data-nosnippet>303</a>        }
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((layer_page, tile_z)) = shared_slot {
-<a href=#305 id=305 data-nosnippet>305</a>            <span class="kw">let </span>propagate = <span class="self">self
-<a href=#306 id=306 data-nosnippet>306</a>                </span>.shared_layer_meta
-<a href=#307 id=307 data-nosnippet>307</a>                .get_mut(<span class="kw-2">&amp;</span>(layer_page, target_id, tile_z))
-<a href=#308 id=308 data-nosnippet>308</a>                .is_none_or(|shared| {
-<a href=#309 id=309 data-nosnippet>309</a>                    <span class="kw">let </span>changed = shared.last_opaque != <span class="prelude-val">Some</span>(opaque);
-<a href=#310 id=310 data-nosnippet>310</a>                    shared.last_opaque = <span class="prelude-val">Some</span>(opaque);
-<a href=#311 id=311 data-nosnippet>311</a>                    changed
-<a href=#312 id=312 data-nosnippet>312</a>                });
-<a href=#313 id=313 data-nosnippet>313</a>            <span class="kw">if </span>propagate {
-<a href=#314 id=314 data-nosnippet>314</a>                <span class="kw">for </span>tile_layers <span class="kw">in </span><span class="self">self</span>.index.iter_mut() {
-<a href=#315 id=315 data-nosnippet>315</a>                    <span class="kw">for </span>entry <span class="kw">in </span>tile_layers {
-<a href=#316 id=316 data-nosnippet>316</a>                        <span class="kw">if </span>entry.layer_page == layer_page
-<a href=#317 id=317 data-nosnippet>317</a>                            &amp;&amp; entry.style_layer_id == target_id
-<a href=#318 id=318 data-nosnippet>318</a>                            &amp;&amp; u8::from(entry.coords.z) == tile_z
-<a href=#319 id=319 data-nosnippet>319</a>                            &amp;&amp; <span class="kw">crate</span>::style::layer::uniform_paint::uniform_color(
-<a href=#320 id=320 data-nosnippet>320</a>                                <span class="kw-2">&amp;</span>entry.style_layer,
-<a href=#321 id=321 data-nosnippet>321</a>                                <span class="number">0.0</span>,
-<a href=#322 id=322 data-nosnippet>322</a>                            )
-<a href=#323 id=323 data-nosnippet>323</a>                            .is_some()
-<a href=#324 id=324 data-nosnippet>324</a>                        {
-<a href=#325 id=325 data-nosnippet>325</a>                            entry.opaque_color = opaque;
-<a href=#326 id=326 data-nosnippet>326</a>                        }
-<a href=#327 id=327 data-nosnippet>327</a>                    }
-<a href=#328 id=328 data-nosnippet>328</a>                }
-<a href=#329 id=329 data-nosnippet>329</a>            }
-<a href=#330 id=330 data-nosnippet>330</a>        }
-<a href=#331 id=331 data-nosnippet>331</a>    }
-<a href=#332 id=332 data-nosnippet>332</a>
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="doccomment">/// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color.
-<a href=#334 id=334 data-nosnippet>334</a>    </span><span class="kw">pub fn </span>set_layer_opaque_color(<span class="kw-2">&amp;mut </span><span class="self">self</span>, coords: WorldTileCoords, id: <span class="kw-2">&amp;</span>str, opaque: bool) {
-<a href=#335 id=335 data-nosnippet>335</a>        <span class="self">self</span>.set_layer_opaque_color_by_id(coords, <span class="kw">crate</span>::style::StyleLayerId::intern(id), opaque);
-<a href=#336 id=336 data-nosnippet>336</a>    }
-<a href=#337 id=337 data-nosnippet>337</a>}
+<a href=#278 id=278 data-nosnippet>278</a>    <span class="doccomment">/// Monotonic generation bumped whenever any resident layer's opacity classification flips.
+<a href=#279 id=279 data-nosnippet>279</a>    </span><span class="kw">pub fn </span>opacity_generation(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="self">self</span>.opacity_generation
+<a href=#281 id=281 data-nosnippet>281</a>    }
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>    <span class="doccomment">/// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color,
+<a href=#284 id=284 data-nosnippet>284</a>    /// propagating to sibling resident tiles that share its `(layer_page, style_layer_id, tile_z)` slot.
+<a href=#285 id=285 data-nosnippet>285</a>    </span><span class="kw">pub fn </span>set_layer_opaque_color_by_id(
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#287 id=287 data-nosnippet>287</a>        coords: WorldTileCoords,
+<a href=#288 id=288 data-nosnippet>288</a>        target_id: <span class="kw">crate</span>::style::StyleLayerId,
+<a href=#289 id=289 data-nosnippet>289</a>        opaque: bool,
+<a href=#290 id=290 data-nosnippet>290</a>    ) {
+<a href=#291 id=291 data-nosnippet>291</a>        <span class="kw">let </span><span class="kw-2">mut </span>shared_slot: <span class="prelude-ty">Option</span>&lt;(u16, u8)&gt; = <span class="prelude-val">None</span>;
+<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span><span class="kw-2">mut </span>flipped = <span class="bool-val">false</span>;
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(layers) = <span class="self">self</span>.index.get_layers_mut(coords) {
+<a href=#294 id=294 data-nosnippet>294</a>            <span class="kw">for </span>entry <span class="kw">in </span>layers {
+<a href=#295 id=295 data-nosnippet>295</a>                <span class="kw">if </span>entry.style_layer_id == target_id {
+<a href=#296 id=296 data-nosnippet>296</a>                    <span class="kw">if </span>entry.opaque_color != opaque {
+<a href=#297 id=297 data-nosnippet>297</a>                        entry.opaque_color = opaque;
+<a href=#298 id=298 data-nosnippet>298</a>                        flipped = <span class="bool-val">true</span>;
+<a href=#299 id=299 data-nosnippet>299</a>                    }
+<a href=#300 id=300 data-nosnippet>300</a>                    <span class="kw">if </span><span class="self">self</span>.shared_layer_metadata
+<a href=#301 id=301 data-nosnippet>301</a>                        &amp;&amp; entry.layer_page != NO_SLAB
+<a href=#302 id=302 data-nosnippet>302</a>                        &amp;&amp; <span class="kw">crate</span>::style::layer::uniform_paint::uniform_color(
+<a href=#303 id=303 data-nosnippet>303</a>                            <span class="kw-2">&amp;</span>entry.style_layer,
+<a href=#304 id=304 data-nosnippet>304</a>                            <span class="number">0.0</span>,
+<a href=#305 id=305 data-nosnippet>305</a>                        )
+<a href=#306 id=306 data-nosnippet>306</a>                        .is_some()
+<a href=#307 id=307 data-nosnippet>307</a>                    {
+<a href=#308 id=308 data-nosnippet>308</a>                        shared_slot = <span class="prelude-val">Some</span>((entry.layer_page, u8::from(coords.z)));
+<a href=#309 id=309 data-nosnippet>309</a>                    }
+<a href=#310 id=310 data-nosnippet>310</a>                }
+<a href=#311 id=311 data-nosnippet>311</a>            }
+<a href=#312 id=312 data-nosnippet>312</a>        }
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((layer_page, tile_z)) = shared_slot {
+<a href=#314 id=314 data-nosnippet>314</a>            <span class="kw">let </span>propagate = <span class="self">self
+<a href=#315 id=315 data-nosnippet>315</a>                </span>.shared_layer_meta
+<a href=#316 id=316 data-nosnippet>316</a>                .get_mut(<span class="kw-2">&amp;</span>(layer_page, target_id, tile_z))
+<a href=#317 id=317 data-nosnippet>317</a>                .is_none_or(|shared| {
+<a href=#318 id=318 data-nosnippet>318</a>                    <span class="kw">let </span>changed = shared.last_opaque != <span class="prelude-val">Some</span>(opaque);
+<a href=#319 id=319 data-nosnippet>319</a>                    shared.last_opaque = <span class="prelude-val">Some</span>(opaque);
+<a href=#320 id=320 data-nosnippet>320</a>                    changed
+<a href=#321 id=321 data-nosnippet>321</a>                });
+<a href=#322 id=322 data-nosnippet>322</a>            <span class="kw">if </span>propagate {
+<a href=#323 id=323 data-nosnippet>323</a>                <span class="kw">for </span>tile_layers <span class="kw">in </span><span class="self">self</span>.index.iter_mut() {
+<a href=#324 id=324 data-nosnippet>324</a>                    <span class="kw">for </span>entry <span class="kw">in </span>tile_layers {
+<a href=#325 id=325 data-nosnippet>325</a>                        <span class="kw">if </span>entry.layer_page == layer_page
+<a href=#326 id=326 data-nosnippet>326</a>                            &amp;&amp; entry.style_layer_id == target_id
+<a href=#327 id=327 data-nosnippet>327</a>                            &amp;&amp; u8::from(entry.coords.z) == tile_z
+<a href=#328 id=328 data-nosnippet>328</a>                            &amp;&amp; <span class="kw">crate</span>::style::layer::uniform_paint::uniform_color(
+<a href=#329 id=329 data-nosnippet>329</a>                                <span class="kw-2">&amp;</span>entry.style_layer,
+<a href=#330 id=330 data-nosnippet>330</a>                                <span class="number">0.0</span>,
+<a href=#331 id=331 data-nosnippet>331</a>                            )
+<a href=#332 id=332 data-nosnippet>332</a>                            .is_some()
+<a href=#333 id=333 data-nosnippet>333</a>                            &amp;&amp; entry.opaque_color != opaque
+<a href=#334 id=334 data-nosnippet>334</a>                        {
+<a href=#335 id=335 data-nosnippet>335</a>                            entry.opaque_color = opaque;
+<a href=#336 id=336 data-nosnippet>336</a>                            flipped = <span class="bool-val">true</span>;
+<a href=#337 id=337 data-nosnippet>337</a>                        }
+<a href=#338 id=338 data-nosnippet>338</a>                    }
+<a href=#339 id=339 data-nosnippet>339</a>                }
+<a href=#340 id=340 data-nosnippet>340</a>            }
+<a href=#341 id=341 data-nosnippet>341</a>        }
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">if </span>flipped {
+<a href=#343 id=343 data-nosnippet>343</a>            <span class="self">self</span>.opacity_generation = <span class="self">self</span>.opacity_generation.wrapping_add(<span class="number">1</span>);
+<a href=#344 id=344 data-nosnippet>344</a>        }
+<a href=#345 id=345 data-nosnippet>345</a>    }
+<a href=#346 id=346 data-nosnippet>346</a>
+<a href=#347 id=347 data-nosnippet>347</a>    <span class="doccomment">/// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color.
+<a href=#348 id=348 data-nosnippet>348</a>    </span><span class="kw">pub fn </span>set_layer_opaque_color(<span class="kw-2">&amp;mut </span><span class="self">self</span>, coords: WorldTileCoords, id: <span class="kw-2">&amp;</span>str, opaque: bool) {
+<a href=#349 id=349 data-nosnippet>349</a>        <span class="self">self</span>.set_layer_opaque_color_by_id(coords, <span class="kw">crate</span>::style::StyleLayerId::intern(id), opaque);
+<a href=#350 id=350 data-nosnippet>350</a>    }
+<a href=#351 id=351 data-nosnippet>351</a>}
 </code></pre></div></section></main></body></html>

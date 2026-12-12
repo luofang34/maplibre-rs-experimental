@@ -6,7 +6,7 @@
 <a href=#6 id=6 data-nosnippet>6</a>
 <a href=#7 id=7 data-nosnippet>7</a><span class="doccomment">/// Compact handle identity captured from `wgpu` resource `Hash` implementations without cloning
 <a href=#8 id=8 data-nosnippet>8</a>/// underlying `JsValue` / `Arc` wrappers inside `TrackedRenderPass`.
-<a href=#9 id=9 data-nosnippet>9</a></span><span class="attr">#[derive(Clone, Copy, PartialEq, Eq)]
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 <a href=#10 id=10 data-nosnippet>10</a></span><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::engine::render) <span class="kw">struct </span>HandleId {
 <a href=#11 id=11 data-nosnippet>11</a>    first: u64,
 <a href=#12 id=12 data-nosnippet>12</a>    second: u64,

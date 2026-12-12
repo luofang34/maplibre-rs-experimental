@@ -1,11 +1,11 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `maplibre/src/engine/render/gpu/resource/buffer_pool/device.rs`."><title>device.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../../../" data-static-root-path="../../../../../../../static.files/" data-current-crate="maplibre" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../../../src-files.js"></script><script defer src="../../../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">maplibre/engine/render/gpu/resource/buffer_pool/</div>device.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a><span class="doccomment">/// Minimal pass binding interface consumed by [`BufferPool::bind_layer`].
-<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">pub trait </span>BufferBindPass {
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">pub trait </span>BufferBindPass&lt;<span class="lifetime">'w</span>&gt; {
 <a href=#5 id=5 data-nosnippet>5</a>    <span class="doccomment">/// Binds `slice` at vertex buffer `slot`.
-<a href=#6 id=6 data-nosnippet>6</a>    </span><span class="kw">fn </span>set_vertex_buffer(<span class="kw-2">&amp;mut </span><span class="self">self</span>, slot: u32, slice: wgpu::BufferSlice&lt;<span class="lifetime">'_</span>&gt;);
+<a href=#6 id=6 data-nosnippet>6</a>    </span><span class="kw">fn </span>set_vertex_buffer(<span class="kw-2">&amp;mut </span><span class="self">self</span>, slot: u32, slice: wgpu::BufferSlice&lt;<span class="lifetime">'w</span>&gt;);
 <a href=#7 id=7 data-nosnippet>7</a>    <span class="doccomment">/// Binds `slice` as the index buffer with `format`.
-<a href=#8 id=8 data-nosnippet>8</a>    </span><span class="kw">fn </span>set_index_buffer(<span class="kw-2">&amp;mut </span><span class="self">self</span>, slice: wgpu::BufferSlice&lt;<span class="lifetime">'_</span>&gt;, format: wgpu::IndexFormat);
+<a href=#8 id=8 data-nosnippet>8</a>    </span><span class="kw">fn </span>set_index_buffer(<span class="kw-2">&amp;mut </span><span class="self">self</span>, slice: wgpu::BufferSlice&lt;<span class="lifetime">'w</span>&gt;, format: wgpu::IndexFormat);
 <a href=#9 id=9 data-nosnippet>9</a>}
 <a href=#10 id=10 data-nosnippet>10</a>
 <a href=#11 id=11 data-nosnippet>11</a><span class="doccomment">/// Per-layer-group whole-slab binding state to skip redundant `HandleId::of` hashes across tiles.
@@ -106,8 +106,8 @@
 <a href=#106 id=106 data-nosnippet>106</a>
 <a href=#107 id=107 data-nosnippet>107</a>    <span class="doccomment">/// Binds a layer's indices (`u16` or `u32`), vertices, and optional feature metadata (at
 <a href=#108 id=108 data-nosnippet>108</a>    /// `feature_slot`) from their decoupled slabs and returns `(first_index, base_vertex)`.
-<a href=#109 id=109 data-nosnippet>109</a>    </span><span class="kw">pub fn </span>bind_layer&lt;P: BufferBindPass&gt;(
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#109 id=109 data-nosnippet>109</a>    </span><span class="kw">pub fn </span>bind_layer&lt;<span class="lifetime">'w</span>, P: BufferBindPass&lt;<span class="lifetime">'w</span>&gt;&gt;(
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span><span class="self">self</span>,
 <a href=#111 id=111 data-nosnippet>111</a>        pass: <span class="kw-2">&amp;mut </span>P,
 <a href=#112 id=112 data-nosnippet>112</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
 <a href=#113 id=113 data-nosnippet>113</a>        (feature_slot, whole): (<span class="prelude-ty">Option</span>&lt;u32&gt;, bool),
@@ -116,8 +116,8 @@
 <a href=#116 id=116 data-nosnippet>116</a>        <span class="self">self</span>.bind_layer_cached(pass, entry, (feature_slot, whole), <span class="kw-2">&amp;mut </span>cache)
 <a href=#117 id=117 data-nosnippet>117</a>    }
 <a href=#118 id=118 data-nosnippet>118</a>
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">fn </span>bind_cached_whole_idx&lt;P: BufferBindPass&gt;(
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">fn </span>bind_cached_whole_idx&lt;<span class="lifetime">'w</span>, P: BufferBindPass&lt;<span class="lifetime">'w</span>&gt;&gt;(
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span><span class="self">self</span>,
 <a href=#121 id=121 data-nosnippet>121</a>        pass: <span class="kw-2">&amp;mut </span>P,
 <a href=#122 id=122 data-nosnippet>122</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
 <a href=#123 id=123 data-nosnippet>123</a>        cache: <span class="kw-2">&amp;mut </span>SlabBindCache,
@@ -136,8 +136,8 @@
 <a href=#136 id=136 data-nosnippet>136</a>
 <a href=#137 id=137 data-nosnippet>137</a>    <span class="doccomment">/// Binds a layer's indices, vertices and optional feature metadata using `cache` to elide
 <a href=#138 id=138 data-nosnippet>138</a>    /// duplicate whole-slab `slice(..)` calls across consecutive tiles in the same layer group.
-<a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">pub fn </span>bind_layer_cached&lt;P: BufferBindPass&gt;(
-<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">pub fn </span>bind_layer_cached&lt;<span class="lifetime">'w</span>, P: BufferBindPass&lt;<span class="lifetime">'w</span>&gt;&gt;(
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span><span class="self">self</span>,
 <a href=#141 id=141 data-nosnippet>141</a>        pass: <span class="kw-2">&amp;mut </span>P,
 <a href=#142 id=142 data-nosnippet>142</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
 <a href=#143 id=143 data-nosnippet>143</a>        (feature_slot, whole): (<span class="prelude-ty">Option</span>&lt;u32&gt;, bool),
@@ -216,8 +216,8 @@
 <a href=#216 id=216 data-nosnippet>216</a>    <span class="doccomment">/// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
 <a href=#217 id=217 data-nosnippet>217</a>    /// indexless instanced draws, returning `first_instance` (`entry.first_vertex` when `whole`,
 <a href=#218 id=218 data-nosnippet>218</a>    /// `0` otherwise so WebGL2 never requires non-zero `first_instance`).
-<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">pub fn </span>bind_instanced_layer_cached&lt;P: BufferBindPass&gt;(
-<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">pub fn </span>bind_instanced_layer_cached&lt;<span class="lifetime">'w</span>, P: BufferBindPass&lt;<span class="lifetime">'w</span>&gt;&gt;(
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span><span class="self">self</span>,
 <a href=#221 id=221 data-nosnippet>221</a>        pass: <span class="kw-2">&amp;mut </span>P,
 <a href=#222 id=222 data-nosnippet>222</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
 <a href=#223 id=223 data-nosnippet>223</a>        (fm_slot, whole): (u32, bool),
@@ -257,8 +257,8 @@
 <a href=#257 id=257 data-nosnippet>257</a>    </span>}
 <a href=#258 id=258 data-nosnippet>258</a>
 <a href=#259 id=259 data-nosnippet>259</a>    <span class="doccomment">/// Binds a sub-range of instanced elements (`quad_range`) for WebGL2 (`!whole`) draws.
-<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">pub fn </span>bind_instanced_slice&lt;P: BufferBindPass&gt;(
-<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">pub fn </span>bind_instanced_slice&lt;<span class="lifetime">'w</span>, P: BufferBindPass&lt;<span class="lifetime">'w</span>&gt;&gt;(
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw-2">&amp;</span><span class="lifetime">'w </span><span class="self">self</span>,
 <a href=#262 id=262 data-nosnippet>262</a>        pass: <span class="kw-2">&amp;mut </span>P,
 <a href=#263 id=263 data-nosnippet>263</a>        entry: <span class="kw-2">&amp;</span>IndexEntry,
 <a href=#264 id=264 data-nosnippet>264</a>        fm_slot: u32,
