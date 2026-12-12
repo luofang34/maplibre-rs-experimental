@@ -270,215 +270,222 @@
 <a href=#270 id=270 data-nosnippet>270</a>            <span class="kw">return </span><span class="prelude-val">Some</span>(<span class="prelude-val">None</span>);
 <a href=#271 id=271 data-nosnippet>271</a>        };
 <a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">let </span>sliced = ctx.sliced;
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">let </span>finished = progress.step(
-<a href=#274 id=274 data-nosnippet>274</a>            SliceStepContext {
-<a href=#275 id=275 data-nosnippet>275</a>                world: ctx.world,
-<a href=#276 id=276 data-nosnippet>276</a>                view_state: <span class="kw-2">&amp;</span><span class="self">self</span>.view_state,
-<a href=#277 id=277 data-nosnippet>277</a>                projection: <span class="kw-2">&amp;</span><span class="self">self</span>.projection,
-<a href=#278 id=278 data-nosnippet>278</a>                layers: <span class="kw-2">&amp;</span>resolved,
-<a href=#279 id=279 data-nosnippet>279</a>                style_layer_id: group.layer_id,
-<a href=#280 id=280 data-nosnippet>280</a>                paint,
-<a href=#281 id=281 data-nosnippet>281</a>                zoom_limits: group.zoom_limits,
-<a href=#282 id=282 data-nosnippet>282</a>                in_zoom_range: group.in_zoom_range,
-<a href=#283 id=283 data-nosnippet>283</a>                perspective_density: group.perspective_density,
-<a href=#284 id=284 data-nosnippet>284</a>            },
-<a href=#285 id=285 data-nosnippet>285</a>            SlicePlacementState {
-<a href=#286 id=286 data-nosnippet>286</a>                boxes: <span class="kw-2">&amp;mut </span><span class="self">self</span>.boxes,
-<a href=#287 id=287 data-nosnippet>287</a>                placed: <span class="kw-2">&amp;mut </span><span class="self">self</span>.placed,
-<a href=#288 id=288 data-nosnippet>288</a>                history: ctx.history,
-<a href=#289 id=289 data-nosnippet>289</a>                scratch: ctx.scratch,
-<a href=#290 id=290 data-nosnippet>290</a>            },
-<a href=#291 id=291 data-nosnippet>291</a>            || sliced &amp;&amp; started.elapsed() &gt;= budget,
-<a href=#292 id=292 data-nosnippet>292</a>        );
-<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">if </span>!finished {
-<a href=#294 id=294 data-nosnippet>294</a>            <span class="self">self</span>.active_group = <span class="prelude-val">Some</span>(progress);
-<a href=#295 id=295 data-nosnippet>295</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#296 id=296 data-nosnippet>296</a>        }
-<a href=#297 id=297 data-nosnippet>297</a>        <span class="prelude-val">Some</span>(<span class="prelude-val">Some</span>(progress))
-<a href=#298 id=298 data-nosnippet>298</a>    }
-<a href=#299 id=299 data-nosnippet>299</a>
-<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">fn </span>commit_finished_group(
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#302 id=302 data-nosnippet>302</a>        world: <span class="kw-2">&amp;</span>World,
-<a href=#303 id=303 data-nosnippet>303</a>        scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool,
-<a href=#304 id=304 data-nosnippet>304</a>        progress: LayerSliceProgress,
-<a href=#305 id=305 data-nosnippet>305</a>    ) {
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(group) = <span class="self">self</span>.groups.get_mut(<span class="self">self</span>.group_idx) <span class="kw">else </span>{
-<a href=#307 id=307 data-nosnippet>307</a>            <span class="kw">return</span>;
-<a href=#308 id=308 data-nosnippet>308</a>        };
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">let </span>coords = std::mem::take(<span class="kw-2">&amp;mut </span>group.coords);
-<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>pinned_allocs = std::mem::take(<span class="kw-2">&amp;mut </span>group.pinned_allocations);
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">let </span>layer_id = group.layer_id;
-<a href=#312 id=312 data-nosnippet>312</a>        <span class="kw">if </span>group.is_leader {
-<a href=#313 id=313 data-nosnippet>313</a>            <span class="kw">let </span>pinned = coords
-<a href=#314 id=314 data-nosnippet>314</a>                .iter()
-<a href=#315 id=315 data-nosnippet>315</a>                .copied()
-<a href=#316 id=316 data-nosnippet>316</a>                .zip(pinned_allocs.iter().copied())
-<a href=#317 id=317 data-nosnippet>317</a>                .collect();
-<a href=#318 id=318 data-nosnippet>318</a>            <span class="self">self</span>.outcomes.insert(
-<a href=#319 id=319 data-nosnippet>319</a>                group.style_layer_id.clone(),
-<a href=#320 id=320 data-nosnippet>320</a>                (layer_id, pinned, progress.outcomes),
-<a href=#321 id=321 data-nosnippet>321</a>            );
-<a href=#322 id=322 data-nosnippet>322</a>        }
-<a href=#323 id=323 data-nosnippet>323</a>        <span class="kw">for </span>((coords, pinned_alloc), metadata) <span class="kw">in
-<a href=#324 id=324 data-nosnippet>324</a>            </span>coords.into_iter().zip(pinned_allocs).zip(progress.metadata)
-<a href=#325 id=325 data-nosnippet>325</a>        {
-<a href=#326 id=326 data-nosnippet>326</a>            <span class="kw">if </span>resolve_allocation_id(world, coords, layer_id) == <span class="prelude-val">Some</span>(pinned_alloc) {
-<a href=#327 id=327 data-nosnippet>327</a>                <span class="self">self</span>.pending_uploads.push_back(PendingMetadataUpload {
-<a href=#328 id=328 data-nosnippet>328</a>                    layer_id,
-<a href=#329 id=329 data-nosnippet>329</a>                    coords,
-<a href=#330 id=330 data-nosnippet>330</a>                    allocation_id: pinned_alloc,
-<a href=#331 id=331 data-nosnippet>331</a>                    metadata,
-<a href=#332 id=332 data-nosnippet>332</a>                });
-<a href=#333 id=333 data-nosnippet>333</a>            } <span class="kw">else </span>{
-<a href=#334 id=334 data-nosnippet>334</a>                scratch.recycle(metadata);
-<a href=#335 id=335 data-nosnippet>335</a>                <span class="self">self</span>.saw_background_change = <span class="bool-val">true</span>;
-<a href=#336 id=336 data-nosnippet>336</a>            }
-<a href=#337 id=337 data-nosnippet>337</a>        }
-<a href=#338 id=338 data-nosnippet>338</a>    }
-<a href=#339 id=339 data-nosnippet>339</a>
-<a href=#340 id=340 data-nosnippet>340</a>    <span class="kw">fn </span>finish_mirrored_and_upload(
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#342 id=342 data-nosnippet>342</a>        ctx: EpochStepContext&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#343 id=343 data-nosnippet>343</a>        started: instant::Instant,
-<a href=#344 id=344 data-nosnippet>344</a>        budget: Duration,
-<a href=#345 id=345 data-nosnippet>345</a>        <span class="kw-2">mut </span>did_work: bool,
-<a href=#346 id=346 data-nosnippet>346</a>    ) -&gt; bool {
-<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">while </span>!<span class="self">self</span>.mirrored.is_empty() {
-<a href=#348 id=348 data-nosnippet>348</a>            <span class="kw">if </span>ctx.sliced &amp;&amp; did_work &amp;&amp; started.elapsed() &gt;= budget {
-<a href=#349 id=349 data-nosnippet>349</a>                <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#350 id=350 data-nosnippet>350</a>            }
-<a href=#351 id=351 data-nosnippet>351</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = <span class="self">self</span>.mirrored.pop_front() <span class="kw">else </span>{
-<a href=#352 id=352 data-nosnippet>352</a>                <span class="kw">break</span>;
-<a href=#353 id=353 data-nosnippet>353</a>            };
-<a href=#354 id=354 data-nosnippet>354</a>            did_work |= process_mirrored_group(
-<a href=#355 id=355 data-nosnippet>355</a>                ctx.world,
-<a href=#356 id=356 data-nosnippet>356</a>                ctx.style,
-<a href=#357 id=357 data-nosnippet>357</a>                <span class="self">self</span>.zoom,
-<a href=#358 id=358 data-nosnippet>358</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.outcomes,
-<a href=#359 id=359 data-nosnippet>359</a>                entry,
-<a href=#360 id=360 data-nosnippet>360</a>                MirrorOutputs {
-<a href=#361 id=361 data-nosnippet>361</a>                    placed: <span class="kw-2">&amp;mut </span><span class="self">self</span>.placed,
-<a href=#362 id=362 data-nosnippet>362</a>                    pending_uploads: <span class="kw-2">&amp;mut </span><span class="self">self</span>.pending_uploads,
-<a href=#363 id=363 data-nosnippet>363</a>                    saw_background_change: <span class="kw-2">&amp;mut </span><span class="self">self</span>.saw_background_change,
-<a href=#364 id=364 data-nosnippet>364</a>                },
-<a href=#365 id=365 data-nosnippet>365</a>            );
-<a href=#366 id=366 data-nosnippet>366</a>        }
-<a href=#367 id=367 data-nosnippet>367</a>
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(Eventually::Initialized(pool)) =
-<a href=#369 id=369 data-nosnippet>369</a>            ctx.world.resources.get::&lt;Eventually&lt;SymbolBufferPool&gt;&gt;()
-<a href=#370 id=370 data-nosnippet>370</a>        {
-<a href=#371 id=371 data-nosnippet>371</a>            <span class="comment">// Defer before flushing so GPU updates across all tiles commit atomically in one frame.
-<a href=#372 id=372 data-nosnippet>372</a>            </span><span class="kw">if </span>ctx.sliced
-<a href=#373 id=373 data-nosnippet>373</a>                &amp;&amp; did_work
-<a href=#374 id=374 data-nosnippet>374</a>                &amp;&amp; !<span class="self">self</span>.pending_uploads.is_empty()
-<a href=#375 id=375 data-nosnippet>375</a>                &amp;&amp; started.elapsed() &gt;= budget
-<a href=#376 id=376 data-nosnippet>376</a>            {
-<a href=#377 id=377 data-nosnippet>377</a>                <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#378 id=378 data-nosnippet>378</a>            }
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="kw">if </span><span class="kw">super</span>::upload_flush::flush_reanchored_uploads(
-<a href=#380 id=380 data-nosnippet>380</a>                pool,
-<a href=#381 id=381 data-nosnippet>381</a>                <span class="kw-2">&amp;mut </span><span class="self">self</span>.pending_uploads,
-<a href=#382 id=382 data-nosnippet>382</a>                <span class="self">self</span>.epoch_start_clock_ms,
-<a href=#383 id=383 data-nosnippet>383</a>                ctx.history,
-<a href=#384 id=384 data-nosnippet>384</a>                ctx.queue,
-<a href=#385 id=385 data-nosnippet>385</a>                ctx.uploaded,
-<a href=#386 id=386 data-nosnippet>386</a>                ctx.scratch,
-<a href=#387 id=387 data-nosnippet>387</a>            ) {
-<a href=#388 id=388 data-nosnippet>388</a>                <span class="self">self</span>.saw_background_change = <span class="bool-val">true</span>;
-<a href=#389 id=389 data-nosnippet>389</a>            }
-<a href=#390 id=390 data-nosnippet>390</a>        } <span class="kw">else </span>{
-<a href=#391 id=391 data-nosnippet>391</a>            <span class="self">self</span>.recycle_pending_uploads(ctx.scratch);
-<a href=#392 id=392 data-nosnippet>392</a>        }
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="bool-val">true
-<a href=#394 id=394 data-nosnippet>394</a>    </span>}
-<a href=#395 id=395 data-nosnippet>395</a>
-<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>note_triggers(<span class="kw-2">&amp;mut </span><span class="self">self</span>, triggers: <span class="kw-2">&amp;</span><span class="kw">super</span>::controller::PlacementTriggers) {
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="self">self</span>.saw_background_change |= triggers.new_content || triggers.environment_changed;
-<a href=#398 id=398 data-nosnippet>398</a>    }
-<a href=#399 id=399 data-nosnippet>399</a>
-<a href=#400 id=400 data-nosnippet>400</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>into_committed(<span class="self">self</span>) -&gt; CommittedEpoch {
-<a href=#401 id=401 data-nosnippet>401</a>        CommittedEpoch {
-<a href=#402 id=402 data-nosnippet>402</a>            placed: <span class="self">self</span>.placed,
-<a href=#403 id=403 data-nosnippet>403</a>            grid: <span class="self">self</span>.boxes,
-<a href=#404 id=404 data-nosnippet>404</a>            zoom: <span class="self">self</span>.zoom,
-<a href=#405 id=405 data-nosnippet>405</a>            bearing: <span class="self">self</span>.bearing,
-<a href=#406 id=406 data-nosnippet>406</a>            has_symbols: <span class="self">self</span>.has_symbols,
-<a href=#407 id=407 data-nosnippet>407</a>            saw_background_change: <span class="self">self</span>.saw_background_change,
-<a href=#408 id=408 data-nosnippet>408</a>        }
-<a href=#409 id=409 data-nosnippet>409</a>    }
-<a href=#410 id=410 data-nosnippet>410</a>
-<a href=#411 id=411 data-nosnippet>411</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>abort(<span class="kw-2">mut </span><span class="self">self</span>, scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool) -&gt; CollisionGrid {
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(group) = <span class="self">self</span>.active_group.take() {
-<a href=#413 id=413 data-nosnippet>413</a>            group.recycle(scratch);
-<a href=#414 id=414 data-nosnippet>414</a>        }
-<a href=#415 id=415 data-nosnippet>415</a>        <span class="self">self</span>.recycle_pending_uploads(scratch);
-<a href=#416 id=416 data-nosnippet>416</a>        std::mem::take(<span class="kw-2">&amp;mut </span><span class="self">self</span>.boxes)
-<a href=#417 id=417 data-nosnippet>417</a>    }
-<a href=#418 id=418 data-nosnippet>418</a>
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">fn </span>recycle_pending_uploads(<span class="kw-2">&amp;mut </span><span class="self">self</span>, scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool) {
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">for </span>upload <span class="kw">in </span><span class="self">self</span>.pending_uploads.drain(..) {
-<a href=#421 id=421 data-nosnippet>421</a>            scratch.recycle(upload.metadata);
-<a href=#422 id=422 data-nosnippet>422</a>        }
-<a href=#423 id=423 data-nosnippet>423</a>    }
-<a href=#424 id=424 data-nosnippet>424</a>
-<a href=#425 id=425 data-nosnippet>425</a>    <span class="attr">#[cfg(all(test, feature = <span class="string">"headless"</span>, feature = <span class="string">"thread-safe-futures"</span>))]
-<a href=#426 id=426 data-nosnippet>426</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>for_atomic_upload_test(
-<a href=#427 id=427 data-nosnippet>427</a>        style_revision: u64,
-<a href=#428 id=428 data-nosnippet>428</a>        view_state: ViewState,
-<a href=#429 id=429 data-nosnippet>429</a>        pending_uploads: Vec&lt;PendingMetadataUpload&gt;,
-<a href=#430 id=430 data-nosnippet>430</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw">let </span>gpu_vp = view_state.gpu_view_projection();
-<a href=#432 id=432 data-nosnippet>432</a>        <span class="self">Self </span>{
-<a href=#433 id=433 data-nosnippet>433</a>            style_revision,
-<a href=#434 id=434 data-nosnippet>434</a>            view_state,
-<a href=#435 id=435 data-nosnippet>435</a>            gpu_vp,
-<a href=#436 id=436 data-nosnippet>436</a>            projection: bytemuck::Zeroable::zeroed(),
-<a href=#437 id=437 data-nosnippet>437</a>            zoom: <span class="number">12.0</span>,
-<a href=#438 id=438 data-nosnippet>438</a>            bearing: <span class="number">0.0</span>,
-<a href=#439 id=439 data-nosnippet>439</a>            epoch_start_clock_ms: <span class="number">0.0</span>,
-<a href=#440 id=440 data-nosnippet>440</a>            has_symbols: <span class="bool-val">true</span>,
-<a href=#441 id=441 data-nosnippet>441</a>            saw_background_change: <span class="bool-val">false</span>,
-<a href=#442 id=442 data-nosnippet>442</a>            boxes: CollisionGrid::new(<span class="number">0.0</span>, <span class="number">0.0</span>),
-<a href=#443 id=443 data-nosnippet>443</a>            placed: PlacedSymbols::default(),
-<a href=#444 id=444 data-nosnippet>444</a>            groups: <span class="macro">vec!</span>[EpochGroup {
-<a href=#445 id=445 data-nosnippet>445</a>                style_layer_id: <span class="string">"follower"</span>.to_owned(),
-<a href=#446 id=446 data-nosnippet>446</a>                layer_id: StyleLayerId::intern(<span class="string">"follower"</span>),
-<a href=#447 id=447 data-nosnippet>447</a>                style_layer_idx: <span class="prelude-val">Some</span>(<span class="number">0</span>),
-<a href=#448 id=448 data-nosnippet>448</a>                zoom_limits: [f64::NEG_INFINITY, <span class="number">24.0</span>],
-<a href=#449 id=449 data-nosnippet>449</a>                in_zoom_range: <span class="bool-val">false</span>,
-<a href=#450 id=450 data-nosnippet>450</a>                perspective_density: <span class="bool-val">false</span>,
-<a href=#451 id=451 data-nosnippet>451</a>                is_leader: <span class="bool-val">false</span>,
-<a href=#452 id=452 data-nosnippet>452</a>                leader_of: <span class="prelude-val">None</span>,
-<a href=#453 id=453 data-nosnippet>453</a>                coords: Vec::new(),
-<a href=#454 id=454 data-nosnippet>454</a>                pinned_allocations: Vec::new(),
-<a href=#455 id=455 data-nosnippet>455</a>            }],
-<a href=#456 id=456 data-nosnippet>456</a>            group_idx: <span class="number">0</span>,
-<a href=#457 id=457 data-nosnippet>457</a>            active_group: <span class="prelude-val">None</span>,
-<a href=#458 id=458 data-nosnippet>458</a>            outcomes: HashMap::default(),
-<a href=#459 id=459 data-nosnippet>459</a>            mirrored: VecDeque::new(),
-<a href=#460 id=460 data-nosnippet>460</a>            pending_uploads: pending_uploads.into_iter().collect(),
-<a href=#461 id=461 data-nosnippet>461</a>        }
-<a href=#462 id=462 data-nosnippet>462</a>    }
-<a href=#463 id=463 data-nosnippet>463</a>}
-<a href=#464 id=464 data-nosnippet>464</a>
-<a href=#465 id=465 data-nosnippet>465</a><span class="kw">fn </span>resolve_layer&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#466 id=466 data-nosnippet>466</a>    world: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>World,
-<a href=#467 id=467 data-nosnippet>467</a>    coords: WorldTileCoords,
-<a href=#468 id=468 data-nosnippet>468</a>    style_layer_id: <span class="kw-2">&amp;</span>str,
-<a href=#469 id=469 data-nosnippet>469</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>SymbolLayerData&gt; {
-<a href=#470 id=470 data-nosnippet>470</a>    world
-<a href=#471 id=471 data-nosnippet>471</a>        .tiles
-<a href=#472 id=472 data-nosnippet>472</a>        .query::&lt;<span class="kw-2">&amp;</span>SymbolLayersDataComponent&gt;(coords)<span class="question-mark">?
-<a href=#473 id=473 data-nosnippet>473</a>        </span>.layers
-<a href=#474 id=474 data-nosnippet>474</a>        .iter()
-<a href=#475 id=475 data-nosnippet>475</a>        .find(|layer| layer.style_layer_id == style_layer_id)
-<a href=#476 id=476 data-nosnippet>476</a>}
-<a href=#477 id=477 data-nosnippet>477</a>
-<a href=#478 id=478 data-nosnippet>478</a><span class="kw">fn </span>resolve_paint_by_idx(style: <span class="kw-2">&amp;</span>Style, idx: <span class="prelude-ty">Option</span>&lt;usize&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>SymbolPaint&gt; {
-<a href=#479 id=479 data-nosnippet>479</a>    style.layers.get(idx<span class="question-mark">?</span>).and_then(|l| <span class="kw">match </span>l.paint.as_ref() {
-<a href=#480 id=480 data-nosnippet>480</a>        <span class="prelude-val">Some</span>(LayerPaint::Symbol(paint)) =&gt; <span class="prelude-val">Some</span>(paint),
-<a href=#481 id=481 data-nosnippet>481</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#482 id=482 data-nosnippet>482</a>    })
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">let </span>camera_filter = group
+<a href=#274 id=274 data-nosnippet>274</a>            .style_layer_idx
+<a href=#275 id=275 data-nosnippet>275</a>            .and_then(|idx| ctx.style.layers.get(idx))
+<a href=#276 id=276 data-nosnippet>276</a>            .and_then(|l| l.filter.as_ref())
+<a href=#277 id=277 data-nosnippet>277</a>            .and_then(|f| <span class="kw">crate</span>::style::filter::Filter::parse(f).ok())
+<a href=#278 id=278 data-nosnippet>278</a>            .filter(<span class="kw">crate</span>::style::filter::Filter::uses_camera_orientation);
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">let </span>finished = progress.step(
+<a href=#280 id=280 data-nosnippet>280</a>            SliceStepContext {
+<a href=#281 id=281 data-nosnippet>281</a>                world: ctx.world,
+<a href=#282 id=282 data-nosnippet>282</a>                view_state: <span class="kw-2">&amp;</span><span class="self">self</span>.view_state,
+<a href=#283 id=283 data-nosnippet>283</a>                projection: <span class="kw-2">&amp;</span><span class="self">self</span>.projection,
+<a href=#284 id=284 data-nosnippet>284</a>                layers: <span class="kw-2">&amp;</span>resolved,
+<a href=#285 id=285 data-nosnippet>285</a>                style_layer_id: group.layer_id,
+<a href=#286 id=286 data-nosnippet>286</a>                paint,
+<a href=#287 id=287 data-nosnippet>287</a>                zoom_limits: group.zoom_limits,
+<a href=#288 id=288 data-nosnippet>288</a>                in_zoom_range: group.in_zoom_range,
+<a href=#289 id=289 data-nosnippet>289</a>                perspective_density: group.perspective_density,
+<a href=#290 id=290 data-nosnippet>290</a>                camera_filter: camera_filter.as_ref(),
+<a href=#291 id=291 data-nosnippet>291</a>            },
+<a href=#292 id=292 data-nosnippet>292</a>            SlicePlacementState {
+<a href=#293 id=293 data-nosnippet>293</a>                boxes: <span class="kw-2">&amp;mut </span><span class="self">self</span>.boxes,
+<a href=#294 id=294 data-nosnippet>294</a>                placed: <span class="kw-2">&amp;mut </span><span class="self">self</span>.placed,
+<a href=#295 id=295 data-nosnippet>295</a>                history: ctx.history,
+<a href=#296 id=296 data-nosnippet>296</a>                scratch: ctx.scratch,
+<a href=#297 id=297 data-nosnippet>297</a>            },
+<a href=#298 id=298 data-nosnippet>298</a>            || sliced &amp;&amp; started.elapsed() &gt;= budget,
+<a href=#299 id=299 data-nosnippet>299</a>        );
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">if </span>!finished {
+<a href=#301 id=301 data-nosnippet>301</a>            <span class="self">self</span>.active_group = <span class="prelude-val">Some</span>(progress);
+<a href=#302 id=302 data-nosnippet>302</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#303 id=303 data-nosnippet>303</a>        }
+<a href=#304 id=304 data-nosnippet>304</a>        <span class="prelude-val">Some</span>(<span class="prelude-val">Some</span>(progress))
+<a href=#305 id=305 data-nosnippet>305</a>    }
+<a href=#306 id=306 data-nosnippet>306</a>
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">fn </span>commit_finished_group(
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#309 id=309 data-nosnippet>309</a>        world: <span class="kw-2">&amp;</span>World,
+<a href=#310 id=310 data-nosnippet>310</a>        scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool,
+<a href=#311 id=311 data-nosnippet>311</a>        progress: LayerSliceProgress,
+<a href=#312 id=312 data-nosnippet>312</a>    ) {
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(group) = <span class="self">self</span>.groups.get_mut(<span class="self">self</span>.group_idx) <span class="kw">else </span>{
+<a href=#314 id=314 data-nosnippet>314</a>            <span class="kw">return</span>;
+<a href=#315 id=315 data-nosnippet>315</a>        };
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="kw">let </span>coords = std::mem::take(<span class="kw-2">&amp;mut </span>group.coords);
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">let </span>pinned_allocs = std::mem::take(<span class="kw-2">&amp;mut </span>group.pinned_allocations);
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">let </span>layer_id = group.layer_id;
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">if </span>group.is_leader {
+<a href=#320 id=320 data-nosnippet>320</a>            <span class="kw">let </span>pinned = coords
+<a href=#321 id=321 data-nosnippet>321</a>                .iter()
+<a href=#322 id=322 data-nosnippet>322</a>                .copied()
+<a href=#323 id=323 data-nosnippet>323</a>                .zip(pinned_allocs.iter().copied())
+<a href=#324 id=324 data-nosnippet>324</a>                .collect();
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="self">self</span>.outcomes.insert(
+<a href=#326 id=326 data-nosnippet>326</a>                group.style_layer_id.clone(),
+<a href=#327 id=327 data-nosnippet>327</a>                (layer_id, pinned, progress.outcomes),
+<a href=#328 id=328 data-nosnippet>328</a>            );
+<a href=#329 id=329 data-nosnippet>329</a>        }
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">for </span>((coords, pinned_alloc), metadata) <span class="kw">in
+<a href=#331 id=331 data-nosnippet>331</a>            </span>coords.into_iter().zip(pinned_allocs).zip(progress.metadata)
+<a href=#332 id=332 data-nosnippet>332</a>        {
+<a href=#333 id=333 data-nosnippet>333</a>            <span class="kw">if </span>resolve_allocation_id(world, coords, layer_id) == <span class="prelude-val">Some</span>(pinned_alloc) {
+<a href=#334 id=334 data-nosnippet>334</a>                <span class="self">self</span>.pending_uploads.push_back(PendingMetadataUpload {
+<a href=#335 id=335 data-nosnippet>335</a>                    layer_id,
+<a href=#336 id=336 data-nosnippet>336</a>                    coords,
+<a href=#337 id=337 data-nosnippet>337</a>                    allocation_id: pinned_alloc,
+<a href=#338 id=338 data-nosnippet>338</a>                    metadata,
+<a href=#339 id=339 data-nosnippet>339</a>                });
+<a href=#340 id=340 data-nosnippet>340</a>            } <span class="kw">else </span>{
+<a href=#341 id=341 data-nosnippet>341</a>                scratch.recycle(metadata);
+<a href=#342 id=342 data-nosnippet>342</a>                <span class="self">self</span>.saw_background_change = <span class="bool-val">true</span>;
+<a href=#343 id=343 data-nosnippet>343</a>            }
+<a href=#344 id=344 data-nosnippet>344</a>        }
+<a href=#345 id=345 data-nosnippet>345</a>    }
+<a href=#346 id=346 data-nosnippet>346</a>
+<a href=#347 id=347 data-nosnippet>347</a>    <span class="kw">fn </span>finish_mirrored_and_upload(
+<a href=#348 id=348 data-nosnippet>348</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#349 id=349 data-nosnippet>349</a>        ctx: EpochStepContext&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#350 id=350 data-nosnippet>350</a>        started: instant::Instant,
+<a href=#351 id=351 data-nosnippet>351</a>        budget: Duration,
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw-2">mut </span>did_work: bool,
+<a href=#353 id=353 data-nosnippet>353</a>    ) -&gt; bool {
+<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">while </span>!<span class="self">self</span>.mirrored.is_empty() {
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="kw">if </span>ctx.sliced &amp;&amp; did_work &amp;&amp; started.elapsed() &gt;= budget {
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#357 id=357 data-nosnippet>357</a>            }
+<a href=#358 id=358 data-nosnippet>358</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = <span class="self">self</span>.mirrored.pop_front() <span class="kw">else </span>{
+<a href=#359 id=359 data-nosnippet>359</a>                <span class="kw">break</span>;
+<a href=#360 id=360 data-nosnippet>360</a>            };
+<a href=#361 id=361 data-nosnippet>361</a>            did_work |= process_mirrored_group(
+<a href=#362 id=362 data-nosnippet>362</a>                ctx.world,
+<a href=#363 id=363 data-nosnippet>363</a>                ctx.style,
+<a href=#364 id=364 data-nosnippet>364</a>                <span class="self">self</span>.zoom,
+<a href=#365 id=365 data-nosnippet>365</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.outcomes,
+<a href=#366 id=366 data-nosnippet>366</a>                entry,
+<a href=#367 id=367 data-nosnippet>367</a>                MirrorOutputs {
+<a href=#368 id=368 data-nosnippet>368</a>                    placed: <span class="kw-2">&amp;mut </span><span class="self">self</span>.placed,
+<a href=#369 id=369 data-nosnippet>369</a>                    pending_uploads: <span class="kw-2">&amp;mut </span><span class="self">self</span>.pending_uploads,
+<a href=#370 id=370 data-nosnippet>370</a>                    saw_background_change: <span class="kw-2">&amp;mut </span><span class="self">self</span>.saw_background_change,
+<a href=#371 id=371 data-nosnippet>371</a>                },
+<a href=#372 id=372 data-nosnippet>372</a>            );
+<a href=#373 id=373 data-nosnippet>373</a>        }
+<a href=#374 id=374 data-nosnippet>374</a>
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(Eventually::Initialized(pool)) =
+<a href=#376 id=376 data-nosnippet>376</a>            ctx.world.resources.get::&lt;Eventually&lt;SymbolBufferPool&gt;&gt;()
+<a href=#377 id=377 data-nosnippet>377</a>        {
+<a href=#378 id=378 data-nosnippet>378</a>            <span class="comment">// Defer before flushing so GPU updates across all tiles commit atomically in one frame.
+<a href=#379 id=379 data-nosnippet>379</a>            </span><span class="kw">if </span>ctx.sliced
+<a href=#380 id=380 data-nosnippet>380</a>                &amp;&amp; did_work
+<a href=#381 id=381 data-nosnippet>381</a>                &amp;&amp; !<span class="self">self</span>.pending_uploads.is_empty()
+<a href=#382 id=382 data-nosnippet>382</a>                &amp;&amp; started.elapsed() &gt;= budget
+<a href=#383 id=383 data-nosnippet>383</a>            {
+<a href=#384 id=384 data-nosnippet>384</a>                <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#385 id=385 data-nosnippet>385</a>            }
+<a href=#386 id=386 data-nosnippet>386</a>            <span class="kw">if </span><span class="kw">super</span>::upload_flush::flush_reanchored_uploads(
+<a href=#387 id=387 data-nosnippet>387</a>                pool,
+<a href=#388 id=388 data-nosnippet>388</a>                <span class="kw-2">&amp;mut </span><span class="self">self</span>.pending_uploads,
+<a href=#389 id=389 data-nosnippet>389</a>                <span class="self">self</span>.epoch_start_clock_ms,
+<a href=#390 id=390 data-nosnippet>390</a>                ctx.history,
+<a href=#391 id=391 data-nosnippet>391</a>                ctx.queue,
+<a href=#392 id=392 data-nosnippet>392</a>                ctx.uploaded,
+<a href=#393 id=393 data-nosnippet>393</a>                ctx.scratch,
+<a href=#394 id=394 data-nosnippet>394</a>            ) {
+<a href=#395 id=395 data-nosnippet>395</a>                <span class="self">self</span>.saw_background_change = <span class="bool-val">true</span>;
+<a href=#396 id=396 data-nosnippet>396</a>            }
+<a href=#397 id=397 data-nosnippet>397</a>        } <span class="kw">else </span>{
+<a href=#398 id=398 data-nosnippet>398</a>            <span class="self">self</span>.recycle_pending_uploads(ctx.scratch);
+<a href=#399 id=399 data-nosnippet>399</a>        }
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="bool-val">true
+<a href=#401 id=401 data-nosnippet>401</a>    </span>}
+<a href=#402 id=402 data-nosnippet>402</a>
+<a href=#403 id=403 data-nosnippet>403</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>note_triggers(<span class="kw-2">&amp;mut </span><span class="self">self</span>, triggers: <span class="kw-2">&amp;</span><span class="kw">super</span>::controller::PlacementTriggers) {
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="self">self</span>.saw_background_change |= triggers.new_content || triggers.environment_changed;
+<a href=#405 id=405 data-nosnippet>405</a>    }
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>into_committed(<span class="self">self</span>) -&gt; CommittedEpoch {
+<a href=#408 id=408 data-nosnippet>408</a>        CommittedEpoch {
+<a href=#409 id=409 data-nosnippet>409</a>            placed: <span class="self">self</span>.placed,
+<a href=#410 id=410 data-nosnippet>410</a>            grid: <span class="self">self</span>.boxes,
+<a href=#411 id=411 data-nosnippet>411</a>            zoom: <span class="self">self</span>.zoom,
+<a href=#412 id=412 data-nosnippet>412</a>            bearing: <span class="self">self</span>.bearing,
+<a href=#413 id=413 data-nosnippet>413</a>            has_symbols: <span class="self">self</span>.has_symbols,
+<a href=#414 id=414 data-nosnippet>414</a>            saw_background_change: <span class="self">self</span>.saw_background_change,
+<a href=#415 id=415 data-nosnippet>415</a>        }
+<a href=#416 id=416 data-nosnippet>416</a>    }
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>abort(<span class="kw-2">mut </span><span class="self">self</span>, scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool) -&gt; CollisionGrid {
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(group) = <span class="self">self</span>.active_group.take() {
+<a href=#420 id=420 data-nosnippet>420</a>            group.recycle(scratch);
+<a href=#421 id=421 data-nosnippet>421</a>        }
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="self">self</span>.recycle_pending_uploads(scratch);
+<a href=#423 id=423 data-nosnippet>423</a>        std::mem::take(<span class="kw-2">&amp;mut </span><span class="self">self</span>.boxes)
+<a href=#424 id=424 data-nosnippet>424</a>    }
+<a href=#425 id=425 data-nosnippet>425</a>
+<a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">fn </span>recycle_pending_uploads(<span class="kw-2">&amp;mut </span><span class="self">self</span>, scratch: <span class="kw-2">&amp;mut </span>upload_diff::MetadataScratchPool) {
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">for </span>upload <span class="kw">in </span><span class="self">self</span>.pending_uploads.drain(..) {
+<a href=#428 id=428 data-nosnippet>428</a>            scratch.recycle(upload.metadata);
+<a href=#429 id=429 data-nosnippet>429</a>        }
+<a href=#430 id=430 data-nosnippet>430</a>    }
+<a href=#431 id=431 data-nosnippet>431</a>
+<a href=#432 id=432 data-nosnippet>432</a>    <span class="attr">#[cfg(all(test, feature = <span class="string">"headless"</span>, feature = <span class="string">"thread-safe-futures"</span>))]
+<a href=#433 id=433 data-nosnippet>433</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>for_atomic_upload_test(
+<a href=#434 id=434 data-nosnippet>434</a>        style_revision: u64,
+<a href=#435 id=435 data-nosnippet>435</a>        view_state: ViewState,
+<a href=#436 id=436 data-nosnippet>436</a>        pending_uploads: Vec&lt;PendingMetadataUpload&gt;,
+<a href=#437 id=437 data-nosnippet>437</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#438 id=438 data-nosnippet>438</a>        <span class="kw">let </span>gpu_vp = view_state.gpu_view_projection();
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="self">Self </span>{
+<a href=#440 id=440 data-nosnippet>440</a>            style_revision,
+<a href=#441 id=441 data-nosnippet>441</a>            view_state,
+<a href=#442 id=442 data-nosnippet>442</a>            gpu_vp,
+<a href=#443 id=443 data-nosnippet>443</a>            projection: bytemuck::Zeroable::zeroed(),
+<a href=#444 id=444 data-nosnippet>444</a>            zoom: <span class="number">12.0</span>,
+<a href=#445 id=445 data-nosnippet>445</a>            bearing: <span class="number">0.0</span>,
+<a href=#446 id=446 data-nosnippet>446</a>            epoch_start_clock_ms: <span class="number">0.0</span>,
+<a href=#447 id=447 data-nosnippet>447</a>            has_symbols: <span class="bool-val">true</span>,
+<a href=#448 id=448 data-nosnippet>448</a>            saw_background_change: <span class="bool-val">false</span>,
+<a href=#449 id=449 data-nosnippet>449</a>            boxes: CollisionGrid::new(<span class="number">0.0</span>, <span class="number">0.0</span>),
+<a href=#450 id=450 data-nosnippet>450</a>            placed: PlacedSymbols::default(),
+<a href=#451 id=451 data-nosnippet>451</a>            groups: <span class="macro">vec!</span>[EpochGroup {
+<a href=#452 id=452 data-nosnippet>452</a>                style_layer_id: <span class="string">"follower"</span>.to_owned(),
+<a href=#453 id=453 data-nosnippet>453</a>                layer_id: StyleLayerId::intern(<span class="string">"follower"</span>),
+<a href=#454 id=454 data-nosnippet>454</a>                style_layer_idx: <span class="prelude-val">Some</span>(<span class="number">0</span>),
+<a href=#455 id=455 data-nosnippet>455</a>                zoom_limits: [f64::NEG_INFINITY, <span class="number">24.0</span>],
+<a href=#456 id=456 data-nosnippet>456</a>                in_zoom_range: <span class="bool-val">false</span>,
+<a href=#457 id=457 data-nosnippet>457</a>                perspective_density: <span class="bool-val">false</span>,
+<a href=#458 id=458 data-nosnippet>458</a>                is_leader: <span class="bool-val">false</span>,
+<a href=#459 id=459 data-nosnippet>459</a>                leader_of: <span class="prelude-val">None</span>,
+<a href=#460 id=460 data-nosnippet>460</a>                coords: Vec::new(),
+<a href=#461 id=461 data-nosnippet>461</a>                pinned_allocations: Vec::new(),
+<a href=#462 id=462 data-nosnippet>462</a>            }],
+<a href=#463 id=463 data-nosnippet>463</a>            group_idx: <span class="number">0</span>,
+<a href=#464 id=464 data-nosnippet>464</a>            active_group: <span class="prelude-val">None</span>,
+<a href=#465 id=465 data-nosnippet>465</a>            outcomes: HashMap::default(),
+<a href=#466 id=466 data-nosnippet>466</a>            mirrored: VecDeque::new(),
+<a href=#467 id=467 data-nosnippet>467</a>            pending_uploads: pending_uploads.into_iter().collect(),
+<a href=#468 id=468 data-nosnippet>468</a>        }
+<a href=#469 id=469 data-nosnippet>469</a>    }
+<a href=#470 id=470 data-nosnippet>470</a>}
+<a href=#471 id=471 data-nosnippet>471</a>
+<a href=#472 id=472 data-nosnippet>472</a><span class="kw">fn </span>resolve_layer&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#473 id=473 data-nosnippet>473</a>    world: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>World,
+<a href=#474 id=474 data-nosnippet>474</a>    coords: WorldTileCoords,
+<a href=#475 id=475 data-nosnippet>475</a>    style_layer_id: <span class="kw-2">&amp;</span>str,
+<a href=#476 id=476 data-nosnippet>476</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>SymbolLayerData&gt; {
+<a href=#477 id=477 data-nosnippet>477</a>    world
+<a href=#478 id=478 data-nosnippet>478</a>        .tiles
+<a href=#479 id=479 data-nosnippet>479</a>        .query::&lt;<span class="kw-2">&amp;</span>SymbolLayersDataComponent&gt;(coords)<span class="question-mark">?
+<a href=#480 id=480 data-nosnippet>480</a>        </span>.layers
+<a href=#481 id=481 data-nosnippet>481</a>        .iter()
+<a href=#482 id=482 data-nosnippet>482</a>        .find(|layer| layer.style_layer_id == style_layer_id)
 <a href=#483 id=483 data-nosnippet>483</a>}
+<a href=#484 id=484 data-nosnippet>484</a>
+<a href=#485 id=485 data-nosnippet>485</a><span class="kw">fn </span>resolve_paint_by_idx(style: <span class="kw-2">&amp;</span>Style, idx: <span class="prelude-ty">Option</span>&lt;usize&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>SymbolPaint&gt; {
+<a href=#486 id=486 data-nosnippet>486</a>    style.layers.get(idx<span class="question-mark">?</span>).and_then(|l| <span class="kw">match </span>l.paint.as_ref() {
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="prelude-val">Some</span>(LayerPaint::Symbol(paint)) =&gt; <span class="prelude-val">Some</span>(paint),
+<a href=#488 id=488 data-nosnippet>488</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#489 id=489 data-nosnippet>489</a>    })
+<a href=#490 id=490 data-nosnippet>490</a>}
 </code></pre></div></section></main></body></html>
