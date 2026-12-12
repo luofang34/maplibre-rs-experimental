@@ -172,6 +172,8 @@ impl Parser {
     fn parse_nullary_operator(&self, operator: &str, args: &[Json]) -> Result<Option<Expression>> {
         let expr = match operator {
             "zoom" => Expression::Global(Global::Zoom),
+            "pitch" => Expression::Global(Global::Pitch),
+            "bearing" => Expression::Global(Global::Bearing),
             "elevation" => Expression::Global(Global::Elevation),
             "heatmap-density" => Expression::Global(Global::HeatmapDensity),
             "line-progress" => Expression::Global(Global::LineProgress),

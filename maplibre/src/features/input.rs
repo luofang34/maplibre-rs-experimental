@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod camera_handler;
+mod elastic;
 mod events;
 mod handlers;
 mod inertia;
@@ -26,6 +27,10 @@ mod pinch_handler;
 mod update;
 mod zoom_handler;
 
+pub use elastic::{
+    apply_north_detent, elastic_clamp, normalize_angle_deg, rubber_band, spring_step,
+    CameraElasticConfig, CameraElasticState,
+};
 pub use events::{
     ButtonState, InputEvent, ModifiersState, MouseScrollDelta, NavKey, PointerButton, TouchPhase,
 };
@@ -82,6 +87,8 @@ pub struct InputController {
     smoothed_pan_velocity: Vector2<f64>,
     /// Whether the last update moved the view or has ongoing inertia/animation requiring redraws.
     moved_view: bool,
+    elastic_config: CameraElasticConfig,
+    elastic_state: CameraElasticState,
 }
 
 impl InputController {
@@ -106,6 +113,8 @@ impl InputController {
             last_known_bearing: Rad(0.0),
             smoothed_pan_velocity: Vector2::new(0.0, 0.0),
             moved_view: false,
+            elastic_config: CameraElasticConfig::default(),
+            elastic_state: CameraElasticState::default(),
         }
     }
 
@@ -137,6 +146,7 @@ impl InputController {
             || self.shift_handler.is_active()
             || self.pan_handler.is_coasting()
             || self.pinch_handler.is_coasting()
+            || self.elastic_state.is_active()
         {
             return Some(Duration::ZERO);
         }

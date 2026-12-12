@@ -270,6 +270,12 @@ impl ActiveEpoch {
             return Some(None);
         };
         let sliced = ctx.sliced;
+        let camera_filter = group
+            .style_layer_idx
+            .and_then(|idx| ctx.style.layers.get(idx))
+            .and_then(|l| l.filter.as_ref())
+            .and_then(|f| crate::style::filter::Filter::parse(f).ok())
+            .filter(crate::style::filter::Filter::uses_camera_orientation);
         let finished = progress.step(
             SliceStepContext {
                 world: ctx.world,
@@ -281,6 +287,7 @@ impl ActiveEpoch {
                 zoom_limits: group.zoom_limits,
                 in_zoom_range: group.in_zoom_range,
                 perspective_density: group.perspective_density,
+                camera_filter: camera_filter.as_ref(),
             },
             SlicePlacementState {
                 boxes: &mut self.boxes,

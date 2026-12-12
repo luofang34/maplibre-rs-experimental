@@ -20,6 +20,10 @@ pub(crate) struct PlacedSymbols(pub(crate) Vec<PlacedSymbol>);
 #[derive(Default, Debug, Clone, Copy)]
 pub(crate) struct PlacementBearing(pub(crate) f64);
 
+/// The map's pitch when the symbols were placed, in radians.
+#[derive(Default, Debug, Clone, Copy)]
+pub(crate) struct PlacementPitch(pub(crate) f64);
+
 #[derive(Clone, Debug)]
 pub(crate) struct PlacedSymbol {
     pub(crate) coords: WorldTileCoords,
@@ -188,11 +192,23 @@ pub(crate) fn query_rendered_symbols_with_elevation(
         .resources
         .get::<PlacementBearing>()
         .map_or(0.0, |bearing| bearing.0);
+    let pitch = world
+        .resources
+        .get::<PlacementPitch>()
+        .map_or(0.0, |pitch| pitch.0);
     let mut matches: Vec<_> = placed
         .0
         .iter()
         .filter_map(|hit| {
-            evaluate_symbol_hit(world, style, bounds, options, filter.as_ref(), bearing, hit)
+            evaluate_symbol_hit(
+                world,
+                style,
+                bounds,
+                options,
+                filter.as_ref(),
+                (pitch, bearing),
+                hit,
+            )
         })
         .collect();
     // As GL JS `queryRenderedSymbols`: the topmost layer first, its tiles from the lowest zoom
@@ -215,7 +231,7 @@ fn evaluate_symbol_hit(
     bounds: [f64; 4],
     options: &QueryOptions,
     filter: Option<&Filter>,
-    bearing: f64,
+    (pitch, bearing): (f64, f64),
     hit: &PlacedSymbol,
 ) -> Option<SymbolHitMatch> {
     if options
@@ -251,12 +267,16 @@ fn evaluate_symbol_hit(
             .data
             .id
             .map(|id| Value::from_json(&serde_json::json!(id)));
-        let passes = filter.evaluate(&FeatureContext {
-            properties: resolved_properties.as_ref(),
-            geometry_type: feature.data.geometry_type,
-            id,
-            zoom: f64::from(u8::from(hit.coords.z)),
-        });
+        let passes = filter.evaluate_with_camera(
+            &FeatureContext {
+                properties: resolved_properties.as_ref(),
+                geometry_type: feature.data.geometry_type,
+                id,
+                zoom: f64::from(u8::from(hit.coords.z)),
+            },
+            pitch.to_degrees(),
+            bearing.to_degrees(),
+        );
         if !passes {
             return None;
         }

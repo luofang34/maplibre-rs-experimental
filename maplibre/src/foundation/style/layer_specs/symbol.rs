@@ -177,6 +177,26 @@ pub(crate) fn is_layout(name: &str) -> bool {
     supports(name) && !shaping::is_symbol_paint_name(name)
 }
 
+/// Writing direction allowed by `text-writing-mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextWritingMode {
+    /// Standard left-to-right horizontal text layout.
+    Horizontal,
+    /// Top-to-bottom vertical text layout for upright CJK/vertical-eligible characters.
+    Vertical,
+}
+
+impl TextWritingMode {
+    /// Parses a style-spec `text-writing-mode` token.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "horizontal" => Some(Self::Horizontal),
+            "vertical" => Some(Self::Vertical),
+            _ => None,
+        }
+    }
+}
+
 /// Typed text properties and additional text/icon paint and layout values.
 #[derive(Debug, Clone, Default)]
 pub struct SymbolPaint {
@@ -193,6 +213,30 @@ pub struct SymbolPaint {
 }
 
 impl SymbolPaint {
+    /// Ordered, deduplicated `text-writing-mode` entries; defaults to `[Horizontal]` when absent.
+    pub fn text_writing_modes(&self) -> Vec<TextWritingMode> {
+        let mut modes = Vec::new();
+        if let Some(items) = self
+            .properties
+            .get("text-writing-mode")
+            .and_then(serde_json::Value::as_array)
+        {
+            for mode in items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .filter_map(TextWritingMode::parse)
+            {
+                if !modes.contains(&mode) {
+                    modes.push(mode);
+                }
+            }
+        }
+        if modes.is_empty() {
+            modes.push(TextWritingMode::Horizontal);
+        }
+        modes
+    }
+
     /// Returns the compiled property `name` if defined, parsing and caching it on demand.
     pub fn compiled_property<T>(&self, name: &str) -> Option<CompiledProperty<T>>
     where

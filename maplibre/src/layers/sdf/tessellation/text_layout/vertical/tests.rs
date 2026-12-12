@@ -62,3 +62,120 @@ fn a_vertical_line_counts_an_em_for_an_upright_glyph() {
     // One em for the upright glyph, the glyph's own advance for the one on its side.
     assert_eq!(line_length(&text, &styles, 0..2, 0.0), 24.0 + 10.0);
 }
+
+#[test]
+fn text_writing_mode_parsing_and_orientation_priority() {
+    use crate::style::symbol::TextWritingMode;
+
+    let default_paint = SymbolPaint::default();
+    assert_eq!(
+        default_paint.text_writing_modes(),
+        vec![TextWritingMode::Horizontal]
+    );
+    assert!(!prefers_vertical(&default_paint));
+    assert_eq!(orientations(&default_paint), None);
+
+    let mut vert_only = SymbolPaint::default();
+    vert_only.properties.insert(
+        "text-writing-mode".to_owned(),
+        serde_json::json!(["vertical"]),
+    );
+    assert_eq!(
+        vert_only.text_writing_modes(),
+        vec![TextWritingMode::Vertical]
+    );
+    assert!(prefers_vertical(&vert_only));
+    assert_eq!(orientations(&vert_only), None);
+
+    let mut horiz_then_vert = SymbolPaint::default();
+    horiz_then_vert.properties.insert(
+        "text-writing-mode".to_owned(),
+        serde_json::json!(["horizontal", "vertical", "horizontal"]),
+    );
+    assert_eq!(
+        horiz_then_vert.text_writing_modes(),
+        vec![TextWritingMode::Horizontal, TextWritingMode::Vertical]
+    );
+    assert!(!prefers_vertical(&horiz_then_vert));
+    assert_eq!(orientations(&horiz_then_vert), Some([false, true]));
+
+    let mut vert_then_horiz = SymbolPaint::default();
+    vert_then_horiz.properties.insert(
+        "text-writing-mode".to_owned(),
+        serde_json::json!(["vertical", "horizontal"]),
+    );
+    assert!(prefers_vertical(&vert_then_horiz));
+    assert_eq!(orientations(&vert_then_horiz), Some([true, false]));
+}
+
+#[test]
+fn vertical_glyph_stacking_offsets_advance_downward_by_em() {
+    use lyon::tessellation::VertexBuffers;
+
+    use crate::{
+        render::shaders::ShaderSymbolVertex,
+        sdf::{assets::AtlasEntry, tessellation::text_layout::Emitter},
+    };
+
+    let mut glyphs = rustc_hash::FxHashMap::default();
+    for c in ['東', '京', '駅'] {
+        glyphs.insert(
+            c as u32,
+            AtlasEntry {
+                rect: [0, 0, 20, 20],
+                metrics: [2.0, 18.0, 24.0, 1.0],
+                ..AtlasEntry::default()
+            },
+        );
+    }
+    let style = CharStyle {
+        scale: 1.0,
+        color: None,
+        glyphs: &glyphs,
+        image: None,
+    };
+    let text = chars("東京駅");
+    let styles = vec![style.clone(), style.clone(), style];
+    let mut buffer: VertexBuffers<ShaderSymbolVertex, u32> = VertexBuffers::new();
+    let mut emit = Emitter {
+        buffer: &mut buffer,
+        anchor: geo_types::Point::new(0.0, 0.0),
+        elevation: 0.0,
+        angle: 0.0,
+        rotation: 0.0,
+        along_line: false,
+        centres: Vec::new(),
+        image_sizes: Vec::new(),
+        colors: Vec::new(),
+    };
+    let spacing = 2.0;
+    let placed = VerticalLine {
+        baseline: 0.0,
+        largest: 1.0,
+        extra: 0.0,
+        content: 24.0,
+        pen: 0.0,
+    };
+    place_line(&mut emit, (&text, &styles, spacing), 0..3, &placed);
+
+    // 3 glyphs * 4 vertices per quad = 12 vertices.
+    assert_eq!(buffer.vertices.len(), 12);
+    let q0 = [
+        f32::from(buffer.vertices[0].a_pos_offset[2]) / 32.0,
+        f32::from(buffer.vertices[0].a_pos_offset[3]) / 32.0,
+    ];
+    let q1 = [
+        f32::from(buffer.vertices[4].a_pos_offset[2]) / 32.0,
+        f32::from(buffer.vertices[4].a_pos_offset[3]) / 32.0,
+    ];
+    let q2 = [
+        f32::from(buffer.vertices[8].a_pos_offset[2]) / 32.0,
+        f32::from(buffer.vertices[8].a_pos_offset[3]) / 32.0,
+    ];
+    // Column x stays aligned across upright stacked glyphs.
+    assert!((q0[0] - q1[0]).abs() < 1e-2);
+    assert!((q1[0] - q2[0]).abs() < 1e-2);
+    // Vertical y advances downward by one full em (24.0) + spacing (2.0) = 26.0 per glyph.
+    assert!((q1[1] - q0[1] - 26.0).abs() < 1e-2);
+    assert!((q2[1] - q1[1] - 26.0).abs() < 1e-2);
+}

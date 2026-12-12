@@ -232,3 +232,35 @@ fn geometry_types_follow_mvt_and_geojson_names() {
         GeometryType::Unknown
     );
 }
+
+#[test]
+fn symbol_filter_supports_pitch_and_bearing_expressions() -> Result<(), FilterError> {
+    let props = low_airway();
+    let ctx = FeatureContext {
+        properties: &props,
+        geometry_type: GeometryType::Point,
+        id: Some(Value::Number(1.0)),
+        zoom: 12.0,
+    };
+
+    let pitch_filter = Filter::parse(&json!([">=", ["pitch"], 30]))?;
+    assert!(pitch_filter.uses_camera_orientation());
+    assert!(!pitch_filter.evaluate_with_camera(&ctx, 15.0, 0.0));
+    assert!(pitch_filter.evaluate_with_camera(&ctx, 30.0, 0.0));
+    assert!(pitch_filter.evaluate_with_camera(&ctx, 55.0, 0.0));
+
+    let bearing_filter = Filter::parse(&json!([
+        "all",
+        ["==", ["get", "level"], "low"],
+        [">", ["bearing"], 45],
+        ["<", ["bearing"], 135]
+    ]))?;
+    assert!(bearing_filter.uses_camera_orientation());
+    assert!(!bearing_filter.evaluate_with_camera(&ctx, 0.0, 30.0));
+    assert!(bearing_filter.evaluate_with_camera(&ctx, 0.0, 90.0));
+    assert!(!bearing_filter.evaluate_with_camera(&ctx, 0.0, 180.0));
+
+    let static_filter = Filter::parse(&json!(["==", ["get", "level"], "low"]))?;
+    assert!(!static_filter.uses_camera_orientation());
+    Ok(())
+}

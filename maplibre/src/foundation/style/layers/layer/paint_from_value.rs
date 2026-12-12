@@ -195,6 +195,18 @@ fn parse_fill_extrusion(
             map,
             "fill-extrusion-translate-anchor",
         )?,
+        fill_extrusion_ambient_occlusion_intensity: parse_opt_f32(
+            map,
+            "fill-extrusion-ambient-occlusion-intensity",
+        ),
+        fill_extrusion_ambient_occlusion_radius: parse_opt_f32(
+            map,
+            "fill-extrusion-ambient-occlusion-radius",
+        ),
+        fill_extrusion_ambient_occlusion_wall_radius: parse_opt_f32(
+            map,
+            "fill-extrusion-ambient-occlusion-wall-radius",
+        ),
     }))
 }
 

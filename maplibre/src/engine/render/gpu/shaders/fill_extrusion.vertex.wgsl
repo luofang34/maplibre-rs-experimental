@@ -11,12 +11,14 @@ struct FlatDepthVertexOutput {
 
 struct ColorVertexOutput {
     @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
     @builtin(position) @invariant position: vec4<f32>,
 };
 
 struct FlatColorVertexOutput {
     @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
     @builtin(position) @invariant position: vec4<f32>,
 };
 
@@ -24,6 +26,7 @@ struct ElevationVertexOutput {
     @location(0) elevation_meters: f32,
     @location(1) lighting_params: vec4<f32>,
     @location(2) light_rgb: vec3<f32>,
+    @location(3) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
     @builtin(position) @invariant position: vec4<f32>,
 };
@@ -32,11 +35,13 @@ struct FlatElevationVertexOutput {
     @location(0) elevation_meters: f32,
     @location(1) lighting_params: vec4<f32>,
     @location(2) light_rgb: vec3<f32>,
+    @location(3) v_ao: vec3<f32>,
     @builtin(position) @invariant position: vec4<f32>,
 };
 
 struct VertexOutput {
     @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
     @location(4) horizon_distance: f32,
     // For a pattern: the position in the image space before the pattern size is applied, the
     // corner of the tile in the same units, and the light that shades the image.
@@ -79,6 +84,13 @@ fn compute_extrusion_elevation(
     let roof = select(height, z, top > 0.5);
     let base = select(z, base_in, top > 0.5);
     return ExtrusionElevation(is_wall, top, z, roof, base);
+}
+
+fn compute_extrusion_ao(elev: ExtrusionElevation, ao_params: vec2<f32>) -> vec3<f32> {
+    let intensity = select(0.0, clamp(ao_params.x, 0.0, 1.0), elev.is_wall);
+    let radius = max(ao_params.y, 0.001);
+    let height_above_base = max(elev.z - elev.base, 0.0);
+    return vec3<f32>(height_above_base, intensity, radius);
 }
 
 fn shade_extrusion_color(
@@ -167,11 +179,13 @@ fn shade_unpacked_extrusion(
     paint: vec4<f32>,
     light_position: vec4<f32>,
     layer_translate: vec2<f32>,
+    ao_params: vec2<f32>,
     translucent_shell: f32,
 ) -> VertexOutput {
     if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
         return VertexOutput(
             vec4<f32>(0.0),
+            vec3<f32>(0.0),
             -1.0,
             vec2<f32>(0.0),
             vec2<f32>(0.0),
@@ -219,6 +233,7 @@ fn shade_unpacked_extrusion(
     );
     return VertexOutput(
         v_color,
+        compute_extrusion_ao(elev, ao_params),
         projected.horizon_distance,
         pattern_place * tile_units_to_pixels,
         origin_upper,
@@ -243,10 +258,11 @@ fn shade_extrusion(
     paint: vec4<f32>,
     light_position: vec4<f32>,
     layer_translate: vec2<f32>,
+    ao_params: vec2<f32>,
     translucent_shell: f32,
 ) -> ColorVertexOutput {
     if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
-        return ColorVertexOutput(vec4<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return ColorVertexOutput(vec4<f32>(0.0), vec3<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
@@ -271,7 +287,12 @@ fn shade_extrusion(
     let v_color = shade_extrusion_color(
         elev, normal, color, light_color, paint, light_position, translucent_shell,
     );
-    return ColorVertexOutput(v_color, projected.horizon_distance, projected.clip_position);
+    return ColorVertexOutput(
+        v_color,
+        compute_extrusion_ao(elev, ao_params),
+        projected.horizon_distance,
+        projected.clip_position,
+    );
 }
 
 fn shade_compact_extrusion(
@@ -288,10 +309,11 @@ fn shade_compact_extrusion(
     paint: vec4<f32>,
     light_position: vec4<f32>,
     layer_translate: vec2<f32>,
+    ao_params: vec2<f32>,
     translucent_shell: f32,
 ) -> ColorVertexOutput {
     if translucent_shell == 0.0 && light_color.a < 0.5 && color.a <= 0.001 {
-        return ColorVertexOutput(vec4<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return ColorVertexOutput(vec4<f32>(0.0), vec3<f32>(0.0), -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
@@ -313,7 +335,12 @@ fn shade_compact_extrusion(
     let v_color = shade_extrusion_color(
         elev, normal, color, light_color, paint, light_position, translucent_shell,
     );
-    return ColorVertexOutput(v_color, projected.horizon_distance, projected.clip_position);
+    return ColorVertexOutput(
+        v_color,
+        compute_extrusion_ao(elev, ao_params),
+        projected.horizon_distance,
+        projected.clip_position,
+    );
 }
 
 @vertex
@@ -395,6 +422,7 @@ fn pattern_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -417,7 +445,7 @@ fn pattern_main(
         position, kind, normal, overscale, edge_distance, base_in, height, rise,
         tile_mercator_coords, translate1, translate2, translate3, translate4,
         color, zoom_factor, light_color, paint, light_position, layer_translate,
-        0.0,
+        ao_params, 0.0,
     );
 }
 
@@ -433,6 +461,7 @@ fn elevation_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -442,6 +471,7 @@ fn elevation_main(
         return ElevationVertexOutput(
             0.0,
             vec4<f32>(0.0),
+            vec3<f32>(0.0),
             vec3<f32>(0.0),
             -1.0,
             vec4<f32>(2.0, 2.0, 2.0, 1.0),
@@ -474,6 +504,7 @@ fn elevation_main(
         elev.z,
         lighting_params,
         light_color.rgb,
+        compute_extrusion_ao(elev, ao_params),
         projected.horizon_distance,
         projected.clip_position,
     );
@@ -491,6 +522,7 @@ fn main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -501,7 +533,7 @@ fn main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor, v_heights,
         light_color, paint, light_position, layer_translate,
-        0.0,
+        ao_params, 0.0,
     );
 }
 
@@ -517,6 +549,7 @@ fn translucent_back_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -527,7 +560,7 @@ fn translucent_back_main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor, v_heights,
         light_color, paint, light_position, layer_translate,
-        0.55,
+        ao_params, 0.55,
     );
 }
 
@@ -543,6 +576,7 @@ fn translucent_front_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -553,7 +587,7 @@ fn translucent_front_main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor, v_heights,
         light_color, paint, light_position, layer_translate,
-        1.0,
+        ao_params, 1.0,
     );
 }
 
@@ -568,6 +602,7 @@ fn compact_main(
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -578,7 +613,7 @@ fn compact_main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor,
         light_color, paint, light_position, layer_translate,
-        0.0,
+        ao_params, 0.0,
     );
 }
 
@@ -593,6 +628,7 @@ fn compact_translucent_back_main(
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -603,7 +639,7 @@ fn compact_translucent_back_main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor,
         light_color, paint, light_position, layer_translate,
-        0.55,
+        ao_params, 0.55,
     );
 }
 
@@ -618,6 +654,7 @@ fn compact_translucent_front_main(
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -628,7 +665,7 @@ fn compact_translucent_front_main(
         translate1, translate2, translate3, translate4,
         color, zoom_factor,
         light_color, paint, light_position, layer_translate,
-        1.0,
+        ao_params, 1.0,
     );
 }
 
@@ -702,6 +739,7 @@ fn flat_elevation_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
@@ -711,6 +749,7 @@ fn flat_elevation_main(
         return FlatElevationVertexOutput(
             0.0,
             vec4<f32>(0.0),
+            vec3<f32>(0.0),
             vec3<f32>(0.0),
             vec4<f32>(2.0, 2.0, 2.0, 1.0),
         );
@@ -735,7 +774,13 @@ fn flat_elevation_main(
     let lighting_params = compute_elevation_lighting(
         elev, normal, color, light_color, paint, light_position,
     );
-    return FlatElevationVertexOutput(elev.z, lighting_params, light_color.rgb, clip);
+    return FlatElevationVertexOutput(
+        elev.z,
+        lighting_params,
+        light_color.rgb,
+        compute_extrusion_ao(elev, ao_params),
+        clip,
+    );
 }
 
 @vertex
@@ -749,13 +794,14 @@ fn flat_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatColorVertexOutput {
     if light_color.a < 0.5 && color.a <= 0.001 {
-        return FlatColorVertexOutput(vec4<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return FlatColorVertexOutput(vec4<f32>(0.0), vec3<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_wall_edge & 3u;
@@ -777,7 +823,7 @@ fn flat_main(
     let v_color = shade_extrusion_color(
         elev, normal, color, light_color, paint, light_position, 0.0,
     );
-    return FlatColorVertexOutput(v_color, clip);
+    return FlatColorVertexOutput(v_color, compute_extrusion_ao(elev, ao_params), clip);
 }
 
 @vertex
@@ -790,13 +836,14 @@ fn flat_compact_main(
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(11) ao_params: vec2<f32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatColorVertexOutput {
     if light_color.a < 0.5 && color.a <= 0.001 {
-        return FlatColorVertexOutput(vec4<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return FlatColorVertexOutput(vec4<f32>(0.0), vec3<f32>(0.0), vec4<f32>(2.0, 2.0, 2.0, 1.0));
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
@@ -815,5 +862,5 @@ fn flat_compact_main(
     let v_color = shade_extrusion_color(
         elev, normal, color, light_color, paint, light_position, 0.0,
     );
-    return FlatColorVertexOutput(v_color, clip);
+    return FlatColorVertexOutput(v_color, compute_extrusion_ao(elev, ao_params), clip);
 }

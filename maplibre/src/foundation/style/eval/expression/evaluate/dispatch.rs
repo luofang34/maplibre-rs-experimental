@@ -23,6 +23,8 @@ impl Expression {
         let val = match self {
             Self::Literal(value) | Self::Folded { value, .. } => value.clone(),
             Self::Global(Global::Zoom) => Value::Number(context.zoom),
+            Self::Global(Global::Pitch) => Value::Number(context.pitch),
+            Self::Global(Global::Bearing) => Value::Number(context.bearing),
             Self::Global(Global::Elevation) => Value::Number(context.elevation),
             Self::Global(Global::HeatmapDensity) => Value::Number(context.heatmap_density),
             Self::Global(Global::LineProgress) => Value::Number(context.line_progress),

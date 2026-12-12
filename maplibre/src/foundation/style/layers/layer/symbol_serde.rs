@@ -63,6 +63,9 @@ impl KnownPaintKeys for FillExtrusionPaint {
         "fill-extrusion-rounded-corner-distance",
         "fill-extrusion-translate",
         "fill-extrusion-translate-anchor",
+        "fill-extrusion-ambient-occlusion-intensity",
+        "fill-extrusion-ambient-occlusion-radius",
+        "fill-extrusion-ambient-occlusion-wall-radius",
     ];
 }
 

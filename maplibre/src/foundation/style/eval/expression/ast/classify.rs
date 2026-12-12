@@ -113,6 +113,20 @@ impl Expression {
         found
     }
 
+    /// Whether any sub-expression reads `["pitch"]` or `["bearing"]`.
+    pub fn uses_camera_orientation(&self) -> bool {
+        if matches!(self, Self::Global(Global::Pitch | Global::Bearing)) {
+            return true;
+        }
+        let mut found = false;
+        self.for_each_child(&mut |child| {
+            if !found && child.uses_camera_orientation() {
+                found = true;
+            }
+        });
+        found
+    }
+
     /// Whether the expression is a continuous zoom `interpolate` expression rather than constant or stepped.
     pub fn is_continuous_zoom_interpolate(&self) -> bool {
         match self {

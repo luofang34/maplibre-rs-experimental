@@ -29,6 +29,10 @@ pub type FeatureProperties = FxHashMap<String, Value>;
 pub struct EvaluationContext<'a> {
     /// Zoom the expression is evaluated at.
     pub zoom: f64,
+    /// Camera pitch in degrees, for `pitch`.
+    pub pitch: f64,
+    /// Camera bearing in degrees, for `bearing`.
+    pub bearing: f64,
     /// Terrain elevation in metres, for `elevation`.
     pub elevation: f64,
     /// Density of a heatmap at the colour being looked up, for `heatmap-density`.
@@ -54,6 +58,8 @@ impl std::fmt::Debug for EvaluationContext<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EvaluationContext")
             .field("zoom", &self.zoom)
+            .field("pitch", &self.pitch)
+            .field("bearing", &self.bearing)
             .field("elevation", &self.elevation)
             .field("heatmap_density", &self.heatmap_density)
             .field("line_progress", &self.line_progress)

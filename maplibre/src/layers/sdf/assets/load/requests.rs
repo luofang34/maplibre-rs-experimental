@@ -222,12 +222,14 @@ fn record_feature_symbol_requests(
             base_properties
         };
         if let Some(filter) = &compiled.filter {
-            if !filter.evaluate(&crate::style::filter::FeatureContext {
-                properties: props,
-                geometry_type,
-                id: feature_id.clone(),
-                zoom,
-            }) {
+            if !filter.uses_camera_orientation()
+                && !filter.evaluate(&crate::style::filter::FeatureContext {
+                    properties: props,
+                    geometry_type,
+                    id: feature_id.clone(),
+                    zoom,
+                })
+            {
                 continue;
             }
         }
