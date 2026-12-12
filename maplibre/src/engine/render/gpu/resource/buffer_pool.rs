@@ -72,6 +72,7 @@ pub struct BufferPool<Q, B, V: PoolVertex, I, TM, FM> {
     revision: u64,
     eviction_generation: u64,
     opacity_generation: u64,
+    runs_generation: u64,
     phantom_i: PhantomData<I>,
     phantom_q: PhantomData<Q>,
     phantom_m: PhantomData<TM>,
@@ -177,6 +178,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             revision: 0,
             eviction_generation: 0,
             opacity_generation: 0,
+            runs_generation: 0,
             phantom_i: Default::default(),
             phantom_q: Default::default(),
             phantom_m: Default::default(),
@@ -219,6 +221,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             revision: 0,
             eviction_generation: 0,
             opacity_generation: 0,
+            runs_generation: 0,
             phantom_i: Default::default(),
             phantom_q: Default::default(),
             phantom_m: Default::default(),
@@ -283,8 +286,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     /// Removes one style layer without evicting other sources at the same coordinates.
     pub fn remove_layer(&mut self, coords: WorldTileCoords, id: &str) {
         let layer_id = crate::style::StyleLayerId::intern(id);
-        self.pattern_runs.remove(&(coords, layer_id));
-        self.sort_runs.remove(&(coords, layer_id));
+        let had_runs = self.pattern_runs.remove(&(coords, layer_id)).is_some()
+            | self.sort_runs.remove(&(coords, layer_id)).is_some();
+        if had_runs {
+            self.runs_generation = self.runs_generation.wrapping_add(1);
+        }
         let removed = self.index.remove_layer(coords, layer_id, None);
         if !removed.is_empty() {
             for entry in &removed {
@@ -305,33 +311,39 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         runs: Option<PatternRuns>,
     ) {
         let layer_id = crate::style::StyleLayerId::intern(id);
-        match runs {
+        let changed = match runs {
             Some(runs) => {
                 if self.pattern_runs.get(&(coords, layer_id)) == Some(&runs) {
-                    return;
+                    false
+                } else {
+                    self.pattern_runs.insert((coords, layer_id), runs);
+                    true
                 }
-                self.pattern_runs.insert((coords, layer_id), runs);
             }
-            None => {
-                self.pattern_runs.remove(&(coords, layer_id));
-            }
+            None => self.pattern_runs.remove(&(coords, layer_id)).is_some(),
         };
+        if changed {
+            self.runs_generation = self.runs_generation.wrapping_add(1);
+        }
     }
 
     /// Records, or with `None` forgets, the sort runs of a layer's geometry.
     pub fn set_sort_runs(&mut self, coords: WorldTileCoords, id: &str, runs: Option<SortRuns>) {
         let layer_id = crate::style::StyleLayerId::intern(id);
-        match runs {
+        let changed = match runs {
             Some(runs) => {
                 if self.sort_runs.get(&(coords, layer_id)) == Some(&runs) {
-                    return;
+                    false
+                } else {
+                    self.sort_runs.insert((coords, layer_id), runs);
+                    true
                 }
-                self.sort_runs.insert((coords, layer_id), runs);
             }
-            None => {
-                self.sort_runs.remove(&(coords, layer_id));
-            }
+            None => self.sort_runs.remove(&(coords, layer_id)).is_some(),
         };
+        if changed {
+            self.runs_generation = self.runs_generation.wrapping_add(1);
+        }
     }
 
     /// The sort runs of a layer's geometry, when its features draw in the order of a sort key

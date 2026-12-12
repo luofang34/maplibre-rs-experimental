@@ -117,6 +117,7 @@ enum Evaluation {
     Density,
     Progress,
     Filter,
+    SymbolFilter,
 }
 
 struct LayerValidation<'a> {
@@ -172,7 +173,12 @@ impl LayerValidation<'_> {
                     source,
                 }),
                 Ok(filter) => {
-                    if let Some(reason) = missing_input(filter.expression(), Evaluation::Filter) {
+                    let evaluation = if self.layer.type_ == "symbol" {
+                        Evaluation::SymbolFilter
+                    } else {
+                        Evaluation::Filter
+                    };
+                    if let Some(reason) = missing_input(filter.expression(), evaluation) {
                         self.unsupported("filter", reason);
                     }
                 }
@@ -240,10 +246,18 @@ fn missing_input(expression: &Expression, evaluation: Evaluation) -> Option<&'st
         Expression::Feature(FeatureProperty::Id | FeatureProperty::GeometryType)
             if !matches!(
                 evaluation,
-                Evaluation::Filter | Evaluation::Feature | Evaluation::FeatureElevation
+                Evaluation::Filter
+                    | Evaluation::SymbolFilter
+                    | Evaluation::Feature
+                    | Evaluation::FeatureElevation
             ) =>
         {
             Some("this property evaluation has no feature ID or geometry type")
+        }
+        Expression::Global(Global::Pitch | Global::Bearing)
+            if !matches!(evaluation, Evaluation::SymbolFilter) =>
+        {
+            Some("\"pitch\" and \"bearing\" expressions are only supported in symbol layer filters")
         }
         Expression::Global(Global::Elevation)
             if !matches!(

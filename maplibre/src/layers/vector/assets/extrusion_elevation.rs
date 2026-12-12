@@ -90,7 +90,7 @@ impl ExtrusionElevationResources {
             layout,
             entries: FxHashMap::default(),
             last_update: None,
-            bind_group_generation: 0,
+            bind_group_generation: crate::render::render_bundle::next_render_bundle_generation(),
         }
     }
 
@@ -156,14 +156,16 @@ impl ExtrusionElevationResources {
                     last_ramp: ramp,
                 },
             );
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bind_group_generation =
+                crate::render::render_bundle::next_render_bundle_generation();
         }
 
         let before = self.entries.len();
         self.entries
             .retain(|layer_id, _| active_ids.contains(layer_id));
         if self.entries.len() != before {
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bind_group_generation =
+                crate::render::render_bundle::next_render_bundle_generation();
         }
     }
 

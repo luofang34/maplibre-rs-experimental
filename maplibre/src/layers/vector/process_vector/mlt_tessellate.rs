@@ -392,6 +392,9 @@ fn filter_columnar_features<T: VectorTransferables, C: Context>(
             return Ok(None);
         }
     };
+    if style.type_ == "symbol" && filter.uses_camera_orientation() {
+        return Ok(Some(None));
+    }
     let zoom = request.style_zoom();
     let promote = state_ctx.and_then(|c| c.promote_property.as_deref());
     let mut indices = Vec::new();

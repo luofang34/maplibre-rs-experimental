@@ -8,6 +8,26 @@ use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
 pub struct LineShader {
     /// Format of the color attachment used by the render pipeline.
     pub format: wgpu::TextureFormat,
+    /// Clips fragments directly to `[0, 4096)` tile bounds instead of relying on stencil masks.
+    pub clipped: bool,
+}
+
+impl LineShader {
+    /// Creates a standard stencil-masked line shader.
+    pub const fn new(format: wgpu::TextureFormat) -> Self {
+        Self {
+            format,
+            clipped: false,
+        }
+    }
+
+    /// Creates a flat line shader with WGSL `[0, 4096)` tile-bounds clipping.
+    pub const fn clipped(format: wgpu::TextureFormat) -> Self {
+        Self {
+            format,
+            clipped: true,
+        }
+    }
 }
 
 impl Shader for LineShader {
@@ -36,13 +56,17 @@ impl Shader for LineShader {
     }
 
     fn describe_fragment(&self) -> FragmentState {
-        line_fragment(
+        let mut frag = line_fragment(
             self.format,
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
             )),
-        )
+        );
+        if self.clipped {
+            frag.entry_point = "main_clipped";
+        }
+        frag
     }
 }
 
@@ -91,7 +115,7 @@ impl Shader for PlainLineShader {
                 "/wgsl/engine/render/gpu/shaders/line_plain.fragment.wgsl"
             )),
         );
-        if self.clipped {
+        if self.clipped && !self.globe {
             frag.entry_point = "main_clipped";
         }
         frag
@@ -135,13 +159,15 @@ impl Shader for TerrainLineShader {
     }
 
     fn describe_fragment(&self) -> FragmentState {
-        line_fragment(
+        let mut frag = line_fragment(
             self.format,
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
             )),
-        )
+        );
+        frag.entry_point = "main_clipped";
+        frag
     }
 }
 

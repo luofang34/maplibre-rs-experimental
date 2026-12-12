@@ -233,15 +233,14 @@ impl SymbolAtlas {
     pub(crate) fn gpu_upload_handle(self: &Arc<Self>) -> Arc<Self> {
         #[cfg(not(test))]
         {
+            if self.gpu_staging.is_none() {
+                return Arc::clone(self);
+            }
             Arc::new(Self {
                 size: self.size,
                 alpha_only: self.alpha_only,
                 gpu_staging: self.gpu_staging.clone(),
-                pixels: if self.gpu_staging.is_some() {
-                    Vec::new()
-                } else {
-                    self.pixels.clone()
-                },
+                pixels: Vec::new(),
                 ..Default::default()
             })
         }

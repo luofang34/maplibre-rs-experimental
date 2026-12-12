@@ -34,6 +34,7 @@ type MessageData = { type: 'wasm_init', module: WebAssembly.Module, port?: Messa
 const preloadInterceptor = installPreloadFetchInterceptor(self);
 let preloadedBootStyle = false;
 let wasmReady = false;
+let replaying = false;
 let activeCalls = 0;
 let lastActivityMs = performance.now();
 let boundReplyPort: MessagePort | null = null;
@@ -73,6 +74,7 @@ interface TileWorkerCalls {
     cancel(attempt: bigint): boolean
     cancel_batch(attempts: BatchAttempts): void
     finish_failed(attempt: bigint): void
+    active_call_count?(): number
 }
 
 // The calls this worker runs, made once the module has started.
@@ -146,7 +148,16 @@ const handleMessage = async (message: MessageEvent<MessageData>) => {
     if (message.data.type === 'quiesce') {
         const minIdleMs = Math.max(0, Number(message.data.minIdleMs ?? 0));
         const idleMs = performance.now() - lastActivityMs;
-        if (!wasmReady || activeCalls > 0 || waiting.size > 0 || !boundReplyPort || idleMs < minIdleMs) {
+        const rustActive = calls?.active_call_count?.() ?? 0;
+        if (
+            !wasmReady
+            || replaying
+            || activeCalls > 0
+            || rustActive > 0
+            || waiting.size > 0
+            || !boundReplyPort
+            || idleMs < minIdleMs
+        ) {
             postToHost({type: 'quiesce_aborted'});
             return;
         }
@@ -233,14 +244,21 @@ const handleMessage = async (message: MessageEvent<MessageData>) => {
         }
         markStarted();
         if (replayMessages?.length) {
+            replaying = true;
             initPromise.then(async () => {
-                for (const replay of replayMessages) {
-                    await handleMessage({data: replay} as MessageEvent<MessageData>);
+                try {
+                    for (const replay of replayMessages) {
+                        await handleMessage({data: replay} as MessageEvent<MessageData>);
+                    }
+                    if (port && boundReplyPort === port) {
+                        port.onmessage = handleMessage;
+                    }
+                } finally {
+                    replaying = false;
                 }
-                if (port && boundReplyPort === port) {
-                    port.onmessage = handleMessage;
-                }
-            }).catch(() => {});
+            }).catch(() => {
+                replaying = false;
+            });
         }
     } else if (type === 'call') {
         await providersRegistered;

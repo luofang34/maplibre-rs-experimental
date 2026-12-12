@@ -151,6 +151,7 @@ impl FillExtrusionPaint {
         self.fill_extrusion_ambient_occlusion_intensity
             .as_ref()
             .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            .filter(|v| v.is_finite())
             .unwrap_or(0.0)
             .clamp(0.0, 1.0)
     }
@@ -161,10 +162,12 @@ impl FillExtrusionPaint {
         self.fill_extrusion_ambient_occlusion_wall_radius
             .as_ref()
             .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            .filter(|v| v.is_finite())
             .or_else(|| {
                 self.fill_extrusion_ambient_occlusion_radius
                     .as_ref()
                     .and_then(|prop| prop.evaluate_at_zoom(zoom))
+                    .filter(|v| v.is_finite())
             })
             .unwrap_or(3.0)
             .max(0.0)
@@ -176,12 +179,19 @@ impl FillExtrusionPaint {
         ao_intensity: f32,
         ao_radius: f32,
     ) -> f32 {
+        if !ao_intensity.is_finite() || !ao_radius.is_finite() || ao_radius <= 0.0 {
+            return 1.0;
+        }
         let intensity = ao_intensity.clamp(0.0, 1.0);
         if intensity <= 0.0 {
             return 1.0;
         }
-        let radius = ao_radius.max(0.001);
-        let u = (height_above_base.max(0.0) / radius).clamp(0.0, 1.0);
+        let h = if height_above_base.is_finite() {
+            height_above_base.max(0.0)
+        } else {
+            0.0
+        };
+        let u = (h / ao_radius).clamp(0.0, 1.0);
         let smooth = u * u * (3.0 - 2.0 * u);
         let dark = 1.0 - 0.5 * intensity;
         dark + (1.0 - dark) * smooth
@@ -206,7 +216,7 @@ mod ao_tests {
     use crate::style::layer::{LayerPaint, StyleLayer};
 
     #[test]
-    fn fill_extrusion_ao_defaults_and_json_roundtrip() -> Result<(), serde_json::Error> {
+    fn fill_extrusion_ao_defaults_and_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let default_paint = FillExtrusionPaint::default();
         assert_eq!(default_paint.ambient_occlusion_intensity_at(14.0), 0.0);
         assert_eq!(default_paint.ambient_occlusion_radius_at(14.0), 3.0);
@@ -225,8 +235,7 @@ mod ao_tests {
         });
         let layer: StyleLayer = serde_json::from_value(layer_json)?;
         let Some(LayerPaint::FillExtrusion(ref paint)) = layer.paint else {
-            assert!(false, "expected fill-extrusion paint");
-            return Ok(());
+            return Err("expected fill-extrusion paint".into());
         };
         assert!((paint.ambient_occlusion_intensity_at(15.0) - 0.6).abs() < 1e-5);
         assert!((paint.ambient_occlusion_radius_at(15.0) - 6.0).abs() < 1e-5);
@@ -258,5 +267,13 @@ mod ao_tests {
         assert!((above - 1.0).abs() < 1e-5);
         let high = FillExtrusionPaint::ambient_occlusion_wall_factor(25.0, 0.8, 4.0);
         assert!((high - 1.0).abs() < 1e-5);
+        assert_eq!(
+            FillExtrusionPaint::ambient_occlusion_wall_factor(0.0, 0.8, 0.0),
+            1.0
+        );
+        assert_eq!(
+            FillExtrusionPaint::ambient_occlusion_wall_factor(0.0, f32::NAN, 4.0),
+            1.0
+        );
     }
 }

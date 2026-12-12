@@ -147,13 +147,18 @@ impl LineDashResources {
             last_drape_key: None,
             last_drape_pattern_epoch: None,
             has_line_pattern_layer: false,
-            bind_group_generation: 0,
+            bind_group_generation: crate::render::render_bundle::next_render_bundle_generation(),
         }
     }
 
     #[inline]
     pub(crate) fn bind_group_generation(&self) -> u64 {
         self.bind_group_generation
+    }
+
+    #[inline]
+    pub(super) fn bump_generation(&mut self) {
+        self.bind_group_generation = crate::render::render_bundle::next_render_bundle_generation();
     }
 
     pub(crate) fn update(
@@ -241,7 +246,7 @@ impl LineDashResources {
             keep
         });
         if removed {
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bump_generation();
         }
         self.sync_per_feature_layers(style);
         self.has_line_pattern_layer = style.layers.iter().any(|layer| {
@@ -278,7 +283,7 @@ impl LineDashResources {
         if from_pattern.is_empty() && to_pattern.is_empty() && image == LineImage::None {
             if let Some(old) = self.entries.remove(&layer_id) {
                 queue.cancel_staged_buffer(&old.uniform);
-                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                self.bump_generation();
             }
             return;
         }
@@ -306,7 +311,7 @@ impl LineDashResources {
         if let Some(old) = self.entries.insert(layer_id, created) {
             queue.cancel_staged_buffer(&old.uniform);
         }
-        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        self.bump_generation();
     }
 
     fn has_active_dash(&self) -> bool {
@@ -316,20 +321,22 @@ impl LineDashResources {
     }
 
     fn sync_per_feature_layers(&mut self, style: &Style) {
-        self.per_feature.clear();
-        self.per_feature.extend(
-            style
-                .layers
-                .iter()
-                .filter(|layer| {
-                    layer
-                        .paint
-                        .as_ref()
-                        .is_some_and(|paint| super::pattern::per_feature_pattern(paint).is_some())
-                })
-                .filter(|layer| matches!(layer.paint, Some(LayerPaint::Line(_))))
-                .map(|layer| layer.layer_id()),
-        );
+        let next: FxHashSet<StyleLayerId> = style
+            .layers
+            .iter()
+            .filter(|layer| {
+                layer
+                    .paint
+                    .as_ref()
+                    .is_some_and(|paint| super::pattern::per_feature_pattern(paint).is_some())
+            })
+            .filter(|layer| matches!(layer.paint, Some(LayerPaint::Line(_))))
+            .map(|layer| layer.layer_id())
+            .collect();
+        if self.per_feature != next {
+            self.per_feature = next;
+            self.bump_generation();
+        }
     }
 
     /// Keeps an entry for every image of the style while a line layer picks its image per feature.
@@ -346,7 +353,7 @@ impl LineDashResources {
                 for (_, old) in self.images.drain() {
                     queue.cancel_staged_buffer(&old.uniform);
                 }
-                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                self.bump_generation();
             }
             return;
         }
@@ -357,7 +364,7 @@ impl LineDashResources {
             let Some(line_image) = pattern_image(image) else {
                 if let Some(old) = self.images.remove(&key) {
                     queue.cancel_staged_buffer(&old.uniform);
-                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                    self.bump_generation();
                 }
                 continue;
             };
@@ -384,7 +391,7 @@ impl LineDashResources {
             if let Some(old) = self.images.insert(key, entry) {
                 queue.cancel_staged_buffer(&old.uniform);
             }
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bump_generation();
         }
         let mut removed = false;
         self.images.retain(|key, old| {
@@ -396,7 +403,7 @@ impl LineDashResources {
             keep
         });
         if removed {
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bump_generation();
         }
     }
 

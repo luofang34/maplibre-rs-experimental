@@ -97,11 +97,18 @@ impl CameraElasticState {
         config: &CameraElasticConfig,
         dt: Duration,
     ) -> bool {
-        if !config.enabled || dt.is_zero() {
-            self.active = false;
+        if !config.enabled {
+            self.reset();
             return false;
         }
-        let stiffness = config.spring_stiffness.max(1.0);
+        if dt.is_zero() {
+            return false;
+        }
+        let stiffness = if config.spring_stiffness.is_finite() {
+            config.spring_stiffness.clamp(1.0, 10_000.0)
+        } else {
+            180.0
+        };
         let (z_chg, z_act) = self.spring_zoom(view_state, min_zoom, max_zoom, stiffness, dt);
         let (p_chg, p_act) = self.spring_pitch(view_state, stiffness, dt);
         let (b_chg, b_act) =
@@ -120,12 +127,28 @@ impl CameraElasticState {
         dt: Duration,
     ) -> (bool, bool) {
         let zoom = view_state.zoom().value();
-        let target = zoom.clamp(min_zoom, max_zoom);
-        if (zoom - target).abs() <= 1e-4 && self.zoom_velocity.abs() <= 1e-3 {
+        if !zoom.is_finite() || !min_zoom.is_finite() || !max_zoom.is_finite() {
+            self.zoom_velocity = 0.0;
+            return (false, false);
+        }
+        let (lo, hi) = if min_zoom <= max_zoom {
+            (min_zoom, max_zoom)
+        } else {
+            (max_zoom, min_zoom)
+        };
+        let target = zoom.clamp(lo, hi);
+        if (zoom - target).abs() <= 1e-4 {
+            self.zoom_velocity = 0.0;
             return (false, false);
         }
         let next = spring_step(zoom, target, &mut self.zoom_velocity, stiffness, dt);
-        view_state.update_zoom(Zoom::new(next));
+        let prev_zoom = view_state.zoom();
+        let next_zoom = Zoom::new(next);
+        let scale = prev_zoom.scale_delta(&next_zoom);
+        view_state.zoom_to_unclamped(next_zoom);
+        if scale.is_finite() {
+            self.pan_velocity *= scale;
+        }
         let active = (next - target).abs() > 1e-4 || self.zoom_velocity.abs() > 1e-3;
         (true, active)
     }
@@ -138,8 +161,13 @@ impl CameraElasticState {
     ) -> (bool, bool) {
         let max_pitch = view_state.camera().max_pitch().0.to_degrees();
         let pitch = view_state.camera().get_pitch().0.to_degrees();
-        let target = pitch.clamp(0.0, max_pitch);
-        if (pitch - target).abs() <= 1e-4 && self.pitch_velocity.abs() <= 1e-3 {
+        if !pitch.is_finite() || !max_pitch.is_finite() {
+            self.pitch_velocity = 0.0;
+            return (false, false);
+        }
+        let target = pitch.clamp(0.0, max_pitch.max(0.0));
+        if (pitch - target).abs() <= 1e-4 {
+            self.pitch_velocity = 0.0;
             return (false, false);
         }
         let next = spring_step(pitch, target, &mut self.pitch_velocity, stiffness, dt);
@@ -155,13 +183,18 @@ impl CameraElasticState {
         stiffness: f64,
         dt: Duration,
     ) -> (bool, bool) {
-        if threshold_deg <= 0.0 {
+        if !threshold_deg.is_finite() || threshold_deg <= 0.0 {
+            self.bearing_velocity = 0.0;
             return (false, false);
         }
-        let bearing = normalize_angle_deg(view_state.camera().get_bearing().0.to_degrees());
-        if bearing.abs() > threshold_deg
-            || (bearing.abs() <= 1e-4 && self.bearing_velocity.abs() <= 1e-3)
-        {
+        let raw_bearing = view_state.camera().get_bearing().0.to_degrees();
+        if !raw_bearing.is_finite() {
+            self.bearing_velocity = 0.0;
+            return (false, false);
+        }
+        let bearing = normalize_angle_deg(raw_bearing);
+        if bearing.abs() > threshold_deg || bearing.abs() <= 1e-4 {
+            self.bearing_velocity = 0.0;
             return (false, false);
         }
         let next = spring_step(bearing, 0.0, &mut self.bearing_velocity, stiffness, dt);
@@ -176,19 +209,21 @@ impl CameraElasticState {
         stiffness: f64,
         dt: Duration,
     ) -> (bool, bool) {
-        let Some((min_pt, max_pt)) = view_state.camera().world_bounds_px() else {
+        if view_state.camera().world_bounds_px().is_none() {
+            self.pan_velocity = Vector2::new(0.0, 0.0);
             return (false, false);
-        };
+        }
         let pos = view_state.camera().position();
-        let target = Point2::new(
-            pos.x.clamp(min_pt.x, max_pt.x),
-            pos.y.clamp(min_pt.y, max_pt.y),
-        );
-        if (pos.x - target.x).abs() <= 1e-4
-            && (pos.y - target.y).abs() <= 1e-4
-            && self.pan_velocity.x.abs() <= 1e-3
-            && self.pan_velocity.y.abs() <= 1e-3
+        if !pos.x.is_finite() || !pos.y.is_finite() {
+            self.pan_velocity = Vector2::new(0.0, 0.0);
+            return (false, false);
+        }
+        let target = view_state.camera().clamp_position_target(pos);
+        if !target.x.is_finite()
+            || !target.y.is_finite()
+            || ((pos.x - target.x).abs() <= 1e-4 && (pos.y - target.y).abs() <= 1e-4)
         {
+            self.pan_velocity = Vector2::new(0.0, 0.0);
             return (false, false);
         }
         let nx = spring_step(pos.x, target.x, &mut self.pan_velocity.x, stiffness, dt);
@@ -207,7 +242,13 @@ impl CameraElasticState {
 /// Maps a signed raw `overshoot` past a bound into a smoothly saturating elastic offset whose
 /// magnitude stays strictly below `limit`.
 pub fn rubber_band(overshoot: f64, limit: f64, resistance: f64) -> f64 {
-    if limit <= 0.0 || resistance <= 0.0 || overshoot.abs() <= f64::EPSILON {
+    if !overshoot.is_finite()
+        || !limit.is_finite()
+        || !resistance.is_finite()
+        || limit <= 0.0
+        || resistance <= 0.0
+        || overshoot.abs() <= f64::EPSILON
+    {
         return 0.0;
     }
     let abs = overshoot.abs();
@@ -218,10 +259,14 @@ pub fn rubber_band(overshoot: f64, limit: f64, resistance: f64) -> f64 {
 /// Returns `value` unchanged inside `[min, max]`, or applies [`rubber_band`] resistance beyond
 /// either bound.
 pub fn elastic_clamp(value: f64, min: f64, max: f64, limit: f64, resistance: f64) -> f64 {
-    if value < min {
-        min + rubber_band(value - min, limit, resistance)
-    } else if value > max {
-        max + rubber_band(value - max, limit, resistance)
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() {
+        return value;
+    }
+    let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+    if value < lo {
+        lo + rubber_band(value - lo, limit, resistance)
+    } else if value > hi {
+        hi + rubber_band(value - hi, limit, resistance)
     } else {
         value
     }
@@ -229,6 +274,9 @@ pub fn elastic_clamp(value: f64, min: f64, max: f64, limit: f64, resistance: f64
 
 /// Wraps an angle in degrees to `(-180.0, 180.0]`.
 pub fn normalize_angle_deg(deg: f64) -> f64 {
+    if !deg.is_finite() {
+        return 0.0;
+    }
     let mut wrapped = (deg + 180.0).rem_euclid(360.0) - 180.0;
     if wrapped <= -180.0 {
         wrapped += 360.0;
@@ -239,7 +287,7 @@ pub fn normalize_angle_deg(deg: f64) -> f64 {
 /// Applies a magnetic north detent: snaps bearings within `threshold_deg` of `0°` to `0.0`.
 pub fn apply_north_detent(bearing_deg: f64, threshold_deg: f64) -> f64 {
     let normalized = normalize_angle_deg(bearing_deg);
-    if threshold_deg > 0.0 && normalized.abs() <= threshold_deg {
+    if threshold_deg.is_finite() && threshold_deg > 0.0 && normalized.abs() <= threshold_deg {
         0.0
     } else {
         normalized
@@ -254,23 +302,28 @@ pub fn spring_step(
     stiffness: f64,
     dt: Duration,
 ) -> f64 {
-    let t = dt.as_secs_f64();
-    if t <= 0.0 || stiffness <= 0.0 {
+    if !current.is_finite() || !target.is_finite() {
+        *velocity = 0.0;
+        return if target.is_finite() { target } else { 0.0 };
+    }
+    let t = dt.as_secs_f64().min(0.25);
+    if !t.is_finite() || t <= 0.0 || !stiffness.is_finite() || stiffness <= 0.0 {
         return current;
     }
+    let v0 = if velocity.is_finite() { *velocity } else { 0.0 };
     let omega = stiffness.sqrt();
     let x0 = current - target;
-    let v0 = *velocity;
     let decay = (-omega * t).exp();
     let c2 = v0 + omega * x0;
     let x = (x0 + c2 * t) * decay;
     let v = (v0 - omega * c2 * t) * decay;
-    if x.abs() < 1e-4 && v.abs() < 1e-3 {
+    let next = target + x;
+    if !next.is_finite() || !v.is_finite() || (x.abs() < 1e-4 && v.abs() < 1e-3) {
         *velocity = 0.0;
         target
     } else {
         *velocity = v;
-        target + x
+        next
     }
 }
 
@@ -290,8 +343,11 @@ impl InputController {
 
     /// Whether any pointer, touch, or keyboard gesture is actively manipulating the camera.
     pub(super) fn is_gesture_active(&self) -> bool {
-        self.pan_handler.is_coasting()
+        self.pan_handler.is_panning()
+            || self.pan_handler.is_coasting()
+            || self.pinch_handler.touch_count() > 0
             || self.pinch_handler.is_coasting()
+            || self.zoom_handler.is_active()
             || self.camera_handler.is_active()
             || self.shift_handler.is_active()
             || self.navigation_state.is_animating()
@@ -302,7 +358,7 @@ impl InputController {
 mod tests {
     use std::time::Duration;
 
-    use cgmath::{Deg, Point2, Rad};
+    use cgmath::{Deg, EuclideanSpace, Point2, Rad};
 
     use super::*;
     use crate::{
@@ -334,11 +390,8 @@ mod tests {
     }
 
     #[test]
-    fn spring_back_recovers_zoom_negative_pitch_pan_and_north_detent() {
-        let Some(size) = PhysicalSize::new(800, 600) else {
-            assert!(false, "window size must be non-zero");
-            return;
-        };
+    fn spring_back_recovers_zoom_negative_pitch_pan_and_north_detent() -> Result<(), &'static str> {
+        let size = PhysicalSize::new(800, 600).ok_or("window size must be non-zero")?;
         let mut view = ViewState::new(
             size,
             WorldCoords::from((0.0, 0.0)),
@@ -350,10 +403,10 @@ mod tests {
         view.camera_mut().set_bearing(Rad::from(Deg(3.0)));
         view.camera_mut()
             .set_mercator_bounds(Some((Point2::new(0.2, 0.2), Point2::new(0.8, 0.8))));
-        let Some((min_px, max_px)) = view.camera().world_bounds_px() else {
-            assert!(false, "world bounds should be active");
-            return;
-        };
+        let (min_px, max_px) = view
+            .camera()
+            .world_bounds_px()
+            .ok_or("world bounds should be active")?;
         view.camera_mut()
             .move_to_unclamped(Point2::new(max_px.x + 100.0, min_px.y - 100.0));
 
@@ -362,16 +415,30 @@ mod tests {
         let dt = Duration::from_millis(16);
 
         let cfg = *controller.elastic_config();
+        // Zero-dt frame must not clear an active spring animation.
+        assert!(controller
+            .elastic_state
+            .step_spring_back(&mut view, 0.0, 18.0, &cfg, dt));
+        assert!(controller.elastic_state.is_active());
+        assert!(!controller.elastic_state.step_spring_back(
+            &mut view,
+            0.0,
+            18.0,
+            &cfg,
+            Duration::ZERO
+        ));
+        assert!(controller.elastic_state.is_active());
+
         for _ in 0..120 {
             controller
                 .elastic_state
                 .step_spring_back(&mut view, 0.0, 18.0, &cfg, dt);
         }
 
-        let Some((final_min, final_max)) = view.camera().world_bounds_px() else {
-            assert!(false, "world bounds should stay active");
-            return;
-        };
+        let (final_min, final_max) = view
+            .camera()
+            .world_bounds_px()
+            .ok_or("world bounds should stay active")?;
         assert!((view.zoom().value() - 18.0).abs() < 1e-3);
         assert!(view.camera().get_pitch().0.to_degrees().abs() < 1e-3);
         assert!(view.camera().get_bearing().0.to_degrees().abs() < 1e-3);
@@ -380,5 +447,35 @@ mod tests {
         assert!(view.camera().position().y >= final_min.y - 1e-2);
         assert!(view.camera().position().y <= final_max.y + 1e-2);
         assert!(!controller.elastic_state.is_active());
+        Ok(())
+    }
+
+    #[test]
+    fn zoom_spring_back_preserves_geographic_center() -> Result<(), &'static str> {
+        let size = PhysicalSize::new(800, 600).ok_or("window size must be non-zero")?;
+        let mut view = ViewState::new(
+            size,
+            WorldCoords::from((120_000.0, 90_000.0)),
+            Zoom::new(10.5),
+            Deg(60.0),
+            Deg(36.87),
+        );
+        let world_before = crate::coords::TILE_SIZE * 2.0_f64.powf(view.zoom().value());
+        let norm_before = view.camera().position().to_vec() / world_before;
+
+        let mut state = CameraElasticState::default();
+        let cfg = CameraElasticConfig::enabled_default();
+        for _ in 0..120 {
+            state.step_spring_back(&mut view, 0.0, 10.0, &cfg, Duration::from_millis(16));
+        }
+
+        let world_after = crate::coords::TILE_SIZE * 2.0_f64.powf(view.zoom().value());
+        let norm_after = view.camera().position().to_vec() / world_after;
+        assert!((view.zoom().value() - 10.0).abs() < 1e-3);
+        assert!((norm_before.x - norm_after.x).abs() < 1e-6);
+        assert!((norm_before.y - norm_after.y).abs() < 1e-6);
+        assert_eq!(normalize_angle_deg(f64::NAN), 0.0);
+        assert_eq!(rubber_band(f64::NAN, 1.0, 0.5), 0.0);
+        Ok(())
     }
 }

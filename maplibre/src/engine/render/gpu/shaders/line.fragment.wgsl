@@ -30,8 +30,7 @@ struct Output {
     @location(0) out_color: vec4<f32>,
 };
 
-@fragment
-fn main(in: FragmentInput) -> Output {
+fn eval_line_fragment(in: FragmentInput, check_bounds: bool) -> Output {
     // The distance from the line changes by this many nominal pixels per screen pixel, which
     // is how much the map-space line has narrowed or widened; the edge feather scales with it.
     let nominal_distance = length(in.v_normal) * in.v_width2.x;
@@ -120,8 +119,9 @@ fn main(in: FragmentInput) -> Output {
         );
     }
 
-    // A line on the terrain draws once per terrain tile and view tile, each time only inside both.
-    let in_bounds = !any(in.tile_bounds < vec4<f32>(0.0)) && !any(in.tile_bounds >= vec4<f32>(4096.0));
+    // A line on the terrain or an unmasked 2D flat line clips directly to its `[0, 4096)` tile bounds.
+    let in_bounds = !check_bounds
+        || (!any(in.tile_bounds < vec4<f32>(0.0)) && !any(in.tile_bounds >= vec4<f32>(4096.0)));
     let in_horizon = in.horizon_distance >= 0.0;
     let in_antimeridian = in.clip_antimeridian == 0u || (in.tile_x >= 0.0 && in.tile_x < 4096.0);
     let visible = in_bounds && in_horizon && in_antimeridian;
@@ -163,4 +163,14 @@ fn main(in: FragmentInput) -> Output {
     }
     let final_alpha = select(0.0, coverage, visible && (is_gradient || coverage >= 0.01));
     return Output(vec4<f32>(out_rgb, final_alpha));
+}
+
+@fragment
+fn main(in: FragmentInput) -> Output {
+    return eval_line_fragment(in, false);
+}
+
+@fragment
+fn main_clipped(in: FragmentInput) -> Output {
+    return eval_line_fragment(in, true);
 }

@@ -240,6 +240,7 @@ fn candidate_matches(
     source: Option<&str>,
     context: &FeatureContext,
     query_filter: Option<&Filter>,
+    (pitch_deg, bearing_deg): (f64, f64),
 ) -> bool {
     let layer = candidate.layer;
     layer.source.as_deref() == source
@@ -247,10 +248,10 @@ fn candidate_matches(
         && candidate
             .filter
             .as_ref()
-            .is_none_or(|filter| filter.evaluate(context))
+            .is_none_or(|filter| filter.evaluate_with_camera(context, pitch_deg, bearing_deg))
         && query_filter
             .as_ref()
-            .is_none_or(|filter| filter.evaluate(context))
+            .is_none_or(|filter| filter.evaluate_with_camera(context, pitch_deg, bearing_deg))
 }
 
 fn layer_reach_px(
@@ -371,6 +372,8 @@ fn collect(
         zoom: f64::from(tile.zoom_level),
     };
     let zoom_val = search.resolved.zoom_value();
+    let pitch_deg = search.view_state.camera().get_pitch().0.to_degrees();
+    let bearing_deg = search.view_state.camera().get_bearing().0.to_degrees();
     let mut hits = Vec::new();
     for candidate in &search.candidates {
         if !candidate_matches(
@@ -379,6 +382,7 @@ fn collect(
             source,
             &context,
             search.query_filter.as_ref(),
+            (pitch_deg, bearing_deg),
         ) {
             continue;
         }

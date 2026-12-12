@@ -10,13 +10,14 @@ use std::ops::Range;
 
 use smallvec::SmallVec;
 
-use crate::render::{
-    pass_refs::{
-        update_bound_bind_group, update_bound_slice, update_extra_bind_group,
-        update_extra_vertex_buffer, BoundBindGroup, BoundSlice, HandleId, PassFrameRefs,
-    },
-    render_bundle::BundleRecorder,
+use crate::render::pass_refs::{
+    update_bound_bind_group, update_bound_slice, update_extra_bind_group,
+    update_extra_vertex_buffer, BoundBindGroup, BoundSlice, HandleId, PassFrameRefs,
 };
+
+pub mod render_bundle;
+
+use self::render_bundle::{BundleFinish, BundleRecorder};
 
 /// What a pass recorded, and what it skipped because it was already bound.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,9 +132,26 @@ impl BoundState {
     }
 }
 
+#[cfg_attr(
+    any(not(target_arch = "wasm32"), feature = "web-webgl"),
+    expect(
+        clippy::large_enum_variant,
+        reason = "Direct is the hot-path variant; boxing Bundle avoids a heap allocation on every render pass"
+    )
+)]
 enum PassTarget<'w> {
-    Direct(Box<wgpu::RenderPass<'w>>),
-    Bundle(BundleRecorder<'w>),
+    Direct(wgpu::RenderPass<'w>),
+    Bundle(Box<BundleRecorder<'w>>),
+}
+
+/// Outcome of finalizing a bundle-backed [`TrackedRenderPass`].
+pub(crate) enum BundlePassFinish {
+    /// Bundle succeeded with at least one draw call.
+    Recorded(Option<u32>, wgpu::RenderBundle, PassStats),
+    /// Recording completed with zero draws; no direct fallback is needed.
+    Empty,
+    /// Recording aborted on a pass-only command and must fall back to direct pass encoding.
+    Aborted,
 }
 
 /// Records into a [`wgpu::RenderPass`] or [`wgpu::RenderBundleEncoder`], skipping state that is
@@ -150,7 +168,7 @@ impl<'w> TrackedRenderPass<'w> {
     /// Tracks a pass that has bound nothing yet.
     pub fn new(pass: wgpu::RenderPass<'w>) -> Self {
         Self {
-            target: PassTarget::Direct(Box::new(pass)),
+            target: PassTarget::Direct(pass),
             bound: BoundState::default(),
             stats: PassStats::default(),
             base_vertex_cap: None,
@@ -161,7 +179,7 @@ impl<'w> TrackedRenderPass<'w> {
     /// Tracks a render-bundle recording that has bound nothing yet.
     pub(crate) fn new_bundle(recorder: BundleRecorder<'w>) -> Self {
         Self {
-            target: PassTarget::Bundle(recorder),
+            target: PassTarget::Bundle(Box::new(recorder)),
             bound: BoundState::default(),
             stats: PassStats::default(),
             base_vertex_cap: None,
@@ -169,15 +187,17 @@ impl<'w> TrackedRenderPass<'w> {
         }
     }
 
-    /// Finishes a bundle-backed pass, returning its pre-bundle stencil reference, finished bundle,
-    /// and recorded stats when recording succeeded without pass-only commands.
-    pub(crate) fn finish_bundle(self) -> Option<(Option<u32>, wgpu::RenderBundle, PassStats)> {
+    /// Finishes a bundle-backed pass, distinguishing recorded, empty, and aborted outcomes.
+    pub(crate) fn finish_bundle(self) -> BundlePassFinish {
         match self.target {
-            PassTarget::Direct(_) => None,
-            PassTarget::Bundle(recorder) => {
-                let (stencil_ref, bundle) = recorder.finish()?;
-                Some((stencil_ref, bundle, self.stats))
-            }
+            PassTarget::Direct(_) => BundlePassFinish::Aborted,
+            PassTarget::Bundle(recorder) => match recorder.finish() {
+                BundleFinish::Recorded(stencil_ref, bundle) => {
+                    BundlePassFinish::Recorded(stencil_ref, bundle, self.stats)
+                }
+                BundleFinish::Empty => BundlePassFinish::Empty,
+                BundleFinish::Aborted => BundlePassFinish::Aborted,
+            },
         }
     }
 
@@ -305,11 +325,18 @@ impl<'w> TrackedRenderPass<'w> {
     /// Sets the stencil reference unless it holds that value already.
     pub fn set_stencil_reference(&mut self, reference: u32) {
         let changed = self.bound.stencil_reference != Some(reference);
-        if self.count(changed) {
-            self.bound.stencil_reference = Some(reference);
-            match &mut self.target {
-                PassTarget::Direct(pass) => pass.set_stencil_reference(reference),
-                PassTarget::Bundle(bundle) => bundle.set_stencil_reference(reference),
+        if !changed {
+            self.stats.redundant_state_changes = self.stats.redundant_state_changes.wrapping_add(1);
+            return;
+        }
+        self.bound.stencil_reference = Some(reference);
+        match &mut self.target {
+            PassTarget::Direct(pass) => {
+                self.stats.state_changes = self.stats.state_changes.wrapping_add(1);
+                pass.set_stencil_reference(reference);
+            }
+            PassTarget::Bundle(bundle) => {
+                bundle.set_stencil_reference(reference);
             }
         }
     }

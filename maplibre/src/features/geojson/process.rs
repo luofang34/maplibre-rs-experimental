@@ -39,12 +39,18 @@ pub(super) fn process_geojson_features<T: VectorTransferables, C: Context>(
             geometry_property::with_geometry_property(geojson_value, promoted, request.generate_id)
         });
 
+    let gpu_atlas = request
+        .atlas
+        .as_ref()
+        .map(crate::sdf::assets::SymbolAtlas::gpu_upload_handle);
+
     for style_layer in &request.layers {
         process_style_layer::<T, C>(
             geojson_value,
             with_geometry.as_ref(),
             style_layer,
             &request,
+            gpu_atlas.as_ref(),
             context,
         )?;
     }
@@ -72,6 +78,7 @@ fn process_style_layer<T: VectorTransferables, C: Context>(
     with_geometry: Option<&serde_json::Value>,
     style_layer: &StyleLayer,
     request: &GeoJsonTileRequest,
+    gpu_atlas: Option<&std::sync::Arc<crate::sdf::assets::SymbolAtlas>>,
     context: &C,
 ) -> Result<(), ProcessGeoJsonError> {
     let matches_source = style_layer
@@ -104,9 +111,14 @@ fn process_style_layer<T: VectorTransferables, C: Context>(
         | LayerPaint::Heatmap(_) => {
             process_vector_layer::<T, C>(&filtered, paint, style_layer, request, context)
         }
-        LayerPaint::Symbol(symbol_paint) => {
-            process_symbol_layer::<T, C>(&filtered, symbol_paint, style_layer, request, context)
-        }
+        LayerPaint::Symbol(symbol_paint) => process_symbol_layer::<T, C>(
+            &filtered,
+            symbol_paint,
+            style_layer,
+            request,
+            gpu_atlas,
+            context,
+        ),
         _ => {
             log::trace!(
                 "GeoJSON layer {} has unsupported paint type, skipping",
@@ -127,6 +139,9 @@ fn filter_layer_geojson<'a, T: VectorTransferables, C: Context>(
         return Ok(Some(Cow::Borrowed(source_value)));
     };
     match Filter::parse(raw_filter) {
+        Ok(filter) if style_layer.type_ == "symbol" && filter.uses_camera_orientation() => {
+            Ok(Some(Cow::Borrowed(source_value)))
+        }
         Ok(filter) => Ok(Some(Cow::Owned(filter_geojson(
             source_value,
             &filter,
@@ -211,6 +226,7 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
     symbol_paint: &crate::style::layer::SymbolPaint,
     style_layer: &StyleLayer,
     request: &GeoJsonTileRequest,
+    gpu_atlas: Option<&std::sync::Arc<crate::sdf::assets::SymbolAtlas>>,
     context: &C,
 ) -> Result<(), ProcessGeoJsonError> {
     let coords = request.coords;
@@ -253,7 +269,11 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
             coords,
             output.buffer,
             output.features,
-            output.has_geometry.then(|| atlas.gpu_upload_handle()),
+            output.has_geometry.then(|| {
+                gpu_atlas
+                    .cloned()
+                    .unwrap_or_else(|| atlas.gpu_upload_handle())
+            }),
             synthetic_layer,
             style_layer.id.clone(),
         ))

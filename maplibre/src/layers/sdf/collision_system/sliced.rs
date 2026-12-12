@@ -53,6 +53,7 @@ pub(super) struct CommittedEpoch {
     pub(super) grid: CollisionGrid,
     pub(super) zoom: f64,
     pub(super) bearing: f64,
+    pub(super) pitch: f64,
     pub(super) has_symbols: bool,
     pub(super) saw_background_change: bool,
 }
@@ -73,6 +74,7 @@ pub(super) struct ActiveEpoch {
     projection: ShaderProjectionData,
     pub(super) zoom: f64,
     pub(super) bearing: f64,
+    pub(super) pitch: f64,
     epoch_start_clock_ms: f32,
     pub(super) has_symbols: bool,
     saw_background_change: bool,
@@ -125,6 +127,7 @@ impl ActiveEpoch {
             projection,
             zoom: view_state.style_zoom().value(),
             bearing: view_state.camera().get_bearing().0,
+            pitch: view_state.camera().get_pitch().0,
             epoch_start_clock_ms,
             has_symbols,
             saw_background_change: false,
@@ -270,12 +273,6 @@ impl ActiveEpoch {
             return Some(None);
         };
         let sliced = ctx.sliced;
-        let camera_filter = group
-            .style_layer_idx
-            .and_then(|idx| ctx.style.layers.get(idx))
-            .and_then(|l| l.filter.as_ref())
-            .and_then(|f| crate::style::filter::Filter::parse(f).ok())
-            .filter(crate::style::filter::Filter::uses_camera_orientation);
         let finished = progress.step(
             SliceStepContext {
                 world: ctx.world,
@@ -287,7 +284,8 @@ impl ActiveEpoch {
                 zoom_limits: group.zoom_limits,
                 in_zoom_range: group.in_zoom_range,
                 perspective_density: group.perspective_density,
-                camera_filter: camera_filter.as_ref(),
+                camera_filter: group.camera_filter.as_ref(),
+                promote_id_key: group.promote_id_key.as_deref(),
             },
             SlicePlacementState {
                 boxes: &mut self.boxes,
@@ -410,6 +408,7 @@ impl ActiveEpoch {
             grid: self.boxes,
             zoom: self.zoom,
             bearing: self.bearing,
+            pitch: self.pitch,
             has_symbols: self.has_symbols,
             saw_background_change: self.saw_background_change,
         }
@@ -443,6 +442,7 @@ impl ActiveEpoch {
             projection: bytemuck::Zeroable::zeroed(),
             zoom: 12.0,
             bearing: 0.0,
+            pitch: 0.0,
             epoch_start_clock_ms: 0.0,
             has_symbols: true,
             saw_background_change: false,
@@ -455,6 +455,8 @@ impl ActiveEpoch {
                 zoom_limits: [f64::NEG_INFINITY, 24.0],
                 in_zoom_range: false,
                 perspective_density: false,
+                camera_filter: None,
+                promote_id_key: None,
                 is_leader: false,
                 leader_of: None,
                 coords: Vec::new(),

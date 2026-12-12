@@ -9,16 +9,39 @@
 
 use std::{
     hash::{Hash, Hasher},
-    ops::Range,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
+mod recorder;
+pub(crate) use recorder::{BundleFinish, BundleRecorder};
 use rustc_hash::FxHasher;
 
-use crate::render::{
-    pass_refs::HandleId,
-    render_phase::{LayerDrawKind, LayerItem, MaskGroup},
-    tracked_pass::PassStats,
+use crate::{
+    coords::WorldTileCoords,
+    render::{
+        pass_refs::HandleId,
+        render_phase::{LayerDrawKind, LayerItem, MaskGroup, ProjectionBinding},
+        tile_view_pattern::ShapeDrawData,
+        tracked_pass::PassStats,
+    },
+    style::StyleLayerId,
+    tcs::world::World,
 };
+
+static NEXT_BUNDLE_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// Returns a strictly monotonic non-zero generation token for render-bundle invalidation.
+///
+/// Starting at `1` guarantees newly constructed GPU resource tables never collide with `0`
+/// (absent resource) or previously replaced instances.
+#[inline]
+pub fn next_render_bundle_generation() -> u64 {
+    NEXT_BUNDLE_GENERATION.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Callback registered by layer plugins to sample live GPU resource generations at main-pass time.
+#[derive(Clone, Copy)]
+pub struct RenderBundleGenerationHook(pub fn(&World) -> RenderBundleGenerations);
 
 /// Whether the active GPU backend supports [`wgpu::RenderBundleEncoder`] caching.
 ///
@@ -74,17 +97,97 @@ pub struct RenderBundleFrameBaseKey {
     pub pool_eviction_gen: u64,
     /// Vector buffer-pool layer opacity-classification generation.
     pub pool_opacity_gen: u64,
+    /// Vector buffer-pool per-layer pattern/sort draw-runs generation.
+    pub pool_runs_gen: u64,
     /// External pipeline and bind-group generations.
     pub generations: RenderBundleGenerations,
 }
 
-/// Full cache key identifying one contiguous vector draw run inside the main pass.
+/// Exact draw-relevant identity of a single [`LayerItem`] within a cached bundle run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayerRunItemKey {
+    index: u32,
+    style_layer: StyleLayerId,
+    entry_slot: u16,
+    coords: WorldTileCoords,
+    draw_kind: u8,
+    mask_group: u8,
+    projection: u8,
+    generate_borders: bool,
+    run: Option<(u32, u32, u32)>,
+    source_shape: ShapeDrawData,
+    draw_fn_addr: usize,
+}
+
+impl LayerRunItemKey {
+    #[inline]
+    fn from_item(item: &LayerItem) -> Self {
+        let projection: ProjectionBinding = item.projection;
+        Self {
+            index: item.index,
+            style_layer: item.style_layer,
+            entry_slot: item.entry_slot,
+            coords: item.tile.coords,
+            draw_kind: item.draw_kind as u8,
+            mask_group: item.mask_group as u8,
+            projection: projection as u8,
+            generate_borders: item.generate_borders,
+            run: item.run.map(|r| (r.key.to_bits(), r.start, r.end)),
+            source_shape: item.source_shape,
+            draw_fn_addr: std::ptr::from_ref(item.draw_function).cast::<()>() as usize,
+        }
+    }
+}
+
+/// Exact key and precomputed digest for one contiguous [`LayerItem`] draw run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerRunSignature {
+    digest: u64,
+    items: Vec<LayerRunItemKey>,
+}
+
+impl LayerRunSignature {
+    /// Captures the exact draw-relevant item sequence and digest for `items`.
+    pub fn from_items(items: &[LayerItem]) -> Self {
+        let mut hasher = FxHasher::default();
+        items.len().hash(&mut hasher);
+        let mut keys = Vec::with_capacity(items.len());
+        for item in items {
+            let key = LayerRunItemKey::from_item(item);
+            key.hash(&mut hasher);
+            keys.push(key);
+        }
+        Self {
+            digest: hasher.finish(),
+            items: keys,
+        }
+    }
+
+    /// Returns the precomputed 64-bit digest of this run signature.
+    #[inline]
+    pub fn digest(&self) -> u64 {
+        self.digest
+    }
+
+    #[inline]
+    fn matches_items(&self, digest: u64, items: &[LayerItem]) -> bool {
+        self.digest == digest
+            && self.items.len() == items.len()
+            && self
+                .items
+                .iter()
+                .zip(items.iter())
+                .all(|(saved, item)| *saved == LayerRunItemKey::from_item(item))
+    }
+}
+
+/// Full cache key identifying one contiguous vector draw run inside the main pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderBundleKey {
     /// Frame-wide invariants.
     pub base: RenderBundleFrameBaseKey,
-    /// Deterministic digest of the [`LayerItem`] sequence in this draw run.
-    pub run_items_digest: u64,
+    /// Exact sequence and digest of [`LayerItem`]s in this draw run.
+    pub run: LayerRunSignature,
 }
 
 /// Cached outcome for a single [`RenderBundleKey`].
@@ -117,7 +220,7 @@ pub struct MainPassBundleCache(pub std::sync::Mutex<RenderBundleCache>);
 #[derive(Default)]
 pub struct RenderBundleCache {
     active_base: Option<RenderBundleFrameBaseKey>,
-    entries: Vec<(u64, CachedBundleEntry)>,
+    entries: Vec<(LayerRunSignature, CachedBundleEntry)>,
     hits: u64,
     misses: u64,
 }
@@ -137,6 +240,30 @@ impl RenderBundleCache {
         }
     }
 
+    /// Looks up a cached entry for `(base, digest, items)` with exact signature verification,
+    /// avoiding allocating a `Vec` on cache hits.
+    pub fn get_for_items(
+        &mut self,
+        base: RenderBundleFrameBaseKey,
+        digest: u64,
+        items: &[LayerItem],
+    ) -> Option<&CachedBundleEntry> {
+        if self.active_base != Some(base) {
+            self.misses = self.misses.wrapping_add(1);
+            return None;
+        }
+        if let Some(pos) = self
+            .entries
+            .iter()
+            .position(|(sig, _)| sig.matches_items(digest, items))
+        {
+            self.hits = self.hits.wrapping_add(1);
+            return self.entries.get(pos).map(|(_, entry)| entry);
+        }
+        self.misses = self.misses.wrapping_add(1);
+        None
+    }
+
     /// Looks up a cached entry for `key`, updating hit/miss counters.
     pub fn get(&mut self, key: &RenderBundleKey) -> Option<&CachedBundleEntry> {
         if self.active_base != Some(key.base) {
@@ -146,7 +273,7 @@ impl RenderBundleCache {
         if let Some(pos) = self
             .entries
             .iter()
-            .position(|(digest, _)| *digest == key.run_items_digest)
+            .position(|(sig, _)| sig.digest == key.run.digest && sig.items == key.run.items)
         {
             self.hits = self.hits.wrapping_add(1);
             return self.entries.get(pos).map(|(_, entry)| entry);
@@ -155,22 +282,22 @@ impl RenderBundleCache {
         None
     }
 
-    /// Stores `entry` under `key`, evicting stale entries if the frame base changed or capacity is
-    /// reached.
+    /// Stores `entry` under `key`, retaining already-cached runs when the per-frame cap is reached
+    /// instead of evicting the entire frame cache.
     pub fn insert(&mut self, key: RenderBundleKey, entry: CachedBundleEntry) {
         self.prepare_frame(key.base);
         if let Some(existing) = self
             .entries
             .iter_mut()
-            .find(|(digest, _)| *digest == key.run_items_digest)
+            .find(|(sig, _)| sig.digest == key.run.digest && sig.items == key.run.items)
         {
             existing.1 = entry;
             return;
         }
         if self.entries.len() >= MAX_CACHED_RUNS_PER_FRAME {
-            self.entries.clear();
+            return;
         }
-        self.entries.push((key.run_items_digest, entry));
+        self.entries.push((key.run, entry));
     }
 
     /// Clears all cached bundles and resets the active frame base.
@@ -200,150 +327,6 @@ impl RenderBundleCache {
     }
 }
 
-/// Records render commands into a [`wgpu::RenderBundleEncoder`] while detecting pass-only state
-/// transitions that require falling back to direct pass encoding.
-pub(crate) struct BundleRecorder<'w> {
-    encoder: wgpu::RenderBundleEncoder<'w>,
-    stencil_reference: Option<u32>,
-    has_draws: bool,
-    aborted: bool,
-}
-
-impl<'w> BundleRecorder<'w> {
-    /// Starts a new render bundle encoder matching `target`.
-    pub(crate) fn new(device: &'w wgpu::Device, target: RenderBundleTargetFormat) -> Self {
-        let color_formats = [Some(target.color_format)];
-        let encoder = device.create_render_bundle_encoder(&wgpu::RenderBundleEncoderDescriptor {
-            label: cfg!(debug_assertions).then_some("main_pass_vector_bundle"),
-            color_formats: &color_formats,
-            depth_stencil: Some(wgpu::RenderBundleDepthStencil {
-                format: target.depth_stencil_format,
-                depth_read_only: false,
-                stencil_read_only: false,
-            }),
-            sample_count: target.sample_count,
-            multiview: None,
-        });
-        Self {
-            encoder,
-            stencil_reference: None,
-            has_draws: false,
-            aborted: false,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn set_pipeline(&mut self, pipeline: &'w wgpu::RenderPipeline) {
-        if !self.aborted {
-            self.encoder.set_pipeline(pipeline);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn set_bind_group(
-        &mut self,
-        index: u32,
-        bind_group: &wgpu::BindGroup,
-        offsets: &[wgpu::DynamicOffset],
-    ) {
-        if !self.aborted {
-            self.encoder.set_bind_group(index, bind_group, offsets);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'w>) {
-        if !self.aborted {
-            self.encoder.set_vertex_buffer(slot, slice);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn set_index_buffer(
-        &mut self,
-        slice: wgpu::BufferSlice<'w>,
-        format: wgpu::IndexFormat,
-    ) {
-        if !self.aborted {
-            self.encoder.set_index_buffer(slice, format);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn set_stencil_reference(&mut self, reference: u32) {
-        if self.aborted {
-            return;
-        }
-        if self.has_draws && self.stencil_reference != Some(reference) {
-            self.aborted = true;
-            return;
-        }
-        self.stencil_reference = Some(reference);
-    }
-
-    #[inline]
-    pub(crate) fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
-        if !self.aborted {
-            self.has_draws = true;
-            self.encoder.draw(vertices, instances);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn draw_indexed(
-        &mut self,
-        indices: Range<u32>,
-        base_vertex: i32,
-        instances: Range<u32>,
-    ) {
-        if !self.aborted {
-            self.has_draws = true;
-            self.encoder.draw_indexed(indices, base_vertex, instances);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn draw_indirect(
-        &mut self,
-        indirect_buffer: &'w wgpu::Buffer,
-        indirect_offset: wgpu::BufferAddress,
-    ) {
-        if !self.aborted {
-            self.has_draws = true;
-            self.encoder.draw_indirect(indirect_buffer, indirect_offset);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn draw_indexed_indirect(
-        &mut self,
-        indirect_buffer: &'w wgpu::Buffer,
-        indirect_offset: wgpu::BufferAddress,
-    ) {
-        if !self.aborted {
-            self.has_draws = true;
-            self.encoder
-                .draw_indexed_indirect(indirect_buffer, indirect_offset);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn abort(&mut self) {
-        self.aborted = true;
-    }
-
-    /// Finishes the bundle if at least one draw was recorded without aborting.
-    pub(crate) fn finish(self) -> Option<(Option<u32>, wgpu::RenderBundle)> {
-        if self.aborted || !self.has_draws {
-            return None;
-        }
-        let bundle = self
-            .encoder
-            .finish(&wgpu::RenderBundleDescriptor { label: None });
-        Some((self.stencil_reference, bundle))
-    }
-}
-
 /// Returns `true` when `item` belongs to an unmasked 2D vector fill/line draw that is safe to
 /// record into a shared main-pass [`wgpu::RenderBundle`].
 #[inline]
@@ -360,20 +343,7 @@ pub(crate) fn hash_layer_run(items: &[LayerItem]) -> u64 {
     let mut hasher = FxHasher::default();
     items.len().hash(&mut hasher);
     for item in items {
-        item.index.hash(&mut hasher);
-        item.style_layer.hash(&mut hasher);
-        item.entry_slot.hash(&mut hasher);
-        item.tile.coords.hash(&mut hasher);
-        (item.draw_kind as u8).hash(&mut hasher);
-        (item.mask_group as u8).hash(&mut hasher);
-        (item.projection as u8).hash(&mut hasher);
-        item.generate_borders.hash(&mut hasher);
-        item.run
-            .map(|r| (r.key.to_bits(), r.start, r.end))
-            .hash(&mut hasher);
-        item.source_shape.buffer_range().hash(&mut hasher);
-        item.source_shape.stencil_reference().hash(&mut hasher);
-        item.source_shape.instance_index().hash(&mut hasher);
+        LayerRunItemKey::from_item(item).hash(&mut hasher);
     }
     hasher.finish()
 }

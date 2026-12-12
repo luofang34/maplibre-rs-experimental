@@ -334,15 +334,17 @@ pub(super) fn paint_metadata_depends_on_zoom(paint: Option<&LayerPaint>) -> bool
                 || p.fill_extrusion_color
                     .as_ref()
                     .is_some_and(|v| !v.is_zoom_constant())
-                || p.fill_extrusion_opacity
-                    .as_ref()
-                    .is_some_and(|v| !v.is_zoom_constant())
-                || p.fill_extrusion_height
-                    .as_ref()
-                    .is_some_and(|v| !v.is_zoom_constant())
-                || p.fill_extrusion_base
-                    .as_ref()
-                    .is_some_and(|v| !v.is_zoom_constant())
+                || [
+                    p.fill_extrusion_opacity.as_ref(),
+                    p.fill_extrusion_height.as_ref(),
+                    p.fill_extrusion_base.as_ref(),
+                    p.fill_extrusion_ambient_occlusion_intensity.as_ref(),
+                    p.fill_extrusion_ambient_occlusion_radius.as_ref(),
+                    p.fill_extrusion_ambient_occlusion_wall_radius.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|v| !v.is_zoom_constant())
         }
         _ => false,
     }

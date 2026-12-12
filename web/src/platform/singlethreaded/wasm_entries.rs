@@ -317,6 +317,11 @@ impl TileWorkerCalls {
         self.running.borrow_mut().finish(attempt);
         drop(post_call_finished(attempt));
     }
+
+    /// Number of active async worker calls (including batched `spawn_local` calls).
+    pub fn active_call_count(&self) -> u32 {
+        u32::try_from(self.running.borrow().len()).unwrap_or(u32::MAX)
+    }
 }
 
 /// Entry point invoked by the main thread. Receives data on the main thread and makes it available

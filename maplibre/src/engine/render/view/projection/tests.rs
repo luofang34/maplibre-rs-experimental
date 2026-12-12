@@ -184,7 +184,7 @@ async fn projection_aware_tile_pipelines_compile() {
     };
     let shaders: [(&str, Box<dyn Shader>, bool, bool); 7] = [
         ("test fill", Box::new(FillShader { format }), false, false),
-        ("test line", Box::new(LineShader { format }), false, false),
+        ("test line", Box::new(LineShader::new(format)), false, false),
         ("test mask", Box::new(mask), false, false),
         (
             "test raster",

@@ -46,6 +46,7 @@ pub(in crate::layers::sdf::collision_system) struct SliceStepContext<'a> {
     pub(in crate::layers::sdf::collision_system) perspective_density: bool,
     pub(in crate::layers::sdf::collision_system) camera_filter:
         Option<&'a crate::style::filter::Filter>,
+    pub(in crate::layers::sdf::collision_system) promote_id_key: Option<&'a str>,
 }
 
 /// Mutable placement outputs updated across sliced symbol steps.
@@ -178,15 +179,18 @@ impl LayerSliceProgress {
             let Some(layer) = ctx.layers.get(position).copied().flatten() else {
                 continue;
             };
-            if let Some(filter) = ctx.camera_filter {
-                if let Some(feature) = layer.features.get(feature_index) {
+            let filter_suppressed = ctx
+                .camera_filter
+                .zip(layer.features.get(feature_index))
+                .is_some_and(|(filter, feature)| {
                     let pitch_deg = ctx.view_state.camera().get_pitch().0.to_degrees();
                     let bearing_deg = ctx.view_state.camera().get_bearing().0.to_degrees();
-                    let id = feature
-                        .data
-                        .id
-                        .map(|id| crate::style::expression::Value::Number(id as f64));
-                    if !filter.evaluate_with_camera(
+                    let id = crate::style::feature_state::resolve_effective_expr_id(
+                        feature.data.id,
+                        &feature.data.properties,
+                        ctx.promote_id_key,
+                    );
+                    !filter.evaluate_with_camera(
                         &crate::style::filter::FeatureContext {
                             properties: &feature.data.properties,
                             geometry_type: feature.data.geometry_type,
@@ -195,14 +199,17 @@ impl LayerSliceProgress {
                         },
                         pitch_deg,
                         bearing_deg,
-                    ) {
-                        continue;
-                    }
-                }
-            }
+                    )
+                });
             self.place_fallback_chain(
                 (&frame, opacity_overrides),
-                (position, layer, feature_index, was_visible),
+                (
+                    position,
+                    layer,
+                    feature_index,
+                    was_visible,
+                    filter_suppressed,
+                ),
                 &mut state,
             );
         }
@@ -212,10 +219,11 @@ impl LayerSliceProgress {
     fn place_fallback_chain(
         &mut self,
         (frame, opacity_overrides): (&LayerFrame<'_>, [Option<f32>; 2]),
-        (position, layer, feature_index, was_visible): (
+        (position, layer, feature_index, was_visible, initial_suppressed): (
             usize,
             &crate::sdf::SymbolLayerData,
             usize,
+            bool,
             bool,
         ),
         state: &mut SlicePlacementState<'_>,
@@ -224,7 +232,12 @@ impl LayerSliceProgress {
         let Some(initial_feature) = layer.features.get(feature_index) else {
             return;
         };
-        let mut next = Some((feature_index, initial_feature, was_visible, false));
+        let mut next = Some((
+            feature_index,
+            initial_feature,
+            was_visible,
+            initial_suppressed,
+        ));
         while let Some((index, feature, was_visible, suppressed)) = next.take() {
             let projector = self.projectors.get(position).and_then(Option::as_ref);
             let feat_frame = LayerFrame {

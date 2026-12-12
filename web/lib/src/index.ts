@@ -24,6 +24,8 @@ import PoolWorker from './singlethreaded/pool.worker.js';
 // @ts-ignore esbuild plugin is handling this
 import RenderWorker from './singlethreaded/render.worker.js';
 
+let activeMainThreadMaps = 0;
+
 export type StyleInput =
     | string
     | Record<string, unknown>
@@ -293,9 +295,11 @@ export const startMapLibre = async (
         return (maplibre as any).run_maplibre(workerFactory, resolvedStyleJson);
     };
 
-    const releaseMainThreadGpu = () => {
+    const releaseMainThreadGpu = (releaseGlobalWebGpu: boolean) => {
         if (!WEBGL) {
-            releaseTrackedWebGpuResources(globalThis);
+            if (releaseGlobalWebGpu) {
+                releaseTrackedWebGpuResources(globalThis);
+            }
         } else if (canvas) {
             try {
                 const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext | null;
@@ -307,14 +311,22 @@ export const startMapLibre = async (
     };
 
     const wrapControllerTeardown = (controller: any, extraCleanup?: () => void) => {
+        activeMainThreadMaps++;
+        let tornDown = false;
+        const finishTeardown = () => {
+            if (tornDown) return;
+            tornDown = true;
+            activeMainThreadMaps = Math.max(0, activeMainThreadMaps - 1);
+            extraCleanup?.();
+            releaseMainThreadGpu(activeMainThreadMaps === 0);
+        };
         const origDestroy = controller.destroy?.bind(controller);
         if (origDestroy) {
             controller.destroy = () => {
                 try {
                     return origDestroy();
                 } finally {
-                    extraCleanup?.();
-                    releaseMainThreadGpu();
+                    finishTeardown();
                 }
             };
         }
@@ -324,8 +336,7 @@ export const startMapLibre = async (
                 try {
                     return origRemove();
                 } finally {
-                    extraCleanup?.();
-                    releaseMainThreadGpu();
+                    finishTeardown();
                 }
             };
         }
