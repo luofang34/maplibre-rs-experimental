@@ -18,10 +18,14 @@ pub fn style() -> Style {
             "satellite".to_string(),
             Source::Raster(VectorSource {
                 tiles: Some(vec![
-                    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg"
+                    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg"
                         .to_string(),
                 ]),
                 tile_size: Some(256),
+                attribution: Some(
+                    "Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024 & 2025)"
+                        .to_string(),
+                ),
                 ..Default::default()
             }),
         )]
