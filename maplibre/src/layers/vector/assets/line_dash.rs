@@ -68,6 +68,7 @@ pub(crate) struct LineDashResources {
     last_drape_key: Option<(u64, usize, u64)>,
     last_drape_pattern_epoch: Option<(u64, usize, u32)>,
     has_line_pattern_layer: bool,
+    bind_group_generation: u64,
 }
 
 impl LineDashResources {
@@ -146,7 +147,13 @@ impl LineDashResources {
             last_drape_key: None,
             last_drape_pattern_epoch: None,
             has_line_pattern_layer: false,
+            bind_group_generation: 0,
         }
+    }
+
+    #[inline]
+    pub(crate) fn bind_group_generation(&self) -> u64 {
+        self.bind_group_generation
     }
 
     pub(crate) fn update(
@@ -224,13 +231,18 @@ impl LineDashResources {
         style: &Style,
         params: DashFrameParams,
     ) {
+        let mut removed = false;
         self.entries.retain(|id, entry| {
             let keep = style.layers.iter().any(|layer| layer.layer_id() == *id);
             if !keep {
                 queue.cancel_staged_buffer(&entry.uniform);
+                removed = true;
             }
             keep
         });
+        if removed {
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        }
         self.sync_per_feature_layers(style);
         self.has_line_pattern_layer = style.layers.iter().any(|layer| {
             matches!(
@@ -266,6 +278,7 @@ impl LineDashResources {
         if from_pattern.is_empty() && to_pattern.is_empty() && image == LineImage::None {
             if let Some(old) = self.entries.remove(&layer_id) {
                 queue.cancel_staged_buffer(&old.uniform);
+                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
             }
             return;
         }
@@ -293,6 +306,7 @@ impl LineDashResources {
         if let Some(old) = self.entries.insert(layer_id, created) {
             queue.cancel_staged_buffer(&old.uniform);
         }
+        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
     }
 
     fn has_active_dash(&self) -> bool {
@@ -328,8 +342,11 @@ impl LineDashResources {
         crossfade: CrossfadeParameters,
     ) {
         if self.per_feature.is_empty() {
-            for (_, old) in self.images.drain() {
-                queue.cancel_staged_buffer(&old.uniform);
+            if !self.images.is_empty() {
+                for (_, old) in self.images.drain() {
+                    queue.cancel_staged_buffer(&old.uniform);
+                }
+                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
             }
             return;
         }
@@ -340,6 +357,7 @@ impl LineDashResources {
             let Some(line_image) = pattern_image(image) else {
                 if let Some(old) = self.images.remove(&key) {
                     queue.cancel_staged_buffer(&old.uniform);
+                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
                 }
                 continue;
             };
@@ -366,14 +384,20 @@ impl LineDashResources {
             if let Some(old) = self.images.insert(key, entry) {
                 queue.cancel_staged_buffer(&old.uniform);
             }
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
         }
+        let mut removed = false;
         self.images.retain(|key, old| {
             let keep = keys.contains(key);
             if !keep {
                 queue.cancel_staged_buffer(&old.uniform);
+                removed = true;
             }
             keep
         });
+        if removed {
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        }
     }
 
     /// The image a pattern key names, for a layer that picks its image per feature.

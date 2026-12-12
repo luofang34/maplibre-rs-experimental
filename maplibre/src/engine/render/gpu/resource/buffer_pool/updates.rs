@@ -275,6 +275,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         }
     }
 
+    /// Monotonic generation bumped whenever any resident layer's opacity classification flips.
+    pub fn opacity_generation(&self) -> u64 {
+        self.opacity_generation
+    }
+
     /// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color,
     /// propagating to sibling resident tiles that share its `(layer_page, style_layer_id, tile_z)` slot.
     pub fn set_layer_opaque_color_by_id(
@@ -284,10 +289,14 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         opaque: bool,
     ) {
         let mut shared_slot: Option<(u16, u8)> = None;
+        let mut flipped = false;
         if let Some(layers) = self.index.get_layers_mut(coords) {
             for entry in layers {
                 if entry.style_layer_id == target_id {
-                    entry.opaque_color = opaque;
+                    if entry.opaque_color != opaque {
+                        entry.opaque_color = opaque;
+                        flipped = true;
+                    }
                     if self.shared_layer_metadata
                         && entry.layer_page != NO_SLAB
                         && crate::style::layer::uniform_paint::uniform_color(
@@ -321,12 +330,17 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                                 0.0,
                             )
                             .is_some()
+                            && entry.opaque_color != opaque
                         {
                             entry.opaque_color = opaque;
+                            flipped = true;
                         }
                     }
                 }
             }
+        }
+        if flipped {
+            self.opacity_generation = self.opacity_generation.wrapping_add(1);
         }
     }
 

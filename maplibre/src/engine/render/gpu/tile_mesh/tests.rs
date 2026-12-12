@@ -114,3 +114,18 @@ fn granularity_128_with_borders_and_poles_fits_u16_indices() {
         TileMeshIndicesRef::U32(_) => panic!("expected u16 indices"),
     }
 }
+
+#[test]
+fn same_zoom_non_polar_globe_tiles_share_mesh_key() {
+    let left = mesh_key(coords(0, 1, 2), TileMeshUsage::Stencil, false);
+    let middle = mesh_key(coords(2, 1, 2), TileMeshUsage::Stencil, false);
+    let right = mesh_key(coords(3, 2, 2), TileMeshUsage::Stencil, false);
+    assert_eq!(left, middle);
+    assert_eq!(middle, right);
+
+    let north = mesh_key(coords(1, 0, 2), TileMeshUsage::Stencil, false);
+    let south = mesh_key(coords(1, 3, 2), TileMeshUsage::Stencil, false);
+    assert_ne!(left, north);
+    assert_ne!(left, south);
+    assert_ne!(north, south);
+}
