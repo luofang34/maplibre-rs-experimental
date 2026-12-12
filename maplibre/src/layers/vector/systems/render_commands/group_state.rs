@@ -66,10 +66,14 @@ impl VectorGroupState {
         let Some(tvp_range) = item.source_shape.buffer_range() else {
             return false;
         };
-        let reference = u32::from(item.source_shape.stencil_reference());
-        if self.last_stencil != Some(reference) {
-            pass.set_stencil_reference(reference);
-            self.last_stencil = Some(reference);
+        let skip_stencil = !res.projection_resources.is_globe_active(item.projection)
+            && crate::render::render_bundle::is_bundle_eligible_item(item);
+        if !skip_stencil {
+            let reference = u32::from(item.source_shape.stencil_reference());
+            if self.last_stencil != Some(reference) {
+                pass.set_stencil_reference(reference);
+                self.last_stencil = Some(reference);
+            }
         }
         let (first, base_vertex) = res.buffer_pool.bind_layer_cached(
             pass,

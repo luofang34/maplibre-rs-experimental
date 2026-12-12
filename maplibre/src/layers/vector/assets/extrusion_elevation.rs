@@ -80,6 +80,7 @@ pub(crate) struct ExtrusionElevationResources {
     layout: wgpu::BindGroupLayout,
     entries: FxHashMap<StyleLayerId, ElevationEntry>,
     last_update: Option<(u64, u64)>,
+    bind_group_generation: u64,
 }
 
 impl ExtrusionElevationResources {
@@ -89,7 +90,13 @@ impl ExtrusionElevationResources {
             layout,
             entries: FxHashMap::default(),
             last_update: None,
+            bind_group_generation: 0,
         }
+    }
+
+    #[inline]
+    pub(crate) fn bind_group_generation(&self) -> u64 {
+        self.bind_group_generation
     }
 
     /// Synchronizes uniform buffers for visible elevation-colored extrusion layers, skipping GPU writes when unchanged.
@@ -149,10 +156,15 @@ impl ExtrusionElevationResources {
                     last_ramp: ramp,
                 },
             );
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
         }
 
+        let before = self.entries.len();
         self.entries
             .retain(|layer_id, _| active_ids.contains(layer_id));
+        if self.entries.len() != before {
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        }
     }
 
     /// Returns the `@group(1)` bind group for `layer_id`, if prepared.

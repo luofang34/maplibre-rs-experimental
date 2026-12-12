@@ -198,6 +198,17 @@ fn ensure_draw_capabilities_and_features(
             crate::render::tracked_pass::DrawCapabilities::from_adapter_and_device(adapter, device),
         );
     }
+    if world
+        .resources
+        .get::<crate::render::render_bundle::RenderBundleSupport>()
+        .is_none()
+    {
+        world
+            .resources
+            .insert(crate::render::render_bundle::RenderBundleSupport(
+                !matches!(adapter.get_info().backend, wgpu::Backend::Gl),
+            ));
+    }
     let cached_hit = world
         .resources
         .get::<CachedDepthFormatFeatures>()

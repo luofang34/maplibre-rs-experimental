@@ -50,7 +50,8 @@ pub use gpu::{
 };
 pub(crate) use pass_context::pass_refs;
 pub use pass_context::{
-    frame_input, gpu_timer, ground, pass_hooks, placement_3d, tile_view_pattern, tracked_pass,
+    frame_input, gpu_timer, ground, pass_hooks, placement_3d, render_bundle, tile_view_pattern,
+    tracked_pass,
 };
 #[cfg(feature = "headless")]
 pub use passes::host_gpu;

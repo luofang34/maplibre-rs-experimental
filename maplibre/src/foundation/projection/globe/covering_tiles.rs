@@ -1,8 +1,8 @@
 //! Visible-tile traversal for the vertical-perspective globe.
 
-use std::collections::HashSet;
-
 use cgmath::{InnerSpace, Vector3, Vector4};
+use rustc_hash::FxHashSet;
+use smallvec::SmallVec;
 use thiserror::Error;
 
 use super::{
@@ -370,7 +370,7 @@ pub(crate) fn sort_by_focus(tiles: &mut [WorldTileCoords], focus_unit: Vector3<f
     if tiles.len() <= 1 {
         return;
     }
-    let mut keyed: Vec<(f64, WorldTileCoords)> = tiles
+    let mut keyed: SmallVec<[(f64, WorldTileCoords); 32]> = tiles
         .iter()
         .map(|&tile| {
             (
@@ -395,19 +395,22 @@ pub(crate) fn sort_by_center(tiles: &mut [WorldTileCoords], center: LatLon) {
 }
 
 pub(crate) fn add_padding(
-    visible: Vec<WorldTileCoords>,
+    mut padded: Vec<WorldTileCoords>,
     padding: i32,
     max_tiles: usize,
 ) -> Vec<WorldTileCoords> {
-    if max_tiles == 0 || visible.is_empty() {
+    if max_tiles == 0 || padded.is_empty() {
         return Vec::new();
     }
-    if padding <= 0 || visible.len() >= max_tiles {
-        return visible;
+    if padding <= 0 || padded.len() >= max_tiles {
+        return padded;
     }
-    let mut padded = visible.clone();
-    let mut seen: HashSet<_> = padded.iter().copied().collect();
-    for tile in visible {
+    let orig_len = padded.len();
+    let mut seen: FxHashSet<WorldTileCoords> = padded.iter().copied().collect();
+    for idx in 0..orig_len {
+        let Some(&tile) = padded.get(idx) else {
+            break;
+        };
         let count = 1_i64 << u8::from(tile.z);
         for delta_x in -padding..=padding {
             for delta_y in -padding..=padding {

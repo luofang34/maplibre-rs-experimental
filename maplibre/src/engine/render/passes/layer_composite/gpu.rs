@@ -130,9 +130,9 @@ impl LayerCompositePipelines {
     }
 
     #[inline]
-    pub(super) fn draw_blit(
-        &self,
-        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'_>,
+    pub(super) fn draw_blit<'a>(
+        &'a self,
+        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'a>,
         bind_group: &wgpu::BindGroup,
     ) {
         pass.set_pipeline(&self.blit_to_target);

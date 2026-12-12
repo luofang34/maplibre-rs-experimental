@@ -123,6 +123,7 @@ struct CachedMesh {
 pub struct GlobeTileMeshCache {
     meshes: HashMap<TileMeshKey, CachedMesh>,
     scratch: TileMeshScratch,
+    gpu_vertices: Vec<GpuTileMeshVertex>,
     globe_active: bool,
     epoch: u64,
 }
@@ -159,6 +160,7 @@ impl GlobeTileMeshCache {
         if self.globe_active && !globe_active {
             self.meshes.retain(|key, _| key.granularity == 1);
             self.scratch = TileMeshScratch::default();
+            self.gpu_vertices = Vec::new();
         }
         self.globe_active = globe_active;
     }
@@ -213,21 +215,18 @@ impl GlobeTileMeshCache {
         .map_err(|source| GpuTileMeshError::Generate { source })?;
         let index_count = u32::try_from(views.indices.len())
             .map_err(|source| GpuTileMeshError::IndexCount { source })?;
-        let gpu_vertices: Vec<GpuTileMeshVertex> = views
-            .vertices
-            .iter()
-            .map(|v| GpuTileMeshVertex {
+        self.gpu_vertices.clear();
+        self.gpu_vertices
+            .extend(views.vertices.iter().map(|v| GpuTileMeshVertex {
                 position: [f32::from(v.x), f32::from(v.y)],
-            })
-            .collect();
+            }));
         let vertex_buffer = upload_buffer(
             device,
             queue,
             "globe tile mesh vertices",
             wgpu::BufferUsages::VERTEX,
-            bytemuck::cast_slice(&gpu_vertices),
+            bytemuck::cast_slice(&self.gpu_vertices),
         );
-        drop(gpu_vertices);
         let (index_buffer, index_format) = upload_indices(device, queue, views.indices);
         self.meshes.insert(
             key,

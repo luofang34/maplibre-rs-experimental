@@ -1,11 +1,11 @@
 use super::*;
 
 /// Minimal pass binding interface consumed by [`BufferPool::bind_layer`].
-pub trait BufferBindPass {
+pub trait BufferBindPass<'w> {
     /// Binds `slice` at vertex buffer `slot`.
-    fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'_>);
+    fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'w>);
     /// Binds `slice` as the index buffer with `format`.
-    fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'_>, format: wgpu::IndexFormat);
+    fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'w>, format: wgpu::IndexFormat);
 }
 
 /// Per-layer-group whole-slab binding state to skip redundant `HandleId::of` hashes across tiles.
@@ -106,8 +106,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
 
     /// Binds a layer's indices (`u16` or `u32`), vertices, and optional feature metadata (at
     /// `feature_slot`) from their decoupled slabs and returns `(first_index, base_vertex)`.
-    pub fn bind_layer<P: BufferBindPass>(
-        &self,
+    pub fn bind_layer<'w, P: BufferBindPass<'w>>(
+        &'w self,
         pass: &mut P,
         entry: &IndexEntry,
         (feature_slot, whole): (Option<u32>, bool),
@@ -116,8 +116,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         self.bind_layer_cached(pass, entry, (feature_slot, whole), &mut cache)
     }
 
-    fn bind_cached_whole_idx<P: BufferBindPass>(
-        &self,
+    fn bind_cached_whole_idx<'w, P: BufferBindPass<'w>>(
+        &'w self,
         pass: &mut P,
         entry: &IndexEntry,
         cache: &mut SlabBindCache,
@@ -136,8 +136,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
 
     /// Binds a layer's indices, vertices and optional feature metadata using `cache` to elide
     /// duplicate whole-slab `slice(..)` calls across consecutive tiles in the same layer group.
-    pub fn bind_layer_cached<P: BufferBindPass>(
-        &self,
+    pub fn bind_layer_cached<'w, P: BufferBindPass<'w>>(
+        &'w self,
         pass: &mut P,
         entry: &IndexEntry,
         (feature_slot, whole): (Option<u32>, bool),
@@ -216,8 +216,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
     /// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
     /// indexless instanced draws, returning `first_instance` (`entry.first_vertex` when `whole`,
     /// `0` otherwise so WebGL2 never requires non-zero `first_instance`).
-    pub fn bind_instanced_layer_cached<P: BufferBindPass>(
-        &self,
+    pub fn bind_instanced_layer_cached<'w, P: BufferBindPass<'w>>(
+        &'w self,
         pass: &mut P,
         entry: &IndexEntry,
         (fm_slot, whole): (u32, bool),
@@ -257,8 +257,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
     }
 
     /// Binds a sub-range of instanced elements (`quad_range`) for WebGL2 (`!whole`) draws.
-    pub fn bind_instanced_slice<P: BufferBindPass>(
-        &self,
+    pub fn bind_instanced_slice<'w, P: BufferBindPass<'w>>(
+        &'w self,
         pass: &mut P,
         entry: &IndexEntry,
         fm_slot: u32,

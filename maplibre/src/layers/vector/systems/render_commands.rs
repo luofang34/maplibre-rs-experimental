@@ -262,7 +262,15 @@ fn bind_vector_tile_buffers<'w>(
     pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
 ) -> Option<(u32, i32, std::ops::Range<u32>)> {
     let source_shape = &item.source_shape;
-    pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
+    let skip_stencil = pass
+        .as_ref()
+        .as_ref()
+        .and_then(|refs| refs.projection)
+        .is_some_and(|proj| !proj.is_globe_active(item.projection))
+        && crate::render::render_bundle::is_bundle_eligible_item(item);
+    if !skip_stencil {
+        pass.set_stencil_reference(u32::from(source_shape.stencil_reference()));
+    }
     let (first, base_vertex) = buffer_pool.bind_layer(
         pass,
         entry,

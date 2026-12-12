@@ -199,7 +199,7 @@ pub(super) fn open_frame_pass<'e, 'w: 'e>(
 
 pub(super) fn draw_composite_quad<'e>(
     pass: &mut TrackedRenderPass<'e>,
-    ctx: &CompositePassCtx<'_>,
+    ctx: &CompositePassCtx<'e>,
     blend: LayerBlend,
 ) {
     let offset = blend.shader_mode() * ctx.pipelines.mode_stride;

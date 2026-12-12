@@ -25,7 +25,9 @@ struct GlobeMeshPrepareMemo {
     flat_prepared: bool,
     flat_with_raster: bool,
     needs_raster_mesh: Option<(u64, bool)>,
-    last_globe: Option<(u64, bool, bool, Vec<WorldTileCoords>)>,
+    last_globe: Option<(u64, bool, bool)>,
+    last_globe_bg: Vec<WorldTileCoords>,
+    scratch_visible: Vec<WorldTileCoords>,
 }
 
 fn tile_sets_match(drawn: &[WorldTileCoords], cached_bg: &[WorldTileCoords]) -> bool {
@@ -180,29 +182,33 @@ pub(crate) fn upload_system(
     let globe_unchanged = world
         .resources
         .get::<GlobeMeshPrepareMemo>()
-        .and_then(|memo| memo.last_globe.as_ref())
-        .is_some_and(|(tg, raster, borders, bg)| {
-            *tg == topology_gen
-                && (*raster || !needs_raster_mesh)
-                && (*borders || !needs_stencil_borders)
-                && globe_tiles_match(world, bg)
+        .is_some_and(|memo| {
+            memo.last_globe.is_some_and(|(tg, raster, borders)| {
+                tg == topology_gen
+                    && (raster || !needs_raster_mesh)
+                    && (borders || !needs_stencil_borders)
+                    && globe_tiles_match(world, &memo.last_globe_bg)
+            })
         });
     if globe_unchanged {
         return Ok(());
     }
 
-    let visible_tiles: Vec<_> = {
+    let mut visible_tiles = world
+        .resources
+        .get_mut::<GlobeMeshPrepareMemo>()
+        .map_or_else(Vec::new, |memo| std::mem::take(&mut memo.scratch_visible));
+    visible_tiles.clear();
+    {
         let Some(Initialized(tile_view_pattern)) =
             world.resources.get::<Eventually<WgpuTileViewPattern>>()
         else {
             return Err(SystemError::Dependencies);
         };
-        let mut tiles = Vec::new();
         for view_tile in tile_view_pattern.iter() {
-            view_tile.render(|shape| tiles.push(shape.coords()));
+            view_tile.render(|shape| visible_tiles.push(shape.coords()));
         }
-        tiles
-    };
+    }
 
     let usages: &[(TileMeshUsage, bool)] = match (needs_raster_mesh, needs_stencil_borders) {
         (true, true) => &[
@@ -223,7 +229,11 @@ pub(crate) fn upload_system(
         (false, false) => &[(TileMeshUsage::Stencil, false)],
     };
 
-    let background_tiles = crate::render::eye_covering::globe_tiles(world);
+    let mut background_tiles = world
+        .resources
+        .get_mut::<GlobeMeshPrepareMemo>()
+        .map_or_else(Vec::new, |memo| std::mem::take(&mut memo.last_globe_bg));
+    crate::render::eye_covering::fill_globe_tiles(world, &mut background_tiles);
     let Some((tile_mesh_cache, memo)) = world
         .resources
         .query_mut::<(&mut GlobeTileMeshCache, &mut GlobeMeshPrepareMemo)>()
@@ -239,7 +249,7 @@ pub(crate) fn upload_system(
                 SystemError::Setup
             })?;
     }
-    for coords in visible_tiles {
+    for &coords in &visible_tiles {
         for &(usage, generate_borders) in usages {
             tile_mesh_cache
                 .prepare(device, queue, coords, usage, generate_borders)
@@ -251,15 +261,16 @@ pub(crate) fn upload_system(
     }
     tile_mesh_cache.evict_stale(32);
     let (with_raster, with_borders) = {
-        let prev = memo.last_globe.as_ref();
+        let prev = memo.last_globe;
         (
-            prev.is_some_and(|(tg, raster, _, _)| *tg == topology_gen && *raster)
-                || needs_raster_mesh,
-            prev.is_some_and(|(tg, _, borders, _)| *tg == topology_gen && *borders)
+            prev.is_some_and(|(tg, raster, _)| tg == topology_gen && raster) || needs_raster_mesh,
+            prev.is_some_and(|(tg, _, borders)| tg == topology_gen && borders)
                 || needs_stencil_borders,
         )
     };
-    memo.last_globe = Some((topology_gen, with_raster, with_borders, background_tiles));
+    memo.last_globe = Some((topology_gen, with_raster, with_borders));
+    memo.last_globe_bg = background_tiles;
+    memo.scratch_visible = visible_tiles;
 
     Ok(())
 }

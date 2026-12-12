@@ -41,6 +41,7 @@ pub(crate) struct PatternResources {
     images: FxHashMap<u32, PatternBinding>,
     sampler: wgpu::Sampler,
     last_update: Option<(u64, usize, u32)>,
+    bind_group_generation: u64,
 }
 
 /// Bind group layout of one layer's pattern: the image size, the image and its sampler.
@@ -162,6 +163,7 @@ impl PatternResources {
             images: FxHashMap::default(),
             sampler,
             last_update: None,
+            bind_group_generation: 0,
         }
     }
 
@@ -179,13 +181,18 @@ impl PatternResources {
         if self.last_update == Some(key) {
             return;
         }
+        let mut removed = false;
         self.layers.retain(|id, binding| {
             let keep = style.layers.iter().any(|layer| layer.layer_id() == *id);
             if !keep {
                 queue.cancel_staged_buffer(&binding.size);
+                removed = true;
             }
             keep
         });
+        if removed {
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        }
         self.per_feature.clear();
         self.per_feature.extend(
             style
@@ -205,6 +212,7 @@ impl PatternResources {
             let Some((name, image)) = image else {
                 if let Some(old) = self.layers.remove(&layer_id) {
                     queue.cancel_staged_buffer(&old.size);
+                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
                 }
                 continue;
             };
@@ -228,6 +236,7 @@ impl PatternResources {
                 if let Some(old) = self.layers.insert(layer_id, binding) {
                     queue.cancel_staged_buffer(&old.size);
                 }
+                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
             }
         }
         self.last_update = Some(key);
@@ -242,8 +251,11 @@ impl PatternResources {
         scale: f32,
     ) {
         if self.per_feature.is_empty() {
-            for (_, old) in self.images.drain() {
-                queue.cancel_staged_buffer(&old.size);
+            if !self.images.is_empty() {
+                for (_, old) in self.images.drain() {
+                    queue.cancel_staged_buffer(&old.size);
+                }
+                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
             }
             return;
         }
@@ -272,21 +284,28 @@ impl PatternResources {
                     if let Some(old) = self.images.insert(key, binding) {
                         queue.cancel_staged_buffer(&old.size);
                     }
+                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
                 }
                 None => {
                     if let Some(old) = self.images.remove(&key) {
                         queue.cancel_staged_buffer(&old.size);
+                        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
                     }
                 }
             }
         }
+        let mut removed = false;
         self.images.retain(|key, old| {
             let keep = keys.contains(key);
             if !keep {
                 queue.cancel_staged_buffer(&old.size);
+                removed = true;
             }
             keep
         });
+        if removed {
+            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        }
     }
 
     /// Whether the layer picks its image per feature.
@@ -390,7 +409,13 @@ impl PatternResources {
     ) -> bool {
         let first = !self.has_pipeline();
         self.pipeline = Some(pipeline);
+        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
         first
+    }
+
+    #[inline]
+    pub(crate) fn bind_group_generation(&self) -> u64 {
+        self.bind_group_generation
     }
 
     #[inline]

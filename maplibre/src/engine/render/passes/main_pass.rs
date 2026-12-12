@@ -1,6 +1,6 @@
 //! Draws ordered style layers and the ground surface with each layer's own tile clipping masks.
 
-use std::ops::Deref;
+use std::{ops::Deref, sync::Mutex};
 
 use wgpu::StoreOp;
 
@@ -9,10 +9,18 @@ pub(crate) use crate::render::render_commands::stencil_groups::{
 };
 use crate::{
     render::{
-        graph::{Node, RenderContext},
+        graph::{LayerPassHooks, Node, RenderContext},
+        pass_refs::{HandleId, PassFrameRefs},
+        render_bundle::{
+            hash_layer_run, is_bundle_eligible_item, BundleRecorder, CachedBundleEntry,
+            MainPassBundleCache, RenderBundleCache, RenderBundleFrameBaseKey,
+            RenderBundleGenerations, RenderBundleKey, RenderBundleSupport,
+            RenderBundleTargetFormat,
+        },
         render_commands::stencil_groups::{resolve_pass_layer_state, same_layer, PassLayerState},
-        render_phase::{LayerItem, RenderPhase},
+        render_phase::{LayerItem, ProjectionBinding, RenderPhase},
         resource::Texture,
+        tracked_pass::TrackedRenderPass,
         Eventually::Initialized,
         RenderResources,
     },
@@ -59,45 +67,48 @@ impl Node for MainPassNode {
         } else {
             StoreOp::Discard
         };
+        let device = render_context.device;
+        let target_format = RenderBundleTargetFormat {
+            color_format: state.surface.surface_format(),
+            depth_stencil_format: depth_texture.as_ref().format(),
+            sample_count: multisampling_texture
+                .as_ref()
+                .map_or(1, |texture| texture.as_ref().sample_count()),
+        };
         let color = color_attachment(
             render_target.deref(),
             multisampling_texture.as_ref(),
             downstream_loads_attachments,
         );
-        let pass = render_context
-            .command_encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                multiview_mask: None,
-                label: cfg!(debug_assertions).then_some("main_pass"),
-                color_attachments: &[Some(color)],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth_texture,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: depth_stencil_store,
-                    }),
-                    stencil_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(EMPTY_STENCIL_REFERENCE),
-                        store: depth_stencil_store,
-                    }),
-                }),
-                timestamp_writes: world
-                    .resources
-                    .get::<crate::render::gpu_timer::GpuTimerSlot>()
-                    .and_then(|slot| slot.0.as_ref())
-                    .and_then(crate::render::gpu_timer::GpuTimer::pass_writes),
-                occlusion_query_set: None,
-            });
-        let mut pass = crate::render::tracked_pass::TrackedRenderPass::new(pass);
-        if let Some(domains) = crate::render::render_commands::stencil_groups::main_pass_ref_domains(
+        let pass = begin_main_render_pass(
+            &mut render_context.command_encoder,
+            color,
+            depth_texture,
+            depth_stencil_store,
+            world,
+        );
+        let mut pass = TrackedRenderPass::new(pass);
+        let ref_domains = crate::render::render_commands::stencil_groups::main_pass_ref_domains(
             world,
             inline_translucent && translucent_has_work,
-        ) {
-            pass = pass.with_frame_refs(crate::render::pass_refs::PassFrameRefs::from_world_for(
-                world, domains,
-            ));
+        );
+        if let Some(domains) = ref_domains {
+            pass = pass.with_frame_refs(PassFrameRefs::from_world_for(world, domains));
         }
-        let inline_ctx = draw_layers(&mut pass, world);
+        let bundle_ctx = world
+            .resources
+            .get::<MainPassBundleCache>()
+            .and_then(|cache| {
+                build_bundle_frame_base_key(world, target_format, pass.base_vertex(world)).map(
+                    |base| BundleDrawCtx {
+                        cache: &cache.0,
+                        device,
+                        base,
+                        ref_domains,
+                    },
+                )
+            });
+        let inline_ctx = draw_layers(&mut pass, world, bundle_ctx);
         if inline_translucent && translucent_has_work {
             crate::render::render_commands::translucent_draw::draw_contents_inline(
                 &mut pass, world, inline_ctx,
@@ -107,16 +118,263 @@ impl Node for MainPassNode {
     }
 }
 
-fn draw_layers<'w>(
-    pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
+fn begin_main_render_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    color: wgpu::RenderPassColorAttachment<'a>,
+    depth_texture: &'a Texture,
+    depth_stencil_store: StoreOp,
+    world: &'a World,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        multiview_mask: None,
+        label: cfg!(debug_assertions).then_some("main_pass"),
+        color_attachments: &[Some(color)],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth_texture,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(0.0),
+                store: depth_stencil_store,
+            }),
+            stencil_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(EMPTY_STENCIL_REFERENCE),
+                store: depth_stencil_store,
+            }),
+        }),
+        timestamp_writes: world
+            .resources
+            .get::<crate::render::gpu_timer::GpuTimerSlot>()
+            .and_then(|slot| slot.0.as_ref())
+            .and_then(crate::render::gpu_timer::GpuTimer::pass_writes),
+        occlusion_query_set: None,
+    })
+}
+
+struct BundleDrawCtx<'a> {
+    cache: &'a Mutex<RenderBundleCache>,
+    device: &'a wgpu::Device,
+    base: RenderBundleFrameBaseKey,
+    ref_domains: Option<u8>,
+}
+
+fn build_bundle_frame_base_key(
+    world: &World,
+    target: RenderBundleTargetFormat,
+    base_vertex: bool,
+) -> Option<RenderBundleFrameBaseKey> {
+    if !world
+        .resources
+        .get::<RenderBundleSupport>()
+        .is_some_and(|support| support.0)
+    {
+        return None;
+    }
+    if world
+        .resources
+        .get::<crate::terrain::TerrainFrame>()
+        .is_some_and(|frame| frame.active)
+    {
+        return None;
+    }
+    let projection = PassFrameRefs::resolve_projection(None, world)?;
+    let is_globe_active = projection.is_globe_active(ProjectionBinding::View);
+    if is_globe_active {
+        return None;
+    }
+    let tile_view_pattern = PassFrameRefs::resolve_tile_view_pattern(None, world)?;
+    let vector_pool = PassFrameRefs::resolve_vector_pool(None, world)?;
+    let generations = world
+        .resources
+        .get::<RenderBundleGenerations>()
+        .copied()
+        .unwrap_or_default();
+    Some(RenderBundleFrameBaseKey {
+        target,
+        base_vertex,
+        is_globe_active,
+        projection_view_bg: HandleId::of(projection.bind_group_for(ProjectionBinding::View)),
+        projection_flat_bg: HandleId::of(projection.bind_group_for(ProjectionBinding::Flat)),
+        tvp_topology_gen: tile_view_pattern.topology_generation(),
+        tvp_buffer: HandleId::of(tile_view_pattern.buffer()),
+        pool_revision: vector_pool.revision(),
+        pool_eviction_gen: vector_pool.eviction_generation(),
+        pool_opacity_gen: vector_pool.opacity_generation(),
+        generations,
+    })
+}
+
+fn draw_groups_direct<'w>(
+    pass: &mut TrackedRenderPass<'w>,
     world: &'w World,
+    layer_hooks: Option<LayerPassHooks>,
+    items: &[LayerItem],
+) {
+    for group in items.chunk_by(same_layer) {
+        if !layer_hooks.is_some_and(|hooks| hooks.dispatch_group(world, group, pass)) {
+            for layer in group {
+                layer.draw_function.draw(pass, world, layer);
+            }
+        }
+    }
+}
+
+fn draw_bundled_vector_run<'w>(
+    ctx: &BundleDrawCtx<'_>,
+    pass: &mut TrackedRenderPass<'w>,
+    world: &'w World,
+    layer_hooks: Option<LayerPassHooks>,
+    run_items: &[LayerItem],
+) {
+    let key = RenderBundleKey {
+        base: ctx.base,
+        run_items_digest: hash_layer_run(run_items),
+    };
+    if let Ok(mut cache) = ctx.cache.lock() {
+        if let Some(entry) = cache.get(&key) {
+            match entry {
+                CachedBundleEntry::Bundle {
+                    stencil_reference,
+                    bundle,
+                    stats,
+                } => {
+                    pass.execute_bundle(*stencil_reference, bundle, *stats);
+                    return;
+                }
+                CachedBundleEntry::DirectOnly => {
+                    drop(cache);
+                    draw_groups_direct(pass, world, layer_hooks, run_items);
+                    return;
+                }
+            }
+        }
+    }
+    let mut bundle_pass =
+        TrackedRenderPass::new_bundle(BundleRecorder::new(ctx.device, ctx.base.target));
+    if let Some(domains) = ctx.ref_domains {
+        bundle_pass = bundle_pass.with_frame_refs(PassFrameRefs::from_world_for(world, domains));
+    }
+    draw_groups_direct(&mut bundle_pass, world, layer_hooks, run_items);
+    if let Some((stencil_reference, bundle, stats)) = bundle_pass.finish_bundle() {
+        pass.execute_bundle(stencil_reference, &bundle, stats);
+        if let Ok(mut cache) = ctx.cache.lock() {
+            cache.insert(
+                key,
+                CachedBundleEntry::Bundle {
+                    stencil_reference,
+                    bundle,
+                    stats,
+                },
+            );
+        }
+    } else {
+        draw_groups_direct(pass, world, layer_hooks, run_items);
+        if let Ok(mut cache) = ctx.cache.lock() {
+            cache.insert(key, CachedBundleEntry::DirectOnly);
+        }
+    }
+}
+
+fn scan_bundle_run_end(slice: &[LayerItem], start: usize, ground_limit: Option<u32>) -> usize {
+    let mut end = start;
+    while let Some(item) = slice.get(end) {
+        if !is_bundle_eligible_item(item) || ground_limit.is_some_and(|limit| item.index > limit) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+fn scan_same_layer_end(slice: &[LayerItem], start: usize) -> usize {
+    let Some(first) = slice.get(start) else {
+        return start;
+    };
+    let mut end = start + 1;
+    while let Some(next) = slice.get(end) {
+        if !same_layer(first, next) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+struct LayerSliceCtx<'a, 'w> {
+    layer_hooks: Option<LayerPassHooks>,
+    layer_state: &'a PassLayerState<'w>,
+    bundle_ctx: Option<&'a BundleDrawCtx<'a>>,
+    ground: Option<crate::render::ground::GroundSurface>,
+}
+
+fn draw_layer_slice<'w>(
+    pass: &mut TrackedRenderPass<'w>,
+    world: &'w World,
+    ctx: &LayerSliceCtx<'_, 'w>,
+    ground_pending: &mut bool,
+    slice: &'w [LayerItem],
+) {
+    let mut stencil_state = StencilState::Cleared;
+    let mut pos = 0;
+    while pos < slice.len() {
+        if *ground_pending
+            && let Some(surface) = ctx.ground
+            && slice
+                .get(pos)
+                .is_some_and(|first| first.index > surface.draw_after_layer_index)
+        {
+            (surface.draw)(pass, world);
+            *ground_pending = false;
+        }
+        if let Some(bundle_ctx) = ctx.bundle_ctx
+            && slice.get(pos).is_some_and(is_bundle_eligible_item)
+        {
+            let ground_limit = (*ground_pending)
+                .then_some(ctx.ground)
+                .flatten()
+                .map(|surface| surface.draw_after_layer_index);
+            let end = scan_bundle_run_end(slice, pos, ground_limit);
+            if end - pos >= 2 {
+                if let Some(run_items) = slice.get(pos..end) {
+                    draw_bundled_vector_run(bundle_ctx, pass, world, ctx.layer_hooks, run_items);
+                }
+                pos = end;
+                continue;
+            }
+        }
+        let end = scan_same_layer_end(slice, pos);
+        if let Some(group) = slice.get(pos..end) {
+            if let Some(masks) = ctx.layer_state.masks {
+                apply_layer_masks(
+                    pass,
+                    world,
+                    masks,
+                    ctx.layer_state.unique_stencils,
+                    &mut stencil_state,
+                    group,
+                );
+            }
+            if !ctx
+                .layer_hooks
+                .is_some_and(|hooks| hooks.dispatch_group(world, group, pass))
+            {
+                for layer in group {
+                    layer.draw_function.draw(pass, world, layer);
+                }
+            }
+        }
+        pos = end;
+    }
+}
+
+fn draw_layers<'w>(
+    pass: &mut TrackedRenderPass<'w>,
+    world: &'w World,
+    bundle_ctx: Option<BundleDrawCtx<'_>>,
 ) -> PassLayerState<'w> {
     let ground = world
         .resources
         .get::<crate::render::ground::FrameGround>()
         .and_then(|ground| ground.0);
     let mut ground_pending = ground.is_some();
-    // Pass hooks at the beginning of main pass (e.g. starfield).
     if let Some(hooks) = world.resources.get::<crate::render::PassDrawHooks>() {
         for hook in hooks.hooks(crate::render::PassHookPoint::MainPassBegin) {
             if hook.has_work(world) {
@@ -124,45 +382,31 @@ fn draw_layers<'w>(
             }
         }
     }
-    let layer_hooks = world
-        .resources
-        .get::<crate::render::graph::LayerPassHooks>()
-        .copied();
+    if let Some(ctx) = &bundle_ctx
+        && let Ok(mut cache) = ctx.cache.lock()
+    {
+        cache.prepare_frame(ctx.base);
+    }
+    let layer_hooks = world.resources.get::<LayerPassHooks>().copied();
     let layer_state = resolve_pass_layer_state(world);
     if let Some(layers) = world.resources.get::<RenderPhase<LayerItem>>() {
-        let mut stencil_state = StencilState::Cleared;
         let all = layers.into_iter().as_slice();
         let drawn = all
             .len()
             .saturating_sub(layer_state.above.as_ref().map_or(0, |a| a.items.len()));
-        for group in all.get(..drawn).unwrap_or(all).chunk_by(same_layer) {
-            if let Some(masks) = layer_state.masks {
-                apply_layer_masks(
-                    pass,
-                    world,
-                    masks,
-                    layer_state.unique_stencils,
-                    &mut stencil_state,
-                    group,
-                );
-            }
-            if ground_pending
-                && let Some(surface) = ground
-                && group
-                    .first()
-                    .is_some_and(|first| first.index > surface.draw_after_layer_index)
-            {
-                // The ground preserves depth for screen-space layers while remaining above the
-                // background.
-                (surface.draw)(pass, world);
-                ground_pending = false;
-            }
-            if !layer_hooks.is_some_and(|hooks| hooks.dispatch_group(world, group, pass)) {
-                for layer in group {
-                    layer.draw_function.draw(pass, world, layer);
-                }
-            }
-        }
+        let slice_ctx = LayerSliceCtx {
+            layer_hooks,
+            layer_state: &layer_state,
+            bundle_ctx: bundle_ctx.as_ref(),
+            ground,
+        };
+        draw_layer_slice(
+            pass,
+            world,
+            &slice_ctx,
+            &mut ground_pending,
+            all.get(..drawn).unwrap_or(all),
+        );
     }
     if let Some(surface) = ground.filter(|_| ground_pending) {
         (surface.draw)(pass, world);

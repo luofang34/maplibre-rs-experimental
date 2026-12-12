@@ -10,9 +10,12 @@ use std::ops::Range;
 
 use smallvec::SmallVec;
 
-use crate::render::pass_refs::{
-    update_bound_bind_group, update_bound_slice, update_extra_bind_group,
-    update_extra_vertex_buffer, BoundBindGroup, BoundSlice, HandleId, PassFrameRefs,
+use crate::render::{
+    pass_refs::{
+        update_bound_bind_group, update_bound_slice, update_extra_bind_group,
+        update_extra_vertex_buffer, BoundBindGroup, BoundSlice, HandleId, PassFrameRefs,
+    },
+    render_bundle::BundleRecorder,
 };
 
 /// What a pass recorded, and what it skipped because it was already bound.
@@ -120,9 +123,23 @@ impl<'w> AsRef<Option<PassFrameRefs<'w>>> for TrackedRenderPass<'w> {
     }
 }
 
-/// Records into a [`wgpu::RenderPass`], skipping state that is already bound.
+impl BoundState {
+    fn clear_bindings_keep_stencil(&mut self) {
+        let stencil_reference = self.stencil_reference;
+        *self = Self::default();
+        self.stencil_reference = stencil_reference;
+    }
+}
+
+enum PassTarget<'w> {
+    Direct(Box<wgpu::RenderPass<'w>>),
+    Bundle(BundleRecorder<'w>),
+}
+
+/// Records into a [`wgpu::RenderPass`] or [`wgpu::RenderBundleEncoder`], skipping state that is
+/// already bound.
 pub struct TrackedRenderPass<'w> {
-    pass: wgpu::RenderPass<'w>,
+    target: PassTarget<'w>,
     bound: BoundState,
     stats: PassStats,
     base_vertex_cap: Option<bool>,
@@ -133,12 +150,53 @@ impl<'w> TrackedRenderPass<'w> {
     /// Tracks a pass that has bound nothing yet.
     pub fn new(pass: wgpu::RenderPass<'w>) -> Self {
         Self {
-            pass,
+            target: PassTarget::Direct(Box::new(pass)),
             bound: BoundState::default(),
             stats: PassStats::default(),
             base_vertex_cap: None,
             frame_refs: None,
         }
+    }
+
+    /// Tracks a render-bundle recording that has bound nothing yet.
+    pub(crate) fn new_bundle(recorder: BundleRecorder<'w>) -> Self {
+        Self {
+            target: PassTarget::Bundle(recorder),
+            bound: BoundState::default(),
+            stats: PassStats::default(),
+            base_vertex_cap: None,
+            frame_refs: None,
+        }
+    }
+
+    /// Finishes a bundle-backed pass, returning its pre-bundle stencil reference, finished bundle,
+    /// and recorded stats when recording succeeded without pass-only commands.
+    pub(crate) fn finish_bundle(self) -> Option<(Option<u32>, wgpu::RenderBundle, PassStats)> {
+        match self.target {
+            PassTarget::Direct(_) => None,
+            PassTarget::Bundle(recorder) => {
+                let (stencil_ref, bundle) = recorder.finish()?;
+                Some((stencil_ref, bundle, self.stats))
+            }
+        }
+    }
+
+    /// Replays a cached [`wgpu::RenderBundle`] on a direct pass, applying its optional stencil
+    /// reference, merging `recorded_stats`, and resetting cached binding state per WebGPU rules.
+    pub(crate) fn execute_bundle(
+        &mut self,
+        stencil_reference: Option<u32>,
+        bundle: &wgpu::RenderBundle,
+        recorded_stats: PassStats,
+    ) {
+        if let Some(reference) = stencil_reference {
+            self.set_stencil_reference(reference);
+        }
+        self.stats.add(recorded_stats);
+        if let PassTarget::Direct(pass) = &mut self.target {
+            pass.execute_bundles(std::iter::once(bundle));
+        }
+        self.bound.clear_bindings_keep_stencil();
     }
 
     /// Attaches pass-scoped immutable render resources resolved once at pass start.
@@ -182,12 +240,15 @@ impl<'w> TrackedRenderPass<'w> {
     }
 
     /// Binds `pipeline` unless it is bound already.
-    pub fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
+    pub fn set_pipeline(&mut self, pipeline: &'w wgpu::RenderPipeline) {
         let id = HandleId::of(pipeline);
         let changed = self.bound.pipeline != Some(id);
         if self.count(changed) {
             self.bound.pipeline = Some(id);
-            self.pass.set_pipeline(pipeline);
+            match &mut self.target {
+                PassTarget::Direct(pass) => pass.set_pipeline(pipeline),
+                PassTarget::Bundle(bundle) => bundle.set_pipeline(pipeline),
+            }
         }
     }
 
@@ -205,12 +266,15 @@ impl<'w> TrackedRenderPass<'w> {
             update_extra_bind_group(&mut self.bound.extra_bind_groups, index, bg_id, offsets)
         };
         if self.count(changed) {
-            self.pass.set_bind_group(index, bind_group, offsets);
+            match &mut self.target {
+                PassTarget::Direct(pass) => pass.set_bind_group(index, bind_group, offsets),
+                PassTarget::Bundle(bundle) => bundle.set_bind_group(index, bind_group, offsets),
+            }
         }
     }
 
     /// Binds `slice` at vertex buffer `slot` unless that range is bound there.
-    pub fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'_>) {
+    pub fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'w>) {
         let next = BoundSlice::of(&slice);
         let changed = if let Some(bound_slot) = self.bound.vertex_buffers.get_mut(slot as usize) {
             update_bound_slice(bound_slot, next)
@@ -218,17 +282,23 @@ impl<'w> TrackedRenderPass<'w> {
             update_extra_vertex_buffer(&mut self.bound.extra_vertex_buffers, slot, next)
         };
         if self.count(changed) {
-            self.pass.set_vertex_buffer(slot, slice);
+            match &mut self.target {
+                PassTarget::Direct(pass) => pass.set_vertex_buffer(slot, slice),
+                PassTarget::Bundle(bundle) => bundle.set_vertex_buffer(slot, slice),
+            }
         }
     }
 
     /// Binds `slice` as the index buffer unless that range and format are bound.
-    pub fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'_>, format: wgpu::IndexFormat) {
+    pub fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'w>, format: wgpu::IndexFormat) {
         let next = BoundSlice::of(&slice);
         let changed = self.bound.index_buffer != Some((next, format));
         if self.count(changed) {
             self.bound.index_buffer = Some((next, format));
-            self.pass.set_index_buffer(slice, format);
+            match &mut self.target {
+                PassTarget::Direct(pass) => pass.set_index_buffer(slice, format),
+                PassTarget::Bundle(bundle) => bundle.set_index_buffer(slice, format),
+            }
         }
     }
 
@@ -237,41 +307,59 @@ impl<'w> TrackedRenderPass<'w> {
         let changed = self.bound.stencil_reference != Some(reference);
         if self.count(changed) {
             self.bound.stencil_reference = Some(reference);
-            self.pass.set_stencil_reference(reference);
+            match &mut self.target {
+                PassTarget::Direct(pass) => pass.set_stencil_reference(reference),
+                PassTarget::Bundle(bundle) => bundle.set_stencil_reference(reference),
+            }
         }
     }
 
     /// Draws `vertices` of `instances`.
     pub fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass.draw(vertices, instances);
+        match &mut self.target {
+            PassTarget::Direct(pass) => pass.draw(vertices, instances),
+            PassTarget::Bundle(bundle) => bundle.draw(vertices, instances),
+        }
     }
 
     /// Draws `indices` of `instances` with `base_vertex` added to each index.
     pub fn draw_indexed(&mut self, indices: Range<u32>, base_vertex: i32, instances: Range<u32>) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass.draw_indexed(indices, base_vertex, instances);
+        match &mut self.target {
+            PassTarget::Direct(pass) => pass.draw_indexed(indices, base_vertex, instances),
+            PassTarget::Bundle(bundle) => bundle.draw_indexed(indices, base_vertex, instances),
+        }
     }
 
     /// Issues a non-indexed indirect draw reading [`wgpu::util::DrawIndirectArgs`] at `indirect_offset`.
     pub fn draw_indirect(
         &mut self,
-        indirect_buffer: &wgpu::Buffer,
+        indirect_buffer: &'w wgpu::Buffer,
         indirect_offset: wgpu::BufferAddress,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass.draw_indirect(indirect_buffer, indirect_offset);
+        match &mut self.target {
+            PassTarget::Direct(pass) => pass.draw_indirect(indirect_buffer, indirect_offset),
+            PassTarget::Bundle(bundle) => bundle.draw_indirect(indirect_buffer, indirect_offset),
+        }
     }
 
     /// Issues an indexed indirect draw reading [`wgpu::util::DrawIndexedIndirectArgs`] at `indirect_offset`.
     pub fn draw_indexed_indirect(
         &mut self,
-        indirect_buffer: &wgpu::Buffer,
+        indirect_buffer: &'w wgpu::Buffer,
         indirect_offset: wgpu::BufferAddress,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass
-            .draw_indexed_indirect(indirect_buffer, indirect_offset);
+        match &mut self.target {
+            PassTarget::Direct(pass) => {
+                pass.draw_indexed_indirect(indirect_buffer, indirect_offset)
+            }
+            PassTarget::Bundle(bundle) => {
+                bundle.draw_indexed_indirect(indirect_buffer, indirect_offset)
+            }
+        }
     }
 
     /// Dispatches `count` tightly packed non-indexed indirect draws starting at `indirect_offset`.
@@ -282,8 +370,12 @@ impl<'w> TrackedRenderPass<'w> {
         count: u32,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass
-            .multi_draw_indirect(indirect_buffer, indirect_offset, count);
+        match &mut self.target {
+            PassTarget::Direct(pass) => {
+                pass.multi_draw_indirect(indirect_buffer, indirect_offset, count)
+            }
+            PassTarget::Bundle(bundle) => bundle.abort(),
+        }
     }
 
     /// Dispatches `count` tightly packed indexed indirect draws starting at `indirect_offset`.
@@ -294,8 +386,12 @@ impl<'w> TrackedRenderPass<'w> {
         count: u32,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass
-            .multi_draw_indexed_indirect(indirect_buffer, indirect_offset, count);
+        match &mut self.target {
+            PassTarget::Direct(pass) => {
+                pass.multi_draw_indexed_indirect(indirect_buffer, indirect_offset, count)
+            }
+            PassTarget::Bundle(bundle) => bundle.abort(),
+        }
     }
 
     /// Dispatches up to `max_count` non-indexed indirect draws with the actual draw count read
@@ -309,13 +405,16 @@ impl<'w> TrackedRenderPass<'w> {
         max_count: u32,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass.multi_draw_indirect_count(
-            indirect_buffer,
-            indirect_offset,
-            count_buffer,
-            count_offset,
-            max_count,
-        );
+        match &mut self.target {
+            PassTarget::Direct(pass) => pass.multi_draw_indirect_count(
+                indirect_buffer,
+                indirect_offset,
+                count_buffer,
+                count_offset,
+                max_count,
+            ),
+            PassTarget::Bundle(bundle) => bundle.abort(),
+        }
     }
 
     /// Dispatches up to `max_count` indexed indirect draws with the actual draw count read from
@@ -329,31 +428,37 @@ impl<'w> TrackedRenderPass<'w> {
         max_count: u32,
     ) {
         self.stats.draws = self.stats.draws.wrapping_add(1);
-        self.pass.multi_draw_indexed_indirect_count(
-            indirect_buffer,
-            indirect_offset,
-            count_buffer,
-            count_offset,
-            max_count,
-        );
+        match &mut self.target {
+            PassTarget::Direct(pass) => pass.multi_draw_indexed_indirect_count(
+                indirect_buffer,
+                indirect_offset,
+                count_buffer,
+                count_offset,
+                max_count,
+            ),
+            PassTarget::Bundle(bundle) => bundle.abort(),
+        }
     }
 
     /// Invokes `f` with direct mutable access to the underlying [`wgpu::RenderPass`], clearing
     /// cached pipeline/buffer bindings afterward so subsequent tracked draws rebind cleanly.
     pub(crate) fn with_raw_pass(&mut self, f: impl FnOnce(&mut wgpu::RenderPass<'w>)) {
-        f(&mut self.pass);
+        match &mut self.target {
+            PassTarget::Direct(pass) => f(pass),
+            PassTarget::Bundle(bundle) => bundle.abort(),
+        }
         self.bound = BoundState::default();
     }
 }
 
-impl crate::render::resource::BufferBindPass for TrackedRenderPass<'_> {
+impl<'w> crate::render::resource::BufferBindPass<'w> for TrackedRenderPass<'w> {
     #[inline]
-    fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'_>) {
+    fn set_vertex_buffer(&mut self, slot: u32, slice: wgpu::BufferSlice<'w>) {
         Self::set_vertex_buffer(self, slot, slice);
     }
 
     #[inline]
-    fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'_>, format: wgpu::IndexFormat) {
+    fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'w>, format: wgpu::IndexFormat) {
         Self::set_index_buffer(self, slice, format);
     }
 }

@@ -138,11 +138,8 @@ async fn gpu() -> Gpu {
     }
 }
 
-/// Records `record` into a fresh pass and returns what it counted.
-fn recorded(gpu: &Gpu, record: impl FnOnce(&mut TrackedRenderPass<'_>)) -> PassStats {
-    let mut encoder = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+/// Begins a tracked render pass targeting `gpu.target`.
+fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, gpu: &'a Gpu) -> TrackedRenderPass<'a> {
     let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -156,24 +153,25 @@ fn recorded(gpu: &Gpu, record: impl FnOnce(&mut TrackedRenderPass<'_>)) -> PassS
         occlusion_query_set: None,
         multiview_mask: None,
     });
-    let mut pass = TrackedRenderPass::new(pass);
-    record(&mut pass);
-    pass.stats()
+    TrackedRenderPass::new(pass)
 }
 
 #[tokio::test]
 async fn binding_what_is_bound_again_records_nothing() {
     let gpu = gpu().await;
-    let stats = recorded(&gpu, |pass| {
-        for _ in 0..3 {
-            pass.set_pipeline(&gpu.pipelines[0]);
-            pass.set_bind_group(0, &gpu.groups[0], &[]);
-            pass.set_vertex_buffer(0, gpu.buffer.slice(0..64));
-            pass.set_index_buffer(gpu.buffer.slice(64..128), wgpu::IndexFormat::Uint16);
-            pass.set_stencil_reference(3);
-            pass.draw_indexed(0..3, 0, 0..1);
-        }
-    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let mut pass = begin_pass(&mut encoder, &gpu);
+    for _ in 0..3 {
+        pass.set_pipeline(&gpu.pipelines[0]);
+        pass.set_bind_group(0, &gpu.groups[0], &[]);
+        pass.set_vertex_buffer(0, gpu.buffer.slice(0..64));
+        pass.set_index_buffer(gpu.buffer.slice(64..128), wgpu::IndexFormat::Uint16);
+        pass.set_stencil_reference(3);
+        pass.draw_indexed(0..3, 0, 0..1);
+    }
+    let stats = pass.stats();
     assert_eq!(
         stats,
         PassStats {
@@ -187,21 +185,24 @@ async fn binding_what_is_bound_again_records_nothing() {
 #[tokio::test]
 async fn any_change_of_state_is_recorded() {
     let gpu = gpu().await;
-    let stats = recorded(&gpu, |pass| {
-        pass.set_pipeline(&gpu.pipelines[0]);
-        pass.set_pipeline(&gpu.pipelines[1]);
-        pass.set_bind_group(0, &gpu.groups[0], &[]);
-        pass.set_bind_group(0, &gpu.groups[1], &[]);
-        pass.set_vertex_buffer(0, gpu.buffer.slice(0..64));
-        pass.set_vertex_buffer(0, gpu.buffer.slice(8..64));
-        pass.set_vertex_buffer(0, gpu.buffer.slice(8..72));
-        pass.set_vertex_buffer(1, gpu.buffer.slice(8..72));
-        pass.set_index_buffer(gpu.buffer.slice(0..64), wgpu::IndexFormat::Uint16);
-        pass.set_index_buffer(gpu.buffer.slice(0..64), wgpu::IndexFormat::Uint32);
-        pass.set_stencil_reference(1);
-        pass.set_stencil_reference(2);
-        pass.draw(0..3, 0..1);
-    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let mut pass = begin_pass(&mut encoder, &gpu);
+    pass.set_pipeline(&gpu.pipelines[0]);
+    pass.set_pipeline(&gpu.pipelines[1]);
+    pass.set_bind_group(0, &gpu.groups[0], &[]);
+    pass.set_bind_group(0, &gpu.groups[1], &[]);
+    pass.set_vertex_buffer(0, gpu.buffer.slice(0..64));
+    pass.set_vertex_buffer(0, gpu.buffer.slice(8..64));
+    pass.set_vertex_buffer(0, gpu.buffer.slice(8..72));
+    pass.set_vertex_buffer(1, gpu.buffer.slice(8..72));
+    pass.set_index_buffer(gpu.buffer.slice(0..64), wgpu::IndexFormat::Uint16);
+    pass.set_index_buffer(gpu.buffer.slice(0..64), wgpu::IndexFormat::Uint32);
+    pass.set_stencil_reference(1);
+    pass.set_stencil_reference(2);
+    pass.draw(0..3, 0..1);
+    let stats = pass.stats();
     assert_eq!(
         stats,
         PassStats {

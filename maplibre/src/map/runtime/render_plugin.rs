@@ -72,6 +72,7 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
         resources.insert(Eventually::<MaskPipeline>::Uninitialized);
         resources.insert(Eventually::<DepthCopyPipeline>::Uninitialized);
         resources.init::<crate::render::layer_composite::LayerCompositeResources>();
+        resources.init::<crate::render::render_bundle::MainPassBundleCache>();
         resources.init::<FrameGround>();
         resources
             .get_or_init_mut::<BeforeSubmitHooks>()

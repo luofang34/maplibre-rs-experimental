@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 
 /// Compact handle identity captured from `wgpu` resource `Hash` implementations without cloning
 /// underlying `JsValue` / `Arc` wrappers inside `TrackedRenderPass`.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in crate::engine::render) struct HandleId {
     first: u64,
     second: u64,
