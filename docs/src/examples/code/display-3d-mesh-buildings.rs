@@ -14,7 +14,7 @@ use serde_json::json;
 
 const BASE_STYLE_URL: &str = "https://tiles.openfreemap.org/styles/bright";
 const MESH_TILES_URL: &str =
-    "https://luofang34.github.io/maplibre-rs-experimental/docs/book/examples/assets/strasbourg-mesh/{z}/{x}/{y}.mlt";
+    "https://maplibre.org/maplibre-rs/docs/book/examples/assets/strasbourg-mesh/{z}/{x}/{y}.mlt";
 
 pub fn build_style(mut style: Style) -> Style {
     style.projection = Some(ProjectionSpecification {
