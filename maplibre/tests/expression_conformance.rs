@@ -258,6 +258,8 @@ fn run_case(path: &Path) -> Outcome {
         let accumulated = globals.get("accumulated").map(Value::from_json);
         let context = EvaluationContext {
             zoom: globals.get("zoom").and_then(Json::as_f64).unwrap_or(0.0),
+            pitch: globals.get("pitch").and_then(Json::as_f64).unwrap_or(0.0),
+            bearing: globals.get("bearing").and_then(Json::as_f64).unwrap_or(0.0),
             elevation: globals
                 .get("elevation")
                 .and_then(Json::as_f64)

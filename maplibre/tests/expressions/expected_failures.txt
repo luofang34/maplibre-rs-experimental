@@ -14,9 +14,6 @@ distance/from-point/to-point-same-location	MVT 16-bit snapping vs exact geodesic
 distance/from-point/to-polygon-hole	MVT 16-bit snapping vs exact geodesic distance
 distance/from-simple-polygon/to-point-on-edge	MVT 16-bit snapping vs exact geodesic distance
 feature-state/expression-arg	feature-state dynamic expression key not yet implemented
-filter/bearing	bearing expression not yet supported
-filter/pitch	pitch expression not yet supported
-filter/pitch-with-global-state	pitch expression not yet supported
 interpolate-oklab/linear-color	CSS Color 4 oklab interpolation not yet implemented
 interpolate-oklab/linear-color-array	CSS Color 4 oklab colorArray interpolation not yet implemented
 interpolate-oklab/outside-srgb	CSS Color 4 oklab interpolation not yet implemented
