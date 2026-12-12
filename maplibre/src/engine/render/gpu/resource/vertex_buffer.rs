@@ -320,9 +320,12 @@ impl OverAlignedVertexBuffer<symbol_vertex::ShaderSymbolVertex, u32> {
     pub(crate) fn release_uploaded_symbol_vertices(&mut self) {
         if !self.buffer.vertices.is_empty() {
             let count = self.buffer.vertices.len();
-            let mut bits = vec![0_u64; count.div_ceil(64)];
+            let mut bits = Vec::new();
             for (i, vertex) in self.buffer.vertices.iter().enumerate() {
                 if matches!(vertex.kind(), 1 | 2) {
+                    if bits.is_empty() {
+                        bits.resize(count.div_ceil(64), 0_u64);
+                    }
                     set_icon_bit(&mut bits, i);
                 }
             }

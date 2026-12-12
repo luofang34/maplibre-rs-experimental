@@ -253,7 +253,7 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
             coords,
             output.buffer,
             output.features,
-            Some(atlas),
+            output.has_geometry.then(|| atlas.gpu_upload_handle()),
             synthetic_layer,
             style_layer.id.clone(),
         ))

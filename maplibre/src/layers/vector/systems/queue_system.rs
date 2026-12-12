@@ -1,6 +1,7 @@
 //! Queues [PhaseItems](crate::render::render_phase::PhaseItem) for rendering.
-use phase_cache::{VectorPhaseCacheKey, VectorQueueScratch};
-use rustc_hash::FxHashSet;
+use phase_cache::{
+    has_active_ancestor, has_active_descendant, VectorPhaseCacheKey, VectorQueueScratch,
+};
 
 use crate::{
     context::MapContext,
@@ -93,6 +94,10 @@ pub fn queue_system(
     };
     let skip_draped =
         style.terrain.is_some() && crate::terrain::source::dem_source(style).is_some();
+    let all_exact_2d = transition <= 0.0
+        && !needs_mask_borders
+        && !skip_draped
+        && phase_cache::all_exact_2d_vector_tiles(tile_view_pattern);
 
     let trans_ref = paint_transitions
         .has_active_or_recent()
@@ -110,6 +115,7 @@ pub fn queue_system(
         paint_transition_rev,
         needs_mask_borders,
         skip_draped,
+        all_exact_2d,
     };
     if scratch.try_replay_cached(cache_key, mask_phase, layer_item_phase) {
         return Ok(());
@@ -205,7 +211,7 @@ pub fn queue_system(
                     });
                 }
             };
-            if !skip_draped || *has_visible_heatmap {
+            if (!skip_draped && !all_exact_2d) || *has_visible_heatmap {
                 ensure_mask(mask_phase);
             }
 
@@ -272,7 +278,14 @@ pub fn queue_system(
                     if skip_unclipped {
                         continue;
                     }
-                    let mask_group = if is_translucent || is_fine_first || is_terrain_overlay {
+                    let unmasked_2d_flat = all_exact_2d
+                        && matches!(layer_entry.style_layer.type_.as_str(), "line" | "fill")
+                        && !pattern_layers.contains(&layer_id);
+                    let mask_group = if is_translucent
+                        || is_fine_first
+                        || is_terrain_overlay
+                        || unmasked_2d_flat
+                    {
                         MaskGroup::Unmasked
                     } else {
                         MaskGroup::Vector
@@ -463,37 +476,6 @@ pub fn queue_system(
     );
 
     Ok(())
-}
-
-fn has_active_ancestor(
-    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
-    wrap: i32,
-    coords: crate::coords::WorldTileCoords,
-    layer_index: u32,
-) -> bool {
-    let mut current = coords.get_parent();
-    while let Some(ancestor) = current {
-        if active.contains(&(wrap, ancestor, layer_index)) {
-            return true;
-        }
-        current = ancestor.get_parent();
-    }
-    false
-}
-
-fn has_active_descendant(
-    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
-    wrap: i32,
-    coords: crate::coords::WorldTileCoords,
-    layer_index: u32,
-) -> bool {
-    let parent_z = u8::from(coords.z);
-    active.iter().any(|&(w, cand, idx)| {
-        w == wrap && idx == layer_index && u8::from(cand.z) > parent_z && {
-            let dz = u8::from(cand.z) - parent_z;
-            (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
-        }
-    })
 }
 
 #[cfg(test)]

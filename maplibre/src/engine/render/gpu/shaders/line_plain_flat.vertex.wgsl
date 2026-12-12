@@ -4,7 +4,7 @@ struct PlainLineVertexOutput {
     @location(1) v_normal: vec2<f32>,
     @location(2) @interpolate(flat) v_width2: vec2<f32>,
     @location(3) @interpolate(flat) blur: f32,
-    @location(4) tile_x: f32,
+    @location(4) tile_pos: vec2<f32>,
     @location(5) @interpolate(flat) clip_antimeridian: u32,
 };
 
@@ -52,7 +52,9 @@ fn main(
     let side = select(1.0, -1.0, negative_side);
     let extent = length(normal);
     let moved = outset * max(extent, 1.0) + side * line_offset;
-    let offset = tangent * (moved * line_scale.y / max(extent, 1e-6));
+    let scale = moved * line_scale.y / max(extent, 1e-6);
+    let tile_pos = pos_2d + normal * scale;
+    let offset = tangent * scale;
     let out_w = center.w + offset.w;
     let is_pole = abs(pos_2d.y + 32768.0) < 0.5 || abs(pos_2d.y - 32767.0) < 0.5;
     let out_pos = vec4<f32>(center.xy + offset.xy, select(0.5, -0.5, is_pole) * out_w, out_w);
@@ -63,7 +65,7 @@ fn main(
         normal / max(extent, 1.0),
         vec2<f32>(outset, inset),
         blur_width,
-        position.x,
+        tile_pos,
         clip_antimeridian,
     );
 }

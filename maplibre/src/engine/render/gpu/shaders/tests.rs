@@ -79,6 +79,15 @@ fn stages() -> Vec<Stage> {
             Box::new(PlainLineShader {
                 format,
                 globe: false,
+                clipped: false,
+            }),
+        ),
+        (
+            "plain line flat clipped",
+            Box::new(PlainLineShader {
+                format,
+                globe: false,
+                clipped: true,
             }),
         ),
         (
@@ -86,6 +95,7 @@ fn stages() -> Vec<Stage> {
             Box::new(PlainLineShader {
                 format,
                 globe: true,
+                clipped: false,
             }),
         ),
         ("terrain line", Box::new(TerrainLineShader { format })),

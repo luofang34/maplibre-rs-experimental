@@ -17,7 +17,7 @@ const MAX_CLEAN_GAP_QUADS: usize = 8;
 
 /// Maximum quads retained in a recycled per-bucket scratch vector.
 const MAX_RECYCLE_QUADS: usize = if cfg!(target_arch = "wasm32") {
-    4_096
+    1_024
 } else {
     16_384
 };
@@ -58,10 +58,10 @@ impl MetadataScratchPool {
     pub(in crate::layers::sdf::collision_system) fn shrink_transient(&mut self) {
         #[cfg(target_arch = "wasm32")]
         {
-            if self.zeros.capacity() > 512 {
+            if self.zeros.capacity() > 256 {
                 self.zeros = Vec::new();
             }
-            self.free.retain(|buf| buf.capacity() <= 2_048);
+            self.free.retain(|buf| buf.capacity() <= 512);
         }
     }
 
@@ -192,6 +192,14 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
     }
 
     let (has_target_visible, latest_fade_start_ms) = summarize_bucket_fade(&next);
+    let max_retained_cap = if cfg!(target_arch = "wasm32") {
+        next.len().saturating_add(32)
+    } else {
+        next.len().saturating_mul(2).max(64)
+    };
+    if next.capacity() > max_retained_cap {
+        next.shrink_to_fit();
+    }
     CachedBucketMetadata {
         allocation_id,
         has_target_visible,

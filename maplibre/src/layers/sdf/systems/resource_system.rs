@@ -280,8 +280,8 @@ fn create_symbol_descriptor(
 fn create_symbol_buffer_pool(renderer: &crate::render::Renderer) -> SymbolBufferPool {
     let pool = BufferPool::from_device_with_sizes(&renderer.device, renderer.settings.symbol_pools);
     if cfg!(target_arch = "wasm32") {
-        pool.with_page_limits(4 * 1024, 12 * 1024)
+        pool.with_page_limits(2 * 1024, 12 * 1024)
     } else {
-        pool
+        pool.with_page_limits(8 * 1024, 24 * 1024)
     }
 }

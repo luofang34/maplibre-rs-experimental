@@ -170,7 +170,8 @@ impl RenderCommand<LayerItem> for SetVectorTilePipeline {
             crate::render::shaders::CompactVertexFormat::Standard,
             crate::vector::resource::IndexEntry::compact_format,
         );
-        let Some(selected) = pipeline.select(globe, opaque, uniform, compact) else {
+        let unmasked = item.mask_group == crate::render::render_phase::MaskGroup::Unmasked;
+        let Some(selected) = pipeline.select(globe, opaque, uniform, compact, unmasked) else {
             return RenderCommandResult::Failure;
         };
 

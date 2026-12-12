@@ -1,5 +1,6 @@
 struct VertexOutput {
     @location(0) v_color: vec4<f32>,
+    @location(1) v_tile_pos: vec2<f32>,
     @builtin(position) position: vec4<f32>,
 };
 
@@ -18,7 +19,7 @@ fn main(
     let pos = position + layer_translate + normal * (3.0 * zoom_factor);
     let is_pole = abs(pos.y + 32768.0) < 0.5 || abs(pos.y - 32767.0) < 0.5;
     let clip = mat4x4<f32>(translate1, translate2, translate3, translate4) * vec4<f32>(pos, 0.0, 1.0);
-    return VertexOutput(color, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
+    return VertexOutput(color, pos, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
 }
 
 @vertex
@@ -34,7 +35,7 @@ fn main_compact(
     let pos = vec2<f32>(position_i16) + layer_translate;
     let is_pole = abs(pos.y + 32768.0) < 0.5 || abs(pos.y - 32767.0) < 0.5;
     let clip = mat4x4<f32>(translate1, translate2, translate3, translate4) * vec4<f32>(pos, 0.0, 1.0);
-    return VertexOutput(color, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
+    return VertexOutput(color, pos, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
 }
 
 @vertex
@@ -52,5 +53,5 @@ fn main_compact_outlined(
     let pos = vec2<f32>(pos_normal_i16.xy) + layer_translate + normal * (3.0 * zoom_factor);
     let is_pole = abs(pos.y + 32768.0) < 0.5 || abs(pos.y - 32767.0) < 0.5;
     let clip = mat4x4<f32>(translate1, translate2, translate3, translate4) * vec4<f32>(pos, 0.0, 1.0);
-    return VertexOutput(color, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
+    return VertexOutput(color, pos, vec4<f32>(clip.xy, select(0.5, -0.5, is_pole) * clip.w, clip.w));
 }

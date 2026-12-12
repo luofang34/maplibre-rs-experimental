@@ -13,9 +13,9 @@ use super::{
 use crate::font::spec::{parse_font_stack_entry, FontStyle};
 
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-const MAX_CACHED_GLYPHS: usize = 2048;
-#[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
 const MAX_CACHED_GLYPHS: usize = 1536;
+#[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+const MAX_CACHED_GLYPHS: usize = 1024;
 const BATCH_CELL_SIZE: usize = 48;
 const BATCH_COLS: usize = 8;
 const BATCH_CHUNK: usize = 64;

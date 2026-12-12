@@ -278,6 +278,7 @@ fn no_instanced_shader_layout_uses_zero_array_stride() {
             PlainLineShader {
                 format,
                 globe: true,
+                clipped: false,
             }
             .describe_vertex(),
         ),
@@ -286,6 +287,7 @@ fn no_instanced_shader_layout_uses_zero_array_stride() {
             PlainLineShader {
                 format,
                 globe: false,
+                clipped: false,
             }
             .describe_vertex(),
         ),
