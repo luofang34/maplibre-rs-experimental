@@ -1,6 +1,6 @@
 import * as maplibre from "../wasm/maplibre";
 import {initializeWasm} from "../wasm-instance.mjs";
-import {ensureWebGpuCompatibility} from "../webgpu-compat.mjs";
+import {ensureWebGpuCompatibility, releaseTrackedWebGpuResources} from "../webgpu-compat.mjs";
 import {installPreloadFetchInterceptor} from "../style-preload.mjs";
 
 type PreinitMessage = {
@@ -100,6 +100,7 @@ let controller: any = null;
 let ready: Promise<void> | null = null;
 let preinitPromise: Promise<any> | null = null;
 let activeWasmMemory: WebAssembly.Memory | undefined;
+let activeCanvas: OffscreenCanvas | null = null;
 let dormantPorts: Array<MessagePort | null> = [];
 let destroyed = false;
 let pendingStyleDeferred: {
@@ -203,6 +204,25 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
             runner.free?.();
             runner = null;
         }
+        if (!WEBGL) {
+            releaseTrackedWebGpuResources(self);
+        } else if (activeCanvas) {
+            try {
+                const gl = (activeCanvas.getContext("webgl2") ?? activeCanvas.getContext("webgl")) as WebGLRenderingContext | null;
+                gl?.getExtension("WEBGL_lose_context")?.loseContext();
+            } catch {
+                // Ignore WebGL context-loss errors during teardown.
+            }
+        }
+        if (activeCanvas) {
+            try {
+                activeCanvas.width = 0;
+                activeCanvas.height = 0;
+            } catch {
+                // Ignore OffscreenCanvas resize errors during teardown.
+            }
+            activeCanvas = null;
+        }
         activeWasmMemory = undefined;
         postMessage({type: "destroyed"});
         return;
@@ -264,6 +284,7 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
         });
         pendingStyleDeferred = {resolve: resolveStyle, reject: rejectStyle, settled: false};
         const {id, module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount} = msg;
+        activeCanvas = canvas;
         const hasSharedMemory = Boolean(memory);
         const initPromise = (async () => {
             const eagerCount = MULTITHREADED
@@ -295,6 +316,7 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
 
     if (msg.type === "preinit") {
         const {module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount} = msg;
+        activeCanvas = canvas;
         const hasSharedMemory = Boolean(memory);
         preinitPromise = (async () => {
             const eagerCount = MULTITHREADED
@@ -339,6 +361,7 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
 
     if (msg.type === "init") {
         const {id, module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount, styleJson} = msg;
+        activeCanvas = canvas;
         const hasSharedMemory = Boolean(memory);
         const initPromise = (async () => {
             const eagerCount = MULTITHREADED
