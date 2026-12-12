@@ -272,7 +272,14 @@ fn no_instanced_shader_layout_uses_zero_array_stride() {
             "FillPatternShader",
             FillPatternShader { format }.describe_vertex(),
         ),
-        ("LineShader", LineShader { format }.describe_vertex()),
+        (
+            "LineShader",
+            LineShader {
+                format,
+                clipped: false,
+            }
+            .describe_vertex(),
+        ),
         (
             "PlainLineShader_globe",
             PlainLineShader {

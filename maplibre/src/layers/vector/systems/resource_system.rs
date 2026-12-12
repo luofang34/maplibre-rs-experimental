@@ -60,6 +60,16 @@ pub fn resource_system(
     );
     let needs_any_lines =
         flags.needs_flat_lines || flags.needs_terrain_lines || flags.needs_elevated_lines;
+    if !world
+        .resources
+        .exists::<crate::render::render_bundle::RenderBundleGenerationHook>()
+    {
+        world
+            .resources
+            .insert(crate::render::render_bundle::RenderBundleGenerationHook(
+                sample_vector_bundle_generations,
+            ));
+    }
     if needs_any_lines
         && world
             .resources
@@ -123,11 +133,6 @@ pub fn resource_system(
             },
             |caps| caps.base_vertex,
         );
-    let pipelines_updated = checks.need_vector_pipeline
-        || checks.need_line_pipeline
-        || checks.need_circle_pipeline
-        || checks.need_extrusion_pipeline
-        || checks.needs_pattern;
     apply_pipeline_setup(
         world,
         PipelineSetupContext {
@@ -151,11 +156,16 @@ pub fn resource_system(
             patterns.update(device, queue, style, style_zoom);
         }
     }
-    sync_render_bundle_generations(world, pipelines_updated);
     Ok(())
 }
 
-fn sync_render_bundle_generations(world: &mut crate::tcs::world::World, pipelines_updated: bool) {
+fn sample_vector_bundle_generations(
+    world: &crate::tcs::world::World,
+) -> crate::render::render_bundle::RenderBundleGenerations {
+    let vector_pipelines = world
+        .resources
+        .get::<crate::render::render_bundle::RenderBundleGenerations>()
+        .map_or(0, |gens| gens.vector_pipelines);
     let line_dashes = world
         .resources
         .get::<crate::vector::line_dash::LineDashResources>()
@@ -168,15 +178,12 @@ fn sync_render_bundle_generations(world: &mut crate::tcs::world::World, pipeline
         .resources
         .get::<crate::vector::extrusion_elevation::ExtrusionElevationResources>()
         .map_or(0, |e| e.bind_group_generation());
-    let gens = world
-        .resources
-        .get_or_init_mut::<crate::render::render_bundle::RenderBundleGenerations>();
-    if pipelines_updated {
-        gens.vector_pipelines = gens.vector_pipelines.wrapping_add(1);
+    crate::render::render_bundle::RenderBundleGenerations {
+        vector_pipelines,
+        line_dashes,
+        patterns,
+        extrusion_elevation,
     }
-    gens.line_dashes = line_dashes;
-    gens.patterns = patterns;
-    gens.extrusion_elevation = extrusion_elevation;
 }
 
 fn sync_extrusion_elevation_resources(
@@ -295,6 +302,10 @@ fn apply_pipeline_setup(
         pattern_layout,
         pattern_pipeline,
     );
+    world
+        .resources
+        .get_or_init_mut::<crate::render::render_bundle::RenderBundleGenerations>()
+        .vector_pipelines = crate::render::render_bundle::next_render_bundle_generation();
     Ok(())
 }
 

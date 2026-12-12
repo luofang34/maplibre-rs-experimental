@@ -212,6 +212,7 @@ impl PipelineSetup<'_> {
         opaque: bool,
         unmasked: bool,
     ) -> crate::vector::FillVariantPipelines {
+        let unmasked = unmasked && !globe;
         let names = match (globe, opaque, unmasked) {
             (false, true, false) => (
                 "vector_flat_opaque",
@@ -380,23 +381,17 @@ impl PipelineSetup<'_> {
         dashes: &wgpu::BindGroupLayout,
         needs: &VectorPipelineNeeds,
     ) {
-        let line_shader = shaders::LineShader {
-            format: self.format,
-        };
+        let line_shader = shaders::LineShader::new(self.format);
+        let layouts = [self.projection, dashes];
         if needs.flat_lines {
-            line.flat.get_or_insert_with(|| {
-                self.create(
-                    "line_pipeline",
-                    &line_shader,
-                    &[self.projection, dashes],
-                    false,
-                )
-            });
+            line.flat
+                .get_or_insert_with(|| self.create("line_pipeline", &line_shader, &layouts, false));
+            let clipped = shaders::LineShader::clipped(self.format);
             line.flat_unmasked.get_or_insert_with(|| {
                 self.create_with_clipping(
                     "line_unmasked_pipeline",
-                    &line_shader,
-                    &[self.projection, dashes],
+                    &clipped,
+                    &layouts,
                     false,
                     false,
                 )
@@ -404,12 +399,7 @@ impl PipelineSetup<'_> {
         }
         if needs.terrain_lines {
             line.structure.get_or_insert_with(|| {
-                self.create(
-                    "spatial_line_pipeline",
-                    &line_shader,
-                    &[self.projection, dashes],
-                    true,
-                )
+                self.create("spatial_line_pipeline", &line_shader, &layouts, true)
             });
             line.terrain
                 .get_or_insert_with(|| self.create_terrain_line(dashes));
@@ -419,7 +409,7 @@ impl PipelineSetup<'_> {
                 self.create_with_clipping(
                     "elevated_line_pipeline",
                     &line_shader,
-                    &[self.projection, dashes],
+                    &layouts,
                     true,
                     false,
                 )

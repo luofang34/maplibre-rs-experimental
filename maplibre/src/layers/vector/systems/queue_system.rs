@@ -97,6 +97,7 @@ pub fn queue_system(
     let all_exact_2d = transition <= 0.0
         && !needs_mask_borders
         && !skip_draped
+        && !renderer.settings.overdraw_inspector
         && phase_cache::all_exact_2d_vector_tiles(tile_view_pattern);
 
     let trans_ref = paint_transitions

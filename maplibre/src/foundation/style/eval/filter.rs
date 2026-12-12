@@ -149,10 +149,25 @@ impl Filter {
         pitch_deg: f64,
         bearing_deg: f64,
     ) -> bool {
+        let bearing = if bearing_deg.is_finite() {
+            let wrapped = (bearing_deg + 180.0).rem_euclid(360.0) - 180.0;
+            if wrapped <= -180.0 {
+                wrapped + 360.0
+            } else {
+                wrapped
+            }
+        } else {
+            0.0
+        };
+        let pitch = if pitch_deg.is_finite() {
+            pitch_deg
+        } else {
+            0.0
+        };
         let context = EvaluationContext {
             zoom: feature.zoom,
-            pitch: pitch_deg,
-            bearing: bearing_deg,
+            pitch,
+            bearing,
             properties: Some(feature.properties),
             geometry_type: Some(feature.geometry_type.name()),
             id: feature.id.as_ref(),

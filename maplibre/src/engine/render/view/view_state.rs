@@ -391,6 +391,19 @@ impl ViewState {
         self.camera.move_to(Point2::from_vec(position));
     }
 
+    /// Changes zoom while preserving the geographic center without clamping zoom or world bounds.
+    pub(crate) fn zoom_to_unclamped(&mut self, new_zoom: Zoom) {
+        if !new_zoom.value().is_finite() {
+            return;
+        }
+        let scale = self.zoom.scale_delta(&new_zoom);
+        let position = self.camera.position().to_vec() * scale;
+        *self.zoom = new_zoom;
+        self.camera
+            .set_world_size_unclamped(TILE_SIZE * 2.0_f64.powf(new_zoom.value()));
+        self.camera.move_to_unclamped(Point2::from_vec(position));
+    }
+
     /// Borrows the map's orbit camera, which is retained while an external view is active.
     pub fn camera(&self) -> &Camera {
         self.camera.deref()

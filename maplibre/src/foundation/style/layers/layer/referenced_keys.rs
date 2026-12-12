@@ -75,6 +75,15 @@ pub(crate) fn symbol_runtime_referenced_keys(
     if let Some(promote) = promote_id_key {
         keys.insert(promote.to_owned());
     }
+    if let Some(filter) = &layer.filter
+        && crate::style::filter::Filter::parse(filter)
+            .is_ok_and(|parsed| parsed.uses_camera_orientation())
+    {
+        let converted = convert_filter(filter);
+        if !walk_json(&converted, false, &mut keys) {
+            return None;
+        }
+    }
     let Some(LayerPaint::Symbol(paint)) = &layer.paint else {
         return Some(keys);
     };
@@ -385,5 +394,25 @@ fn walk_json(value: &serde_json::Value, is_token_key: bool, keys: &mut FxHashSet
             }
         }
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod camera_filter_tests {
+    use super::symbol_runtime_referenced_keys;
+    use crate::style::layer::StyleLayer;
+
+    #[test]
+    fn symbol_runtime_keys_retain_camera_filter_properties() -> Result<(), serde_json::Error> {
+        let layer: StyleLayer = serde_json::from_value(serde_json::json!({
+            "id": "labels",
+            "type": "symbol",
+            "source": "osm",
+            "filter": ["all", ["==", ["get", "level"], "low"], [">=", ["pitch"], 30]],
+            "layout": { "text-field": ["get", "name"] }
+        }))?;
+        let keys = symbol_runtime_referenced_keys(&layer, None);
+        assert!(keys.as_ref().is_some_and(|set| set.contains("level")));
+        Ok(())
     }
 }

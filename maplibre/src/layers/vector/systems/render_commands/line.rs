@@ -63,7 +63,7 @@ fn bind_line_pipeline<'w>(
             let globe = projection_resources.is_globe_active(item.projection_binding());
             let unmasked = item.mask_group == crate::render::render_phase::MaskGroup::Unmasked;
             let flat_styled = if !globe && unmasked {
-                pipeline.flat_unmasked.as_ref().or(pipeline.flat.as_ref())
+                pipeline.flat_unmasked.as_ref()
             } else {
                 pipeline.flat.as_ref()
             };
@@ -73,10 +73,7 @@ fn bind_line_pipeline<'w>(
                 let plain = if globe {
                     pipeline.globe_plain.as_ref()
                 } else if unmasked {
-                    pipeline
-                        .flat_plain_unmasked
-                        .as_ref()
-                        .or(pipeline.flat_plain.as_ref())
+                    pipeline.flat_plain_unmasked.as_ref()
                 } else {
                     pipeline.flat_plain.as_ref()
                 };

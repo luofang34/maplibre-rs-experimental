@@ -163,7 +163,7 @@ impl PatternResources {
             images: FxHashMap::default(),
             sampler,
             last_update: None,
-            bind_group_generation: 0,
+            bind_group_generation: crate::render::render_bundle::next_render_bundle_generation(),
         }
     }
 
@@ -191,16 +191,20 @@ impl PatternResources {
             keep
         });
         if removed {
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bind_group_generation =
+                crate::render::render_bundle::next_render_bundle_generation();
         }
-        self.per_feature.clear();
-        self.per_feature.extend(
-            style
-                .layers
-                .iter()
-                .filter(|layer| layer.paint.as_ref().and_then(per_feature_pattern).is_some())
-                .map(|layer| layer.layer_id()),
-        );
+        let next_per_feature: FxHashSet<StyleLayerId> = style
+            .layers
+            .iter()
+            .filter(|layer| layer.paint.as_ref().and_then(per_feature_pattern).is_some())
+            .map(|layer| layer.layer_id())
+            .collect();
+        if self.per_feature != next_per_feature {
+            self.per_feature = next_per_feature;
+            self.bind_group_generation =
+                crate::render::render_bundle::next_render_bundle_generation();
+        }
         self.update_images(device, queue, style, scale);
         for layer in &style.layers {
             let layer_id = layer.layer_id();
@@ -212,7 +216,8 @@ impl PatternResources {
             let Some((name, image)) = image else {
                 if let Some(old) = self.layers.remove(&layer_id) {
                     queue.cancel_staged_buffer(&old.size);
-                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                    self.bind_group_generation =
+                        crate::render::render_bundle::next_render_bundle_generation();
                 }
                 continue;
             };
@@ -236,7 +241,8 @@ impl PatternResources {
                 if let Some(old) = self.layers.insert(layer_id, binding) {
                     queue.cancel_staged_buffer(&old.size);
                 }
-                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                self.bind_group_generation =
+                    crate::render::render_bundle::next_render_bundle_generation();
             }
         }
         self.last_update = Some(key);
@@ -255,7 +261,8 @@ impl PatternResources {
                 for (_, old) in self.images.drain() {
                     queue.cancel_staged_buffer(&old.size);
                 }
-                self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                self.bind_group_generation =
+                    crate::render::render_bundle::next_render_bundle_generation();
             }
             return;
         }
@@ -284,12 +291,14 @@ impl PatternResources {
                     if let Some(old) = self.images.insert(key, binding) {
                         queue.cancel_staged_buffer(&old.size);
                     }
-                    self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                    self.bind_group_generation =
+                        crate::render::render_bundle::next_render_bundle_generation();
                 }
                 None => {
                     if let Some(old) = self.images.remove(&key) {
                         queue.cancel_staged_buffer(&old.size);
-                        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+                        self.bind_group_generation =
+                            crate::render::render_bundle::next_render_bundle_generation();
                     }
                 }
             }
@@ -304,7 +313,8 @@ impl PatternResources {
             keep
         });
         if removed {
-            self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+            self.bind_group_generation =
+                crate::render::render_bundle::next_render_bundle_generation();
         }
     }
 
@@ -409,7 +419,7 @@ impl PatternResources {
     ) -> bool {
         let first = !self.has_pipeline();
         self.pipeline = Some(pipeline);
-        self.bind_group_generation = self.bind_group_generation.wrapping_add(1);
+        self.bind_group_generation = crate::render::render_bundle::next_render_bundle_generation();
         first
     }
 

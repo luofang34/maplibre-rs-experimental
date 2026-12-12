@@ -57,10 +57,12 @@ fn sync_drape_epoch(
     style: &Style,
     (drape_zoom, floor_z, scale): (f64, f64, f32),
 ) {
+    let mut drape_changed = false;
     res.drape_entries.retain(|id, entry| {
         let keep = style.layers.iter().any(|layer| layer.layer_id() == *id);
         if !keep {
             queue.cancel_staged_buffer(&entry.uniform);
+            drape_changed = true;
         }
         keep
     });
@@ -92,6 +94,7 @@ fn sync_drape_epoch(
         if pattern.is_empty() && image == LineImage::None {
             if let Some(old) = res.drape_entries.remove(&layer_id) {
                 queue.cancel_staged_buffer(&old.uniform);
+                drape_changed = true;
             }
             continue;
         }
@@ -119,6 +122,10 @@ fn sync_drape_epoch(
         if let Some(old) = res.drape_entries.insert(layer_id, created) {
             queue.cancel_staged_buffer(&old.uniform);
         }
+        drape_changed = true;
+    }
+    if drape_changed {
+        res.bump_generation();
     }
 }
 

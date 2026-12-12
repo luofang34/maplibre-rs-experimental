@@ -463,6 +463,15 @@ impl ZoomHandler {
             _ => false,
         }
     }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.zoom_delta.is_some()
+            || self.smooth_zoom_remaining.abs() > 1e-4
+            || self.pinch_inertia_velocity.abs() > 1e-4
+            || self.web_pinch_wheel_active
+            || self.gesture_elevation.is_some()
+            || self.globe_anchor.is_some()
+    }
 }
 
 #[cfg(test)]

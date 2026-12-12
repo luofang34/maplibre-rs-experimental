@@ -40,20 +40,20 @@
     "webgl-mt": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 5148697,
-          "gzipBytes": 1997243
+          "rawBytes": 5722387,
+          "gzipBytes": 2188577
         },
         "assets/maplibre_tile_worker_bg.wasm": {
           "rawBytes": 8,
           "gzipBytes": 28
         },
         "module.js": {
-          "rawBytes": 182446,
-          "gzipBytes": 48249
+          "rawBytes": 183314,
+          "gzipBytes": 48585
         }
       },
-      "totalRawBytes": 5331151,
-      "totalGzipBytes": 2045520
+      "totalRawBytes": 5905709,
+      "totalGzipBytes": 2237190
     }
   }
 }

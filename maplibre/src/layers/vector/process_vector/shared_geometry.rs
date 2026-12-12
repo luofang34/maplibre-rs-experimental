@@ -372,6 +372,9 @@ fn collect_active_selections<'a, T: VectorTransferables, C: crate::io::apc::Cont
         let selected = match &style.filter {
             None => SelectedSet::All,
             Some(raw_filter) => match Filter::parse(raw_filter) {
+                Ok(filter) if style.type_ == "symbol" && filter.uses_camera_orientation() => {
+                    SelectedSet::All
+                }
                 Ok(filter) => SelectedSet::Indices(select_filtered_features(
                     layer,
                     &filter,

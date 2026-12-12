@@ -7,6 +7,6 @@ pub mod ground;
 pub mod pass_hooks;
 pub(crate) mod pass_refs;
 pub mod placement_3d;
-pub mod render_bundle;
+pub use tracked_pass::render_bundle;
 pub mod tile_view_pattern;
 pub mod tracked_pass;

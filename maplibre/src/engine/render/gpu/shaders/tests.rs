@@ -78,7 +78,20 @@ fn stages() -> Vec<Stage> {
                 shading: DemShading::ColorRelief,
             }),
         ),
-        ("line", Box::new(LineShader { format })),
+        (
+            "line",
+            Box::new(LineShader {
+                format,
+                clipped: false,
+            }),
+        ),
+        (
+            "line clipped",
+            Box::new(LineShader {
+                format,
+                clipped: true,
+            }),
+        ),
         (
             "plain line flat",
             Box::new(PlainLineShader {
@@ -167,6 +180,14 @@ fn stages() -> Vec<Stage> {
         opaque_fill_f.source.to_owned(),
         opaque_fill_f.entry_point,
     ));
+    for (name, opaque) in [("fill clipped", false), ("fill opaque clipped", true)] {
+        let clipped_fill_f = fill_shader.describe_fragment_clipped(opaque);
+        stages.push((
+            name,
+            clipped_fill_f.source.to_owned(),
+            clipped_fill_f.entry_point,
+        ));
+    }
     let symbol_shader = SymbolShader { format };
     let flat_symbol_v = symbol_shader.describe_vertex_for_globe(false);
     stages.push((

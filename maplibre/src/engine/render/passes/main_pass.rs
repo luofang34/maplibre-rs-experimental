@@ -13,14 +13,14 @@ use crate::{
         pass_refs::{HandleId, PassFrameRefs},
         render_bundle::{
             hash_layer_run, is_bundle_eligible_item, BundleRecorder, CachedBundleEntry,
-            MainPassBundleCache, RenderBundleCache, RenderBundleFrameBaseKey,
-            RenderBundleGenerations, RenderBundleKey, RenderBundleSupport,
-            RenderBundleTargetFormat,
+            LayerRunSignature, MainPassBundleCache, RenderBundleCache, RenderBundleFrameBaseKey,
+            RenderBundleGenerationHook, RenderBundleGenerations, RenderBundleKey,
+            RenderBundleSupport, RenderBundleTargetFormat,
         },
         render_commands::stencil_groups::{resolve_pass_layer_state, same_layer, PassLayerState},
         render_phase::{LayerItem, ProjectionBinding, RenderPhase},
         resource::Texture,
-        tracked_pass::TrackedRenderPass,
+        tracked_pass::{BundlePassFinish, TrackedRenderPass},
         Eventually::Initialized,
         RenderResources,
     },
@@ -42,6 +42,7 @@ impl Node for MainPassNode {
 
     fn run(&self, render_context: &mut RenderContext, state: &RenderResources, world: &World) {
         if try_run_blended_main_pass(render_context, state, world) {
+            clear_main_pass_bundle_cache(world);
             return;
         }
         let Initialized(render_target) = &state.render_target else {
@@ -104,10 +105,12 @@ impl Node for MainPassNode {
                         cache: &cache.0,
                         device,
                         base,
-                        ref_domains,
                     },
                 )
             });
+        if bundle_ctx.is_none() {
+            clear_main_pass_bundle_cache(world);
+        }
         let inline_ctx = draw_layers(&mut pass, world, bundle_ctx);
         if inline_translucent && translucent_has_work {
             crate::render::render_commands::translucent_draw::draw_contents_inline(
@@ -153,7 +156,15 @@ struct BundleDrawCtx<'a> {
     cache: &'a Mutex<RenderBundleCache>,
     device: &'a wgpu::Device,
     base: RenderBundleFrameBaseKey,
-    ref_domains: Option<u8>,
+}
+
+fn clear_main_pass_bundle_cache(world: &World) {
+    if let Some(cache) = world.resources.get::<MainPassBundleCache>()
+        && let Ok(mut guard) = cache.0.lock()
+        && !guard.is_empty()
+    {
+        guard.clear();
+    }
 }
 
 fn build_bundle_frame_base_key(
@@ -184,9 +195,17 @@ fn build_bundle_frame_base_key(
     let vector_pool = PassFrameRefs::resolve_vector_pool(None, world)?;
     let generations = world
         .resources
-        .get::<RenderBundleGenerations>()
-        .copied()
-        .unwrap_or_default();
+        .get::<RenderBundleGenerationHook>()
+        .map_or_else(
+            || {
+                world
+                    .resources
+                    .get::<RenderBundleGenerations>()
+                    .copied()
+                    .unwrap_or_default()
+            },
+            |hook| (hook.0)(world),
+        );
     Some(RenderBundleFrameBaseKey {
         target,
         base_vertex,
@@ -198,6 +217,7 @@ fn build_bundle_frame_base_key(
         pool_revision: vector_pool.revision(),
         pool_eviction_gen: vector_pool.eviction_generation(),
         pool_opacity_gen: vector_pool.opacity_generation(),
+        pool_runs_gen: vector_pool.runs_generation(),
         generations,
     })
 }
@@ -224,12 +244,9 @@ fn draw_bundled_vector_run<'w>(
     layer_hooks: Option<LayerPassHooks>,
     run_items: &[LayerItem],
 ) {
-    let key = RenderBundleKey {
-        base: ctx.base,
-        run_items_digest: hash_layer_run(run_items),
-    };
+    let digest = hash_layer_run(run_items);
     if let Ok(mut cache) = ctx.cache.lock() {
-        if let Some(entry) = cache.get(&key) {
+        if let Some(entry) = cache.get_for_items(ctx.base, digest, run_items) {
             match entry {
                 CachedBundleEntry::Bundle {
                     stencil_reference,
@@ -247,28 +264,36 @@ fn draw_bundled_vector_run<'w>(
             }
         }
     }
+    let key = RenderBundleKey {
+        base: ctx.base,
+        run: LayerRunSignature::from_items(run_items),
+    };
     let mut bundle_pass =
         TrackedRenderPass::new_bundle(BundleRecorder::new(ctx.device, ctx.base.target));
-    if let Some(domains) = ctx.ref_domains {
-        bundle_pass = bundle_pass.with_frame_refs(PassFrameRefs::from_world_for(world, domains));
+    if let Some(frame_refs) = *pass.as_ref() {
+        bundle_pass = bundle_pass.with_frame_refs(frame_refs);
     }
     draw_groups_direct(&mut bundle_pass, world, layer_hooks, run_items);
-    if let Some((stencil_reference, bundle, stats)) = bundle_pass.finish_bundle() {
-        pass.execute_bundle(stencil_reference, &bundle, stats);
-        if let Ok(mut cache) = ctx.cache.lock() {
-            cache.insert(
-                key,
-                CachedBundleEntry::Bundle {
-                    stencil_reference,
-                    bundle,
-                    stats,
-                },
-            );
+    match bundle_pass.finish_bundle() {
+        BundlePassFinish::Recorded(stencil_reference, bundle, stats) => {
+            pass.execute_bundle(stencil_reference, &bundle, stats);
+            if let Ok(mut cache) = ctx.cache.lock() {
+                cache.insert(
+                    key,
+                    CachedBundleEntry::Bundle {
+                        stencil_reference,
+                        bundle,
+                        stats,
+                    },
+                );
+            }
         }
-    } else {
-        draw_groups_direct(pass, world, layer_hooks, run_items);
-        if let Ok(mut cache) = ctx.cache.lock() {
-            cache.insert(key, CachedBundleEntry::DirectOnly);
+        BundlePassFinish::Empty => {}
+        BundlePassFinish::Aborted => {
+            draw_groups_direct(pass, world, layer_hooks, run_items);
+            if let Ok(mut cache) = ctx.cache.lock() {
+                cache.insert(key, CachedBundleEntry::DirectOnly);
+            }
         }
     }
 }

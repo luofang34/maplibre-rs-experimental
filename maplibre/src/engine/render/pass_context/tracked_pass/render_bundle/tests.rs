@@ -1,6 +1,7 @@
 use super::{
-    hash_layer_run, is_bundle_eligible_item, BundleRecorder, CachedBundleEntry, RenderBundleCache,
-    RenderBundleFrameBaseKey, RenderBundleGenerations, RenderBundleKey, RenderBundleTargetFormat,
+    hash_layer_run, is_bundle_eligible_item, BundleRecorder, CachedBundleEntry, LayerRunSignature,
+    RenderBundleCache, RenderBundleFrameBaseKey, RenderBundleGenerations, RenderBundleKey,
+    RenderBundleTargetFormat,
 };
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
@@ -11,7 +12,7 @@ use crate::{
             RenderCommandResult,
         },
         tile_view_pattern::ShapeDrawData,
-        tracked_pass::{PassStats, RenderStats, TrackedRenderPass},
+        tracked_pass::{BundlePassFinish, PassStats, RenderStats, TrackedRenderPass},
     },
     style::StyleLayerId,
     tcs::{tiles::Tile, world::World},
@@ -26,6 +27,18 @@ impl RenderCommand<LayerItem> for NoopCmd {
     ) -> RenderCommandResult {
         RenderCommandResult::Success
     }
+}
+
+async fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::default();
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+        .ok()?;
+    adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .ok()
 }
 
 fn sample_base_key(id_a: HandleId, id_b: HandleId, id_c: HandleId) -> RenderBundleFrameBaseKey {
@@ -44,6 +57,7 @@ fn sample_base_key(id_a: HandleId, id_b: HandleId, id_c: HandleId) -> RenderBund
         pool_revision: 10,
         pool_eviction_gen: 2,
         pool_opacity_gen: 3,
+        pool_runs_gen: 4,
         generations: RenderBundleGenerations {
             vector_pipelines: 1,
             line_dashes: 2,
@@ -75,19 +89,26 @@ fn sample_layer_item(index: u32, draw_kind: LayerDrawKind, mask_group: MaskGroup
     }
 }
 
+fn assert_invalidates(
+    cache: &mut RenderBundleCache,
+    prev: RenderBundleFrameBaseKey,
+    next: RenderBundleFrameBaseKey,
+    run: &LayerRunSignature,
+) {
+    cache.insert(
+        RenderBundleKey {
+            base: prev,
+            run: run.clone(),
+        },
+        CachedBundleEntry::DirectOnly,
+    );
+    cache.prepare_frame(next);
+    assert!(cache.is_empty());
+}
+
 #[tokio::test]
 async fn cache_hits_on_steady_state_and_invalidates_on_any_key_change() {
-    let instance = wgpu::Instance::default();
-    let Ok(adapter) = instance
-        .request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await
-    else {
-        return;
-    };
-    let Ok((device, _queue)) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
-        .await
-    else {
+    let Some((device, _queue)) = test_device().await else {
         return;
     };
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -98,9 +119,15 @@ async fn cache_hits_on_steady_state_and_invalidates_on_any_key_change() {
     });
     let id = HandleId::of(&buf);
     let base = sample_base_key(id, id, id);
+    let items = [sample_layer_item(
+        1,
+        LayerDrawKind::VectorFill,
+        MaskGroup::Unmasked,
+    )];
+    let run = LayerRunSignature::from_items(&items);
     let key = RenderBundleKey {
         base,
-        run_items_digest: 42,
+        run: run.clone(),
     };
 
     let mut cache = RenderBundleCache::new();
@@ -108,57 +135,75 @@ async fn cache_hits_on_steady_state_and_invalidates_on_any_key_change() {
     assert!(cache.get(&key).is_none());
     assert_eq!(cache.misses(), 1);
 
-    cache.insert(key, CachedBundleEntry::DirectOnly);
+    cache.insert(key.clone(), CachedBundleEntry::DirectOnly);
     assert_eq!(cache.len(), 1);
     assert!(matches!(
-        cache.get(&key),
+        cache.get_for_items(base, run.digest(), &items),
         Some(CachedBundleEntry::DirectOnly)
     ));
     assert_eq!(cache.hits(), 1);
 
-    // Changing pool revision invalidates cached bundles.
     let mut pool_changed = base;
     pool_changed.pool_revision += 1;
-    cache.prepare_frame(pool_changed);
-    assert!(cache.is_empty());
-    assert!(cache.get(&key).is_none());
+    assert_invalidates(&mut cache, base, pool_changed, &run);
 
-    // Changing opacity generation, pipeline generation, sample count, or format invalidates.
-    let mut opacity_changed = pool_changed;
+    let mut runs_changed = pool_changed;
+    runs_changed.pool_runs_gen += 1;
+    assert_invalidates(&mut cache, pool_changed, runs_changed, &run);
+
+    let mut opacity_changed = runs_changed;
     opacity_changed.pool_opacity_gen += 1;
-    cache.insert(
-        RenderBundleKey {
-            base: pool_changed,
-            run_items_digest: 42,
-        },
-        CachedBundleEntry::DirectOnly,
-    );
-    cache.prepare_frame(opacity_changed);
-    assert!(cache.is_empty());
+    assert_invalidates(&mut cache, runs_changed, opacity_changed, &run);
 
     let mut format_changed = opacity_changed;
     format_changed.target.sample_count = 4;
-    cache.insert(
-        RenderBundleKey {
-            base: opacity_changed,
-            run_items_digest: 42,
-        },
-        CachedBundleEntry::DirectOnly,
-    );
-    cache.prepare_frame(format_changed);
-    assert!(cache.is_empty());
+    assert_invalidates(&mut cache, opacity_changed, format_changed, &run);
 
     let mut dash_changed = format_changed;
     dash_changed.generations.line_dashes += 1;
-    cache.insert(
-        RenderBundleKey {
-            base: format_changed,
-            run_items_digest: 42,
-        },
-        CachedBundleEntry::DirectOnly,
-    );
-    cache.prepare_frame(dash_changed);
-    assert!(cache.is_empty());
+    assert_invalidates(&mut cache, format_changed, dash_changed, &run);
+}
+
+#[tokio::test]
+async fn cache_retains_existing_entries_at_capacity_instead_of_thrashing() {
+    let Some((device, _queue)) = test_device().await else {
+        return;
+    };
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 64,
+        usage: wgpu::BufferUsages::VERTEX,
+        mapped_at_creation: false,
+    });
+    let id = HandleId::of(&buf);
+    let base = sample_base_key(id, id, id);
+    let mut cache = RenderBundleCache::new();
+    cache.prepare_frame(base);
+
+    for idx in 0..10_u32 {
+        let items = [sample_layer_item(
+            idx,
+            LayerDrawKind::VectorFill,
+            MaskGroup::Unmasked,
+        )];
+        cache.insert(
+            RenderBundleKey {
+                base,
+                run: LayerRunSignature::from_items(&items),
+            },
+            CachedBundleEntry::DirectOnly,
+        );
+    }
+    assert_eq!(cache.len(), 8);
+    let first = [sample_layer_item(
+        0,
+        LayerDrawKind::VectorFill,
+        MaskGroup::Unmasked,
+    )];
+    let first_sig = LayerRunSignature::from_items(&first);
+    assert!(cache
+        .get_for_items(base, first_sig.digest(), &first)
+        .is_some());
 }
 
 fn create_test_pipeline(
@@ -221,53 +266,15 @@ fn create_attachment_view(device: &wgpu::Device, format: wgpu::TextureFormat) ->
         .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-#[tokio::test]
-async fn bundle_recorder_replays_draw_stats_and_aborts_on_mid_run_stencil_change() {
-    let instance = wgpu::Instance::default();
-    let Ok(adapter) = instance
-        .request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await
-    else {
-        return;
-    };
-    let Ok((device, _queue)) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
-        .await
-    else {
-        return;
-    };
-
-    let target = RenderBundleTargetFormat {
-        color_format: wgpu::TextureFormat::Rgba8Unorm,
-        depth_stencil_format: wgpu::TextureFormat::Depth24PlusStencil8,
-        sample_count: 1,
-    };
-    let pipeline = create_test_pipeline(&device, target);
-
-    // Mid-run stencil reference change must abort bundle creation cleanly.
-    let mut aborted_pass = TrackedRenderPass::new_bundle(BundleRecorder::new(&device, target));
-    aborted_pass.set_pipeline(&pipeline);
-    aborted_pass.set_stencil_reference(1);
-    aborted_pass.draw(0..3, 0..1);
-    aborted_pass.set_stencil_reference(2);
-    aborted_pass.draw(0..3, 0..1);
-    assert!(aborted_pass.finish_bundle().is_none());
-
-    // Constant stencil reference succeeds and preserves exact draw-call stats on replay.
-    let mut recorded_pass = TrackedRenderPass::new_bundle(BundleRecorder::new(&device, target));
-    recorded_pass.set_pipeline(&pipeline);
-    recorded_pass.draw(0..3, 0..1);
-    recorded_pass.draw(0..3, 0..1);
-    let finished = recorded_pass.finish_bundle();
-    assert!(finished.is_some());
-    let Some((stencil_ref, bundle, recorded_stats)) = finished else {
-        return;
-    };
-    assert_eq!(stencil_ref, None);
-    assert_eq!(recorded_stats.draws, 2);
-
-    let color_view = create_attachment_view(&device, target.color_format);
-    let depth_view = create_attachment_view(&device, target.depth_stencil_format);
+fn replay_bundle_and_take_stats(
+    device: &wgpu::Device,
+    target: RenderBundleTargetFormat,
+    stencil_ref: Option<u32>,
+    bundle: &wgpu::RenderBundle,
+    recorded_stats: PassStats,
+) -> PassStats {
+    let color_view = create_attachment_view(device, target.color_format);
+    let depth_view = create_attachment_view(device, target.depth_stencil_format);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let mut world = World::default();
     world.resources.insert(RenderStats::default());
@@ -299,16 +306,62 @@ async fn bundle_recorder_replays_draw_stats_and_aborts_on_mid_run_stencil_change
             multiview_mask: None,
         });
         let mut tracked = TrackedRenderPass::new(raw_pass);
-        tracked.execute_bundle(stencil_ref, &bundle, recorded_stats);
-        assert_eq!(tracked.stats().draws, 2);
+        tracked.execute_bundle(stencil_ref, bundle, recorded_stats);
         tracked.finish(&world);
     }
-    let stats = world
+    world
         .resources
         .get::<RenderStats>()
         .map(RenderStats::take)
-        .unwrap_or(PassStats::default());
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn bundle_recorder_replays_draw_stats_and_distinguishes_empty_and_aborted() {
+    let Some((device, _queue)) = test_device().await else {
+        return;
+    };
+    let target = RenderBundleTargetFormat {
+        color_format: wgpu::TextureFormat::Rgba8Unorm,
+        depth_stencil_format: wgpu::TextureFormat::Depth24PlusStencil8,
+        sample_count: 1,
+    };
+    let pipeline = create_test_pipeline(&device, target);
+
+    let empty_pass = TrackedRenderPass::new_bundle(BundleRecorder::new(&device, target));
+    assert!(matches!(
+        empty_pass.finish_bundle(),
+        BundlePassFinish::Empty
+    ));
+
+    let mut aborted_pass = TrackedRenderPass::new_bundle(BundleRecorder::new(&device, target));
+    aborted_pass.set_pipeline(&pipeline);
+    aborted_pass.set_stencil_reference(1);
+    aborted_pass.draw(0..3, 0..1);
+    aborted_pass.set_stencil_reference(2);
+    aborted_pass.draw(0..3, 0..1);
+    assert!(matches!(
+        aborted_pass.finish_bundle(),
+        BundlePassFinish::Aborted
+    ));
+
+    let mut recorded_pass = TrackedRenderPass::new_bundle(BundleRecorder::new(&device, target));
+    recorded_pass.set_pipeline(&pipeline);
+    recorded_pass.set_stencil_reference(7);
+    recorded_pass.draw(0..3, 0..1);
+    recorded_pass.draw(0..3, 0..1);
+    let BundlePassFinish::Recorded(stencil_ref, bundle, recorded_stats) =
+        recorded_pass.finish_bundle()
+    else {
+        return;
+    };
+    assert_eq!(stencil_ref, Some(7));
+    assert_eq!(recorded_stats.draws, 2);
+    assert_eq!(recorded_stats.state_changes, 1);
+
+    let stats = replay_bundle_and_take_stats(&device, target, stencil_ref, &bundle, recorded_stats);
     assert_eq!(stats.draws, 2);
+    assert_eq!(stats.state_changes, 2);
 }
 
 #[test]

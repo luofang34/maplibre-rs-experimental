@@ -112,6 +112,9 @@ fn filter_layer_features<T: VectorTransferables, C: Context>(
     };
     match Filter::parse(raw_filter) {
         Ok(filter) => {
+            if style.type_ == "symbol" && filter.uses_camera_orientation() {
+                return Ok(Some(None));
+            }
             let state_ctx = context.state_context_for_layer(&layer.name);
             Ok(Some(Some(select_filtered_features(
                 layer,

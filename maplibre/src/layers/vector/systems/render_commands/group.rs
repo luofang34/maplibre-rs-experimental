@@ -113,7 +113,7 @@ fn select_line_pipeline<'w>(
         LineMode::Flat => {
             let globe = proj_res.is_globe_active(proj);
             let flat_styled = if !globe && unmasked {
-                pipeline.flat_unmasked.as_ref().or(pipeline.flat.as_ref())
+                pipeline.flat_unmasked.as_ref()
             } else {
                 pipeline.flat.as_ref()
             };
@@ -121,10 +121,7 @@ fn select_line_pipeline<'w>(
                 let plain = if globe {
                     pipeline.globe_plain.as_ref()
                 } else if unmasked {
-                    pipeline
-                        .flat_plain_unmasked
-                        .as_ref()
-                        .or(pipeline.flat_plain.as_ref())
+                    pipeline.flat_plain_unmasked.as_ref()
                 } else {
                     pipeline.flat_plain.as_ref()
                 };

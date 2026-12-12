@@ -299,7 +299,7 @@ impl TileShape {
 ///
 /// Drops [`TileShape`]'s 128-byte CPU `Matrix4<f64>` transform once its GPU metadata slot has
 /// been uploaded, shrinking phase items onto a single cache line with zero `Drop` glue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShapeDrawData {
     coords_x: i32,
     coords_y: i32,

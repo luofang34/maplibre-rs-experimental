@@ -34,6 +34,9 @@ pub(in crate::layers::sdf::collision_system) struct EpochGroup {
     pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
     pub(in crate::layers::sdf::collision_system) in_zoom_range: bool,
     pub(in crate::layers::sdf::collision_system) perspective_density: bool,
+    pub(in crate::layers::sdf::collision_system) camera_filter:
+        Option<crate::style::filter::Filter>,
+    pub(in crate::layers::sdf::collision_system) promote_id_key: Option<String>,
     pub(in crate::layers::sdf::collision_system) is_leader: bool,
     pub(in crate::layers::sdf::collision_system) leader_of: Option<String>,
     pub(in crate::layers::sdf::collision_system) coords: Vec<WorldTileCoords>,
@@ -74,8 +77,8 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                 .cloned();
             let is_leader = leaders.get(&id) == Some(&id);
             let style_layer_idx = layer_by_id.get(&id).copied();
-            let zoom_limits = style_layer_idx
-                .and_then(|idx| style.layers.get(idx))
+            let style_layer = style_layer_idx.and_then(|idx| style.layers.get(idx));
+            let zoom_limits = style_layer
                 .map(|l| {
                     [
                         l.minzoom.filter(|&m| m > 0.0).unwrap_or(f64::NEG_INFINITY),
@@ -83,11 +86,25 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                     ]
                 })
                 .unwrap_or([f64::NEG_INFINITY, 24.0]);
-            let perspective_density = style_layer_idx
-                .and_then(|idx| style.layers.get(idx))
+            let perspective_density = style_layer
                 .and_then(|l| l.metadata.as_ref()?.get("maplibre-rs:perspective-density"))
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
+            let camera_filter = style_layer
+                .and_then(|l| l.filter.as_ref())
+                .and_then(|f| crate::style::filter::Filter::parse(f).ok())
+                .filter(crate::style::filter::Filter::uses_camera_orientation);
+            let promote_id_key = style_layer.and_then(|l| {
+                let source = l.source.as_deref()?;
+                let promote = match style.sources.get(source)? {
+                    crate::style::source::Source::Vector(v) => v.promote_id.as_ref()?,
+                    crate::style::source::Source::GeoJson(g) => g.promote_id.as_ref()?,
+                    _ => return None,
+                };
+                promote
+                    .property_for(l.source_layer.as_deref())
+                    .map(str::to_owned)
+            });
             let layer_id = crate::style::StyleLayerId::intern(&id);
             EpochGroup {
                 style_layer_id: id,
@@ -96,6 +113,8 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                 zoom_limits,
                 in_zoom_range,
                 perspective_density,
+                camera_filter,
+                promote_id_key,
                 is_leader,
                 leader_of,
                 coords,

@@ -351,12 +351,17 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             .flatten()
             .filter(|s| !s.dedicated_oversize)
             .count();
+        let ladder = if cfg!(target_arch = "wasm32") {
+            step_ladder(DEFAULT_PAGE_FEATURE_META, 1024)
+        } else {
+            [2 * 1024, 8 * 1024, DEFAULT_PAGE_FEATURE_META]
+        };
         let (slab_elems, is_oversize) = choose_step_slab_elems(
             req_elems,
             rem_fm,
             max_fm_page,
             DEFAULT_PAGE_FEATURE_META,
-            step_ladder(DEFAULT_PAGE_FEATURE_META, 1024),
+            ladder,
             count,
         );
         let fm_bytes = fitting_buffer_size(

@@ -126,15 +126,22 @@ impl InputController {
         self.query_handler.update_parts(style, view_state, world);
         self.debug_handler.update_parts(view_state, dt);
 
-        if self.elastic_config.enabled && !self.is_gesture_active() {
-            let max_zoom = crate::coords::MAX_ZOOM as f64;
-            self.elastic_state.step_spring_back(
-                view_state,
-                0.0,
-                max_zoom,
-                &self.elastic_config,
-                dt,
-            );
+        if self.elastic_config.enabled {
+            if self.is_gesture_active() {
+                self.elastic_state.reset();
+            } else {
+                let min_zoom = view_state.min_zoom().unwrap_or(0.0);
+                let max_zoom = view_state
+                    .max_zoom()
+                    .unwrap_or(crate::coords::MAX_ZOOM as f64);
+                self.elastic_state.step_spring_back(
+                    view_state,
+                    min_zoom,
+                    max_zoom,
+                    &self.elastic_config,
+                    dt,
+                );
+            }
         }
 
         if view_snapshot(view_state) != before {

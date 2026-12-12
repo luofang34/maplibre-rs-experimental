@@ -280,6 +280,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         self.opacity_generation
     }
 
+    /// Monotonic counter incremented when per-layer pattern or sort draw runs change.
+    pub fn runs_generation(&self) -> u64 {
+        self.runs_generation
+    }
+
     /// Records whether a resident layer allocation draws exclusively with opaque (`alpha == 1.0`) color,
     /// propagating to sibling resident tiles that share its `(layer_page, style_layer_id, tile_z)` slot.
     pub fn set_layer_opaque_color_by_id(

@@ -87,7 +87,8 @@ fn compute_extrusion_elevation(
 }
 
 fn compute_extrusion_ao(elev: ExtrusionElevation, ao_params: vec2<f32>) -> vec3<f32> {
-    let intensity = select(0.0, clamp(ao_params.x, 0.0, 1.0), elev.is_wall);
+    let ao_enabled = elev.is_wall && ao_params.y > 0.0;
+    let intensity = select(0.0, clamp(ao_params.x, 0.0, 1.0), ao_enabled);
     let radius = max(ao_params.y, 0.001);
     let height_above_base = max(elev.z - elev.base, 0.0);
     return vec3<f32>(height_above_base, intensity, radius);

@@ -154,6 +154,16 @@ impl Camera {
         }
     }
 
+    pub(crate) fn set_world_size_unclamped(&mut self, world_size: f64) {
+        if world_size.is_finite() && world_size > 0.0 {
+            self.world_size = world_size;
+        }
+    }
+
+    pub(crate) fn clamp_position_target(&self, position: Point2<f64>) -> Point2<f64> {
+        self.clamp_position(position)
+    }
+
     pub(crate) fn set_mercator_bounds(&mut self, bounds: Option<(Point2<f64>, Point2<f64>)>) {
         self.mercator_bounds = bounds;
         self.position = self.clamp_position(self.position);
