@@ -61,7 +61,7 @@ pub use foundation::{coords, event_loop, font, projection, style, tcs, util, win
 pub use layers::chartpack;
 #[cfg(feature = "raster")]
 pub use layers::raster;
-pub use layers::{hillshade, navigation, query, sdf, vector};
+pub use layers::{hillshade, mesh, navigation, query, sdf, vector};
 pub use map::{BinnedRenderPhasePlugin, RenderPlugin};
 #[cfg(feature = "experimental")]
 pub use world::{celestial, overlay};

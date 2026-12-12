@@ -41,6 +41,8 @@ pub enum GeometryType {
     LineString,
     /// Polygons and multi-polygons.
     Polygon,
+    /// 3D triangle meshes (MLT v2 `Meshes` layout).
+    Mesh,
     /// A geometry the source did not classify.
     #[default]
     Unknown,
@@ -73,6 +75,7 @@ impl GeometryType {
             Self::Point => "Point",
             Self::LineString => "LineString",
             Self::Polygon => "Polygon",
+            Self::Mesh => "Mesh",
             Self::Unknown => "Unknown",
         }
     }

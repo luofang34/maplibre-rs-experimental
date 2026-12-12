@@ -1,8 +1,14 @@
 //! Direct zero-copy MapLibre Tile (MLT) columnar streaming and MVT fallback conversion.
 
+pub(crate) mod mesh;
+pub(crate) mod prop_intern;
 pub(crate) mod stream;
+pub(crate) mod v2;
 
-use mlt_core::{Decoder, Layer, Parser, PropValue, TileFeature, TileLayer};
+#[cfg(test)]
+mod tests;
+
+use mlt_core::{Decoder, GeometryLayout, Layer, Parser, PropValue, TileFeature, TileLayer};
 use rustc_hash::FxHashMap;
 
 /// Validates that `data` parses cleanly as one or more MLT layers without decoding column streams.
@@ -11,10 +17,13 @@ pub(crate) fn validate_layers(data: &[u8]) -> Result<(), Box<dyn std::error::Err
         return Err("empty MLT payload".into());
     }
     let layers = Parser::default().parse_layers(data)?;
-    if layers.iter().any(|l| matches!(l, Layer::Tag01(_))) {
+    if layers
+        .iter()
+        .any(|l| matches!(l, Layer::Tag01(_) | Layer::Tag02(_)))
+    {
         Ok(())
     } else {
-        Err("MLT payload contains no Tag01 layers".into())
+        Err("MLT payload contains no Tag01 or Tag02 layers".into())
     }
 }
 
@@ -32,9 +41,19 @@ pub fn decode(data: &[u8]) -> Result<geozero::mvt::Tile, Box<dyn std::error::Err
     let mut decoder = Decoder::default();
     let mut tile_layers = Vec::with_capacity(layers.len());
     for layer in layers {
-        if let Layer::Tag01(layer) = layer {
-            let tile_layer = layer.into_tile(&mut decoder)?;
-            tile_layers.push(convert_layer(&tile_layer));
+        match layer {
+            Layer::Tag01(layer01) => {
+                let tile_layer = layer01.into_tile(&mut decoder)?;
+                tile_layers.push(convert_layer(&tile_layer));
+            }
+            Layer::Tag02(layer02) => {
+                let parsed02 = layer02.decode_all(&mut decoder)?;
+                if parsed02.layer().geometry_values().layout() != GeometryLayout::Meshes {
+                    let tile_layer = parsed02.into_layer().into_tile(&mut decoder)?;
+                    tile_layers.push(convert_layer(&tile_layer));
+                }
+            }
+            _ => {}
         }
     }
     Ok(geozero::mvt::Tile {

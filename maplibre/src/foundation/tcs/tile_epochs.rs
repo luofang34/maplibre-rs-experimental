@@ -96,3 +96,21 @@ pub(crate) fn dem_arrival_epoch(world: &World) -> u64 {
         .get::<DemArrivalEpoch>()
         .map_or(0, |epoch| epoch.0)
 }
+
+/// Monotonic epoch bumped whenever 3D landmark mesh worker results commit.
+#[derive(Default)]
+pub(crate) struct MeshArrivalEpoch(pub u64);
+
+/// Bumps the mesh arrival epoch after committing 3D landmark mesh buckets.
+pub(crate) fn bump_mesh_arrival_epoch(world: &mut World) {
+    let epoch = world.resources.get_or_init_mut::<MeshArrivalEpoch>();
+    epoch.0 = next_epoch(epoch.0);
+}
+
+/// Returns the current mesh arrival epoch.
+pub(crate) fn mesh_arrival_epoch(world: &World) -> u64 {
+    world
+        .resources
+        .get::<MeshArrivalEpoch>()
+        .map_or(0, |epoch| epoch.0)
+}

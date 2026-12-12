@@ -142,6 +142,9 @@ fn needs_paint_retessellation(before: &StyleLayer, after: &StyleLayer) -> bool {
                 || ((a.radius_per_feature() || b.radius_per_feature())
                     && !same_prop(&a.heatmap_radius, &b.heatmap_radius))
         }
+        (Some(LayerPaint::Mesh(a)), Some(LayerPaint::Mesh(b))) => {
+            !same_prop(&a.mesh_color, &b.mesh_color) || !same_prop(&a.mesh_opacity, &b.mesh_opacity)
+        }
         (Some(LayerPaint::Symbol(_)), Some(LayerPaint::Symbol(_))) => {
             match (
                 crate::style::layer::symbol_runtime_referenced_keys(before, None),
@@ -259,6 +262,10 @@ pub(crate) fn layer_paint_varies_by_feature(paint: &LayerPaint) -> bool {
         }
         LayerPaint::FillExtrusion(ext) => ext
             .fill_extrusion_color
+            .as_ref()
+            .is_some_and(|prop| !prop.is_feature_constant()),
+        LayerPaint::Mesh(mesh) => mesh
+            .mesh_color
             .as_ref()
             .is_some_and(|prop| !prop.is_feature_constant()),
         _ => false,

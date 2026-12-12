@@ -5,8 +5,8 @@ use std::fmt::{Debug, Formatter};
 use geozero::mvt::tile::Layer;
 
 use super::{
-    DefaultSymbolLayerTessellated, LayerIndexed, LayerMissing, LayerTessellated, TileTessellated,
-    VectorMessageTag, VectorTransferables,
+    DefaultMeshLayerTessellated, DefaultSymbolLayerTessellated, LayerIndexed, LayerMissing,
+    LayerTessellated, TileTessellated, VectorMessageTag, VectorTransferables,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -366,6 +366,7 @@ impl VectorTransferables for DefaultVectorTransferables {
     type LayerMissing = DefaultLayerMissing;
     type LayerTessellated = DefaultLayerTessellated;
     type SymbolLayerTessellated = DefaultSymbolLayerTessellated;
+    type MeshLayerTessellated = DefaultMeshLayerTessellated;
     type LayerIndexed = DefaultLayerIndexed;
 }
 

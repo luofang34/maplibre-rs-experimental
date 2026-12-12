@@ -376,6 +376,56 @@ impl Default for RasterPaint {
     }
 }
 
+/// 3D landmark triangle mesh appearance for MLT v2 `Meshes` layers.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct MeshPaint {
+    /// Surface color of triangles or vertices, optionally reading feature properties or m-values.
+    #[serde(rename = "mesh-color")]
+    #[serde(
+        default,
+        deserialize_with = "StyleProperty::<Color>::deserialize_color_or_none"
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mesh_color: Option<StyleProperty<Color>>,
+    /// Opacity multiplier in `0..=1` applied across the mesh layer or per feature/part.
+    #[serde(rename = "mesh-opacity")]
+    #[serde(
+        default,
+        deserialize_with = "StyleProperty::<f32>::deserialize_f32_or_none"
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mesh_opacity: Option<StyleProperty<f32>>,
+    /// Horizontal translation in screen pixels before conversion to tile units.
+    #[serde(
+        rename = "mesh-translate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mesh_translate: Option<crate::style::translation::Translation>,
+    /// Coordinate frame for `mesh_translate`.
+    #[serde(rename = "mesh-translate-anchor", default)]
+    pub mesh_translate_anchor: TranslateAnchor,
+}
+
+impl MeshPaint {
+    /// Returns the layer-wide opacity at `zoom` when feature-constant, defaulting to `1.0`.
+    pub fn layer_opacity_at(&self, zoom: f64) -> f32 {
+        self.mesh_opacity
+            .as_ref()
+            .filter(|prop| prop.is_feature_constant())
+            .and_then(|prop| prop.evaluate_at_zoom(zoom))
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0)
+    }
+
+    /// Returns `true` when `mesh-opacity` varies per feature or per triangle/vertex m-value.
+    pub fn has_per_feature_opacity(&self) -> bool {
+        self.mesh_opacity
+            .as_ref()
+            .is_some_and(|prop| !prop.is_feature_constant())
+    }
+}
+
 /// Empty typed paint marker for `"type": "custom"` layers rendered by host [`CustomStyleLayer`](crate::custom_layer::CustomStyleLayer) implementations.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CustomPaint {}

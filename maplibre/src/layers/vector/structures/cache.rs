@@ -6,8 +6,8 @@ use std::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
-    bucket_signature, dem_lookup::DemLookup, digest_style_structures, prepare_layer,
-    structure_pacing_reached, DemSampleContext, SpatialBuffer, StructureKind, StyleMeta,
+    bucket_signature, digest_style_structures, prepare_layer, structure_pacing_reached,
+    DemSampleContext, SpatialBuffer, StructureKind, StyleMeta,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -17,6 +17,7 @@ use crate::{
     terrain::{
         coverage::TerrainCoverageIndex,
         dem::dem_tile_coords,
+        dem_lookup::DemLookup,
         source::{dem_source, DemSource},
         DemTileComponent,
     },

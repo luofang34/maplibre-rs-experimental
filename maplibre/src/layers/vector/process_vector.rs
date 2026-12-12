@@ -443,6 +443,17 @@ impl<T: VectorTransferables, C: Context> ProcessVectorContext<T, C> {
             .map_err(ProcessVectorError::SendError)
     }
 
+    #[cfg(feature = "mlt")]
+    pub(crate) fn mesh_layer_tessellation_finished(
+        &mut self,
+        payload: crate::mesh::MeshLayerPayload,
+    ) -> Result<(), ProcessVectorError> {
+        use crate::mesh::MeshLayerTessellated as _;
+        self.context
+            .send_back(T::MeshLayerTessellated::build_from(payload))
+            .map_err(ProcessVectorError::SendError)
+    }
+
     pub(crate) fn layer_indexing_finished(
         &mut self,
         coords: &WorldTileCoords,

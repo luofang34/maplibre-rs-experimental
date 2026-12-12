@@ -62,6 +62,7 @@ impl IndexedGeometry<f64> {
             ExactGeometry::Polygon(polygon) => ExactGeometry::Polygon(polygon.map_coords(map)),
             ExactGeometry::LineString(line) => ExactGeometry::LineString(line.map_coords(map)),
             ExactGeometry::Point(point) => ExactGeometry::Point(point.map_coords(map)),
+            ExactGeometry::Mesh(mesh) => ExactGeometry::Mesh(mesh.rescaled(scale, offset)),
         };
         Self {
             bounds: rescale_aabb(&self.bounds, scale, offset),
@@ -95,6 +96,17 @@ impl IndexedGeometry<f64> {
                 .into_iter()
                 .filter_map(|run| Self::from_linestring(LineString::new(run), meta.clone()))
                 .collect(),
+            ExactGeometry::Mesh(mesh) => {
+                let (lo, hi) = (self.bounds.lower(), self.bounds.upper());
+                let (amin, amax) = (area.min(), area.max());
+                let intersects =
+                    hi.x() >= amin.x && lo.x() <= amax.x && hi.y() >= amin.y && lo.y() <= amax.y;
+                intersects
+                    .then(|| Self::from_mesh(mesh, meta))
+                    .flatten()
+                    .into_iter()
+                    .collect()
+            }
         }
     }
 }

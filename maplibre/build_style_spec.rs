@@ -16,6 +16,8 @@ const COLOR_RELIEF_PAINT_JSON: &str = r#"{"color-relief-color":{"type":"color","
 const COLOR_RELIEF_LAYOUT_JSON: &str = r#"{"visibility":{"type":"enum","values":{"visible":{},"none":{}},"default":"visible","doc":"Whether this layer is displayed."}}"#;
 const SKY_PAINT_JSON: &str = r##"{"sky-type":{"type":"enum","values":{"gradient":{},"atmosphere":{}},"default":"atmosphere","doc":"The type of the sky","expression":{"interpolated":false,"parameters":["zoom"]}},"sky-atmosphere-sun":{"type":"array","value":"number","length":2,"transition":false,"doc":"Sun position [azimuth, polar].","expression":{"interpolated":false,"parameters":["zoom"]}},"sky-atmosphere-sun-intensity":{"type":"number","default":10,"transition":false,"doc":"Intensity of the sun in atmosphere."},"sky-gradient-center":{"type":"array","value":"number","default":[0,0],"length":2,"transition":false,"doc":"Gradient center [azimuth, polar].","expression":{"interpolated":false,"parameters":["zoom"]}},"sky-gradient-radius":{"type":"number","default":90,"transition":false,"doc":"Gradient angular radius.","expression":{"interpolated":false,"parameters":["zoom"]}},"sky-gradient":{"type":"color","default":["interpolate",["linear"],["sky-radial-progress"],0.8,"#87ceeb",1,"white"],"doc":"Radial gradient for sky.","transition":false,"expression":{"interpolated":true,"parameters":["sky-radial-progress"]}},"sky-atmosphere-halo-color":{"type":"color","default":"white","doc":"Atmosphere sun halo color.","transition":false},"sky-atmosphere-color":{"type":"color","default":"white","doc":"Atmosphere scattering color.","transition":false},"sky-opacity":{"type":"number","default":1,"doc":"Sky layer opacity.","transition":true,"expression":{"interpolated":true,"parameters":["zoom"]}}}"##;
 const SKY_LAYOUT_JSON: &str = r#"{"visibility":{"type":"enum","values":{"visible":{},"none":{}},"default":"visible","doc":"Whether this layer is displayed."}}"#;
+const MESH_PAINT_JSON: &str = r##"{"mesh-color":{"type":"color","default":"#888888","transition":true,"expression":{"interpolated":true,"parameters":["zoom","feature","feature-state"]},"doc":"Surface color of 3D landmark mesh triangles or vertices."},"mesh-opacity":{"type":"number","default":1,"minimum":0,"maximum":1,"transition":true,"expression":{"interpolated":true,"parameters":["zoom","feature","feature-state"]},"doc":"Opacity of the 3D mesh layer."},"mesh-translate":{"type":"array","value":"number","length":2,"default":[0,0],"transition":true,"expression":{"interpolated":true,"parameters":["zoom"]},"doc":"Horizontal translation in screen pixels."},"mesh-translate-anchor":{"type":"enum","values":{"map":{},"viewport":{}},"default":"map","doc":"Coordinate frame for mesh-translate."}}"##;
+const MESH_LAYOUT_JSON: &str = r#"{"visibility":{"type":"enum","values":{"visible":{},"none":{}},"default":"visible","doc":"Whether this layer is displayed."}}"#;
 
 pub(crate) fn generate_style_spec_blocking(manifest_dir: &Path) -> BuildResult {
     writeln!(
@@ -31,7 +33,7 @@ pub(crate) fn generate_style_spec_blocking(manifest_dir: &Path) -> BuildResult {
 
     let v8_layers = load_v8_layer_names(root)?;
     let mut table_layers = v8_layers.clone();
-    for ext in ["color-relief", "sky"] {
+    for ext in ["color-relief", "sky", "mesh"] {
         if !table_layers.iter().any(|(name, _)| name == ext) {
             table_layers.push((ext.to_owned(), to_pascal_case(ext)));
         }
@@ -55,6 +57,9 @@ pub(crate) fn generate_style_spec_blocking(manifest_dir: &Path) -> BuildResult {
     }
     if !v8_layers.iter().any(|(name, _)| name == "sky") {
         emit_inline_layer_tables(&mut code, "sky", "Sky", SKY_PAINT_JSON, SKY_LAYOUT_JSON)?;
+    }
+    if !v8_layers.iter().any(|(name, _)| name == "mesh") {
+        emit_inline_layer_tables(&mut code, "mesh", "Mesh", MESH_PAINT_JSON, MESH_LAYOUT_JSON)?;
     }
 
     fs::write(

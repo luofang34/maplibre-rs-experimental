@@ -72,6 +72,9 @@ pub fn headless_plugins(
         plugins.push(Box::<
             maplibre::sdf::SdfPlugin<maplibre::vector::DefaultVectorTransferables>,
         >::default());
+        plugins.push(Box::<
+            maplibre::mesh::MeshPlugin<maplibre::vector::DefaultVectorTransferables>,
+        >::default());
         plugins.push(Box::new(maplibre::heatmap::HeatmapPlugin));
     }
     if has_raster {

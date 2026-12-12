@@ -5,6 +5,22 @@ use std::sync::Arc;
 use super::{IndexedGeometry, TileIndex};
 use crate::style::expression::FeatureProperties;
 
+/// Memory of a feature's properties: keys, values and the map entries that carry them.
+pub(crate) fn properties_bytes(properties: &FeatureProperties) -> usize {
+    const ENTRY_OVERHEAD: usize = 2 * std::mem::size_of::<String>() + 16;
+    properties
+        .iter()
+        .map(|(key, value)| {
+            key.capacity()
+                + match value {
+                    crate::style::expression::Value::String(text) => text.capacity(),
+                    _ => 0,
+                }
+                + ENTRY_OVERHEAD
+        })
+        .sum()
+}
+
 impl TileIndex {
     /// Looks up the full property map of the feature at `feature_index` within `source_layer`.
     pub fn feature_properties(

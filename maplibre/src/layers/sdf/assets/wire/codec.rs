@@ -132,6 +132,7 @@ fn encode_feature_header(feature: &Feature, out: &mut Vec<u8>) {
         GeometryType::Point => 1,
         GeometryType::LineString => 2,
         GeometryType::Polygon => 3,
+        GeometryType::Mesh => 4,
     };
     out.push(geom_tag);
     out.extend_from_slice(&feature.data.sort_key.to_le_bytes());
@@ -297,6 +298,7 @@ fn decode_geometry_type(raw: u8) -> GeometryType {
         1 => GeometryType::Point,
         2 => GeometryType::LineString,
         3 => GeometryType::Polygon,
+        4 => GeometryType::Mesh,
         _ => GeometryType::Unknown,
     }
 }

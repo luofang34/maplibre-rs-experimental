@@ -1,4 +1,4 @@
-//! Fast per-frame DEM lookup cache used when elevating 3D vector structure buffers.
+//! Fast per-frame DEM lookup cache shared by 3D vector structure and landmark mesh elevation.
 
 use std::cell::Cell;
 
@@ -14,8 +14,8 @@ type ResolvedDem<'a> = (WorldTileCoords, f64, &'a DemTile);
 type LastDemLookup<'a> = (WorldTileCoords, Option<ResolvedDem<'a>>);
 
 /// Pre-indexed view of every loaded [`DemTile`] in the world, avoiding repeated ECS
-/// `tiles.query` lookups and `2_f64.powi` power calls per elevated vertex.
-pub(super) struct DemLookup<'a> {
+/// `tiles.query` lookups and `2_f64.powi` power calls per elevated vertex or mesh center.
+pub(crate) struct DemLookup<'a> {
     dems: TilePyramid<&'a DemTile>,
     exaggeration: f64,
     minzoom: u8,
@@ -26,8 +26,8 @@ pub(super) struct DemLookup<'a> {
 }
 
 impl<'a> DemLookup<'a> {
-    /// Collects all loaded DEM tiles once for a batch of structure cache misses.
-    pub(super) fn build(tiles: &'a Tiles, dem: &DemSource) -> Self {
+    /// Collects all loaded DEM tiles once for a batch of structure or mesh cache misses.
+    pub(crate) fn build(tiles: &'a Tiles, dem: &DemSource) -> Self {
         let mut dems = TilePyramid::new();
         for coords in tiles
             .pyramid_of::<DemTileComponent>()
@@ -52,7 +52,7 @@ impl<'a> DemLookup<'a> {
     /// Samples the finest loaded DEM height at Mercator coordinates `(mercator_x, mercator_y)` in
     /// `0..1`, matching [`crate::terrain::coverage::TerrainCoverageIndex::loaded_ground_cached`].
     #[inline]
-    pub(super) fn finest(&self, mercator_x: f64, mercator_y: f64) -> Option<f64> {
+    pub(crate) fn finest(&self, mercator_x: f64, mercator_y: f64) -> Option<f64> {
         if !(0.0..1.0).contains(&mercator_y) {
             return None;
         }

@@ -217,6 +217,16 @@ crates = ["maplibre"]
 modules = ["maplibre/src/layers/vector.rs", "maplibre/src/features/geojson.rs"]
 verify_targets = ["maplibre", "harness:native-nextest"]
 
+[feature_map.mesh_3d]
+description = "MLT v2 3D landmark meshes decoding, crease-angle normal splitting, rigid-body DEM grounding, and 3D picking"
+crates = ["maplibre", "web", "web-tile-worker"]
+modules = [
+    "maplibre/src/layers/mesh.rs",
+    "maplibre/src/engine/io/formats/vector_tile/mlt/mesh.rs",
+    "maplibre/src/layers/query/extrusion/mesh.rs",
+]
+verify_targets = ["maplibre", "harness:proptest", "harness:native-nextest", "harness:wasm32-clippy"]
+
 [feature_map.sdf_symbols]
 description = "Font/WOFF2 shaping, glyph/sprite atlas packing, text/icon layout, collision placement"
 crates = ["maplibre"]

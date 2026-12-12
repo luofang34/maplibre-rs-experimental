@@ -2,6 +2,7 @@
 
 pub mod backfill;
 pub mod dem;
+pub(crate) mod dem_lookup;
 pub mod dem_store;
 pub(crate) mod loaded_dem;
 pub mod mesh;

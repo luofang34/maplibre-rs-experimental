@@ -98,6 +98,13 @@ pub(super) fn summarize_residency(world: &World, drawn: usize, in_use: usize, se
         Some(Initialized(pool)) => (pool.revision(), pool.device_buffer_bytes()),
         _ => (0, 0),
     };
+    let mesh_pool_bytes = match world
+        .resources
+        .get::<Eventually<crate::mesh::MeshBufferPool>>()
+    {
+        Some(Initialized(pool)) => pool.device_buffer_bytes(),
+        _ => 0,
+    };
     let (pool_dem_textures, pool_dem_bytes) = world
         .resources
         .get::<crate::terrain::GpuDemPool>()
@@ -122,7 +129,7 @@ pub(super) fn summarize_residency(world: &World, drawn: usize, in_use: usize, se
         pending = crate::io::tile_backpressure::tiles_in_flight(world),
         settled,
         geometry_mb = bytes >> 20,
-        gpu_pool_mb = (vec_pool_bytes + sym_pool_bytes) >> 20,
+        gpu_pool_mb = (vec_pool_bytes + sym_pool_bytes + mesh_pool_bytes) >> 20,
         index_mb = index_bytes >> 20,
         pool_revision,
         drawn,

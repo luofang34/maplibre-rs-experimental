@@ -29,7 +29,7 @@ pub(crate) mod uniform_paint;
 pub use blend::LayerBlend;
 pub use datum::{ElevationDatum, ExtrusionPart};
 pub use paint::{
-    BackgroundPaint, CustomPaint, FillExtrusionPaint, FillPaint, LinePaint, RasterPaint,
+    BackgroundPaint, CustomPaint, FillExtrusionPaint, FillPaint, LinePaint, MeshPaint, RasterPaint,
     RasterResampling, SymbolPaint, TranslateAnchor,
 };
 pub(crate) use referenced_keys::{collect_layer_referenced_keys, symbol_runtime_referenced_keys};
@@ -69,6 +69,9 @@ pub enum LayerPaint {
     /// Point density radius, weight, intensity, opacity and colour ramp.
     #[serde(rename = "heatmap")]
     Heatmap(HeatmapPaint),
+    /// 3D landmark triangle mesh appearance for MLT v2 `Meshes` layers.
+    #[serde(rename = "mesh")]
+    Mesh(MeshPaint),
     /// Host-provided GPU custom style layer (`"type": "custom"`).
     #[serde(rename = "custom")]
     Custom(CustomPaint),
@@ -85,6 +88,7 @@ impl LayerPaint {
             LayerPaint::Line(paint) => paint.line_opacity.clone(),
             LayerPaint::Circle(paint) => paint.circle_opacity.clone(),
             LayerPaint::ColorRelief(paint) => paint.color_relief_opacity.clone(),
+            LayerPaint::Mesh(paint) => paint.mesh_opacity.clone(),
             LayerPaint::Background(_)
             | LayerPaint::FillExtrusion(_)
             | LayerPaint::Raster(_)
@@ -105,6 +109,7 @@ impl LayerPaint {
             Self::Fill(paint) => &paint.fill_color,
             Self::Circle(paint) => &paint.circle_color,
             Self::FillExtrusion(paint) => &paint.fill_extrusion_color,
+            Self::Mesh(paint) => &paint.mesh_color,
             Self::Raster(_)
             | Self::Hillshade(_)
             | Self::ColorRelief(_)
@@ -127,6 +132,7 @@ impl LayerPaint {
             Self::Circle(paint) => &paint.circle_color,
             Self::Fill(paint) => &paint.fill_color,
             Self::FillExtrusion(paint) => &paint.fill_extrusion_color,
+            Self::Mesh(paint) => &paint.mesh_color,
             Self::Raster(_)
             | Self::Hillshade(_)
             | Self::ColorRelief(_)
@@ -448,6 +454,10 @@ pub fn layer_translate_pixels(paint: Option<&LayerPaint>, zoom: f64, bearing: f6
         Some(LayerPaint::FillExtrusion(paint)) => (
             translation_at(paint.fill_extrusion_translate.as_ref(), zoom),
             paint.fill_extrusion_translate_anchor,
+        ),
+        Some(LayerPaint::Mesh(paint)) => (
+            translation_at(paint.mesh_translate.as_ref(), zoom),
+            paint.mesh_translate_anchor,
         ),
         _ => return [0.0; 2],
     };

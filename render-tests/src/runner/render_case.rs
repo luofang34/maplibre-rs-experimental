@@ -423,6 +423,15 @@ async fn create_map(style: &Style, meta: &TestMeta) -> Result<HeadlessMap, Strin
         >::default()));
     }
     if style
+        .layers
+        .iter()
+        .any(|layer| layer.type_ == "mesh" || matches!(layer.paint, Some(LayerPaint::Mesh(_))))
+    {
+        plugins.push(Box::new(maplibre::mesh::MeshPlugin::<
+            DefaultVectorTransferables,
+        >::default()));
+    }
+    if style
         .sources
         .values()
         .any(|source| matches!(source, Source::Raster(_) | Source::RasterDem(_)))

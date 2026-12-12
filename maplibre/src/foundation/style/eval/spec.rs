@@ -295,6 +295,9 @@ pub fn lookup_paint_property(layer_type: &str, name: &str) -> Option<&'static Sp
         SpecLayerType::ColorRelief => ColorReliefPaintProperty::from_str(name)
             .ok()
             .map(ColorReliefPaintProperty::metadata),
+        SpecLayerType::Mesh => MeshPaintProperty::from_str(name)
+            .ok()
+            .map(MeshPaintProperty::metadata),
         SpecLayerType::Custom => None,
     }
 }
@@ -336,6 +339,9 @@ pub fn lookup_layout_property(layer_type: &str, name: &str) -> Option<&'static S
         SpecLayerType::ColorRelief => ColorReliefLayoutProperty::from_str(name)
             .ok()
             .map(ColorReliefLayoutProperty::metadata),
+        SpecLayerType::Mesh => MeshLayoutProperty::from_str(name)
+            .ok()
+            .map(MeshLayoutProperty::metadata),
         SpecLayerType::Custom => None,
     }
 }
