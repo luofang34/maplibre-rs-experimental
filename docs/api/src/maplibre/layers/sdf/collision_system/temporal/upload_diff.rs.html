@@ -17,7 +17,7 @@
 <a href=#17 id=17 data-nosnippet>17</a>
 <a href=#18 id=18 data-nosnippet>18</a><span class="doccomment">/// Maximum quads retained in a recycled per-bucket scratch vector.
 <a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">const </span>MAX_RECYCLE_QUADS: usize = <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) {
-<a href=#20 id=20 data-nosnippet>20</a>    <span class="number">4_096
+<a href=#20 id=20 data-nosnippet>20</a>    <span class="number">1_024
 <a href=#21 id=21 data-nosnippet>21</a></span>} <span class="kw">else </span>{
 <a href=#22 id=22 data-nosnippet>22</a>    <span class="number">16_384
 <a href=#23 id=23 data-nosnippet>23</a></span>};
@@ -58,10 +58,10 @@
 <a href=#58 id=58 data-nosnippet>58</a>    </span><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::layers::sdf::collision_system) <span class="kw">fn </span>shrink_transient(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
 <a href=#59 id=59 data-nosnippet>59</a>        <span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
 <a href=#60 id=60 data-nosnippet>60</a>        </span>{
-<a href=#61 id=61 data-nosnippet>61</a>            <span class="kw">if </span><span class="self">self</span>.zeros.capacity() &gt; <span class="number">512 </span>{
+<a href=#61 id=61 data-nosnippet>61</a>            <span class="kw">if </span><span class="self">self</span>.zeros.capacity() &gt; <span class="number">256 </span>{
 <a href=#62 id=62 data-nosnippet>62</a>                <span class="self">self</span>.zeros = Vec::new();
 <a href=#63 id=63 data-nosnippet>63</a>            }
-<a href=#64 id=64 data-nosnippet>64</a>            <span class="self">self</span>.free.retain(|buf| buf.capacity() &lt;= <span class="number">2_048</span>);
+<a href=#64 id=64 data-nosnippet>64</a>            <span class="self">self</span>.free.retain(|buf| buf.capacity() &lt;= <span class="number">512</span>);
 <a href=#65 id=65 data-nosnippet>65</a>        }
 <a href=#66 id=66 data-nosnippet>66</a>    }
 <a href=#67 id=67 data-nosnippet>67</a>
@@ -192,250 +192,258 @@
 <a href=#192 id=192 data-nosnippet>192</a>    }
 <a href=#193 id=193 data-nosnippet>193</a>
 <a href=#194 id=194 data-nosnippet>194</a>    <span class="kw">let </span>(has_target_visible, latest_fade_start_ms) = summarize_bucket_fade(<span class="kw-2">&amp;</span>next);
-<a href=#195 id=195 data-nosnippet>195</a>    CachedBucketMetadata {
-<a href=#196 id=196 data-nosnippet>196</a>        allocation_id,
-<a href=#197 id=197 data-nosnippet>197</a>        has_target_visible,
-<a href=#198 id=198 data-nosnippet>198</a>        latest_fade_start_ms,
-<a href=#199 id=199 data-nosnippet>199</a>        quads: next,
-<a href=#200 id=200 data-nosnippet>200</a>    }
-<a href=#201 id=201 data-nosnippet>201</a>}
-<a href=#202 id=202 data-nosnippet>202</a>
-<a href=#203 id=203 data-nosnippet>203</a><span class="kw">fn </span>zero_dirty_quads&lt;Q: Queue&lt;B&gt;, B, V: <span class="kw">crate</span>::render::shaders::PoolVertex, I: Pod, TM: Pod&gt;(
-<a href=#204 id=204 data-nosnippet>204</a>    pool: <span class="kw-2">&amp;</span>BufferPool&lt;Q, B, V, I, TM, SDFShaderFeatureMetadata&gt;,
-<a href=#205 id=205 data-nosnippet>205</a>    queue: <span class="kw-2">&amp;</span>Q,
-<a href=#206 id=206 data-nosnippet>206</a>    entry: <span class="kw-2">&amp;</span>IndexEntry,
-<a href=#207 id=207 data-nosnippet>207</a>    prev_slice: <span class="kw-2">&amp;</span>[SDFShaderFeatureMetadata],
-<a href=#208 id=208 data-nosnippet>208</a>    base: usize,
-<a href=#209 id=209 data-nosnippet>209</a>    end: usize,
-<a href=#210 id=210 data-nosnippet>210</a>    scratch: <span class="kw-2">&amp;mut </span>MetadataScratchPool,
-<a href=#211 id=211 data-nosnippet>211</a>) {
-<a href=#212 id=212 data-nosnippet>212</a>    <span class="kw">let </span>zero = SDFShaderFeatureMetadata::default();
-<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span>zero_bytes = bytemuck::bytes_of(<span class="kw-2">&amp;</span>zero);
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">for </span>(rel_start, rel_end) <span class="kw">in </span>dirty_runs(end.saturating_sub(base), |i| {
-<a href=#215 id=215 data-nosnippet>215</a>        prev_slice
-<a href=#216 id=216 data-nosnippet>216</a>            .get(base + i)
-<a href=#217 id=217 data-nosnippet>217</a>            .is_some_and(|quad| bytemuck::bytes_of(quad) != zero_bytes)
-<a href=#218 id=218 data-nosnippet>218</a>    }) {
-<a href=#219 id=219 data-nosnippet>219</a>        <span class="kw">let </span><span class="kw-2">mut </span>cursor = rel_start;
-<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw">while </span>cursor &lt; rel_end {
-<a href=#221 id=221 data-nosnippet>221</a>            <span class="kw">let </span>chunk_end = (cursor + MAX_ZERO_QUADS_PER_CHUNK).min(rel_end);
-<a href=#222 id=222 data-nosnippet>222</a>            <span class="kw">let </span>zeros = scratch.zero_slice(chunk_end - cursor);
-<a href=#223 id=223 data-nosnippet>223</a>            pool.update_feature_metadata_range(queue, entry, base + cursor, zeros);
-<a href=#224 id=224 data-nosnippet>224</a>            cursor = chunk_end;
-<a href=#225 id=225 data-nosnippet>225</a>        }
-<a href=#226 id=226 data-nosnippet>226</a>    }
-<a href=#227 id=227 data-nosnippet>227</a>}
-<a href=#228 id=228 data-nosnippet>228</a>
-<a href=#229 id=229 data-nosnippet>229</a><span class="kw">fn </span>summarize_bucket_fade(next: <span class="kw-2">&amp;</span>[SDFShaderFeatureMetadata]) -&gt; (bool, f32) {
-<a href=#230 id=230 data-nosnippet>230</a>    <span class="kw">let </span><span class="kw-2">mut </span>has_target_visible = <span class="bool-val">false</span>;
-<a href=#231 id=231 data-nosnippet>231</a>    <span class="kw">let </span><span class="kw-2">mut </span>latest_fade_start_ms = -<span class="number">1.0_f32</span>;
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">for </span>quad <span class="kw">in </span>next {
-<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw">if </span>quad.has_target_opacity() {
-<a href=#234 id=234 data-nosnippet>234</a>            has_target_visible = <span class="bool-val">true</span>;
-<a href=#235 id=235 data-nosnippet>235</a>        }
-<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">if </span>quad.has_start_opacity() {
-<a href=#237 id=237 data-nosnippet>237</a>            latest_fade_start_ms = latest_fade_start_ms.max(quad.start_time_ms());
-<a href=#238 id=238 data-nosnippet>238</a>        }
-<a href=#239 id=239 data-nosnippet>239</a>    }
-<a href=#240 id=240 data-nosnippet>240</a>    (has_target_visible, latest_fade_start_ms)
-<a href=#241 id=241 data-nosnippet>241</a>}
-<a href=#242 id=242 data-nosnippet>242</a>
-<a href=#243 id=243 data-nosnippet>243</a><span class="doccomment">/// Settles all cached fade metadata at `start_time_ms = 0.0` in both CPU cache and GPU buffers
-<a href=#244 id=244 data-nosnippet>244</a>/// when `PlacementHistory::rebase_clock_if_idle` resets the fade clock.
-<a href=#245 id=245 data-nosnippet>245</a></span><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::layers::sdf::collision_system) <span class="kw">fn </span>rebase_uploaded_metadata&lt;
-<a href=#246 id=246 data-nosnippet>246</a>    Q: Queue&lt;B&gt;,
-<a href=#247 id=247 data-nosnippet>247</a>    B,
-<a href=#248 id=248 data-nosnippet>248</a>    V: <span class="kw">crate</span>::render::shaders::PoolVertex,
-<a href=#249 id=249 data-nosnippet>249</a>    I: Pod,
-<a href=#250 id=250 data-nosnippet>250</a>    TM: Pod,
-<a href=#251 id=251 data-nosnippet>251</a>&gt;(
-<a href=#252 id=252 data-nosnippet>252</a>    pool: <span class="kw-2">&amp;</span>BufferPool&lt;Q, B, V, I, TM, SDFShaderFeatureMetadata&gt;,
-<a href=#253 id=253 data-nosnippet>253</a>    queue: <span class="kw-2">&amp;</span>Q,
-<a href=#254 id=254 data-nosnippet>254</a>    uploaded: <span class="kw-2">&amp;mut </span>rustc_hash::FxHashMap&lt;
-<a href=#255 id=255 data-nosnippet>255</a>        (<span class="kw">crate</span>::coords::WorldTileCoords, <span class="kw">crate</span>::style::StyleLayerId),
-<a href=#256 id=256 data-nosnippet>256</a>        CachedBucketMetadata,
-<a href=#257 id=257 data-nosnippet>257</a>    &gt;,
-<a href=#258 id=258 data-nosnippet>258</a>) {
-<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">for </span>((coords, layer_id), cached) <span class="kw">in </span>uploaded.iter_mut() {
-<a href=#260 id=260 data-nosnippet>260</a>        cached.latest_fade_start_ms = <span class="kw">if </span>cached.has_target_visible { <span class="number">0.0 </span>} <span class="kw">else </span>{ -<span class="number">1.0 </span>};
-<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">if </span>cached.quads.is_empty() {
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">continue</span>;
-<a href=#263 id=263 data-nosnippet>263</a>        }
-<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">for </span>quad <span class="kw">in </span><span class="kw-2">&amp;mut </span>cached.quads {
-<a href=#265 id=265 data-nosnippet>265</a>            quad.rebase_settled_fade_to_zero();
-<a href=#266 id=266 data-nosnippet>266</a>        }
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = pool.as_ref().get_layers(<span class="kw-2">*</span>coords).and_then(|entries| {
-<a href=#268 id=268 data-nosnippet>268</a>            entries
-<a href=#269 id=269 data-nosnippet>269</a>                .iter()
-<a href=#270 id=270 data-nosnippet>270</a>                .find(|entry| entry.style_layer_id == <span class="kw-2">*</span>layer_id)
-<a href=#271 id=271 data-nosnippet>271</a>        }) <span class="kw">else </span>{
-<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">continue</span>;
-<a href=#273 id=273 data-nosnippet>273</a>        };
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">if </span>entry.allocation_id() != cached.allocation_id {
-<a href=#275 id=275 data-nosnippet>275</a>            <span class="kw">continue</span>;
-<a href=#276 id=276 data-nosnippet>276</a>        }
-<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;() <span class="kw">as </span>u64;
-<a href=#278 id=278 data-nosnippet>278</a>        <span class="kw">let </span>range = entry.feature_metadata_buffer_range();
-<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">let </span>allocated_quads = ((range.end - range.start) / stride) <span class="kw">as </span>usize;
-<a href=#280 id=280 data-nosnippet>280</a>        <span class="kw">let </span>limit = cached.quads.len().min(allocated_quads);
-<a href=#281 id=281 data-nosnippet>281</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(slice) = cached.quads.get(..limit).filter(|s| !s.is_empty()) {
-<a href=#282 id=282 data-nosnippet>282</a>            pool.update_feature_metadata_range(queue, entry, <span class="number">0</span>, slice);
-<a href=#283 id=283 data-nosnippet>283</a>        }
-<a href=#284 id=284 data-nosnippet>284</a>    }
-<a href=#285 id=285 data-nosnippet>285</a>}
-<a href=#286 id=286 data-nosnippet>286</a>
-<a href=#287 id=287 data-nosnippet>287</a><span class="kw">fn </span>dirty_runs(len: usize, <span class="kw-2">mut </span>is_dirty: <span class="kw">impl </span>FnMut(usize) -&gt; bool) -&gt; Vec&lt;(usize, usize)&gt; {
-<a href=#288 id=288 data-nosnippet>288</a>    <span class="kw">let </span><span class="kw-2">mut </span>runs: Vec&lt;(usize, usize)&gt; = Vec::new();
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">let </span><span class="kw-2">mut </span>i = <span class="number">0</span>;
-<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">while </span>i &lt; len {
-<a href=#291 id=291 data-nosnippet>291</a>        <span class="kw">if </span>!is_dirty(i) {
-<a href=#292 id=292 data-nosnippet>292</a>            i += <span class="number">1</span>;
-<a href=#293 id=293 data-nosnippet>293</a>            <span class="kw">continue</span>;
-<a href=#294 id=294 data-nosnippet>294</a>        }
-<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">let </span>start = i;
-<a href=#296 id=296 data-nosnippet>296</a>        i += <span class="number">1</span>;
-<a href=#297 id=297 data-nosnippet>297</a>        <span class="kw">while </span>i &lt; len &amp;&amp; is_dirty(i) {
-<a href=#298 id=298 data-nosnippet>298</a>            i += <span class="number">1</span>;
-<a href=#299 id=299 data-nosnippet>299</a>        }
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">let </span>end = i;
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(last) = runs.last_mut() {
-<a href=#302 id=302 data-nosnippet>302</a>            <span class="kw">if </span>start - last.<span class="number">1 </span>&lt;= MAX_CLEAN_GAP_QUADS {
-<a href=#303 id=303 data-nosnippet>303</a>                last.<span class="number">1 </span>= end;
-<a href=#304 id=304 data-nosnippet>304</a>                <span class="kw">continue</span>;
-<a href=#305 id=305 data-nosnippet>305</a>            }
-<a href=#306 id=306 data-nosnippet>306</a>        }
-<a href=#307 id=307 data-nosnippet>307</a>        runs.push((start, end));
-<a href=#308 id=308 data-nosnippet>308</a>    }
-<a href=#309 id=309 data-nosnippet>309</a>    runs
-<a href=#310 id=310 data-nosnippet>310</a>}
-<a href=#311 id=311 data-nosnippet>311</a>
-<a href=#312 id=312 data-nosnippet>312</a><span class="attr">#[cfg(test)]
-<a href=#313 id=313 data-nosnippet>313</a></span><span class="kw">mod </span>tests {
-<a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">use </span>std::cell::RefCell;
-<a href=#315 id=315 data-nosnippet>315</a>
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">use crate</span>::{
-<a href=#318 id=318 data-nosnippet>318</a>        coords::{WorldTileCoords, ZoomLevel},
-<a href=#319 id=319 data-nosnippet>319</a>        render::{
-<a href=#320 id=320 data-nosnippet>320</a>            resource::{BackingBufferDescriptor, BufferPool, OverAlignedVertexBuffer},
-<a href=#321 id=321 data-nosnippet>321</a>            shaders::{GpuSymbolQuad, ShaderLayerMetadata},
-<a href=#322 id=322 data-nosnippet>322</a>        },
-<a href=#323 id=323 data-nosnippet>323</a>        style::layer::StyleLayer,
-<a href=#324 id=324 data-nosnippet>324</a>    };
-<a href=#325 id=325 data-nosnippet>325</a>
-<a href=#326 id=326 data-nosnippet>326</a>    <span class="attr">#[derive(Default)]
-<a href=#327 id=327 data-nosnippet>327</a>    </span><span class="kw">struct </span>RecordingQueue {
-<a href=#328 id=328 data-nosnippet>328</a>        writes: RefCell&lt;Vec&lt;(u64, usize)&gt;&gt;,
-<a href=#329 id=329 data-nosnippet>329</a>    }
-<a href=#330 id=330 data-nosnippet>330</a>
-<a href=#331 id=331 data-nosnippet>331</a>    <span class="kw">impl </span>Queue&lt;u32&gt; <span class="kw">for </span>RecordingQueue {
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="kw">fn </span>write_buffer(<span class="kw-2">&amp;</span><span class="self">self</span>, _buffer: <span class="kw-2">&amp;</span>u32, offset: wgpu::BufferAddress, data: <span class="kw-2">&amp;</span>[u8]) {
-<a href=#333 id=333 data-nosnippet>333</a>            <span class="self">self</span>.writes.borrow_mut().push((offset, data.len()));
-<a href=#334 id=334 data-nosnippet>334</a>        }
-<a href=#335 id=335 data-nosnippet>335</a>    }
-<a href=#336 id=336 data-nosnippet>336</a>
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">fn </span>test_pool_with_bucket(
-<a href=#338 id=338 data-nosnippet>338</a>        quad_count: usize,
-<a href=#339 id=339 data-nosnippet>339</a>    ) -&gt; (
-<a href=#340 id=340 data-nosnippet>340</a>        BufferPool&lt;
-<a href=#341 id=341 data-nosnippet>341</a>            RecordingQueue,
-<a href=#342 id=342 data-nosnippet>342</a>            u32,
-<a href=#343 id=343 data-nosnippet>343</a>            GpuSymbolQuad,
-<a href=#344 id=344 data-nosnippet>344</a>            u32,
-<a href=#345 id=345 data-nosnippet>345</a>            ShaderLayerMetadata,
-<a href=#346 id=346 data-nosnippet>346</a>            SDFShaderFeatureMetadata,
-<a href=#347 id=347 data-nosnippet>347</a>        &gt;,
-<a href=#348 id=348 data-nosnippet>348</a>        RecordingQueue,
-<a href=#349 id=349 data-nosnippet>349</a>        WorldTileCoords,
-<a href=#350 id=350 data-nosnippet>350</a>    ) {
-<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span><span class="kw-2">mut </span>pool = BufferPool::new(
-<a href=#352 id=352 data-nosnippet>352</a>            BackingBufferDescriptor::new(<span class="number">1_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
-<a href=#353 id=353 data-nosnippet>353</a>            BackingBufferDescriptor::new(<span class="number">2_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
-<a href=#354 id=354 data-nosnippet>354</a>            BackingBufferDescriptor::new(<span class="number">3_u32</span>, <span class="number">4 </span>* <span class="number">1024</span>),
-<a href=#355 id=355 data-nosnippet>355</a>            BackingBufferDescriptor::new(<span class="number">4_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
-<a href=#356 id=356 data-nosnippet>356</a>        );
-<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">let </span>queue = RecordingQueue::default();
-<a href=#358 id=358 data-nosnippet>358</a>        <span class="kw">let </span>coords = WorldTileCoords {
-<a href=#359 id=359 data-nosnippet>359</a>            x: <span class="number">0</span>,
-<a href=#360 id=360 data-nosnippet>360</a>            y: <span class="number">0</span>,
-<a href=#361 id=361 data-nosnippet>361</a>            z: ZoomLevel::from(<span class="number">10</span>),
-<a href=#362 id=362 data-nosnippet>362</a>        };
-<a href=#363 id=363 data-nosnippet>363</a>        <span class="kw">let </span>buffer = OverAlignedVertexBuffer::from_vecs(
-<a href=#364 id=364 data-nosnippet>364</a>            <span class="macro">vec!</span>[GpuSymbolQuad::default(); quad_count],
-<a href=#365 id=365 data-nosnippet>365</a>            Vec::new(),
-<a href=#366 id=366 data-nosnippet>366</a>            quad_count <span class="kw">as </span>u32,
-<a href=#367 id=367 data-nosnippet>367</a>        );
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">let </span>style_layer = StyleLayer {
-<a href=#369 id=369 data-nosnippet>369</a>            id: <span class="string">"labels"</span>.into(),
-<a href=#370 id=370 data-nosnippet>370</a>            type_: <span class="string">"symbol"</span>.into(),
-<a href=#371 id=371 data-nosnippet>371</a>            ..Default::default()
-<a href=#372 id=372 data-nosnippet>372</a>        };
-<a href=#373 id=373 data-nosnippet>373</a>        pool.replace_layer_geometry_uniform_unless(
-<a href=#374 id=374 data-nosnippet>374</a>            <span class="kw-2">&amp;</span>queue,
-<a href=#375 id=375 data-nosnippet>375</a>            coords,
-<a href=#376 id=376 data-nosnippet>376</a>            <span class="kw">crate</span>::render::resource::UniformLayerUpload {
-<a href=#377 id=377 data-nosnippet>377</a>                style_layer: style_layer.into(),
-<a href=#378 id=378 data-nosnippet>378</a>                geometry: <span class="kw-2">&amp;</span>buffer,
-<a href=#379 id=379 data-nosnippet>379</a>                layer_metadata: ShaderLayerMetadata::new(<span class="number">0.0</span>, <span class="number">0.0</span>, [<span class="number">0.0</span>; <span class="number">2</span>]),
-<a href=#380 id=380 data-nosnippet>380</a>                uniform_feature: SDFShaderFeatureMetadata::default(),
-<a href=#381 id=381 data-nosnippet>381</a>                records: quad_count,
-<a href=#382 id=382 data-nosnippet>382</a>            },
-<a href=#383 id=383 data-nosnippet>383</a>            |<span class="kw">_</span>| <span class="bool-val">false</span>,
-<a href=#384 id=384 data-nosnippet>384</a>        )
-<a href=#385 id=385 data-nosnippet>385</a>        .expect(<span class="string">"allocate test symbol bucket"</span>);
-<a href=#386 id=386 data-nosnippet>386</a>        queue.writes.borrow_mut().clear();
-<a href=#387 id=387 data-nosnippet>387</a>        (pool, queue, coords)
-<a href=#388 id=388 data-nosnippet>388</a>    }
-<a href=#389 id=389 data-nosnippet>389</a>
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="attr">#[test]
-<a href=#391 id=391 data-nosnippet>391</a>    </span><span class="kw">fn </span>initial_sparse_placement_uploads_only_placed_quad_subrange() {
-<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">let </span>(pool, queue, coords) = test_pool_with_bucket(<span class="number">50</span>);
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="kw">let </span>layers = pool.index().get_layers(coords).expect(<span class="string">"layers"</span>);
-<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">let </span>entry = layers.front().expect(<span class="string">"entry"</span>);
-<a href=#395 id=395 data-nosnippet>395</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;();
-<a href=#396 id=396 data-nosnippet>396</a>
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="comment">// Only 1 quad (quad 25) is placed out of 50 quads.
-<a href=#398 id=398 data-nosnippet>398</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>next = <span class="macro">vec!</span>[SDFShaderFeatureMetadata::default(); <span class="number">50</span>];
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(q) = next.get_mut(<span class="number">25</span>) {
-<a href=#400 id=400 data-nosnippet>400</a>            q.set_target_opacity(<span class="number">1.0</span>);
-<a href=#401 id=401 data-nosnippet>401</a>        }
-<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">None</span>, next.clone());
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>queue.writes.borrow(), <span class="macro">vec!</span>[((<span class="number">25 </span>* stride) <span class="kw">as </span>u64, stride)]);
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span>max_retained_cap = <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) {
+<a href=#196 id=196 data-nosnippet>196</a>        next.len().saturating_add(<span class="number">32</span>)
+<a href=#197 id=197 data-nosnippet>197</a>    } <span class="kw">else </span>{
+<a href=#198 id=198 data-nosnippet>198</a>        next.len().saturating_mul(<span class="number">2</span>).max(<span class="number">64</span>)
+<a href=#199 id=199 data-nosnippet>199</a>    };
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="kw">if </span>next.capacity() &gt; max_retained_cap {
+<a href=#201 id=201 data-nosnippet>201</a>        next.shrink_to_fit();
+<a href=#202 id=202 data-nosnippet>202</a>    }
+<a href=#203 id=203 data-nosnippet>203</a>    CachedBucketMetadata {
+<a href=#204 id=204 data-nosnippet>204</a>        allocation_id,
+<a href=#205 id=205 data-nosnippet>205</a>        has_target_visible,
+<a href=#206 id=206 data-nosnippet>206</a>        latest_fade_start_ms,
+<a href=#207 id=207 data-nosnippet>207</a>        quads: next,
+<a href=#208 id=208 data-nosnippet>208</a>    }
+<a href=#209 id=209 data-nosnippet>209</a>}
+<a href=#210 id=210 data-nosnippet>210</a>
+<a href=#211 id=211 data-nosnippet>211</a><span class="kw">fn </span>zero_dirty_quads&lt;Q: Queue&lt;B&gt;, B, V: <span class="kw">crate</span>::render::shaders::PoolVertex, I: Pod, TM: Pod&gt;(
+<a href=#212 id=212 data-nosnippet>212</a>    pool: <span class="kw-2">&amp;</span>BufferPool&lt;Q, B, V, I, TM, SDFShaderFeatureMetadata&gt;,
+<a href=#213 id=213 data-nosnippet>213</a>    queue: <span class="kw-2">&amp;</span>Q,
+<a href=#214 id=214 data-nosnippet>214</a>    entry: <span class="kw-2">&amp;</span>IndexEntry,
+<a href=#215 id=215 data-nosnippet>215</a>    prev_slice: <span class="kw-2">&amp;</span>[SDFShaderFeatureMetadata],
+<a href=#216 id=216 data-nosnippet>216</a>    base: usize,
+<a href=#217 id=217 data-nosnippet>217</a>    end: usize,
+<a href=#218 id=218 data-nosnippet>218</a>    scratch: <span class="kw-2">&amp;mut </span>MetadataScratchPool,
+<a href=#219 id=219 data-nosnippet>219</a>) {
+<a href=#220 id=220 data-nosnippet>220</a>    <span class="kw">let </span>zero = SDFShaderFeatureMetadata::default();
+<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">let </span>zero_bytes = bytemuck::bytes_of(<span class="kw-2">&amp;</span>zero);
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">for </span>(rel_start, rel_end) <span class="kw">in </span>dirty_runs(end.saturating_sub(base), |i| {
+<a href=#223 id=223 data-nosnippet>223</a>        prev_slice
+<a href=#224 id=224 data-nosnippet>224</a>            .get(base + i)
+<a href=#225 id=225 data-nosnippet>225</a>            .is_some_and(|quad| bytemuck::bytes_of(quad) != zero_bytes)
+<a href=#226 id=226 data-nosnippet>226</a>    }) {
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span><span class="kw-2">mut </span>cursor = rel_start;
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">while </span>cursor &lt; rel_end {
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="kw">let </span>chunk_end = (cursor + MAX_ZERO_QUADS_PER_CHUNK).min(rel_end);
+<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">let </span>zeros = scratch.zero_slice(chunk_end - cursor);
+<a href=#231 id=231 data-nosnippet>231</a>            pool.update_feature_metadata_range(queue, entry, base + cursor, zeros);
+<a href=#232 id=232 data-nosnippet>232</a>            cursor = chunk_end;
+<a href=#233 id=233 data-nosnippet>233</a>        }
+<a href=#234 id=234 data-nosnippet>234</a>    }
+<a href=#235 id=235 data-nosnippet>235</a>}
+<a href=#236 id=236 data-nosnippet>236</a>
+<a href=#237 id=237 data-nosnippet>237</a><span class="kw">fn </span>summarize_bucket_fade(next: <span class="kw-2">&amp;</span>[SDFShaderFeatureMetadata]) -&gt; (bool, f32) {
+<a href=#238 id=238 data-nosnippet>238</a>    <span class="kw">let </span><span class="kw-2">mut </span>has_target_visible = <span class="bool-val">false</span>;
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">let </span><span class="kw-2">mut </span>latest_fade_start_ms = -<span class="number">1.0_f32</span>;
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">for </span>quad <span class="kw">in </span>next {
+<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">if </span>quad.has_target_opacity() {
+<a href=#242 id=242 data-nosnippet>242</a>            has_target_visible = <span class="bool-val">true</span>;
+<a href=#243 id=243 data-nosnippet>243</a>        }
+<a href=#244 id=244 data-nosnippet>244</a>        <span class="kw">if </span>quad.has_start_opacity() {
+<a href=#245 id=245 data-nosnippet>245</a>            latest_fade_start_ms = latest_fade_start_ms.max(quad.start_time_ms());
+<a href=#246 id=246 data-nosnippet>246</a>        }
+<a href=#247 id=247 data-nosnippet>247</a>    }
+<a href=#248 id=248 data-nosnippet>248</a>    (has_target_visible, latest_fade_start_ms)
+<a href=#249 id=249 data-nosnippet>249</a>}
+<a href=#250 id=250 data-nosnippet>250</a>
+<a href=#251 id=251 data-nosnippet>251</a><span class="doccomment">/// Settles all cached fade metadata at `start_time_ms = 0.0` in both CPU cache and GPU buffers
+<a href=#252 id=252 data-nosnippet>252</a>/// when `PlacementHistory::rebase_clock_if_idle` resets the fade clock.
+<a href=#253 id=253 data-nosnippet>253</a></span><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::layers::sdf::collision_system) <span class="kw">fn </span>rebase_uploaded_metadata&lt;
+<a href=#254 id=254 data-nosnippet>254</a>    Q: Queue&lt;B&gt;,
+<a href=#255 id=255 data-nosnippet>255</a>    B,
+<a href=#256 id=256 data-nosnippet>256</a>    V: <span class="kw">crate</span>::render::shaders::PoolVertex,
+<a href=#257 id=257 data-nosnippet>257</a>    I: Pod,
+<a href=#258 id=258 data-nosnippet>258</a>    TM: Pod,
+<a href=#259 id=259 data-nosnippet>259</a>&gt;(
+<a href=#260 id=260 data-nosnippet>260</a>    pool: <span class="kw-2">&amp;</span>BufferPool&lt;Q, B, V, I, TM, SDFShaderFeatureMetadata&gt;,
+<a href=#261 id=261 data-nosnippet>261</a>    queue: <span class="kw-2">&amp;</span>Q,
+<a href=#262 id=262 data-nosnippet>262</a>    uploaded: <span class="kw-2">&amp;mut </span>rustc_hash::FxHashMap&lt;
+<a href=#263 id=263 data-nosnippet>263</a>        (<span class="kw">crate</span>::coords::WorldTileCoords, <span class="kw">crate</span>::style::StyleLayerId),
+<a href=#264 id=264 data-nosnippet>264</a>        CachedBucketMetadata,
+<a href=#265 id=265 data-nosnippet>265</a>    &gt;,
+<a href=#266 id=266 data-nosnippet>266</a>) {
+<a href=#267 id=267 data-nosnippet>267</a>    <span class="kw">for </span>((coords, layer_id), cached) <span class="kw">in </span>uploaded.iter_mut() {
+<a href=#268 id=268 data-nosnippet>268</a>        cached.latest_fade_start_ms = <span class="kw">if </span>cached.has_target_visible { <span class="number">0.0 </span>} <span class="kw">else </span>{ -<span class="number">1.0 </span>};
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">if </span>cached.quads.is_empty() {
+<a href=#270 id=270 data-nosnippet>270</a>            <span class="kw">continue</span>;
+<a href=#271 id=271 data-nosnippet>271</a>        }
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">for </span>quad <span class="kw">in </span><span class="kw-2">&amp;mut </span>cached.quads {
+<a href=#273 id=273 data-nosnippet>273</a>            quad.rebase_settled_fade_to_zero();
+<a href=#274 id=274 data-nosnippet>274</a>        }
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(entry) = pool.as_ref().get_layers(<span class="kw-2">*</span>coords).and_then(|entries| {
+<a href=#276 id=276 data-nosnippet>276</a>            entries
+<a href=#277 id=277 data-nosnippet>277</a>                .iter()
+<a href=#278 id=278 data-nosnippet>278</a>                .find(|entry| entry.style_layer_id == <span class="kw-2">*</span>layer_id)
+<a href=#279 id=279 data-nosnippet>279</a>        }) <span class="kw">else </span>{
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">continue</span>;
+<a href=#281 id=281 data-nosnippet>281</a>        };
+<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">if </span>entry.allocation_id() != cached.allocation_id {
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="kw">continue</span>;
+<a href=#284 id=284 data-nosnippet>284</a>        }
+<a href=#285 id=285 data-nosnippet>285</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;() <span class="kw">as </span>u64;
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">let </span>range = entry.feature_metadata_buffer_range();
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">let </span>allocated_quads = ((range.end - range.start) / stride) <span class="kw">as </span>usize;
+<a href=#288 id=288 data-nosnippet>288</a>        <span class="kw">let </span>limit = cached.quads.len().min(allocated_quads);
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(slice) = cached.quads.get(..limit).filter(|s| !s.is_empty()) {
+<a href=#290 id=290 data-nosnippet>290</a>            pool.update_feature_metadata_range(queue, entry, <span class="number">0</span>, slice);
+<a href=#291 id=291 data-nosnippet>291</a>        }
+<a href=#292 id=292 data-nosnippet>292</a>    }
+<a href=#293 id=293 data-nosnippet>293</a>}
+<a href=#294 id=294 data-nosnippet>294</a>
+<a href=#295 id=295 data-nosnippet>295</a><span class="kw">fn </span>dirty_runs(len: usize, <span class="kw-2">mut </span>is_dirty: <span class="kw">impl </span>FnMut(usize) -&gt; bool) -&gt; Vec&lt;(usize, usize)&gt; {
+<a href=#296 id=296 data-nosnippet>296</a>    <span class="kw">let </span><span class="kw-2">mut </span>runs: Vec&lt;(usize, usize)&gt; = Vec::new();
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">let </span><span class="kw-2">mut </span>i = <span class="number">0</span>;
+<a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">while </span>i &lt; len {
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">if </span>!is_dirty(i) {
+<a href=#300 id=300 data-nosnippet>300</a>            i += <span class="number">1</span>;
+<a href=#301 id=301 data-nosnippet>301</a>            <span class="kw">continue</span>;
+<a href=#302 id=302 data-nosnippet>302</a>        }
+<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">let </span>start = i;
+<a href=#304 id=304 data-nosnippet>304</a>        i += <span class="number">1</span>;
+<a href=#305 id=305 data-nosnippet>305</a>        <span class="kw">while </span>i &lt; len &amp;&amp; is_dirty(i) {
+<a href=#306 id=306 data-nosnippet>306</a>            i += <span class="number">1</span>;
+<a href=#307 id=307 data-nosnippet>307</a>        }
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">let </span>end = i;
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(last) = runs.last_mut() {
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="kw">if </span>start - last.<span class="number">1 </span>&lt;= MAX_CLEAN_GAP_QUADS {
+<a href=#311 id=311 data-nosnippet>311</a>                last.<span class="number">1 </span>= end;
+<a href=#312 id=312 data-nosnippet>312</a>                <span class="kw">continue</span>;
+<a href=#313 id=313 data-nosnippet>313</a>            }
+<a href=#314 id=314 data-nosnippet>314</a>        }
+<a href=#315 id=315 data-nosnippet>315</a>        runs.push((start, end));
+<a href=#316 id=316 data-nosnippet>316</a>    }
+<a href=#317 id=317 data-nosnippet>317</a>    runs
+<a href=#318 id=318 data-nosnippet>318</a>}
+<a href=#319 id=319 data-nosnippet>319</a>
+<a href=#320 id=320 data-nosnippet>320</a><span class="attr">#[cfg(test)]
+<a href=#321 id=321 data-nosnippet>321</a></span><span class="kw">mod </span>tests {
+<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">use </span>std::cell::RefCell;
+<a href=#323 id=323 data-nosnippet>323</a>
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">use crate</span>::{
+<a href=#326 id=326 data-nosnippet>326</a>        coords::{WorldTileCoords, ZoomLevel},
+<a href=#327 id=327 data-nosnippet>327</a>        render::{
+<a href=#328 id=328 data-nosnippet>328</a>            resource::{BackingBufferDescriptor, BufferPool, OverAlignedVertexBuffer},
+<a href=#329 id=329 data-nosnippet>329</a>            shaders::{GpuSymbolQuad, ShaderLayerMetadata},
+<a href=#330 id=330 data-nosnippet>330</a>        },
+<a href=#331 id=331 data-nosnippet>331</a>        style::layer::StyleLayer,
+<a href=#332 id=332 data-nosnippet>332</a>    };
+<a href=#333 id=333 data-nosnippet>333</a>
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="attr">#[derive(Default)]
+<a href=#335 id=335 data-nosnippet>335</a>    </span><span class="kw">struct </span>RecordingQueue {
+<a href=#336 id=336 data-nosnippet>336</a>        writes: RefCell&lt;Vec&lt;(u64, usize)&gt;&gt;,
+<a href=#337 id=337 data-nosnippet>337</a>    }
+<a href=#338 id=338 data-nosnippet>338</a>
+<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">impl </span>Queue&lt;u32&gt; <span class="kw">for </span>RecordingQueue {
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">fn </span>write_buffer(<span class="kw-2">&amp;</span><span class="self">self</span>, _buffer: <span class="kw-2">&amp;</span>u32, offset: wgpu::BufferAddress, data: <span class="kw-2">&amp;</span>[u8]) {
+<a href=#341 id=341 data-nosnippet>341</a>            <span class="self">self</span>.writes.borrow_mut().push((offset, data.len()));
+<a href=#342 id=342 data-nosnippet>342</a>        }
+<a href=#343 id=343 data-nosnippet>343</a>    }
+<a href=#344 id=344 data-nosnippet>344</a>
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">fn </span>test_pool_with_bucket(
+<a href=#346 id=346 data-nosnippet>346</a>        quad_count: usize,
+<a href=#347 id=347 data-nosnippet>347</a>    ) -&gt; (
+<a href=#348 id=348 data-nosnippet>348</a>        BufferPool&lt;
+<a href=#349 id=349 data-nosnippet>349</a>            RecordingQueue,
+<a href=#350 id=350 data-nosnippet>350</a>            u32,
+<a href=#351 id=351 data-nosnippet>351</a>            GpuSymbolQuad,
+<a href=#352 id=352 data-nosnippet>352</a>            u32,
+<a href=#353 id=353 data-nosnippet>353</a>            ShaderLayerMetadata,
+<a href=#354 id=354 data-nosnippet>354</a>            SDFShaderFeatureMetadata,
+<a href=#355 id=355 data-nosnippet>355</a>        &gt;,
+<a href=#356 id=356 data-nosnippet>356</a>        RecordingQueue,
+<a href=#357 id=357 data-nosnippet>357</a>        WorldTileCoords,
+<a href=#358 id=358 data-nosnippet>358</a>    ) {
+<a href=#359 id=359 data-nosnippet>359</a>        <span class="kw">let </span><span class="kw-2">mut </span>pool = BufferPool::new(
+<a href=#360 id=360 data-nosnippet>360</a>            BackingBufferDescriptor::new(<span class="number">1_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
+<a href=#361 id=361 data-nosnippet>361</a>            BackingBufferDescriptor::new(<span class="number">2_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
+<a href=#362 id=362 data-nosnippet>362</a>            BackingBufferDescriptor::new(<span class="number">3_u32</span>, <span class="number">4 </span>* <span class="number">1024</span>),
+<a href=#363 id=363 data-nosnippet>363</a>            BackingBufferDescriptor::new(<span class="number">4_u32</span>, <span class="number">64 </span>* <span class="number">1024</span>),
+<a href=#364 id=364 data-nosnippet>364</a>        );
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span>queue = RecordingQueue::default();
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">let </span>coords = WorldTileCoords {
+<a href=#367 id=367 data-nosnippet>367</a>            x: <span class="number">0</span>,
+<a href=#368 id=368 data-nosnippet>368</a>            y: <span class="number">0</span>,
+<a href=#369 id=369 data-nosnippet>369</a>            z: ZoomLevel::from(<span class="number">10</span>),
+<a href=#370 id=370 data-nosnippet>370</a>        };
+<a href=#371 id=371 data-nosnippet>371</a>        <span class="kw">let </span>buffer = OverAlignedVertexBuffer::from_vecs(
+<a href=#372 id=372 data-nosnippet>372</a>            <span class="macro">vec!</span>[GpuSymbolQuad::default(); quad_count],
+<a href=#373 id=373 data-nosnippet>373</a>            Vec::new(),
+<a href=#374 id=374 data-nosnippet>374</a>            quad_count <span class="kw">as </span>u32,
+<a href=#375 id=375 data-nosnippet>375</a>        );
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span>style_layer = StyleLayer {
+<a href=#377 id=377 data-nosnippet>377</a>            id: <span class="string">"labels"</span>.into(),
+<a href=#378 id=378 data-nosnippet>378</a>            type_: <span class="string">"symbol"</span>.into(),
+<a href=#379 id=379 data-nosnippet>379</a>            ..Default::default()
+<a href=#380 id=380 data-nosnippet>380</a>        };
+<a href=#381 id=381 data-nosnippet>381</a>        pool.replace_layer_geometry_uniform_unless(
+<a href=#382 id=382 data-nosnippet>382</a>            <span class="kw-2">&amp;</span>queue,
+<a href=#383 id=383 data-nosnippet>383</a>            coords,
+<a href=#384 id=384 data-nosnippet>384</a>            <span class="kw">crate</span>::render::resource::UniformLayerUpload {
+<a href=#385 id=385 data-nosnippet>385</a>                style_layer: style_layer.into(),
+<a href=#386 id=386 data-nosnippet>386</a>                geometry: <span class="kw-2">&amp;</span>buffer,
+<a href=#387 id=387 data-nosnippet>387</a>                layer_metadata: ShaderLayerMetadata::new(<span class="number">0.0</span>, <span class="number">0.0</span>, [<span class="number">0.0</span>; <span class="number">2</span>]),
+<a href=#388 id=388 data-nosnippet>388</a>                uniform_feature: SDFShaderFeatureMetadata::default(),
+<a href=#389 id=389 data-nosnippet>389</a>                records: quad_count,
+<a href=#390 id=390 data-nosnippet>390</a>            },
+<a href=#391 id=391 data-nosnippet>391</a>            |<span class="kw">_</span>| <span class="bool-val">false</span>,
+<a href=#392 id=392 data-nosnippet>392</a>        )
+<a href=#393 id=393 data-nosnippet>393</a>        .expect(<span class="string">"allocate test symbol bucket"</span>);
+<a href=#394 id=394 data-nosnippet>394</a>        queue.writes.borrow_mut().clear();
+<a href=#395 id=395 data-nosnippet>395</a>        (pool, queue, coords)
+<a href=#396 id=396 data-nosnippet>396</a>    }
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="attr">#[test]
+<a href=#399 id=399 data-nosnippet>399</a>    </span><span class="kw">fn </span>initial_sparse_placement_uploads_only_placed_quad_subrange() {
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">let </span>(pool, queue, coords) = test_pool_with_bucket(<span class="number">50</span>);
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>layers = pool.index().get_layers(coords).expect(<span class="string">"layers"</span>);
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw">let </span>entry = layers.front().expect(<span class="string">"entry"</span>);
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;();
 <a href=#404 id=404 data-nosnippet>404</a>
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="comment">// Identical follow-up epoch issues 0 writes.
-<a href=#406 id=406 data-nosnippet>406</a>        </span>queue.writes.borrow_mut().clear();
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>cached), next.clone());
-<a href=#408 id=408 data-nosnippet>408</a>        <span class="macro">assert!</span>(queue.writes.borrow().is_empty());
-<a href=#409 id=409 data-nosnippet>409</a>
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="comment">// Hiding that single quad zeroes only that 1 record.
-<a href=#411 id=411 data-nosnippet>411</a>        </span><span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>cached), Vec::new());
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>queue.writes.borrow(), <span class="macro">vec!</span>[((<span class="number">25 </span>* stride) <span class="kw">as </span>u64, stride)]);
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="macro">assert!</span>(cached.quads.is_empty());
-<a href=#414 id=414 data-nosnippet>414</a>    }
-<a href=#415 id=415 data-nosnippet>415</a>
-<a href=#416 id=416 data-nosnippet>416</a>    <span class="attr">#[test]
-<a href=#417 id=417 data-nosnippet>417</a>    </span><span class="kw">fn </span>nearby_dirty_quads_coalesce_while_distant_quads_split() {
-<a href=#418 id=418 data-nosnippet>418</a>        <span class="kw">let </span>(pool, queue, coords) = test_pool_with_bucket(<span class="number">50</span>);
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">let </span>layers = pool.index().get_layers(coords).expect(<span class="string">"layers"</span>);
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">let </span>entry = layers.front().expect(<span class="string">"entry"</span>);
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;();
-<a href=#422 id=422 data-nosnippet>422</a>
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw">let </span><span class="kw-2">mut </span>next = <span class="macro">vec!</span>[SDFShaderFeatureMetadata::default(); <span class="number">50</span>];
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="comment">// Quads 2 and 5 are separated by 2 clean quads (&lt;= 8) -&gt; coalesced (quads 2..6 = 4 quads).
-<a href=#425 id=425 data-nosnippet>425</a>        // Quad 30 is 24 clean quads away (&gt; 8) -&gt; separate sub-range (quad 30..31 = 1 quad).
-<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">for </span>idx <span class="kw">in </span>[<span class="number">2</span>, <span class="number">5</span>, <span class="number">30</span>] {
-<a href=#427 id=427 data-nosnippet>427</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(q) = next.get_mut(idx) {
-<a href=#428 id=428 data-nosnippet>428</a>                q.set_target_opacity(<span class="number">1.0</span>);
-<a href=#429 id=429 data-nosnippet>429</a>            }
-<a href=#430 id=430 data-nosnippet>430</a>        }
-<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw">let _ </span>= diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">None</span>, next);
-<a href=#432 id=432 data-nosnippet>432</a>        <span class="macro">assert_eq!</span>(
-<a href=#433 id=433 data-nosnippet>433</a>            <span class="kw-2">*</span>queue.writes.borrow(),
-<a href=#434 id=434 data-nosnippet>434</a>            <span class="macro">vec!</span>[
-<a href=#435 id=435 data-nosnippet>435</a>                ((<span class="number">2 </span>* stride) <span class="kw">as </span>u64, <span class="number">4 </span>* stride),
-<a href=#436 id=436 data-nosnippet>436</a>                ((<span class="number">30 </span>* stride) <span class="kw">as </span>u64, stride),
-<a href=#437 id=437 data-nosnippet>437</a>            ]
-<a href=#438 id=438 data-nosnippet>438</a>        );
-<a href=#439 id=439 data-nosnippet>439</a>    }
-<a href=#440 id=440 data-nosnippet>440</a>}
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="comment">// Only 1 quad (quad 25) is placed out of 50 quads.
+<a href=#406 id=406 data-nosnippet>406</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>next = <span class="macro">vec!</span>[SDFShaderFeatureMetadata::default(); <span class="number">50</span>];
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(q) = next.get_mut(<span class="number">25</span>) {
+<a href=#408 id=408 data-nosnippet>408</a>            q.set_target_opacity(<span class="number">1.0</span>);
+<a href=#409 id=409 data-nosnippet>409</a>        }
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">None</span>, next.clone());
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>queue.writes.borrow(), <span class="macro">vec!</span>[((<span class="number">25 </span>* stride) <span class="kw">as </span>u64, stride)]);
+<a href=#412 id=412 data-nosnippet>412</a>
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="comment">// Identical follow-up epoch issues 0 writes.
+<a href=#414 id=414 data-nosnippet>414</a>        </span>queue.writes.borrow_mut().clear();
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>cached), next.clone());
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="macro">assert!</span>(queue.writes.borrow().is_empty());
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="comment">// Hiding that single quad zeroes only that 1 record.
+<a href=#419 id=419 data-nosnippet>419</a>        </span><span class="kw">let </span>cached = diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>cached), Vec::new());
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>queue.writes.borrow(), <span class="macro">vec!</span>[((<span class="number">25 </span>* stride) <span class="kw">as </span>u64, stride)]);
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="macro">assert!</span>(cached.quads.is_empty());
+<a href=#422 id=422 data-nosnippet>422</a>    }
+<a href=#423 id=423 data-nosnippet>423</a>
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="attr">#[test]
+<a href=#425 id=425 data-nosnippet>425</a>    </span><span class="kw">fn </span>nearby_dirty_quads_coalesce_while_distant_quads_split() {
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="kw">let </span>(pool, queue, coords) = test_pool_with_bucket(<span class="number">50</span>);
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">let </span>layers = pool.index().get_layers(coords).expect(<span class="string">"layers"</span>);
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">let </span>entry = layers.front().expect(<span class="string">"entry"</span>);
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span>stride = size_of::&lt;SDFShaderFeatureMetadata&gt;();
+<a href=#430 id=430 data-nosnippet>430</a>
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw">let </span><span class="kw-2">mut </span>next = <span class="macro">vec!</span>[SDFShaderFeatureMetadata::default(); <span class="number">50</span>];
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="comment">// Quads 2 and 5 are separated by 2 clean quads (&lt;= 8) -&gt; coalesced (quads 2..6 = 4 quads).
+<a href=#433 id=433 data-nosnippet>433</a>        // Quad 30 is 24 clean quads away (&gt; 8) -&gt; separate sub-range (quad 30..31 = 1 quad).
+<a href=#434 id=434 data-nosnippet>434</a>        </span><span class="kw">for </span>idx <span class="kw">in </span>[<span class="number">2</span>, <span class="number">5</span>, <span class="number">30</span>] {
+<a href=#435 id=435 data-nosnippet>435</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(q) = next.get_mut(idx) {
+<a href=#436 id=436 data-nosnippet>436</a>                q.set_target_opacity(<span class="number">1.0</span>);
+<a href=#437 id=437 data-nosnippet>437</a>            }
+<a href=#438 id=438 data-nosnippet>438</a>        }
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let _ </span>= diff_and_upload_bucket(<span class="kw-2">&amp;</span>pool, <span class="kw-2">&amp;</span>queue, entry, <span class="prelude-val">None</span>, next);
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="macro">assert_eq!</span>(
+<a href=#441 id=441 data-nosnippet>441</a>            <span class="kw-2">*</span>queue.writes.borrow(),
+<a href=#442 id=442 data-nosnippet>442</a>            <span class="macro">vec!</span>[
+<a href=#443 id=443 data-nosnippet>443</a>                ((<span class="number">2 </span>* stride) <span class="kw">as </span>u64, <span class="number">4 </span>* stride),
+<a href=#444 id=444 data-nosnippet>444</a>                ((<span class="number">30 </span>* stride) <span class="kw">as </span>u64, stride),
+<a href=#445 id=445 data-nosnippet>445</a>            ]
+<a href=#446 id=446 data-nosnippet>446</a>        );
+<a href=#447 id=447 data-nosnippet>447</a>    }
+<a href=#448 id=448 data-nosnippet>448</a>}
 </code></pre></div></section></main></body></html>

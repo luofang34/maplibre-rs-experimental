@@ -223,79 +223,83 @@
 <a href=#223 id=223 data-nosnippet>223</a>        &amp;&amp; !<span class="macro">matches!</span>(
 <a href=#224 id=224 data-nosnippet>224</a>            world.resources.get::&lt;Eventually&lt;VectorPipeline&gt;&gt;(),
 <a href=#225 id=225 data-nosnippet>225</a>            <span class="prelude-val">Some</span>(Initialized(vp)) <span class="kw">if
-<a href=#226 id=226 data-nosnippet>226</a>                </span>(!setup_needs.flat_fill_opaque || vp.flat_opaque.is_some())
-<a href=#227 id=227 data-nosnippet>227</a>                &amp;&amp; (!setup_needs.flat_fill_blended || vp.flat_blended.is_some())
-<a href=#228 id=228 data-nosnippet>228</a>                &amp;&amp; (!setup_needs.globe_fill_opaque || vp.globe_opaque.is_some())
-<a href=#229 id=229 data-nosnippet>229</a>                &amp;&amp; (!setup_needs.globe_fill_blended || vp.globe_blended.is_some())
-<a href=#230 id=230 data-nosnippet>230</a>        )
-<a href=#231 id=231 data-nosnippet>231</a>}
-<a href=#232 id=232 data-nosnippet>232</a>
-<a href=#233 id=233 data-nosnippet>233</a><span class="kw">fn </span>line_pipeline_needed(
-<a href=#234 id=234 data-nosnippet>234</a>    world: <span class="kw-2">&amp;</span>World,
-<a href=#235 id=235 data-nosnippet>235</a>    needs_any_lines: bool,
-<a href=#236 id=236 data-nosnippet>236</a>    setup_needs: <span class="kw-2">&amp;</span>setup::VectorPipelineNeeds,
-<a href=#237 id=237 data-nosnippet>237</a>) -&gt; bool {
-<a href=#238 id=238 data-nosnippet>238</a>    needs_any_lines
-<a href=#239 id=239 data-nosnippet>239</a>        &amp;&amp; !<span class="macro">matches!</span>(
-<a href=#240 id=240 data-nosnippet>240</a>            world.resources.get::&lt;Eventually&lt;LinePipeline&gt;&gt;(),
-<a href=#241 id=241 data-nosnippet>241</a>            <span class="prelude-val">Some</span>(Initialized(lp)) <span class="kw">if
-<a href=#242 id=242 data-nosnippet>242</a>                </span>(!setup_needs.plain_flat_lines || lp.flat_plain.is_some())
-<a href=#243 id=243 data-nosnippet>243</a>                &amp;&amp; (!setup_needs.plain_globe_lines || lp.globe_plain.is_some())
-<a href=#244 id=244 data-nosnippet>244</a>                &amp;&amp; (!setup_needs.flat_lines || lp.flat.is_some())
-<a href=#245 id=245 data-nosnippet>245</a>                &amp;&amp; (!setup_needs.terrain_lines || (lp.structure.is_some() &amp;&amp; lp.terrain.is_some()))
-<a href=#246 id=246 data-nosnippet>246</a>                &amp;&amp; (!setup_needs.elevated_lines || lp.elevated.is_some())
-<a href=#247 id=247 data-nosnippet>247</a>        )
-<a href=#248 id=248 data-nosnippet>248</a>}
-<a href=#249 id=249 data-nosnippet>249</a>
-<a href=#250 id=250 data-nosnippet>250</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>check_pipeline_needs(
-<a href=#251 id=251 data-nosnippet>251</a>    world: <span class="kw-2">&amp;</span>World,
-<a href=#252 id=252 data-nosnippet>252</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
-<a href=#253 id=253 data-nosnippet>253</a>    style_zoom: f64,
-<a href=#254 id=254 data-nosnippet>254</a>    uses_globe: bool,
-<a href=#255 id=255 data-nosnippet>255</a>    terrain_needed: bool,
-<a href=#256 id=256 data-nosnippet>256</a>    flags: <span class="kw-2">&amp;</span>PreparedFlags,
-<a href=#257 id=257 data-nosnippet>257</a>    extrusion_needs: extrusion_setup::ExtrusionPipelineNeeds,
-<a href=#258 id=258 data-nosnippet>258</a>) -&gt; PipelineNeedsCheck {
-<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">let </span>flat_or_terrain = !uses_globe || terrain_needed;
-<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">let </span>setup_needs = setup::VectorPipelineNeeds {
-<a href=#261 id=261 data-nosnippet>261</a>        flat_fill_opaque: flags.needs_fill &amp;&amp; flags.needs_fill_opaque &amp;&amp; flat_or_terrain,
-<a href=#262 id=262 data-nosnippet>262</a>        flat_fill_blended: flags.needs_fill &amp;&amp; flags.needs_fill_blended &amp;&amp; flat_or_terrain,
-<a href=#263 id=263 data-nosnippet>263</a>        globe_fill_opaque: flags.needs_fill &amp;&amp; flags.needs_fill_opaque &amp;&amp; uses_globe,
-<a href=#264 id=264 data-nosnippet>264</a>        globe_fill_blended: flags.needs_fill &amp;&amp; flags.needs_fill_blended &amp;&amp; uses_globe,
-<a href=#265 id=265 data-nosnippet>265</a>        plain_flat_lines: flags.needs_flat_lines &amp;&amp; flat_or_terrain,
-<a href=#266 id=266 data-nosnippet>266</a>        plain_globe_lines: flags.needs_flat_lines &amp;&amp; uses_globe,
-<a href=#267 id=267 data-nosnippet>267</a>        flat_lines: flags.needs_flat_lines &amp;&amp; flags.has_dash_or_pattern_line,
-<a href=#268 id=268 data-nosnippet>268</a>        terrain_lines: flags.needs_terrain_lines,
-<a href=#269 id=269 data-nosnippet>269</a>        elevated_lines: flags.needs_elevated_lines,
-<a href=#270 id=270 data-nosnippet>270</a>        circle: flags.needs_circle,
-<a href=#271 id=271 data-nosnippet>271</a>        circle_feature_stroke: flags.needs_circle_feature_stroke,
-<a href=#272 id=272 data-nosnippet>272</a>        circle_dynamic_radius: flags.needs_circle_dynamic_radius,
-<a href=#273 id=273 data-nosnippet>273</a>    };
-<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">let </span>needs_any_lines =
-<a href=#275 id=275 data-nosnippet>275</a>        flags.needs_flat_lines || flags.needs_terrain_lines || flags.needs_elevated_lines;
-<a href=#276 id=276 data-nosnippet>276</a>    <span class="kw">let </span>need_vector_pipeline = vector_pipeline_needed(world, flags, <span class="kw-2">&amp;</span>setup_needs);
-<a href=#277 id=277 data-nosnippet>277</a>    <span class="kw">let </span>need_line_pipeline = line_pipeline_needed(world, needs_any_lines, <span class="kw-2">&amp;</span>setup_needs);
-<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">let </span>need_circle_pipeline = flags.needs_circle
-<a href=#279 id=279 data-nosnippet>279</a>        &amp;&amp; !<span class="macro">matches!</span>(
-<a href=#280 id=280 data-nosnippet>280</a>            world.resources.get::&lt;Eventually&lt;CirclePipeline&gt;&gt;(),
-<a href=#281 id=281 data-nosnippet>281</a>            <span class="prelude-val">Some</span>(Initialized(cp)) <span class="kw">if
-<a href=#282 id=282 data-nosnippet>282</a>                </span>(!flags.needs_circle_feature_stroke || cp.feature_stroke.is_some())
-<a href=#283 id=283 data-nosnippet>283</a>                &amp;&amp; (!flags.needs_circle_dynamic_radius || cp.dynamic_radius.is_some())
-<a href=#284 id=284 data-nosnippet>284</a>        );
-<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">let </span>need_extrusion_pipeline =
-<a href=#286 id=286 data-nosnippet>286</a>        check_extrusion_pipeline_needed(world, uses_globe, flags, extrusion_needs);
-<a href=#287 id=287 data-nosnippet>287</a>    <span class="kw">let </span>(needs_pattern, needs_pattern_resources) =
-<a href=#288 id=288 data-nosnippet>288</a>        check_pattern_needs(world, style, style_zoom, flags.has_pattern_paint);
-<a href=#289 id=289 data-nosnippet>289</a>
-<a href=#290 id=290 data-nosnippet>290</a>    PipelineNeedsCheck {
-<a href=#291 id=291 data-nosnippet>291</a>        need_vector_pipeline,
-<a href=#292 id=292 data-nosnippet>292</a>        need_line_pipeline,
-<a href=#293 id=293 data-nosnippet>293</a>        need_circle_pipeline,
-<a href=#294 id=294 data-nosnippet>294</a>        need_extrusion_pipeline,
-<a href=#295 id=295 data-nosnippet>295</a>        needs_pattern,
-<a href=#296 id=296 data-nosnippet>296</a>        needs_pattern_resources,
-<a href=#297 id=297 data-nosnippet>297</a>        extrusion_needs,
-<a href=#298 id=298 data-nosnippet>298</a>        setup_needs,
-<a href=#299 id=299 data-nosnippet>299</a>    }
-<a href=#300 id=300 data-nosnippet>300</a>}
+<a href=#226 id=226 data-nosnippet>226</a>                </span>(!setup_needs.flat_fill_opaque
+<a href=#227 id=227 data-nosnippet>227</a>                    || (vp.flat_opaque.is_some() &amp;&amp; vp.flat_opaque_unmasked.is_some()))
+<a href=#228 id=228 data-nosnippet>228</a>                &amp;&amp; (!setup_needs.flat_fill_blended
+<a href=#229 id=229 data-nosnippet>229</a>                    || (vp.flat_blended.is_some() &amp;&amp; vp.flat_blended_unmasked.is_some()))
+<a href=#230 id=230 data-nosnippet>230</a>                &amp;&amp; (!setup_needs.globe_fill_opaque || vp.globe_opaque.is_some())
+<a href=#231 id=231 data-nosnippet>231</a>                &amp;&amp; (!setup_needs.globe_fill_blended || vp.globe_blended.is_some())
+<a href=#232 id=232 data-nosnippet>232</a>        )
+<a href=#233 id=233 data-nosnippet>233</a>}
+<a href=#234 id=234 data-nosnippet>234</a>
+<a href=#235 id=235 data-nosnippet>235</a><span class="kw">fn </span>line_pipeline_needed(
+<a href=#236 id=236 data-nosnippet>236</a>    world: <span class="kw-2">&amp;</span>World,
+<a href=#237 id=237 data-nosnippet>237</a>    needs_any_lines: bool,
+<a href=#238 id=238 data-nosnippet>238</a>    setup_needs: <span class="kw-2">&amp;</span>setup::VectorPipelineNeeds,
+<a href=#239 id=239 data-nosnippet>239</a>) -&gt; bool {
+<a href=#240 id=240 data-nosnippet>240</a>    needs_any_lines
+<a href=#241 id=241 data-nosnippet>241</a>        &amp;&amp; !<span class="macro">matches!</span>(
+<a href=#242 id=242 data-nosnippet>242</a>            world.resources.get::&lt;Eventually&lt;LinePipeline&gt;&gt;(),
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="prelude-val">Some</span>(Initialized(lp)) <span class="kw">if
+<a href=#244 id=244 data-nosnippet>244</a>                </span>(!setup_needs.plain_flat_lines
+<a href=#245 id=245 data-nosnippet>245</a>                    || (lp.flat_plain.is_some() &amp;&amp; lp.flat_plain_unmasked.is_some()))
+<a href=#246 id=246 data-nosnippet>246</a>                &amp;&amp; (!setup_needs.plain_globe_lines || lp.globe_plain.is_some())
+<a href=#247 id=247 data-nosnippet>247</a>                &amp;&amp; (!setup_needs.flat_lines
+<a href=#248 id=248 data-nosnippet>248</a>                    || (lp.flat.is_some() &amp;&amp; lp.flat_unmasked.is_some()))
+<a href=#249 id=249 data-nosnippet>249</a>                &amp;&amp; (!setup_needs.terrain_lines || (lp.structure.is_some() &amp;&amp; lp.terrain.is_some()))
+<a href=#250 id=250 data-nosnippet>250</a>                &amp;&amp; (!setup_needs.elevated_lines || lp.elevated.is_some())
+<a href=#251 id=251 data-nosnippet>251</a>        )
+<a href=#252 id=252 data-nosnippet>252</a>}
+<a href=#253 id=253 data-nosnippet>253</a>
+<a href=#254 id=254 data-nosnippet>254</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>check_pipeline_needs(
+<a href=#255 id=255 data-nosnippet>255</a>    world: <span class="kw-2">&amp;</span>World,
+<a href=#256 id=256 data-nosnippet>256</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#257 id=257 data-nosnippet>257</a>    style_zoom: f64,
+<a href=#258 id=258 data-nosnippet>258</a>    uses_globe: bool,
+<a href=#259 id=259 data-nosnippet>259</a>    terrain_needed: bool,
+<a href=#260 id=260 data-nosnippet>260</a>    flags: <span class="kw-2">&amp;</span>PreparedFlags,
+<a href=#261 id=261 data-nosnippet>261</a>    extrusion_needs: extrusion_setup::ExtrusionPipelineNeeds,
+<a href=#262 id=262 data-nosnippet>262</a>) -&gt; PipelineNeedsCheck {
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="kw">let </span>flat_or_terrain = !uses_globe || terrain_needed;
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span>setup_needs = setup::VectorPipelineNeeds {
+<a href=#265 id=265 data-nosnippet>265</a>        flat_fill_opaque: flags.needs_fill &amp;&amp; flags.needs_fill_opaque &amp;&amp; flat_or_terrain,
+<a href=#266 id=266 data-nosnippet>266</a>        flat_fill_blended: flags.needs_fill &amp;&amp; flags.needs_fill_blended &amp;&amp; flat_or_terrain,
+<a href=#267 id=267 data-nosnippet>267</a>        globe_fill_opaque: flags.needs_fill &amp;&amp; flags.needs_fill_opaque &amp;&amp; uses_globe,
+<a href=#268 id=268 data-nosnippet>268</a>        globe_fill_blended: flags.needs_fill &amp;&amp; flags.needs_fill_blended &amp;&amp; uses_globe,
+<a href=#269 id=269 data-nosnippet>269</a>        plain_flat_lines: flags.needs_flat_lines &amp;&amp; flat_or_terrain,
+<a href=#270 id=270 data-nosnippet>270</a>        plain_globe_lines: flags.needs_flat_lines &amp;&amp; uses_globe,
+<a href=#271 id=271 data-nosnippet>271</a>        flat_lines: flags.needs_flat_lines &amp;&amp; flags.has_dash_or_pattern_line,
+<a href=#272 id=272 data-nosnippet>272</a>        terrain_lines: flags.needs_terrain_lines,
+<a href=#273 id=273 data-nosnippet>273</a>        elevated_lines: flags.needs_elevated_lines,
+<a href=#274 id=274 data-nosnippet>274</a>        circle: flags.needs_circle,
+<a href=#275 id=275 data-nosnippet>275</a>        circle_feature_stroke: flags.needs_circle_feature_stroke,
+<a href=#276 id=276 data-nosnippet>276</a>        circle_dynamic_radius: flags.needs_circle_dynamic_radius,
+<a href=#277 id=277 data-nosnippet>277</a>    };
+<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">let </span>needs_any_lines =
+<a href=#279 id=279 data-nosnippet>279</a>        flags.needs_flat_lines || flags.needs_terrain_lines || flags.needs_elevated_lines;
+<a href=#280 id=280 data-nosnippet>280</a>    <span class="kw">let </span>need_vector_pipeline = vector_pipeline_needed(world, flags, <span class="kw-2">&amp;</span>setup_needs);
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>need_line_pipeline = line_pipeline_needed(world, needs_any_lines, <span class="kw-2">&amp;</span>setup_needs);
+<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">let </span>need_circle_pipeline = flags.needs_circle
+<a href=#283 id=283 data-nosnippet>283</a>        &amp;&amp; !<span class="macro">matches!</span>(
+<a href=#284 id=284 data-nosnippet>284</a>            world.resources.get::&lt;Eventually&lt;CirclePipeline&gt;&gt;(),
+<a href=#285 id=285 data-nosnippet>285</a>            <span class="prelude-val">Some</span>(Initialized(cp)) <span class="kw">if
+<a href=#286 id=286 data-nosnippet>286</a>                </span>(!flags.needs_circle_feature_stroke || cp.feature_stroke.is_some())
+<a href=#287 id=287 data-nosnippet>287</a>                &amp;&amp; (!flags.needs_circle_dynamic_radius || cp.dynamic_radius.is_some())
+<a href=#288 id=288 data-nosnippet>288</a>        );
+<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">let </span>need_extrusion_pipeline =
+<a href=#290 id=290 data-nosnippet>290</a>        check_extrusion_pipeline_needed(world, uses_globe, flags, extrusion_needs);
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">let </span>(needs_pattern, needs_pattern_resources) =
+<a href=#292 id=292 data-nosnippet>292</a>        check_pattern_needs(world, style, style_zoom, flags.has_pattern_paint);
+<a href=#293 id=293 data-nosnippet>293</a>
+<a href=#294 id=294 data-nosnippet>294</a>    PipelineNeedsCheck {
+<a href=#295 id=295 data-nosnippet>295</a>        need_vector_pipeline,
+<a href=#296 id=296 data-nosnippet>296</a>        need_line_pipeline,
+<a href=#297 id=297 data-nosnippet>297</a>        need_circle_pipeline,
+<a href=#298 id=298 data-nosnippet>298</a>        need_extrusion_pipeline,
+<a href=#299 id=299 data-nosnippet>299</a>        needs_pattern,
+<a href=#300 id=300 data-nosnippet>300</a>        needs_pattern_resources,
+<a href=#301 id=301 data-nosnippet>301</a>        extrusion_needs,
+<a href=#302 id=302 data-nosnippet>302</a>        setup_needs,
+<a href=#303 id=303 data-nosnippet>303</a>    }
+<a href=#304 id=304 data-nosnippet>304</a>}
 </code></pre></div></section></main></body></html>

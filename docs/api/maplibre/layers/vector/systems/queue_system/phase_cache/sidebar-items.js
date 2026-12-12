@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["admit_overlay_line"],"mod":["rule"],"struct":["CachedVectorPhases","CompiledStyleRules","StyleSetsMut","VectorPhaseCacheKey","VectorQueueScratch"]};
+window.SIDEBAR_ITEMS = {"fn":["admit_overlay_line","all_exact_2d_vector_tiles","has_active_ancestor","has_active_descendant"],"mod":["rule"],"struct":["CachedVectorPhases","CompiledStyleRules","StyleSetsMut","VectorPhaseCacheKey","VectorQueueScratch"]};

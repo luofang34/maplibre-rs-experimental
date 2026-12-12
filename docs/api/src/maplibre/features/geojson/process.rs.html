@@ -253,7 +253,7 @@
 <a href=#253 id=253 data-nosnippet>253</a>            coords,
 <a href=#254 id=254 data-nosnippet>254</a>            output.buffer,
 <a href=#255 id=255 data-nosnippet>255</a>            output.features,
-<a href=#256 id=256 data-nosnippet>256</a>            <span class="prelude-val">Some</span>(atlas),
+<a href=#256 id=256 data-nosnippet>256</a>            output.has_geometry.then(|| atlas.gpu_upload_handle()),
 <a href=#257 id=257 data-nosnippet>257</a>            synthetic_layer,
 <a href=#258 id=258 data-nosnippet>258</a>            style_layer.id.clone(),
 <a href=#259 id=259 data-nosnippet>259</a>        ))

@@ -280,9 +280,9 @@
 <a href=#280 id=280 data-nosnippet>280</a><span class="kw">fn </span>create_symbol_buffer_pool(renderer: <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::Renderer) -&gt; SymbolBufferPool {
 <a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>pool = BufferPool::from_device_with_sizes(<span class="kw-2">&amp;</span>renderer.device, renderer.settings.symbol_pools);
 <a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) {
-<a href=#283 id=283 data-nosnippet>283</a>        pool.with_page_limits(<span class="number">4 </span>* <span class="number">1024</span>, <span class="number">12 </span>* <span class="number">1024</span>)
+<a href=#283 id=283 data-nosnippet>283</a>        pool.with_page_limits(<span class="number">2 </span>* <span class="number">1024</span>, <span class="number">12 </span>* <span class="number">1024</span>)
 <a href=#284 id=284 data-nosnippet>284</a>    } <span class="kw">else </span>{
-<a href=#285 id=285 data-nosnippet>285</a>        pool
+<a href=#285 id=285 data-nosnippet>285</a>        pool.with_page_limits(<span class="number">8 </span>* <span class="number">1024</span>, <span class="number">24 </span>* <span class="number">1024</span>)
 <a href=#286 id=286 data-nosnippet>286</a>    }
 <a href=#287 id=287 data-nosnippet>287</a>}
 </code></pre></div></section></main></body></html>

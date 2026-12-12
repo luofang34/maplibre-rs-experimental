@@ -15,9 +15,9 @@
 <a href=#15 id=15 data-nosnippet>15</a>
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>bytemuck::Pod;
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>page::{
-<a href=#18 id=18 data-nosnippet>18</a>    BufferSlab, ElementStrides, FmStorageKind, PageFactory, SlabAllocation, SlabDestroyer,
-<a href=#19 id=19 data-nosnippet>19</a>    SlabRequest, VertexSlab, DEFAULT_PAGE_FEATURE_META, DEFAULT_PAGE_INDICES,
-<a href=#20 id=20 data-nosnippet>20</a>    DEFAULT_PAGE_LAYER_META, DEFAULT_PAGE_VERTICES, NO_SLAB,
+<a href=#18 id=18 data-nosnippet>18</a>    default_page_vertices_for_stride, BufferSlab, ElementStrides, FmStorageKind, PageFactory,
+<a href=#19 id=19 data-nosnippet>19</a>    SlabAllocation, SlabDestroyer, SlabRequest, VertexSlab, DEFAULT_PAGE_FEATURE_META,
+<a href=#20 id=20 data-nosnippet>20</a>    DEFAULT_PAGE_INDICES, DEFAULT_PAGE_LAYER_META, NO_SLAB,
 <a href=#21 id=21 data-nosnippet>21</a>};
 <a href=#22 id=22 data-nosnippet>22</a>
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use crate</span>::{
@@ -157,7 +157,7 @@
 <a href=#157 id=157 data-nosnippet>157</a>            feature_slabs,
 <a href=#158 id=158 data-nosnippet>158</a>            max_elements,
 <a href=#159 id=159 data-nosnippet>159</a>            max_page_bytes: u64::MAX,
-<a href=#160 id=160 data-nosnippet>160</a>            page_vertices: DEFAULT_PAGE_VERTICES,
+<a href=#160 id=160 data-nosnippet>160</a>            page_vertices: default_page_vertices_for_stride(size_of::&lt;V::Gpu&gt;()),
 <a href=#161 id=161 data-nosnippet>161</a>            page_indices: DEFAULT_PAGE_INDICES,
 <a href=#162 id=162 data-nosnippet>162</a>            page_factory: <span class="prelude-val">None</span>,
 <a href=#163 id=163 data-nosnippet>163</a>            slab_destroyer: <span class="prelude-val">None</span>,
@@ -198,7 +198,7 @@
 <a href=#198 id=198 data-nosnippet>198</a>            feature_slabs: Vec::new(),
 <a href=#199 id=199 data-nosnippet>199</a>            max_elements: sizes,
 <a href=#200 id=200 data-nosnippet>200</a>            max_page_bytes,
-<a href=#201 id=201 data-nosnippet>201</a>            page_vertices: DEFAULT_PAGE_VERTICES,
+<a href=#201 id=201 data-nosnippet>201</a>            page_vertices: default_page_vertices_for_stride(size_of::&lt;V::Gpu&gt;()),
 <a href=#202 id=202 data-nosnippet>202</a>            page_indices: DEFAULT_PAGE_INDICES,
 <a href=#203 id=203 data-nosnippet>203</a>            page_factory: has_any.then(|| PageFactory(Box::new(factory))),
 <a href=#204 id=204 data-nosnippet>204</a>            slab_destroyer: <span class="prelude-val">None</span>,
