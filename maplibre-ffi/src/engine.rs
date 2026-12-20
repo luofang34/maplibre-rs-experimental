@@ -32,6 +32,10 @@ use crate::types::{
     parse_feature_state_args, parse_style_json, CameraState, FfiError, MapEngineConfig,
 };
 
+mod camera;
+mod frame;
+mod geojson;
+
 #[derive(Default, Deserialize)]
 struct QueryOptionsWire {
     #[serde(default)]

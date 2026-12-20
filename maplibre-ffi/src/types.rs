@@ -160,8 +160,13 @@ impl CameraState {
 }
 
 pub(crate) fn compact_renderer_settings() -> RendererSettings {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let texture_format = Some(wgpu::TextureFormat::Bgra8Unorm);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let texture_format = Some(wgpu::TextureFormat::Rgba8Unorm);
+
     RendererSettings {
-        texture_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        texture_format,
         buffer_pools: BufferPoolSizes {
             vertices: 2_000_000,
             indices: 6_000_000,

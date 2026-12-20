@@ -24,6 +24,7 @@ in_scope = [
     "web",
     "maplibre-winit",
     "maplibre-ffi",
+    "maplibre-mobile",
     "apple",
     "maplibre-android",
     "maplibre-demo",
@@ -52,6 +53,7 @@ crates = [
     "web",
     "maplibre-winit",
     "maplibre-ffi",
+    "maplibre-mobile",
     "apple",
     "maplibre-android",
 ]
@@ -279,6 +281,7 @@ maplibre-build-tools = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemen
 maplibre-coords = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-demo = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-ffi = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
+maplibre-mobile = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-tcs = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-winit = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 render-tests = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }

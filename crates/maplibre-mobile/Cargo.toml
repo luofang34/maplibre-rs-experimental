@@ -1,0 +1,36 @@
+[package]
+name = "maplibre-mobile"
+version = "0.1.0"
+publish = false
+
+description = "UniFFI mobile SDK bindings (Swift 6 / Kotlin) over maplibre-ffi"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+maplibre-ffi = { path = "../../maplibre-ffi" }
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lib]
+name = "maplibre_mobile"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[lints]
+workspace = true
