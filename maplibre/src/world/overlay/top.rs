@@ -1,6 +1,6 @@
 //! Draws the host's second mesh at the end of the pass that draws the map's symbols.
 
-use super::OverlayGpu;
+use super::pipeline::OverlayGpu;
 use crate::{
     render::{
         eventually::Eventually::{self, Initialized},
