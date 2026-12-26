@@ -77,12 +77,12 @@ impl Bench {
     fn new() -> Self {
         let servers = Servers::default();
         let loader = SharedLoader::new(servers.clone());
-        loader.0.pauses.set_time(Duration::ZERO);
+        loader.set_pause_time(Duration::ZERO);
         Self { servers, loader }
     }
 
     fn at(&self, seconds: u64) {
-        self.loader.0.pauses.set_time(Duration::from_secs(seconds));
+        self.loader.set_pause_time(Duration::from_secs(seconds));
     }
 
     fn reply(&self, reply: Reply) {
