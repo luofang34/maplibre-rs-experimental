@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use cgmath::{InnerSpace, Vector2};
 
-use super::PanDeceleration;
+use super::{BearingDeceleration, PanDeceleration, ZoomDeceleration};
 
 fn millis(value: u64) -> Duration {
     Duration::from_millis(value)
@@ -57,4 +57,74 @@ fn a_half_life_of_zero_stops_at_once() {
     let pan = PanDeceleration::with_half_life(Vector2::new(900.0, 0.0), Duration::ZERO);
     assert!(pan.at_rest(Duration::ZERO));
     assert_eq!(pan.offset(millis(16)), Vector2::new(0.0, 0.0));
+}
+
+#[test]
+fn a_pinch_leaves_the_fingers_at_the_speed_it_was_released() {
+    for velocity in [3.6, -14.0] {
+        let zoom = ZoomDeceleration::new(velocity);
+        let speed = zoom.offset(Duration::from_micros(10)) / 0.000_01;
+        assert!((speed / velocity - 1.0).abs() < 0.001, "{speed}");
+    }
+}
+
+/// Apple's Maps on an iPad after fingers doubled or halved the distance between them at an even
+/// speed: the zoom levels a second at the end of it, how many levels the map went on, and the
+/// part of a level that two samples of the same gesture differed by.
+#[test]
+fn a_pinch_goes_on_as_far_as_in_apple_maps() {
+    for (velocity, went_on, spread) in [(3.6, 0.52, 0.1), (7.2, 0.88, 0.15), (-14.4, -0.75, 0.1)] {
+        let reach = ZoomDeceleration::new(velocity).reach();
+        assert!((reach - went_on).abs() < spread, "{velocity}: {reach}");
+    }
+}
+
+#[test]
+fn a_zoom_and_a_turn_come_to_rest_where_they_said_they_would() {
+    for velocity in [5.0, -14.0, 300.0, -300.0] {
+        let zoom = ZoomDeceleration::new(velocity);
+        let turn = BearingDeceleration::new(velocity);
+        assert!(!zoom.at_rest(Duration::ZERO) && !turn.at_rest(Duration::ZERO));
+        let mut before = (0.0, 0.0);
+        for step in 1..=250 {
+            let now = (zoom.offset(millis(step * 8)), turn.offset(millis(step * 8)));
+            assert!(
+                now.0.abs() >= before.0 && now.1.abs() >= before.1,
+                "went back at {step}"
+            );
+            before = (now.0.abs(), now.1.abs());
+        }
+        assert!(zoom.at_rest(millis(2000)) && turn.at_rest(millis(2000)));
+        assert!((zoom.reach() - zoom.offset(millis(2000))).abs() < 0.001);
+        assert!((turn.reach() - turn.offset(millis(2000))).abs() < 0.04);
+    }
+}
+
+#[test]
+fn fingers_that_stopped_neither_zoom_nor_turn_the_map() {
+    for velocity in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let zoom = ZoomDeceleration::new(velocity);
+        let turn = BearingDeceleration::new(velocity);
+        assert!(zoom.at_rest(Duration::ZERO) && turn.at_rest(Duration::ZERO));
+        assert_eq!(zoom.offset(millis(100)), 0.0);
+        assert_eq!(turn.offset(millis(100)), 0.0);
+    }
+}
+
+#[test]
+fn a_turn_that_would_rest_near_north_ends_there() {
+    let turned = |bearing: f64, velocity: f64| {
+        let turn = BearingDeceleration::new(velocity).snapping_to_north(bearing, 7.0);
+        (bearing + turn.reach()).rem_euclid(360.0)
+    };
+    // At rest, and on the way, from either side.
+    for (bearing, velocity) in [(5.0, 0.0), (355.0, 0.0), (330.0, 120.0), (40.0, -200.0)] {
+        let rest = turned(bearing, velocity);
+        assert!(rest.min(360.0 - rest) < 1e-9, "{bearing}: rests at {rest}");
+    }
+    // A flick through north leaves it behind.
+    assert!((turned(355.0, 200.0) - 36.8).abs() < 1.0);
+    assert!((turned(9.0, 0.0) - 9.0).abs() < 1e-9);
+    let free = BearingDeceleration::new(0.0).snapping_to_north(5.0, 0.0);
+    assert_eq!(free.reach(), 0.0);
 }

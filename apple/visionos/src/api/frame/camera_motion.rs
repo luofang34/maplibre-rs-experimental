@@ -1,5 +1,5 @@
-//! Where a globe camera is part-way through a move: coasting after a released pan, or easing to
-//! a view a control asked for.
+//! Where a globe camera is part-way through a move: coasting after a released pan or pinch, or
+//! easing to a view a control asked for.
 //!
 //! Each call takes the pose the move started from and the time since, and returns the pose of
 //! that moment, so the host keeps the camera and stops or redirects a move by no longer asking
@@ -9,7 +9,7 @@ use cgmath::{Deg, InnerSpace, Point2, Rad, Vector2};
 use maplibre::{
     coords::LatLon,
     headless::map::HeadlessMap,
-    input::PanDeceleration,
+    input::{BearingDeceleration, PanDeceleration, ZoomDeceleration},
     render::view_state::{CameraOptions, Easing, FlightCurve, FlyOptions, GlobePose},
 };
 
@@ -44,6 +44,30 @@ pub struct MaplibreVisionOSPanRelease {
     pub ground_elevation_meters: f64,
     /// Whether the drag began on the globe, as [`maplibre_visionos_pan_globe`] was told.
     pub started_on_globe: bool,
+    /// Whether north stays up.
+    pub north_locked: bool,
+}
+
+/// A pinch at the moment the fingers left the globe. Mirrors `MaplibreVisionOSPinchRelease` in the
+/// header.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct MaplibreVisionOSPinchRelease {
+    /// The camera when the fingers left.
+    pub pose: MaplibreVisionOSGlobePose,
+    /// The middle between the fingers, in logical viewport pixels.
+    pub x: f64,
+    pub y: f64,
+    /// Zoom levels a second, towards the ground when positive.
+    pub zoom_velocity: f64,
+    /// Degrees of bearing a second, as [`maplibre_visionos_orbit_globe`] turns.
+    pub bearing_velocity: f64,
+    /// A turn that would rest nearer to north than this many degrees ends with north up.
+    pub bearing_snap_deg: f64,
+    /// The limits, as [`maplibre_visionos_zoom_globe`] is told.
+    pub min_eq_zoom: f64,
+    pub max_eq_zoom: f64,
+    pub max_pitch_deg: f64,
     /// Whether north stays up.
     pub north_locked: bool,
 }
@@ -144,6 +168,67 @@ pub(super) fn decelerate_pan_impl(
     Some((pose, pan.at_rest(elapsed)))
 }
 
+/// The pose `elapsed` after `release`, and whether the pinch has come to rest.
+pub(super) fn decelerate_pinch_impl(
+    map: &mut HeadlessMap,
+    release: &MaplibreVisionOSPinchRelease,
+    elapsed: Duration,
+) -> Option<(MaplibreVisionOSGlobePose, bool)> {
+    let zoom = ZoomDeceleration::new(release.zoom_velocity);
+    let turn = released_turn(map, release, zoom.reach())?;
+    let at_rest = zoom.at_rest(elapsed) && turn.at_rest(elapsed);
+    // The last pose is the one the pinch was going to, so that north is up to the bit.
+    let (levels, degrees) = if at_rest {
+        (zoom.reach(), turn.reach())
+    } else {
+        (zoom.offset(elapsed), turn.offset(elapsed))
+    };
+    let mut pose = zoomed_by(map, release, levels)?;
+    if degrees != 0.0 {
+        pose = globe_pose::orbit_globe_impl(map, degrees, 0.0, release.max_pitch_deg)?;
+    }
+    Some((pose, at_rest))
+}
+
+/// How a pinch turns on that zooms by `reach` levels.
+fn released_turn(
+    map: &mut HeadlessMap,
+    release: &MaplibreVisionOSPinchRelease,
+    reach: f64,
+) -> Option<BearingDeceleration> {
+    if release.north_locked {
+        return Some(BearingDeceleration::new(0.0));
+    }
+    let turn = BearingDeceleration::new(release.bearing_velocity);
+    if release.bearing_snap_deg <= 0.0 {
+        return Some(turn);
+    }
+    // A zoom about a place beside the middle moves the middle to another meridian, whose north
+    // lies elsewhere.
+    let bearing = zoomed_by(map, release, reach)?.bearing_deg;
+    Some(turn.snapping_to_north(bearing, release.bearing_snap_deg))
+}
+
+/// The pose of `release` zoomed by `levels` about the ground between the fingers.
+fn zoomed_by(
+    map: &mut HeadlessMap,
+    release: &MaplibreVisionOSPinchRelease,
+    levels: f64,
+) -> Option<MaplibreVisionOSGlobePose> {
+    place_at(map, release.pose.to_globe_pose())?;
+    if levels == 0.0 {
+        return globe_pose::export_pose(map.view_state());
+    }
+    globe_pose::zoom_globe_impl(
+        map,
+        Point2::new(release.x, release.y),
+        levels.exp2(),
+        (release.min_eq_zoom, release.max_eq_zoom),
+        release.max_pitch_deg,
+        release.north_locked,
+    )
+}
+
 /// The pose `elapsed` into a move from `from` to `options` along `curve`.
 pub(super) fn ease_globe_impl(
     map: &mut HeadlessMap,
@@ -224,6 +309,44 @@ pub unsafe extern "C" fn maplibre_visionos_decelerate_pan(
     };
     handle.invalidate_camera_cache();
     let Some((pose, at_rest)) = decelerate_pan_impl(&mut handle.map, release, elapsed) else {
+        return false;
+    };
+    *out = pose;
+    *out_at_rest = at_rest;
+    true
+}
+
+/// Writes the pose of a released pinch `elapsed_seconds` after the fingers left to `out_pose`, and
+/// whether it has come to rest to `out_at_rest`. Returns false, writing nothing, when the pose it
+/// was released from cannot be drawn.
+///
+/// # Safety
+///
+/// As [`maplibre_visionos_decelerate_pan`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maplibre_visionos_decelerate_pinch(
+    map: *mut MaplibreVisionOSMap,
+    release: *const MaplibreVisionOSPinchRelease,
+    elapsed_seconds: f64,
+    out_pose: *mut MaplibreVisionOSGlobePose,
+    out_at_rest: *mut bool,
+) -> bool {
+    // SAFETY: the caller upholds the pointer contracts documented above.
+    let (Some(handle), Some(release), Some(out), Some(out_at_rest)) = (unsafe {
+        (
+            map.as_mut(),
+            release.as_ref(),
+            out_pose.as_mut(),
+            out_at_rest.as_mut(),
+        )
+    }) else {
+        return false;
+    };
+    let Some(elapsed) = seconds(elapsed_seconds) else {
+        return false;
+    };
+    handle.invalidate_camera_cache();
+    let Some((pose, at_rest)) = decelerate_pinch_impl(&mut handle.map, release, elapsed) else {
         return false;
     };
     *out = pose;
