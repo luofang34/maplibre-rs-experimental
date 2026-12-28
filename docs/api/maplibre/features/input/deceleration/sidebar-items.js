@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["REST_DISTANCE"],"struct":["PanDeceleration"]};
+window.SIDEBAR_ITEMS = {"constant":["BEARING_REST_DEGREES","LEAST_SCALE_LEFT","PAN_REST_PIXELS","ZOOM_REST_LEVELS"],"fn":["finite_or_zero"],"struct":["BearingDeceleration","Decay","PanDeceleration","ZoomDeceleration"]};
