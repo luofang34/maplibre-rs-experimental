@@ -240,7 +240,7 @@ impl Animation {
     /// The camera and an `easeTo` curve.
     pub(crate) fn ease(self) -> (CameraOptions, FlightCurve) {
         let duration = millis(self.duration.unwrap_or(EASE_DURATION_MS));
-        (self.camera().into(), FlightCurve::Ease { duration })
+        (self.camera().into(), FlightCurve::ease(duration))
     }
 
     /// The camera and a `flyTo` curve, with GL JS's defaults for what is left out.
@@ -251,6 +251,7 @@ impl Animation {
             speed: self.speed.unwrap_or(defaults.speed),
             duration: self.duration.map(millis),
             min_zoom: self.min_zoom.unwrap_or(defaults.min_zoom),
+            easing: defaults.easing,
         };
         (self.camera().into(), FlightCurve::Fly(options))
     }

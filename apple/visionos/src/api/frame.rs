@@ -4,9 +4,11 @@ use super::{
 };
 
 mod anchor;
+mod camera_motion;
 mod globe_pose;
 mod placement;
 use anchor::{solve_anchor_to_screen, AnchorCamera};
+pub use camera_motion::*;
 pub use globe_pose::*;
 use placement::scene_placement;
 pub use placement::{MAPLIBRE_VISIONOS_SYMBOL_UP_GROUND, MAPLIBRE_VISIONOS_SYMBOL_UP_TOWARD};

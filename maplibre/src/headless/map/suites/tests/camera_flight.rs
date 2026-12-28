@@ -167,9 +167,7 @@ async fn a_new_flight_interrupts_the_one_under_way() {
             zoom: Some(4.0),
             ..Default::default()
         },
-        FlightCurve::Ease {
-            duration: Duration::from_millis(100),
-        },
+        FlightCurve::ease(Duration::from_millis(100)),
     );
     assert_ne!(first, second);
     assert_eq!(
@@ -205,9 +203,7 @@ async fn ease_to_completes_while_auto_tilt_navigation_updates_every_frame() {
             zoom: Some(14.0),
             ..Default::default()
         },
-        FlightCurve::Ease {
-            duration: Duration::from_millis(320),
-        },
+        FlightCurve::ease(Duration::from_millis(320)),
     );
     let mut frames = 0;
     while map.context().flight_outcome(flight) == FlightOutcome::Flying {

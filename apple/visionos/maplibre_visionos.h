@@ -189,11 +189,47 @@ bool maplibre_visionos_orbit_globe(MaplibreVisionOSMap *map, double delta_bearin
                                    double delta_pitch_deg, double max_pitch_deg,
                                    MaplibreVisionOSGlobePose *out_pose);
 
-// Smoothly steps the live SO(3) free-globe pose toward target bearing/pitch by step_fraction (0..=1).
-bool maplibre_visionos_snap_globe_toward(MaplibreVisionOSMap *map, bool has_bearing,
-                                         double target_bearing_deg, bool has_pitch,
-                                         double target_pitch_deg, double step_fraction,
-                                         double max_pitch_deg, MaplibreVisionOSGlobePose *out_pose);
+// A pan at the moment the finger left the globe.
+typedef struct {
+    MaplibreVisionOSGlobePose pose;  // the camera when the finger left
+    double x;                        // where the finger left, in logical viewport pixels
+    double y;
+    double velocity_x;  // the finger's velocity in logical pixels a second
+    double velocity_y;
+    double ground_elevation_meters;  // of the ground the finger held
+    bool started_on_globe;           // as maplibre_visionos_pan_globe was told
+    bool north_locked;               // whether north stays up
+} MaplibreVisionOSPanRelease;
+
+// The camera of a released pan elapsed_seconds after the finger left, coasting at the speed the
+// finger last turned the globe and slowing to rest. The pose depends on the time alone, not on
+// the calls before it, so a host stops the pan by no longer asking. Returns false, writing
+// nothing, when the pose it was released from cannot be drawn.
+bool maplibre_visionos_decelerate_pan(MaplibreVisionOSMap *map,
+                                      const MaplibreVisionOSPanRelease *release,
+                                      double elapsed_seconds,
+                                      MaplibreVisionOSGlobePose *out_pose, bool *out_at_rest);
+
+// The view a move ends at; a value that is not a number (NAN) keeps what the camera shows.
+typedef struct {
+    double center_lat;
+    double center_lon;
+    double zoom;  // the style zoom at center_lat
+    double bearing_deg;
+    double pitch_deg;
+} MaplibreVisionOSCameraOptions;
+
+#define MAPLIBRE_VISIONOS_CURVE_EASE 1  // center and zoom change together
+#define MAPLIBRE_VISIONOS_CURVE_FLY 2   // zooms out to cross the distance and in again
+
+// The camera elapsed_seconds into a move of duration_seconds from one pose to a view; at the
+// end of the move and after it, that view. Like a released pan it depends on the time alone.
+// `to` may differ from one call to the next, for a move that ends at something moving. Returns
+// false, writing nothing, for an unknown curve or a pose that cannot be drawn.
+bool maplibre_visionos_ease_globe(MaplibreVisionOSMap *map, const MaplibreVisionOSGlobePose *from,
+                                  const MaplibreVisionOSCameraOptions *to, int32_t curve,
+                                  double duration_seconds, double elapsed_seconds,
+                                  MaplibreVisionOSGlobePose *out_pose);
 
 // The Metal command queue (id<MTLCommandQueue>) the map draws on, owned by the map and valid
 // while it lives. Work committed on it runs after the map's draws, so copies out of the map's

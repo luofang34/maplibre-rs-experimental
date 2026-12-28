@@ -68,9 +68,7 @@ pub async fn update(map: &MapHandle<CurrentEnvironment>) -> Result<(), Box<dyn s
         map.set_geojson_data("iss", GeoJsonData::Inline(Arc::new(point)))?;
         map.fly_to(
             camera,
-            FlightCurve::Ease {
-                duration: std::time::Duration::from_secs(1),
-            },
+            FlightCurve::ease(std::time::Duration::from_secs(1)),
         )
     })
     .await??;

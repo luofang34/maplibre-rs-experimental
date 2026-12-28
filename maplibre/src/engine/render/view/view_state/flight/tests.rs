@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use cgmath::Deg;
 
-use super::{FlightCurve, FlyOptions};
+use super::{Easing, FlightCurve, FlyOptions};
 use crate::{
     coords::{LatLon, WorldCoords, Zoom},
     render::view_state::{CameraOptions, ViewState},
@@ -43,9 +43,7 @@ fn destination() -> CameraOptions {
 fn a_move_starts_where_the_camera_is_and_ends_exactly_at_the_destination() {
     let start = view(LatLon::new(-30.0, -20.0), 5.0, 350.0);
     for curve in [
-        FlightCurve::Ease {
-            duration: Duration::from_millis(500),
-        },
+        FlightCurve::ease(Duration::from_millis(500)),
         FlightCurve::Fly(FlyOptions::default()),
     ] {
         let path = start.flight_path(destination(), curve);
@@ -71,9 +69,7 @@ fn a_bearing_turns_the_short_way() {
             bearing: Some(Deg(10.0)),
             ..Default::default()
         },
-        FlightCurve::Ease {
-            duration: Duration::from_secs(1),
-        },
+        FlightCurve::ease(Duration::from_secs(1)),
     );
     let middle = path.at(Duration::from_millis(500), 0.0, 0.0);
     let bearing = middle.bearing.expect("bearing").0.rem_euclid(360.0);
@@ -119,4 +115,52 @@ fn a_flight_in_place_only_zooms() {
     assert!((center.latitude - ORYOL.latitude).abs() < 1e-9, "{center}");
     let zoom = middle.zoom.expect("zoom");
     assert!(zoom > 6.0 && zoom < 12.0, "{zoom}");
+}
+
+#[test]
+fn a_move_follows_the_easing_it_is_given() {
+    let turned = |easing: Easing, millis: u64| {
+        view(ORYOL, 10.0, 0.0)
+            .flight_path(
+                CameraOptions {
+                    bearing: Some(Deg(90.0)),
+                    ..Default::default()
+                },
+                FlightCurve::Ease {
+                    duration: Duration::from_secs(1),
+                    easing,
+                },
+            )
+            .at(Duration::from_millis(millis), 0.0, 0.0)
+            .bearing
+            .expect("bearing")
+            .0
+    };
+    // As far from the start after a tenth of the move as from the end a tenth before it.
+    let (early, late) = (
+        turned(Easing::EASE_IN_OUT, 100),
+        turned(Easing::EASE_IN_OUT, 900),
+    );
+    assert!((early - (90.0 - late)).abs() < 1e-3, "{early} {late}");
+    assert!((turned(Easing::EASE_IN_OUT, 500) - 45.0).abs() < 1e-3);
+    // GL JS's default is most of the way there by the middle.
+    assert!(turned(Easing::EASE, 500) > 70.0);
+}
+
+#[test]
+fn an_easing_runs_from_nothing_to_all_of_the_move() {
+    for easing in [
+        Easing::EASE,
+        Easing::EASE_IN_OUT,
+        Easing::cubic_bezier(-1.0, 0.0, 4.0, 1.0),
+    ] {
+        assert!(easing.progress(0.0).abs() < 1e-9, "{easing:?}");
+        assert!((easing.progress(1.0) - 1.0).abs() < 1e-9, "{easing:?}");
+        let mut before = 0.0;
+        for step in 1..=20 {
+            let progress = easing.progress(f64::from(step) / 20.0);
+            assert!(progress >= before, "{easing:?} went back at {step}");
+            before = progress;
+        }
+    }
 }

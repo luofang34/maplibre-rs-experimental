@@ -22,9 +22,21 @@ pub enum FlightCurve {
     Ease {
         /// How long the move takes.
         duration: Duration,
+        /// How the move's progress follows time.
+        easing: Easing,
     },
     /// The camera zooms out to cross the distance and in again, as GL JS `flyTo`.
     Fly(FlyOptions),
+}
+
+impl FlightCurve {
+    /// GL JS `easeTo` over `duration`, with its default easing.
+    pub const fn ease(duration: Duration) -> Self {
+        Self::Ease {
+            duration,
+            easing: Easing::EASE,
+        }
+    }
 }
 
 /// How a [`FlightCurve::Fly`] move flies, with GL JS `flyTo`'s defaults.
@@ -38,6 +50,8 @@ pub struct FlyOptions {
     pub duration: Option<Duration>,
     /// The lowest zoom the camera zooms out to.
     pub min_zoom: f64,
+    /// How the move's progress follows time; GL JS's `easing`.
+    pub easing: Easing,
 }
 
 impl Default for FlyOptions {
@@ -47,12 +61,36 @@ impl Default for FlyOptions {
             speed: 1.2,
             duration: None,
             min_zoom: 0.0,
+            easing: Easing::EASE,
         }
     }
 }
 
-/// GL JS `defaultEasing`, the CSS `ease` curve.
-const EASING: [f64; 4] = [0.25, 0.1, 0.25, 1.0];
+/// How a move's progress follows time, as the control points of a CSS `cubic-bezier`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Easing([f64; 4]);
+
+impl Easing {
+    /// CSS `ease`, GL JS's `defaultEasing`: quick to start and long to settle.
+    pub const EASE: Self = Self([0.25, 0.1, 0.25, 1.0]);
+    /// CSS `ease-in-out`: settles as gently as it starts, as controls move the camera in the
+    /// maps that come with a touch platform.
+    pub const EASE_IN_OUT: Self = Self([0.42, 0.0, 0.58, 1.0]);
+
+    /// The curve through the control points `(x1, y1)` and `(x2, y2)`; the times `x1` and `x2`
+    /// are held within the move.
+    pub fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64) -> Self {
+        Self([x1.clamp(0.0, 1.0), y1, x2.clamp(0.0, 1.0), y2])
+    }
+
+    /// The progress at `time`, both from 0 to 1.
+    pub fn progress(&self, time: f64) -> f64 {
+        Interpolation::CubicBezier {
+            control_points: self.0,
+        }
+        .factor(time, 0.0, 1.0)
+    }
+}
 
 /// One end of a move.
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +145,7 @@ pub struct FlightPath {
     /// The path's length in GL JS's `ρ`-screenfuls, for a fly.
     length: f64,
     duration: Duration,
+    easing: Easing,
 }
 
 impl FlightPath {
@@ -126,10 +165,7 @@ impl FlightPath {
         if t >= 1.0 {
             return self.to.options(elevation);
         }
-        let k = Interpolation::CubicBezier {
-            control_points: EASING,
-        }
-        .factor(t, 0.0, 1.0);
+        let k = self.easing.progress(t);
         let target = match self.course {
             Course::Ease(ease) => ease.sample(k),
             Course::Fly { globe, span } => {
@@ -198,7 +234,7 @@ impl ViewState {
             roll: nearest_turn(end.roll.0, from.roll),
         };
         match curve {
-            FlightCurve::Ease { duration } => FlightPath {
+            FlightCurve::Ease { duration, easing } => FlightPath {
                 from,
                 to,
                 course: Course::Ease(GlobeEase::new(
@@ -209,6 +245,7 @@ impl ViewState {
                 )),
                 length: 0.0,
                 duration,
+                easing,
             },
             FlightCurve::Fly(fly) => self.fly_path(from, to, fly),
         }
@@ -253,6 +290,7 @@ impl ViewState {
                     },
                     FlightCurve::Ease {
                         duration: fly.duration.unwrap_or(Duration::ZERO),
+                        easing: fly.easing,
                     },
                 );
             }
@@ -269,6 +307,7 @@ impl ViewState {
             course: Course::Fly { globe, span },
             length,
             duration,
+            easing: fly.easing,
         }
     }
 }
