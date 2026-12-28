@@ -30,12 +30,7 @@ impl MapController {
     }
 
     /// Resizes the render target and updates `pixel_ratio`.
-    pub fn resize(
-        &self,
-        width: u32,
-        height: u32,
-        pixel_ratio: f64,
-    ) -> Result<(), MobileMapError> {
+    pub fn resize(&self, width: u32, height: u32, pixel_ratio: f64) -> Result<(), MobileMapError> {
         Ok(self.engine.resize(width, height, pixel_ratio)?)
     }
 

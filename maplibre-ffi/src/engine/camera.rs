@@ -30,7 +30,13 @@ fn read_camera_state(map: &maplibre::headless::map::HeadlessMap) -> CameraState 
     }
 }
 
-fn pan_center_for_delta(center: LatLon, zoom: f64, bearing_deg: f64, dx_px: f64, dy_px: f64) -> LatLon {
+fn pan_center_for_delta(
+    center: LatLon,
+    zoom: f64,
+    bearing_deg: f64,
+    dx_px: f64,
+    dy_px: f64,
+) -> LatLon {
     let world_px = WORLD_TILE_PX * zoom.exp2();
     let rad = bearing_deg.to_radians();
     let (sin_b, cos_b) = rad.sin_cos();
@@ -40,7 +46,9 @@ fn pan_center_for_delta(center: LatLon, zoom: f64, bearing_deg: f64, dx_px: f64,
     let mx = (merc.x + east_px / world_px).rem_euclid(1.0);
     let my = (merc.y + north_px / world_px).clamp(0.0, 1.0);
     let shifted = LatLon::from_mercator(cgmath::Point2::new(mx, my));
-    let lat = shifted.latitude.clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT);
+    let lat = shifted
+        .latitude
+        .clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT);
     let lon = (shifted.longitude + 180.0).rem_euclid(360.0) - 180.0;
     LatLon::new(lat, lon)
 }
@@ -83,12 +91,7 @@ impl MapEngine {
             return Err(FfiError::InvalidNumber("padding_px"));
         }
         let bounds = LatLonBounds::new(west, south, east, north);
-        let padding = EdgePadding::new(
-            padding_px[0],
-            padding_px[1],
-            padding_px[2],
-            padding_px[3],
-        );
+        let padding = EdgePadding::new(padding_px[0], padding_px[1], padding_px[2], padding_px[3]);
         self.runtime.handle().call_blocking(move |map| {
             map.fit_bounds(bounds, padding)
                 .map(|_| ())
@@ -182,7 +185,8 @@ impl MapEngine {
             let next_center = match (before, after) {
                 (Some(orig), Some(dest)) => {
                     let dlat = orig.latitude - dest.latitude;
-                    let dlon = ((orig.longitude - dest.longitude) + 540.0).rem_euclid(360.0) - 180.0;
+                    let dlon =
+                        ((orig.longitude - dest.longitude) + 540.0).rem_euclid(360.0) - 180.0;
                     let lat = (cur.latitude + dlat).clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT);
                     let lon = (cur.longitude + dlon + 540.0).rem_euclid(360.0) - 180.0;
                     LatLon::new(lat, lon)
@@ -206,12 +210,7 @@ impl MapEngine {
 
     /// Zooms by `delta_zoom` while keeping the ground point under logical pixel `(anchor_x, anchor_y)`
     /// fixed when unprojection succeeds.
-    pub fn zoom_by(
-        &self,
-        delta_zoom: f64,
-        anchor_x: f64,
-        anchor_y: f64,
-    ) -> Result<(), FfiError> {
+    pub fn zoom_by(&self, delta_zoom: f64, anchor_x: f64, anchor_y: f64) -> Result<(), FfiError> {
         if !delta_zoom.is_finite() || !anchor_x.is_finite() || !anchor_y.is_finite() {
             return Err(FfiError::InvalidNumber("zoom_by"));
         }
@@ -289,11 +288,7 @@ impl MapEngine {
     }
 
     /// Unprojects logical screen pixel `(x_px, y_px)` to geographic `(latitude, longitude)`.
-    pub fn screen_to_lat_lon(
-        &self,
-        x_px: f64,
-        y_px: f64,
-    ) -> Result<Option<(f64, f64)>, FfiError> {
+    pub fn screen_to_lat_lon(&self, x_px: f64, y_px: f64) -> Result<Option<(f64, f64)>, FfiError> {
         if !x_px.is_finite() || !y_px.is_finite() {
             return Err(FfiError::InvalidNumber("screen_point"));
         }

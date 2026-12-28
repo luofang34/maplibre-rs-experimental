@@ -25,7 +25,23 @@ let package = Package(
         ),
         .target(
             name: "MapLibreKit",
-            dependencies: ["maplibre_mobileFFI"]
+            dependencies: ["maplibre_mobileFFI"],
+            linkerSettings: [
+                .linkedFramework("Metal"),
+                .linkedFramework("MetalKit"),
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("Security"),
+                .linkedFramework("SystemConfiguration"),
+                .linkedFramework("Foundation"),
+                .linkedLibrary("c++"),
+                .linkedLibrary("z"),
+                .linkedLibrary("sqlite3"),
+            ]
+        ),
+        .testTarget(
+            name: "MapLibreKitTests",
+            dependencies: ["MapLibreKit"]
         ),
     ]
 )

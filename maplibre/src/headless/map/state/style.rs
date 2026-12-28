@@ -106,7 +106,7 @@ impl HeadlessMap {
     /// Intended strictly for dedicated OS threads with an entered Tokio runtime (such as
     /// [`crate::headless::HeadlessRuntimeThread`]); never call from inside an async Tokio worker
     /// task.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "native-io", not(target_arch = "wasm32")))]
     pub fn resolve_style_sources_blocking(&self, style: &mut Style) {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.block_on(self.resolve_style_sources(style));

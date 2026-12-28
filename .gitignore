@@ -54,3 +54,11 @@ xcode/libs/*/**
 
 # Cargo Evidence Tier 2 verification artifacts
 artifacts/
+
+# Generated Apple / SwiftPM build artifacts
+apple/build/
+apple/MapLibreKit/.build/
+apple/MapLibreKit/.swiftpm/
+apple/MapLibreKit/Sources/MapLibreKit/Generated/
+apple/MapLibreKit/Sources/maplibre_mobileFFI/include/*.h
+*.xcframework/
