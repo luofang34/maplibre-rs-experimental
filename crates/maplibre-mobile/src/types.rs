@@ -3,6 +3,27 @@
 use maplibre_ffi::{CameraState, FfiError, MapEngineConfig};
 use thiserror::Error;
 
+/// Root projection mode exported to Swift 6 and Kotlin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MapProjection {
+    /// Flat Web Mercator map at every zoom level.
+    Mercator,
+    /// Globe preset blending smoothly to Mercator at high zoom.
+    Globe,
+    /// Pure vertical-perspective globe at every zoom level.
+    VerticalPerspective,
+}
+
+impl From<MapProjection> for maplibre_ffi::MapProjection {
+    fn from(value: MapProjection) -> Self {
+        match value {
+            MapProjection::Mercator => Self::Mercator,
+            MapProjection::Globe => Self::Globe,
+            MapProjection::VerticalPerspective => Self::VerticalPerspective,
+        }
+    }
+}
+
 /// Initial configuration passed when constructing a [`crate::MapController`].
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct MapConfig {

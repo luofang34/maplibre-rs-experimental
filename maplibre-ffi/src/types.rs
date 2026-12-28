@@ -108,6 +108,29 @@ const _: fn() = || {
     assert_send_sync::<FfiError>();
 };
 
+/// Root map projection mode exposed across `maplibre-ffi` and mobile SDK bindings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapProjection {
+    /// Planar Web Mercator projection at all zoom levels.
+    Mercator,
+    /// Globe preset blending from vertical perspective at low zoom to Mercator at high zoom.
+    Globe,
+    /// Pure vertical-perspective globe projection at all zoom levels (free-globe navigation).
+    VerticalPerspective,
+}
+
+impl MapProjection {
+    /// Converts this enum variant into the core style [`maplibre::projection::ProjectionSpecification`].
+    pub fn to_spec(self) -> maplibre::projection::ProjectionSpecification {
+        let projection_type = match self {
+            Self::Mercator => maplibre::projection::ProjectionType::Mercator,
+            Self::Globe => maplibre::projection::ProjectionType::Globe,
+            Self::VerticalPerspective => maplibre::projection::ProjectionType::VerticalPerspective,
+        };
+        maplibre::projection::ProjectionSpecification { projection_type }
+    }
+}
+
 /// Safe Rust configuration for [`crate::MapEngine::create`].
 #[derive(Clone, Debug)]
 pub struct MapEngineConfig {
@@ -219,8 +242,10 @@ pub fn build_feature_state_target(source: &str, source_layer: Option<&str>) -> F
     }
 }
 
-/// Replaces `map`'s entire [`Style`] via [`HeadlessMap::set_style`], diffing layers and sources in-place.
-pub fn apply_whole_style(map: &mut HeadlessMap, next_style: Style) -> Result<(), FfiError> {
+/// Replaces `map`'s entire [`Style`] via [`HeadlessMap::set_style`], resolving any TileJSON or
+/// `pmtiles://` source URLs first and diffing layers and sources in-place.
+pub fn apply_whole_style(map: &mut HeadlessMap, mut next_style: Style) -> Result<(), FfiError> {
+    map.resolve_style_sources_blocking(&mut next_style);
     drop(map.set_style(next_style));
     Ok(())
 }

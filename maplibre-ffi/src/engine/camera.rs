@@ -5,11 +5,14 @@ use std::time::Duration;
 use cgmath::Deg;
 use maplibre::{
     coords::LatLon,
-    render::view_state::{CameraOptions, EdgePadding, FlightCurve, LatLonBounds},
+    render::{
+        camera::EdgeInsets,
+        view_state::{CameraOptions, EdgePadding, FlightCurve, LatLonBounds, NavigationMode},
+    },
 };
 
 use super::MapEngine;
-use crate::types::{CameraState, FfiError};
+use crate::types::{CameraState, FfiError, MapProjection};
 
 const WORLD_TILE_PX: f64 = 512.0;
 const MERCATOR_LAT_LIMIT: f64 = 85.051_128_78;
@@ -117,6 +120,90 @@ impl MapEngine {
         Ok(())
     }
 
+    /// Switches the root map projection (`Mercator`, `Globe`, or `VerticalPerspective`) while
+    /// preserving the current style sources and layers.
+    pub fn set_projection(&self, projection: MapProjection) -> Result<(), FfiError> {
+        let spec = projection.to_spec();
+        self.runtime.handle().call_blocking(move |map| {
+            drop(map.set_projection(Some(spec)));
+        })?;
+        Ok(())
+    }
+
+    /// Sets viewport padding in logical pixels, shifting the apparent camera center (for example,
+    /// bottom-sheet clearance or bottom-third Course-Up driving view).
+    pub fn set_padding(
+        &self,
+        top: f64,
+        right: f64,
+        bottom: f64,
+        left: f64,
+    ) -> Result<(), FfiError> {
+        if ![top, right, bottom, left]
+            .iter()
+            .all(|v| v.is_finite() && *v >= 0.0)
+        {
+            return Err(FfiError::InvalidNumber("padding"));
+        }
+        self.runtime.handle().call_blocking(move |map| {
+            map.set_padding(EdgeInsets {
+                top,
+                bottom,
+                left,
+                right,
+            });
+        })?;
+        Ok(())
+    }
+
+    /// Drags the map so the surface point under `(from_x, from_y)` moves under `(to_x, to_y)`,
+    /// handling free-globe, constrained globe, pitched Mercator, and off-limb drags cleanly.
+    pub fn drag_screen(
+        &self,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+    ) -> Result<(), FfiError> {
+        if ![from_x, from_y, to_x, to_y].iter().all(|v| v.is_finite()) {
+            return Err(FfiError::InvalidNumber("drag_screen"));
+        }
+        self.runtime.handle().call_blocking(move |map| {
+            if map.view_state().navigation_mode() == NavigationMode::FreeGlobe {
+                let _ = map.drag_globe(
+                    cgmath::Point2::new(from_x, from_y),
+                    cgmath::Point2::new(to_x, to_y),
+                );
+                return Ok::<(), FfiError>(());
+            }
+            let cur = read_camera_state(map);
+            let before = map.context().unproject_pixel([from_x, from_y]);
+            let after = map.context().unproject_pixel([to_x, to_y]);
+            let next_center = match (before, after) {
+                (Some(orig), Some(dest)) => {
+                    let dlat = orig.latitude - dest.latitude;
+                    let dlon = ((orig.longitude - dest.longitude) + 540.0).rem_euclid(360.0) - 180.0;
+                    let lat = (cur.latitude + dlat).clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT);
+                    let lon = (cur.longitude + dlon + 540.0).rem_euclid(360.0) - 180.0;
+                    LatLon::new(lat, lon)
+                }
+                _ => pan_center_for_delta(
+                    LatLon::new(cur.latitude, cur.longitude),
+                    cur.zoom,
+                    cur.bearing_deg,
+                    to_x - from_x,
+                    to_y - from_y,
+                ),
+            };
+            map.jump_to(CameraOptions {
+                center: Some(next_center),
+                ..CameraOptions::default()
+            })
+            .map_err(FfiError::from)
+        })??;
+        Ok(())
+    }
+
     /// Zooms by `delta_zoom` while keeping the ground point under logical pixel `(anchor_x, anchor_y)`
     /// fixed when unprojection succeeds.
     pub fn zoom_by(
@@ -129,6 +216,10 @@ impl MapEngine {
             return Err(FfiError::InvalidNumber("zoom_by"));
         }
         self.runtime.handle().call_blocking(move |map| {
+            if map.view_state().navigation_mode() == NavigationMode::FreeGlobe {
+                let _ = map.zoom_globe(cgmath::Point2::new(anchor_x, anchor_y), delta_zoom);
+                return Ok::<(), FfiError>(());
+            }
             let cur = read_camera_state(map);
             let target_zoom = (cur.zoom + delta_zoom).clamp(0.0, 22.0);
             let before = map.context().unproject_pixel([anchor_x, anchor_y]);

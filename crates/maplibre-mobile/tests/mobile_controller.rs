@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use maplibre_mobile::{CameraPose, EdgePadding, GeoBounds, MapConfig, MapController};
+use maplibre_mobile::{
+    CameraPose, EdgePadding, GeoBounds, MapConfig, MapController, MapProjection,
+};
 use serde_json::{json, Value};
 
 fn sample_style_json() -> String {
@@ -156,4 +158,100 @@ fn metal_zero_copy_handles_are_non_null() {
 
     let tex_addr = map.render_metal_texture_address(0.016).unwrap();
     assert_ne!(tex_addr, 0, "expected live Metal offscreen texture pointer");
+}
+
+#[test]
+fn globe_projection_drag_padding_and_switch() {
+    let style = json!({
+        "version": 8,
+        "projection": { "type": "globe" },
+        "sky": {},
+        "center": [-98.5, 39.8],
+        "zoom": 2.0,
+        "sources": {},
+        "layers": [
+            {
+                "id": "bg",
+                "type": "background",
+                "paint": { "background-color": "#0b1420" }
+            }
+        ]
+    })
+    .to_string();
+    let map = MapController::new(
+        MapConfig {
+            width: 256,
+            height: 256,
+            pixel_ratio: 1.0,
+            cache_dir: None,
+            max_pitch_deg: 60.0,
+        },
+        style,
+    )
+    .expect("globe MapController creation should succeed");
+
+    map.step_frame(0.016).unwrap();
+    let before = map.camera().unwrap();
+    map.drag_screen(128.0, 128.0, 168.0, 112.0).unwrap();
+    let after = map.camera().unwrap();
+    assert!(
+        (after.longitude - before.longitude).abs() > 1e-3
+            || (after.latitude - before.latitude).abs() > 1e-3,
+        "drag_screen should move globe camera center"
+    );
+
+    map.set_padding(EdgePadding {
+        top: 0.0,
+        right: 0.0,
+        bottom: 96.0,
+        left: 0.0,
+    })
+    .unwrap();
+    map.set_projection(MapProjection::Mercator).unwrap();
+    map.step_frame(0.016).unwrap();
+    map.set_projection(MapProjection::VerticalPerspective)
+        .unwrap();
+    map.step_frame(0.016).unwrap();
+    map.set_projection(MapProjection::Globe).unwrap();
+    map.step_frame(0.016).unwrap();
+}
+
+#[test]
+fn runtime_set_style_json_resolves_local_file_tilejson() {
+    let dir = std::env::temp_dir().join(format!("maplibre-mobile-tj-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tj_path = dir.join("tiles.json");
+    let tilejson = json!({
+        "tilejson": "3.0.0",
+        "tiles": ["file:///nonexistent/{z}/{x}/{y}.pbf"],
+        "minzoom": 0,
+        "maxzoom": 5
+    })
+    .to_string();
+    std::fs::write(&tj_path, tilejson).unwrap();
+
+    let map = create_controller(128, 128);
+    let next_style = json!({
+        "version": 8,
+        "projection": { "type": "globe" },
+        "sources": {
+            "offline_vec": {
+                "type": "vector",
+                "url": format!("file://{}", tj_path.display())
+            }
+        },
+        "layers": [
+            {
+                "id": "bg",
+                "type": "background",
+                "paint": { "background-color": "#101820" }
+            }
+        ]
+    })
+    .to_string();
+
+    map.set_style_json(next_style).unwrap();
+    map.step_frame(0.016).unwrap();
+
+    drop(std::fs::remove_dir_all(&dir));
 }

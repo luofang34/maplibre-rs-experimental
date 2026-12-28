@@ -3,7 +3,8 @@
 use maplibre_ffi::MapEngine;
 
 use crate::types::{
-    CameraPose, EdgePadding, GeoBounds, GeoPoint, MapConfig, MobileMapError, ViewportSize,
+    CameraPose, EdgePadding, GeoBounds, GeoPoint, MapConfig, MapProjection, MobileMapError,
+    ViewportSize,
 };
 
 /// Thread-safe mobile map controller exported to Swift 6 and Kotlin via UniFFI.
@@ -71,6 +72,29 @@ impl MapController {
             bounds.east,
             [padding.top, padding.right, padding.bottom, padding.left],
         )?)
+    }
+
+    /// Switches the root map projection (`Mercator`, `Globe`, or `VerticalPerspective`).
+    pub fn set_projection(&self, projection: MapProjection) -> Result<(), MobileMapError> {
+        Ok(self.engine.set_projection(projection.into())?)
+    }
+
+    /// Updates viewport padding insets in logical pixels without resizing the render target.
+    pub fn set_padding(&self, padding: EdgePadding) -> Result<(), MobileMapError> {
+        Ok(self
+            .engine
+            .set_padding(padding.top, padding.right, padding.bottom, padding.left)?)
+    }
+
+    /// Drags the map so the surface point under `(from_x, from_y)` moves under `(to_x, to_y)`.
+    pub fn drag_screen(
+        &self,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+    ) -> Result<(), MobileMapError> {
+        Ok(self.engine.drag_screen(from_x, from_y, to_x, to_y)?)
     }
 
     /// Pans the camera by logical pixel drag delta `(dx_px, dy_px)`.
