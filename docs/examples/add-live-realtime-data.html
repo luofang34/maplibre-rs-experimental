@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d7a9c626.js";
+            window.path_to_searchindex_js = "../searchindex-fdb06ab2.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-74294f3a.js"></script>
@@ -261,9 +261,7 @@ pub async fn update(map: &amp;MapHandle&lt;CurrentEnvironment&gt;) -&gt; Result&
         map.set_geojson_data("iss", GeoJsonData::Inline(Arc::new(point)))?;
         map.fly_to(
             camera,
-            FlightCurve::Ease {
-                duration: std::time::Duration::from_secs(1),
-            },
+            FlightCurve::ease(std::time::Duration::from_secs(1)),
         )
     })
     .await??;
