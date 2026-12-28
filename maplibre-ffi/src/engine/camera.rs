@@ -57,9 +57,7 @@ impl MapEngine {
     /// Animates the camera smoothly to `camera` over `duration_ms` milliseconds.
     pub fn fly_to(&self, camera: CameraState, duration_ms: u32) -> Result<(), FfiError> {
         let options = camera.to_options()?;
-        let curve = FlightCurve::Ease {
-            duration: Duration::from_millis(u64::from(duration_ms)),
-        };
+        let curve = FlightCurve::ease(Duration::from_millis(u64::from(duration_ms)));
         self.runtime.handle().call_blocking(move |map| {
             let _ = map.fly_to(options, curve);
         })?;
