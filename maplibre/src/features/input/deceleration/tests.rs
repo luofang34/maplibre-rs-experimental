@@ -68,14 +68,42 @@ fn a_pinch_leaves_the_fingers_at_the_speed_it_was_released() {
     }
 }
 
-/// Apple's Maps on an iPad after fingers doubled or halved the distance between them at an even
-/// speed: the zoom levels a second at the end of it, how many levels the map went on, and the
-/// part of a level that two samples of the same gesture differed by.
+/// Apple's Maps on an iPad after fingers moved apart or together at an even speed: the zoom
+/// levels a second at the end of it, and how many levels the map went on, from pictures of the
+/// map at rest.
 #[test]
 fn a_pinch_goes_on_as_far_as_in_apple_maps() {
-    for (velocity, went_on, spread) in [(3.6, 0.52, 0.1), (7.2, 0.88, 0.15), (-14.4, -0.75, 0.1)] {
+    for (velocity, went_on) in [
+        (2.65, 0.40),
+        (3.61, 0.56),
+        (4.24, 0.62),
+        (5.30, 0.74),
+        (7.07, 0.93),
+        (-10.6, -0.56),
+        (-14.1, -0.76),
+        (-21.2, -1.46),
+        (-25.5, -2.05),
+    ] {
         let reach = ZoomDeceleration::new(velocity).reach();
-        assert!((reach - went_on).abs() < spread, "{velocity}: {reach}");
+        assert!((reach - went_on).abs() < 0.06, "{velocity}: {reach}");
+    }
+}
+
+/// The same for fingers that turned by 49 degrees: degrees a second, and how far the map turned
+/// on after them.
+#[test]
+fn a_turn_goes_on_as_far_as_in_apple_maps() {
+    for (velocity, went_on) in [(193.0, 37.7), (270.0, 52.0), (540.0, 109.7)] {
+        let reach = BearingDeceleration::new(velocity).reach();
+        assert!((reach / went_on - 1.0).abs() < 0.05, "{velocity}: {reach}");
+    }
+}
+
+#[test]
+fn the_fastest_pinch_leaves_a_map_to_look_at() {
+    for velocity in [-30.0, -100.0, -1e6] {
+        let reach = ZoomDeceleration::new(velocity).reach();
+        assert!((reach - 0.2_f64.log2()).abs() < 1e-9, "{velocity}: {reach}");
     }
 }
 

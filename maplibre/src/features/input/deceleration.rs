@@ -23,6 +23,10 @@ const ZOOM_REST_LEVELS: f64 = 0.001;
 /// A turn with fewer degrees than this to go is at rest, by the same measure.
 const BEARING_REST_DEGREES: f64 = 0.04;
 
+/// The least part of the map's scale that a zoom away from the ground leaves, however fast the
+/// fingers closed: the fastest of them would leave no scale at all.
+const LEAST_SCALE_LEFT: f64 = 0.2;
+
 /// A speed that halves every half-life.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Decay {
@@ -97,13 +101,12 @@ impl PanDeceleration {
 
 /// A pinch zooming on to rest from its release velocity.
 ///
-/// Towards the ground the fingers go on spreading as a released pan goes on, and the scale of the
-/// map with them. Fingers that close would meet that way, so a zoom away from the ground slows
-/// down in zoom levels, which never run out.
+/// What slows down is the scale of the map, which is what the distance between the fingers sets:
+/// it goes on growing or shrinking as a released pan goes on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ZoomDeceleration {
-    /// Zoom levels a second at the release.
-    velocity: f64,
+    /// What the zoom adds to the scale in all, as a part of the scale at the release.
+    growth: f64,
     decay: Decay,
 }
 
@@ -114,7 +117,7 @@ impl ZoomDeceleration {
     /// The half-life of a zoom away from the ground, measured alike. The same hand leaves the
     /// map at several times the zoom levels a second when its fingers close, because each level
     /// halves the distance between them, so this zoom has to end sooner.
-    pub const HALF_LIFE_OUT: Duration = Duration::from_millis(36);
+    pub const HALF_LIFE_OUT: Duration = Duration::from_millis(30);
 
     /// A pinch released at `velocity`, in zoom levels a second, towards the ground when
     /// positive. A velocity that is not finite does not move the map.
@@ -132,9 +135,11 @@ impl ZoomDeceleration {
     /// A pinch released at `velocity` whose speed halves every `half_life`; one of zero stops
     /// the zoom where it was released.
     pub fn with_half_life(velocity: f64, half_life: Duration) -> Self {
+        let decay = Decay::new(half_life);
+        let growth = finite_or_zero(velocity) * std::f64::consts::LN_2 * decay.time_constant;
         Self {
-            velocity: finite_or_zero(velocity),
-            decay: Decay::new(half_life),
+            growth: growth.max(LEAST_SCALE_LEFT - 1.0),
+            decay,
         }
     }
 
@@ -155,12 +160,7 @@ impl ZoomDeceleration {
 
     /// The zoom levels gone after `part` of the way.
     fn after(&self, part: f64) -> f64 {
-        let levels = self.velocity * self.decay.time_constant * part;
-        if levels > 0.0 {
-            (1.0 + levels * std::f64::consts::LN_2).log2()
-        } else {
-            levels
-        }
+        (1.0 + self.growth * part).log2()
     }
 }
 
