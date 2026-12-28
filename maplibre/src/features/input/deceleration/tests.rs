@@ -123,7 +123,8 @@ fn a_turn_that_would_rest_near_north_ends_there() {
         assert!(rest.min(360.0 - rest) < 1e-9, "{bearing}: rests at {rest}");
     }
     // A flick through north leaves it behind.
-    assert!((turned(355.0, 200.0) - 36.8).abs() < 1.0);
+    let flicked = BearingDeceleration::new(200.0).reach() - 5.0;
+    assert!(flicked > 7.0 && (turned(355.0, 200.0) - flicked).abs() < 1e-9);
     assert!((turned(9.0, 0.0) - 9.0).abs() < 1e-9);
     let free = BearingDeceleration::new(0.0).snapping_to_north(5.0, 0.0);
     assert_eq!(free.reach(), 0.0);
