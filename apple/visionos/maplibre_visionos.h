@@ -231,6 +231,14 @@ bool maplibre_visionos_ease_globe(MaplibreVisionOSMap *map, const MaplibreVision
                                   double duration_seconds, double elapsed_seconds,
                                   MaplibreVisionOSGlobePose *out_pose);
 
+// Pads the viewport by logical pixels at each edge, for what lies over the map there: the camera
+// looks at its center in the middle of what is left, while the map still fills the viewport. The
+// camera's pose stays the same, so a host slides the map by changing the padding a little each
+// frame. Eyes a compositor places are not padded. Returns false, changing nothing, for a value
+// that is negative or not a finite number.
+bool maplibre_visionos_set_padding(MaplibreVisionOSMap *map, double top, double left,
+                                   double bottom, double right);
+
 // The Metal command queue (id<MTLCommandQueue>) the map draws on, owned by the map and valid
 // while it lives. Work committed on it runs after the map's draws, so copies out of the map's
 // texture need no wait.
