@@ -475,9 +475,7 @@ fn a_flight_asks_for_every_frame_until_it_lands_and_then_none() {
                 zoom: Some(2.0),
                 ..Default::default()
             },
-            FlightCurve::Ease {
-                duration: Duration::from_millis(100),
-            },
+            FlightCurve::ease(Duration::from_millis(100)),
         );
         let mut millis = 0;
         while map.context().flight_outcome(flight) == FlightOutcome::Flying {
