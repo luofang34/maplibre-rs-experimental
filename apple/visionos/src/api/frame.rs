@@ -6,6 +6,7 @@ use super::{
 mod anchor;
 mod camera_motion;
 mod globe_pose;
+mod padding;
 mod placement;
 use anchor::{solve_anchor_to_screen, AnchorCamera};
 pub use camera_motion::*;
