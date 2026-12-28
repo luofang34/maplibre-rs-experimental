@@ -17,6 +17,8 @@ use crate::api::frame::globe_pose::{
     export_pose, orbit_globe_impl, pan_globe_impl, tests::test_globe_map, MaplibreVisionOSGlobePose,
 };
 
+mod pinch;
+
 const FINGER: Point2<f64> = Point2 { x: 430.0, y: 330.0 };
 
 fn millis(value: u64) -> Duration {

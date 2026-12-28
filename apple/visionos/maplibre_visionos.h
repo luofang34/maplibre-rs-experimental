@@ -210,6 +210,29 @@ bool maplibre_visionos_decelerate_pan(MaplibreVisionOSMap *map,
                                       double elapsed_seconds,
                                       MaplibreVisionOSGlobePose *out_pose, bool *out_at_rest);
 
+// A pinch at the moment the fingers left the globe.
+typedef struct {
+    MaplibreVisionOSGlobePose pose;  // the camera when the fingers left
+    double x;  // the middle between the fingers, in logical viewport pixels
+    double y;
+    double zoom_velocity;     // zoom levels a second, towards the ground when positive
+    double bearing_velocity;  // degrees a second, as maplibre_visionos_orbit_globe turns
+    double bearing_snap_deg;  // a turn that would rest nearer to north than this ends with north up
+    double min_eq_zoom;       // the limits, as maplibre_visionos_zoom_globe is told
+    double max_eq_zoom;
+    double max_pitch_deg;
+    bool north_locked;  // whether north stays up
+} MaplibreVisionOSPinchRelease;
+
+// The camera of a released pinch elapsed_seconds after the fingers left, zooming about the ground
+// between them and turning on at the speeds they had, and slowing to rest. Like a released pan it
+// depends on the time alone; a long time gives the pose it will rest at. Returns false, writing
+// nothing, when the pose it was released from cannot be drawn.
+bool maplibre_visionos_decelerate_pinch(MaplibreVisionOSMap *map,
+                                        const MaplibreVisionOSPinchRelease *release,
+                                        double elapsed_seconds,
+                                        MaplibreVisionOSGlobePose *out_pose, bool *out_at_rest);
+
 // The view a move ends at; a value that is not a number (NAN) keeps what the camera shows.
 typedef struct {
     double center_lat;
