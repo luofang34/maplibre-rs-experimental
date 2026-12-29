@@ -22,6 +22,13 @@ const LABELLED: WorldTileCoords = WorldTileCoords {
     z: ZoomLevel::new(3),
 };
 
+/// The zoom-3 tile at 10° E, 6° S.
+const OTHER: WorldTileCoords = WorldTileCoords {
+    x: 4,
+    y: 4,
+    z: ZoomLevel::new(3),
+};
+
 fn range_requests(map: &SymbolMap) -> usize {
     map.server
         .requested()
@@ -56,17 +63,25 @@ fn labels_stay_while_new_ones_wait_for_their_glyphs_and_the_retry_brings_them() 
             )
             .expect("set data");
         // The label's tile finishes the attempt that met the outage well before its retry is due,
-        // a second on; frames for the other tile's label to fade in follow.
-        let mut finished = false;
+        // a second on, and so does the other tile, in either order; frames for the other tile's
+        // label to fade in follow.
+        let (mut finished, mut other) = (false, false);
         for _ in 0..30 {
-            finished |= map.frame().await.iter().any(
-                |ready| matches!(ready, ResourceReady::Tile { coords, .. } if *coords == LABELLED),
-            ) && range_requests(&map) > 0;
-            if finished {
+            map.wait_for_workers().await;
+            let ready = map.frame().await;
+            let is_ready = |tile| {
+                ready.iter().any(
+                    |ready| matches!(ready, ResourceReady::Tile { coords, .. } if *coords == tile),
+                )
+            };
+            finished |= is_ready(LABELLED) && range_requests(&map) > 0;
+            other |= is_ready(OTHER);
+            if finished && other {
                 break;
             }
         }
         assert!(finished, "the label's tile met the outage and finished");
+        assert!(other, "the tile whose glyphs loaded finished");
         for _ in 0..20 {
             map.frame().await;
         }
@@ -88,6 +103,7 @@ fn labels_stay_while_new_ones_wait_for_their_glyphs_and_the_retry_brings_them() 
             if range_requests(&map) >= 2 {
                 break;
             }
+            map.wait_for_workers().await;
             map.frame().await;
         }
         assert!(range_requests(&map) >= 2, "the tile was retried");
@@ -125,6 +141,7 @@ fn labels_stay_while_the_glyphs_of_new_ones_are_on_their_way() {
             if range_requests(&map) > 0 {
                 break;
             }
+            map.wait_for_workers().await;
             map.frame().await;
         }
         assert!(
