@@ -162,3 +162,85 @@ fn rapid_zoom_defers_overscaled_relayout_and_cancellation_restores_previous_zoom
         .overscaled_zoom;
     assert_eq!(restored, 15);
 }
+
+/// A worker says which images its labels wait for before it finishes the request. A frame that
+/// finds the tile out of view between the two must not leave the request in flight for ever.
+#[cfg(all(feature = "native-io", not(target_arch = "wasm32")))]
+#[test]
+fn a_tile_that_leaves_the_view_between_two_answers_of_its_worker_finishes_loading() {
+    use rustc_hash::FxHashSet;
+
+    use crate::{
+        coords::{WorldTileCoords, ZoomLevel},
+        environment::OffscreenKernelConfig,
+        io::{
+            apc::{AsyncProcedureCall, IntoMessage, Message, SchedulerAsyncProcedureCall},
+            scheduler::NopScheduler,
+            tile_retry::{
+                self, RequestDisposition, RequestKind, TileRequestOutcome, TileRequestReport,
+            },
+        },
+        platform::ReqwestOffscreenKernelEnvironment,
+        sdf::provided::{self, ProvidedImagesReport, ProvidedImagesState},
+        tcs::world::World,
+    };
+
+    type Apc = SchedulerAsyncProcedureCall<ReqwestOffscreenKernelEnvironment, NopScheduler>;
+
+    fn frame(world: &mut World, apc: &Apc) {
+        tile_retry::stop_cancelled(world, apc);
+        let in_view = FxHashSet::default();
+        tile_retry::want(world, RequestKind::Vector, &in_view);
+        super::release_unwanted_tiles(world, &in_view);
+        for message in apc.receive(|_| true) {
+            if message.has_tag(ProvidedImagesReport::message_tag()) {
+                let report = message.into_transferable().expect("images report");
+                provided::apply(world, *report);
+            } else {
+                let report = message.into_transferable::<TileRequestReport>();
+                tile_retry::completed(world, *report.expect("request report"));
+            }
+        }
+    }
+
+    let coords = WorldTileCoords::from((9, 12, ZoomLevel::new(5)));
+    let attempt = 3;
+    let apc = Apc::new(NopScheduler, OffscreenKernelConfig::default());
+    let answer = |message: Message| {
+        let sent = apc.channel.0.send(message.with_attempt(attempt));
+        sent.expect("the map listens");
+    };
+    let mut world = World::default();
+    tile_retry::started(&mut world, coords, RequestKind::Vector, attempt, None);
+
+    answer(IntoMessage::into(ProvidedImagesReport {
+        coords,
+        attempt: Some(attempt),
+        names: vec!["shield:1".to_owned()],
+        sources: Vec::new(),
+        partial: false,
+        pixel_ratio: 1.0,
+        state: ProvidedImagesState::Awaiting,
+    }));
+    frame(&mut world, &apc);
+    assert!(provided::is_awaiting(&world, coords));
+    frame(&mut world, &apc);
+    frame(&mut world, &apc);
+
+    answer(IntoMessage::into(TileRequestOutcome {
+        coords,
+        kind: RequestKind::Vector,
+        attempt: Some(attempt),
+        disposition: RequestDisposition::Complete,
+    }));
+    frame(&mut world, &apc);
+    frame(&mut world, &apc);
+    assert!(
+        !tile_retry::needs_frame(&world),
+        "nothing is left to load, so no more frames are asked for"
+    );
+    assert!(
+        !provided::is_awaiting(&world, coords),
+        "the worker of a tile out of view stops waiting for images"
+    );
+}
