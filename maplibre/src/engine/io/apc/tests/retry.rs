@@ -12,5 +12,7 @@ mod image_payloads;
 
 mod image_source;
 
+mod raster_source;
+
 mod retry_after;
 mod shared_style;

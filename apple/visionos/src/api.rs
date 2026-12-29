@@ -4,6 +4,7 @@ mod diagnostics;
 mod frame;
 mod geojson_async;
 mod metal_texture;
+mod raster_source;
 mod style_props;
 mod terrain;
 use std::{

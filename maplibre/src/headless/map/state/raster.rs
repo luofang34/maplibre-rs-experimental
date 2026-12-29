@@ -184,6 +184,7 @@ impl HeadlessMap {
                 } else {
                     RasterLayerData::Available(layer)
                 };
+                let has_image = matches!(record, RasterLayerData::Available(_));
                 let changed = world
                     .tiles
                     .query_mut::<&mut RasterLayersDataComponent>(coords)
@@ -192,7 +193,7 @@ impl HeadlessMap {
                     if let Some(Eventually::Initialized(raster)) =
                         world.resources.get_mut::<Eventually<RasterResources>>()
                     {
-                        raster.tile_data_changed(&source, coords);
+                        raster.tile_data_changed(&source, coords, has_image);
                     }
                 }
             }

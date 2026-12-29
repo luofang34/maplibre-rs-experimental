@@ -67,6 +67,7 @@ pub(crate) fn forget_source(world: &mut World, name: &str) {
 pub use crate::io::tile_sources::RasterSourceId;
 mod has_tile;
 pub mod paint;
+pub(crate) mod reload;
 pub mod resource;
 mod systems;
 mod transferables;

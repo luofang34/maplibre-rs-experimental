@@ -309,6 +309,14 @@ void maplibre_visionos_free_prepared_geojson(MaplibrePreparedGeoJson *prepared);
 bool maplibre_visionos_set_image_source(MaplibreVisionOSMap *map, const char *source_name,
                                         const char *url, const double *corners_lon_lat);
 
+// Replaces the definition of raster source `source_name` by `source_json`, a raster source as a
+// style declares it. Its tiles are fetched again and keep their pictures until the new ones are
+// there; everything else stays as it is. A `url` is read before anything changes, so the call
+// blocks for as long as that takes. Returns false and changes nothing if the style has no such
+// raster source, `source_json` is not one, or its `url` cannot be read.
+bool maplibre_visionos_set_raster_source(MaplibreVisionOSMap *map, const char *source_name,
+                                         const char *source_json);
+
 // Draws the chart packs (.chartpack) at `paths` (`count` entries) as one chart set in the style
 // layer `layer_id`, which the style declares as {"id": layer_id, "type": "custom"} where the
 // charts belong. Charts stay on their native grids and are projected on the GPU, so they follow

@@ -110,6 +110,12 @@ pub enum StyleMutationError {
         /// The source.
         source_name: String,
     },
+    /// A change of tiles names a source that is not a raster source.
+    #[error("source `{source_name}` is not a raster source")]
+    NotARasterSource {
+        /// The source.
+        source_name: String,
+    },
     /// A video frame update names a source that is not a video source.
     #[error("source `{source_name}` is not a video source")]
     NotAVideoSource {
@@ -151,6 +157,8 @@ pub struct StyleChange {
     pub removed_layers: Vec<String>,
     /// Image, video or canvas sources whose picture or corners changed, whose tiles must be made again.
     pub reloaded_image_sources: Vec<String>,
+    /// Raster sources pointed at other tiles, whose tiles must be fetched again.
+    pub reloaded_raster_sources: Vec<String>,
     /// Raster, image, video and canvas sources that are gone, whose tiles and textures must be dropped.
     pub removed_raster_sources: Vec<String>,
 }
