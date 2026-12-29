@@ -330,10 +330,7 @@ fn upload_raster_layer(
                 if !raster_resources.draws(&data.source) {
                     continue;
                 }
-                if raster_resources
-                    .get_bound_texture(&data.source, &coords)
-                    .is_some()
-                {
+                if raster_resources.imagery_is_current(&data.source, coords) {
                     data.image = image::RgbaImage::new(0, 0);
                     continue;
                 }

@@ -245,3 +245,92 @@ async fn deferred_child_tile_waits_for_gpu_upload_before_claiming_coverage() {
         .of_kind(TileKind::Raster);
     assert!(sources.has_source_tile(&source, child, &world));
 }
+
+/// New data for a tile that shows a picture waits for the frame's budget; the old texture is
+/// drawn until its upload, so a refresh leaves no hole.
+#[tokio::test]
+async fn a_refreshed_tile_keeps_its_texture_until_the_new_one_is_uploaded() {
+    let instance = wgpu::Instance::default();
+    let Ok(adapter) = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+    else {
+        return;
+    };
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .expect("device");
+    let queue = crate::render::upload_queue::UploadQueue::new(queue);
+    let style: Style = serde_json::from_value(serde_json::json!({"version": 8,
+        "sources": {"pic": {"type": "raster", "tiles": ["offline://{z}/{x}/{y}.png"]}},
+        "layers": [{"id": "pic", "type": "raster", "source": "pic"}]}))
+    .expect("style");
+    let mut resources = RasterResources::new(Msaa { samples: 1 }, &device, pipeline(&device));
+    resources.update_layer_sources(&style);
+    let source = RasterSourceId::from("pic");
+    let tile = WorldTileCoords::default();
+    let picture = |red| {
+        RasterLayerData::Available(AvailableRasterLayerData {
+            coords: tile,
+            source: RasterSourceId::from("pic"),
+            image: RgbaImage::from_pixel(4, 4, Rgba([red, 0, 0, 255])),
+        })
+    };
+    let mut world = World::default();
+    world
+        .tiles
+        .spawn_mut(tile)
+        .expect("tile")
+        .insert(RasterLayersDataComponent {
+            layers: vec![picture(255)],
+        });
+    let upload = |resources: &mut RasterResources, world: &mut World, budget: &mut FrameUploads| {
+        upload_raster_layer(
+            resources,
+            (&device, &queue),
+            &mut world.tiles,
+            vec![tile],
+            budget,
+        )
+    };
+    assert!(!upload(
+        &mut resources,
+        &mut world,
+        &mut FrameUploads::default()
+    ));
+    let first = resources.texture_revision("pic", tile);
+    assert!(first.is_some());
+
+    assert!(world
+        .tiles
+        .query_mut::<&mut RasterLayersDataComponent>(tile)
+        .expect("component")
+        .record(picture(128)));
+    resources.tile_data_changed(&source, tile, true);
+    let mut spent = FrameUploads::default();
+    assert!(spent.take(UploadKind::Image, FRAME_UPLOAD_BYTES));
+    assert!(
+        upload(&mut resources, &mut world, &mut spent),
+        "the upload is put off"
+    );
+    assert_eq!(
+        resources.texture_revision("pic", tile),
+        first,
+        "the old picture is still drawn"
+    );
+
+    assert!(!upload(
+        &mut resources,
+        &mut world,
+        &mut FrameUploads::default()
+    ));
+    let second = resources.texture_revision("pic", tile);
+    assert!(second > first, "the new picture replaced it");
+    upload(&mut resources, &mut world, &mut FrameUploads::default());
+    assert_eq!(
+        resources.texture_revision("pic", tile),
+        second,
+        "and is not uploaded again"
+    );
+}

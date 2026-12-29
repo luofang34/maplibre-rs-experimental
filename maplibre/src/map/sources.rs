@@ -39,6 +39,16 @@ where
         self.mutate_style(|style| style.remove_source(name))
     }
 
+    /// Points a raster source at other tiles, as GL JS `RasterTileSource.setUrl` and `setTiles`;
+    /// see [`crate::style::Style::set_raster_source`].
+    pub fn set_raster_source(
+        &mut self,
+        name: &str,
+        source: crate::style::source::VectorSource,
+    ) -> Result<StyleChange, MapError> {
+        self.mutate_style(|style| style.set_raster_source(name, source))
+    }
+
     /// Points an image source at a picture and optionally other corners, as GL JS
     /// `ImageSource.updateImage`; see [`crate::style::Style::update_image_source`].
     pub fn update_image_source(

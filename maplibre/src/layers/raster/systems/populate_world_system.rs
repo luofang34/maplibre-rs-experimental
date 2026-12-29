@@ -213,12 +213,13 @@ pub(crate) fn apply_raster_message_with_style<T: RasterTransferables>(
         return Ok(());
     };
     let had_result = component.has_source_result(&source);
+    let has_image = matches!(layer, RasterLayerData::Available(_));
     let data_changed = component.record(layer);
     if data_changed {
         if let Some(Eventually::Initialized(raster)) =
             world.resources.get_mut::<Eventually<RasterResources>>()
         {
-            raster.tile_data_changed(&source, coords);
+            raster.tile_data_changed(&source, coords, has_image);
         }
     }
     if data_changed || !had_result {

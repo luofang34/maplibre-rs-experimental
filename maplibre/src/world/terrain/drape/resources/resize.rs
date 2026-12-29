@@ -24,6 +24,23 @@ pub(crate) struct DrapeTier {
     pub(crate) steep_pitch: bool,
 }
 
+/// Edge in pixels a drape of `tier` is drawn at, for a tile that wants `wanted` where that is
+/// known. It is never above what the tile wants, so that it never exceeds the largest edge a drape
+/// keeps.
+pub(super) fn tier_edge(wanted: Option<u32>, drape_size: u32, tier: DrapeTier) -> u32 {
+    let by_rank = super::drapes::tier_drape_size_for(
+        drape_size,
+        tier.rank,
+        (tier.prefetch, tier.tight_memory, tier.steep_pitch),
+    );
+    match wanted {
+        None => by_rank,
+        Some(edge) if tier.tight_memory || tier.prefetch => edge.min(by_rank),
+        Some(edge) if tier.steep_pitch => edge.min(1024),
+        Some(edge) => edge,
+    }
+}
+
 impl TerrainResources {
     /// Updates the active [`TerrainDrapeMode`]. Switching to
     /// [`TerrainDrapeMode::ProceduralRelief`] releases the drapes and their attachments at
@@ -66,7 +83,7 @@ impl TerrainResources {
     /// Edge in pixels the drape of a tile is drawn at. Where the pixels the tile covers are
     /// known, they decide, and short memory or a tile ahead of the view only makes it smaller.
     pub(crate) fn tier_edge_px(&self, coords: WorldTileCoords, tier: DrapeTier) -> u32 {
-        super::on_screen::tier_edge(self.on_screen_edge_px(coords), self.drape_size, tier)
+        tier_edge(self.on_screen_edge_px(coords), self.drape_size, tier)
     }
 
     /// Whether a drape of `edge_px` serves `tier`: no coarser than the tier asks for, which a

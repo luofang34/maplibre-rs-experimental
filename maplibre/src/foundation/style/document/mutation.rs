@@ -369,6 +369,7 @@ impl Style {
 
 mod image_source;
 mod media_source;
+mod raster_source;
 mod shape;
 
 use shape::ensure_zoom_range;

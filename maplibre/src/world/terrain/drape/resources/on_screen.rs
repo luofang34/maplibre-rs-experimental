@@ -2,7 +2,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::{resize::DrapeTier, TerrainResources, MIN_DRAPE_SIZE};
+use super::{TerrainResources, MIN_DRAPE_SIZE};
 use crate::coords::WorldTileCoords;
 
 /// Edge in pixels above which only the tiles that need it most get their resolution.
@@ -54,22 +54,6 @@ pub(super) fn edges(details: &[TileDetail], largest: u32) -> Vec<u32> {
     edges
 }
 
-/// Edge in pixels a drape of `tier` is drawn at, for a tile that wants `wanted` where that is
-/// known. It is never above what the tile wants, so that it never exceeds [`most_edge`].
-pub(super) fn tier_edge(wanted: Option<u32>, drape_size: u32, tier: DrapeTier) -> u32 {
-    let by_rank = super::drapes::tier_drape_size_for(
-        drape_size,
-        tier.rank,
-        (tier.prefetch, tier.tight_memory, tier.steep_pitch),
-    );
-    match wanted {
-        None => by_rank,
-        Some(edge) if tier.tight_memory || tier.prefetch => edge.min(by_rank),
-        Some(edge) if tier.steep_pitch => edge.min(1024),
-        Some(edge) => edge,
-    }
-}
-
 /// The largest edge a drape keeps. Drapes sized by their tile's pixels shrink again once they
 /// are more than twice as large as wanted, so that a flight leaves no trail of large ones.
 fn most_edge(wanted: Option<u32>, drape_size: u32) -> u32 {
@@ -102,7 +86,10 @@ pub(super) type OnScreenEdges = FxHashMap<WorldTileCoords, u32>;
 
 #[cfg(test)]
 mod tests {
-    use super::{edges, most_edge, tier_edge, DrapeTier, TileDetail, MOST_LARGE};
+    use super::{
+        super::resize::{tier_edge, DrapeTier},
+        edges, most_edge, TileDetail, MOST_LARGE,
+    };
 
     fn vector(screen_px: f64) -> TileDetail {
         TileDetail {

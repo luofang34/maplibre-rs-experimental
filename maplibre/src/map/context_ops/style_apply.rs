@@ -49,6 +49,7 @@ impl MapContext {
             || !change.removed_layers.is_empty()
             || !change.removed_raster_sources.is_empty()
             || !change.reloaded_image_sources.is_empty()
+            || !change.reloaded_raster_sources.is_empty()
             || change.redraw_tiles;
         if !has_change && !rev_changed && !widened && !geojson_changed {
             return Ok(change);
@@ -91,6 +92,9 @@ impl MapContext {
             }
             for name in &change.reloaded_image_sources {
                 crate::raster::image_source::reload(&mut self.world, &self.style, name);
+            }
+            for name in &change.reloaded_raster_sources {
+                crate::raster::reload::reload_raster_source(&mut self.world, &self.style, name);
             }
         }
         Ok(change)
