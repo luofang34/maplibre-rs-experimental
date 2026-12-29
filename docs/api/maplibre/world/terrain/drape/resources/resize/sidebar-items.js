@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["DrapeTier"]};
+window.SIDEBAR_ITEMS = {"fn":["tier_edge"],"struct":["DrapeTier"]};
