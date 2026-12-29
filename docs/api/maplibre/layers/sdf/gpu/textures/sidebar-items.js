@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["DrawBinding","SymbolTextures","TextureContext","TileAtlas"]};
+window.SIDEBAR_ITEMS = {"struct":["DrawBinding","SymbolTextures","TextureContext","TileAtlas","TileLabels"]};

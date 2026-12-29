@@ -12,7 +12,7 @@
 <a href=#12 id=12 data-nosnippet>12</a>        shaders::SDFShaderFeatureMetadata,
 <a href=#13 id=13 data-nosnippet>13</a>    },
 <a href=#14 id=14 data-nosnippet>14</a>    sdf::{
-<a href=#15 id=15 data-nosnippet>15</a>        textures::{SymbolTextures, TextureContext},
+<a href=#15 id=15 data-nosnippet>15</a>        textures::{SymbolTextures, TextureContext, TileLabels},
 <a href=#16 id=16 data-nosnippet>16</a>        SymbolBufferPool, SymbolLayersDataComponent,
 <a href=#17 id=17 data-nosnippet>17</a>    },
 <a href=#18 id=18 data-nosnippet>18</a>    style::{layer::StyleLayer, Style},
@@ -333,13 +333,21 @@
 <a href=#333 id=333 data-nosnippet>333</a>            <span class="kw">return </span><span class="bool-val">false</span>;
 <a href=#334 id=334 data-nosnippet>334</a>        }
 <a href=#335 id=335 data-nosnippet>335</a>    }
-<a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">if </span>!tile_incomplete &amp;&amp; !layers.pending_assets &amp;&amp; pending.symbols.is_empty() {
-<a href=#337 id=337 data-nosnippet>337</a>        layers.uploaded_stamp = <span class="prelude-val">Some</span>(ctx.stamp);
-<a href=#338 id=338 data-nosnippet>338</a>        layers.atlas_zoom_q32 = <span class="prelude-val">Some</span>(ctx.target_zoom_q32);
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">if </span>ctx.moving &amp;&amp; ctx.target_zoom_q32 != ctx.exact_zoom_q32 &amp;&amp; !layers.layers.is_empty() {
-<a href=#340 id=340 data-nosnippet>340</a>            progress.needs_atlas_settle = <span class="bool-val">true</span>;
-<a href=#341 id=341 data-nosnippet>341</a>        }
-<a href=#342 id=342 data-nosnippet>342</a>    }
-<a href=#343 id=343 data-nosnippet>343</a>    <span class="bool-val">true
-<a href=#344 id=344 data-nosnippet>344</a></span>}
+<a href=#336 id=336 data-nosnippet>336</a>    ctx.textures.release_unused(
+<a href=#337 id=337 data-nosnippet>337</a>        ctx.gpu.queue,
+<a href=#338 id=338 data-nosnippet>338</a>        coords,
+<a href=#339 id=339 data-nosnippet>339</a>        TileLabels {
+<a href=#340 id=340 data-nosnippet>340</a>            committed: <span class="kw-2">&amp;</span>layers.layers,
+<a href=#341 id=341 data-nosnippet>341</a>            pending: <span class="kw-2">&amp;</span>pending.symbols,
+<a href=#342 id=342 data-nosnippet>342</a>        },
+<a href=#343 id=343 data-nosnippet>343</a>    );
+<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">if </span>!tile_incomplete &amp;&amp; !layers.pending_assets &amp;&amp; pending.symbols.is_empty() {
+<a href=#345 id=345 data-nosnippet>345</a>        layers.uploaded_stamp = <span class="prelude-val">Some</span>(ctx.stamp);
+<a href=#346 id=346 data-nosnippet>346</a>        layers.atlas_zoom_q32 = <span class="prelude-val">Some</span>(ctx.target_zoom_q32);
+<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">if </span>ctx.moving &amp;&amp; ctx.target_zoom_q32 != ctx.exact_zoom_q32 &amp;&amp; !layers.layers.is_empty() {
+<a href=#348 id=348 data-nosnippet>348</a>            progress.needs_atlas_settle = <span class="bool-val">true</span>;
+<a href=#349 id=349 data-nosnippet>349</a>        }
+<a href=#350 id=350 data-nosnippet>350</a>    }
+<a href=#351 id=351 data-nosnippet>351</a>    <span class="bool-val">true
+<a href=#352 id=352 data-nosnippet>352</a></span>}
 </code></pre></div></section></main></body></html>
