@@ -287,71 +287,76 @@
 <a href=#287 id=287 data-nosnippet>287</a>}
 <a href=#288 id=288 data-nosnippet>288</a>
 <a href=#289 id=289 data-nosnippet>289</a><span class="doccomment">/// Stops the waiting workers of tiles no longer wanted, returning their attempts.
-<a href=#290 id=290 data-nosnippet>290</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>release_unwanted&lt;S: std::hash::BuildHasher&gt;(
-<a href=#291 id=291 data-nosnippet>291</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#292 id=292 data-nosnippet>292</a>    wanted: <span class="kw-2">&amp;</span>HashSet&lt;WorldTileCoords, S&gt;,
-<a href=#293 id=293 data-nosnippet>293</a>) -&gt; Vec&lt;u64&gt; {
-<a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">let </span>coords: Vec&lt;WorldTileCoords&gt; = world
-<a href=#295 id=295 data-nosnippet>295</a>        .tiles
-<a href=#296 id=296 data-nosnippet>296</a>        .pyramid_of::&lt;TileProvidedImages&gt;()
-<a href=#297 id=297 data-nosnippet>297</a>        .coords_coarse_to_fine()
-<a href=#298 id=298 data-nosnippet>298</a>        .filter(|coords| !wanted.contains(coords))
-<a href=#299 id=299 data-nosnippet>299</a>        .collect();
-<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="kw-2">mut </span>released = Vec::new();
-<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">let </span><span class="kw-2">mut </span>interrupted = Vec::new();
-<a href=#302 id=302 data-nosnippet>302</a>    <span class="kw">for </span>coords <span class="kw">in </span>coords {
-<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(images) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>TileProvidedImages&gt;(coords) {
-<a href=#304 id=304 data-nosnippet>304</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(attempt) = images.awaiting.take() {
-<a href=#305 id=305 data-nosnippet>305</a>                released.push(attempt);
-<a href=#306 id=306 data-nosnippet>306</a>                interrupted.push(coords);
-<a href=#307 id=307 data-nosnippet>307</a>            }
-<a href=#308 id=308 data-nosnippet>308</a>        }
-<a href=#309 id=309 data-nosnippet>309</a>    }
-<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">if </span>!interrupted.is_empty() {
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="comment">// Tiles interrupted mid-`lay_out_again` still carry their partial pre-image tessellation;
-<a href=#312 id=312 data-nosnippet>312</a>        // mark them due for a quiet refresh so they fetch complete icons when re-entering view.
-<a href=#313 id=313 data-nosnippet>313</a>        </span>tile_retry::refresh_tiles(world, RequestKind::Vector, <span class="kw-2">&amp;</span>interrupted);
+<a href=#290 id=290 data-nosnippet>290</a>///
+<a href=#291 id=291 data-nosnippet>291</a>/// A worker says that it waits before it finishes the tile's request, and what a stopped worker
+<a href=#292 id=292 data-nosnippet>292</a>/// sent is dropped. A tile whose request is in flight therefore keeps its worker until the
+<a href=#293 id=293 data-nosnippet>293</a>/// request has finished; stopped earlier, the request would stay in flight for ever.
+<a href=#294 id=294 data-nosnippet>294</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>release_unwanted&lt;S: std::hash::BuildHasher&gt;(
+<a href=#295 id=295 data-nosnippet>295</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#296 id=296 data-nosnippet>296</a>    wanted: <span class="kw-2">&amp;</span>HashSet&lt;WorldTileCoords, S&gt;,
+<a href=#297 id=297 data-nosnippet>297</a>) -&gt; Vec&lt;u64&gt; {
+<a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">let </span>coords: Vec&lt;WorldTileCoords&gt; = world
+<a href=#299 id=299 data-nosnippet>299</a>        .tiles
+<a href=#300 id=300 data-nosnippet>300</a>        .pyramid_of::&lt;TileProvidedImages&gt;()
+<a href=#301 id=301 data-nosnippet>301</a>        .coords_coarse_to_fine()
+<a href=#302 id=302 data-nosnippet>302</a>        .filter(|coords| !wanted.contains(coords))
+<a href=#303 id=303 data-nosnippet>303</a>        .filter(|<span class="kw-2">&amp;</span>coords| !tile_retry::is_pending(world, coords, RequestKind::Vector))
+<a href=#304 id=304 data-nosnippet>304</a>        .collect();
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">let </span><span class="kw-2">mut </span>released = Vec::new();
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span><span class="kw-2">mut </span>interrupted = Vec::new();
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="kw">for </span>coords <span class="kw">in </span>coords {
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(images) = world.tiles.query_mut::&lt;<span class="kw-2">&amp;mut </span>TileProvidedImages&gt;(coords) {
+<a href=#309 id=309 data-nosnippet>309</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(attempt) = images.awaiting.take() {
+<a href=#310 id=310 data-nosnippet>310</a>                released.push(attempt);
+<a href=#311 id=311 data-nosnippet>311</a>                interrupted.push(coords);
+<a href=#312 id=312 data-nosnippet>312</a>            }
+<a href=#313 id=313 data-nosnippet>313</a>        }
 <a href=#314 id=314 data-nosnippet>314</a>    }
-<a href=#315 id=315 data-nosnippet>315</a>    released
-<a href=#316 id=316 data-nosnippet>316</a>}
-<a href=#317 id=317 data-nosnippet>317</a>
-<a href=#318 id=318 data-nosnippet>318</a><span class="doccomment">/// Forgets the answers of `namespace` in `providers` and requests again the tiles that drew
-<a href=#319 id=319 data-nosnippet>319</a>/// them, returning how many: what a map does when a host invalidates a namespace.
-<a href=#320 id=320 data-nosnippet>320</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>invalidate_namespace(
-<a href=#321 id=321 data-nosnippet>321</a>    providers: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::assets::ImageProviders&gt;,
-<a href=#322 id=322 data-nosnippet>322</a>    world: <span class="kw-2">&amp;mut </span>World,
-<a href=#323 id=323 data-nosnippet>323</a>    namespace: <span class="kw-2">&amp;</span>str,
-<a href=#324 id=324 data-nosnippet>324</a>) -&gt; usize {
-<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(providers) = providers {
-<a href=#326 id=326 data-nosnippet>326</a>        providers.invalidate(namespace);
-<a href=#327 id=327 data-nosnippet>327</a>    }
-<a href=#328 id=328 data-nosnippet>328</a>    invalidate(world, namespace)
-<a href=#329 id=329 data-nosnippet>329</a>}
-<a href=#330 id=330 data-nosnippet>330</a>
-<a href=#331 id=331 data-nosnippet>331</a><span class="doccomment">/// Requests again the tiles whose labels name an image of `namespace`, returning how many.
-<a href=#332 id=332 data-nosnippet>332</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>invalidate(world: <span class="kw-2">&amp;mut </span>World, namespace: <span class="kw-2">&amp;</span>str) -&gt; usize {
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span>prefix = <span class="macro">format!</span>(<span class="string">"{namespace}:"</span>);
-<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">let </span>tiles: Vec&lt;WorldTileCoords&gt; = world
-<a href=#335 id=335 data-nosnippet>335</a>        .tiles
-<a href=#336 id=336 data-nosnippet>336</a>        .pyramid_of::&lt;TileProvidedImages&gt;()
-<a href=#337 id=337 data-nosnippet>337</a>        .coords_coarse_to_fine()
-<a href=#338 id=338 data-nosnippet>338</a>        .filter(|coords| {
-<a href=#339 id=339 data-nosnippet>339</a>            world
-<a href=#340 id=340 data-nosnippet>340</a>                .tiles
-<a href=#341 id=341 data-nosnippet>341</a>                .query::&lt;<span class="kw-2">&amp;</span>TileProvidedImages&gt;(<span class="kw-2">*</span>coords)
-<a href=#342 id=342 data-nosnippet>342</a>                .is_some_and(|images| {
-<a href=#343 id=343 data-nosnippet>343</a>                    images
-<a href=#344 id=344 data-nosnippet>344</a>                        .by_source
-<a href=#345 id=345 data-nosnippet>345</a>                        .values()
-<a href=#346 id=346 data-nosnippet>346</a>                        .flatten()
-<a href=#347 id=347 data-nosnippet>347</a>                        .any(|name| name.starts_with(<span class="kw-2">&amp;</span>prefix))
-<a href=#348 id=348 data-nosnippet>348</a>                })
-<a href=#349 id=349 data-nosnippet>349</a>        })
-<a href=#350 id=350 data-nosnippet>350</a>        .collect();
-<a href=#351 id=351 data-nosnippet>351</a>    tile_retry::refresh_tiles(world, RequestKind::Vector, <span class="kw-2">&amp;</span>tiles);
-<a href=#352 id=352 data-nosnippet>352</a>    tiles.len()
-<a href=#353 id=353 data-nosnippet>353</a>}
-<a href=#354 id=354 data-nosnippet>354</a>
-<a href=#355 id=355 data-nosnippet>355</a><span class="attr">#[cfg(test)]
-<a href=#356 id=356 data-nosnippet>356</a></span><span class="kw">mod </span>tests;
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">if </span>!interrupted.is_empty() {
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="comment">// Tiles interrupted mid-`lay_out_again` still carry their partial pre-image tessellation;
+<a href=#317 id=317 data-nosnippet>317</a>        // mark them due for a quiet refresh so they fetch complete icons when re-entering view.
+<a href=#318 id=318 data-nosnippet>318</a>        </span>tile_retry::refresh_tiles(world, RequestKind::Vector, <span class="kw-2">&amp;</span>interrupted);
+<a href=#319 id=319 data-nosnippet>319</a>    }
+<a href=#320 id=320 data-nosnippet>320</a>    released
+<a href=#321 id=321 data-nosnippet>321</a>}
+<a href=#322 id=322 data-nosnippet>322</a>
+<a href=#323 id=323 data-nosnippet>323</a><span class="doccomment">/// Forgets the answers of `namespace` in `providers` and requests again the tiles that drew
+<a href=#324 id=324 data-nosnippet>324</a>/// them, returning how many: what a map does when a host invalidates a namespace.
+<a href=#325 id=325 data-nosnippet>325</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>invalidate_namespace(
+<a href=#326 id=326 data-nosnippet>326</a>    providers: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::assets::ImageProviders&gt;,
+<a href=#327 id=327 data-nosnippet>327</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#328 id=328 data-nosnippet>328</a>    namespace: <span class="kw-2">&amp;</span>str,
+<a href=#329 id=329 data-nosnippet>329</a>) -&gt; usize {
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(providers) = providers {
+<a href=#331 id=331 data-nosnippet>331</a>        providers.invalidate(namespace);
+<a href=#332 id=332 data-nosnippet>332</a>    }
+<a href=#333 id=333 data-nosnippet>333</a>    invalidate(world, namespace)
+<a href=#334 id=334 data-nosnippet>334</a>}
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a><span class="doccomment">/// Requests again the tiles whose labels name an image of `namespace`, returning how many.
+<a href=#337 id=337 data-nosnippet>337</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>invalidate(world: <span class="kw-2">&amp;mut </span>World, namespace: <span class="kw-2">&amp;</span>str) -&gt; usize {
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">let </span>prefix = <span class="macro">format!</span>(<span class="string">"{namespace}:"</span>);
+<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">let </span>tiles: Vec&lt;WorldTileCoords&gt; = world
+<a href=#340 id=340 data-nosnippet>340</a>        .tiles
+<a href=#341 id=341 data-nosnippet>341</a>        .pyramid_of::&lt;TileProvidedImages&gt;()
+<a href=#342 id=342 data-nosnippet>342</a>        .coords_coarse_to_fine()
+<a href=#343 id=343 data-nosnippet>343</a>        .filter(|coords| {
+<a href=#344 id=344 data-nosnippet>344</a>            world
+<a href=#345 id=345 data-nosnippet>345</a>                .tiles
+<a href=#346 id=346 data-nosnippet>346</a>                .query::&lt;<span class="kw-2">&amp;</span>TileProvidedImages&gt;(<span class="kw-2">*</span>coords)
+<a href=#347 id=347 data-nosnippet>347</a>                .is_some_and(|images| {
+<a href=#348 id=348 data-nosnippet>348</a>                    images
+<a href=#349 id=349 data-nosnippet>349</a>                        .by_source
+<a href=#350 id=350 data-nosnippet>350</a>                        .values()
+<a href=#351 id=351 data-nosnippet>351</a>                        .flatten()
+<a href=#352 id=352 data-nosnippet>352</a>                        .any(|name| name.starts_with(<span class="kw-2">&amp;</span>prefix))
+<a href=#353 id=353 data-nosnippet>353</a>                })
+<a href=#354 id=354 data-nosnippet>354</a>        })
+<a href=#355 id=355 data-nosnippet>355</a>        .collect();
+<a href=#356 id=356 data-nosnippet>356</a>    tile_retry::refresh_tiles(world, RequestKind::Vector, <span class="kw-2">&amp;</span>tiles);
+<a href=#357 id=357 data-nosnippet>357</a>    tiles.len()
+<a href=#358 id=358 data-nosnippet>358</a>}
+<a href=#359 id=359 data-nosnippet>359</a>
+<a href=#360 id=360 data-nosnippet>360</a><span class="attr">#[cfg(test)]
+<a href=#361 id=361 data-nosnippet>361</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
