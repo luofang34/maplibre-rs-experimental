@@ -12,7 +12,7 @@ use crate::{
         shaders::SDFShaderFeatureMetadata,
     },
     sdf::{
-        textures::{SymbolTextures, TextureContext},
+        textures::{SymbolTextures, TextureContext, TileLabels},
         SymbolBufferPool, SymbolLayersDataComponent,
     },
     style::{layer::StyleLayer, Style},
@@ -333,6 +333,14 @@ fn upload_tile_symbols(
             return false;
         }
     }
+    ctx.textures.release_unused(
+        ctx.gpu.queue,
+        coords,
+        TileLabels {
+            committed: &layers.layers,
+            pending: &pending.symbols,
+        },
+    );
     if !tile_incomplete && !layers.pending_assets && pending.symbols.is_empty() {
         layers.uploaded_stamp = Some(ctx.stamp);
         layers.atlas_zoom_q32 = Some(ctx.target_zoom_q32);

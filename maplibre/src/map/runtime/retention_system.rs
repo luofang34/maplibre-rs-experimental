@@ -130,15 +130,14 @@ fn run_eviction(
         (single, drawn)
     };
     in_use.extend(extra_in_use.iter().copied());
-    let dropped_cancelled = cancel_unwanted && drop_cancelled(world, &in_use, queue);
+    if cancel_unwanted {
+        drop_cancelled(world, &in_use, queue);
+    }
     let evicted = evict_stale_tiles(world, &in_use, drawn);
     if !evicted.is_empty() {
         tracing::debug!(count = evicted.len(), "evicted tiles that left the view");
         ancestors::bump_arrival_epochs(world);
         gpu::drop_gpu_data_with_queue(world, &evicted, queue);
-    }
-    if dropped_cancelled || !evicted.is_empty() {
-        gpu::retain_symbol_textures(world, style);
     }
     gpu::reclaim_pool_pages(world, queue);
     let post_len = world.tiles.len();
@@ -211,7 +210,6 @@ pub fn retention_system(
         let dropped_gpu = drop_cancelled(world, &prev.in_use, Some(&renderer.queue));
         if dropped_gpu {
             gpu::reclaim_pool_pages(world, Some(&renderer.queue));
-            gpu::retain_symbol_textures(world, style);
         }
         (prev.in_use, prev.drawn)
     } else if policy::should_skip_moving_eviction(world, tiles_len) {

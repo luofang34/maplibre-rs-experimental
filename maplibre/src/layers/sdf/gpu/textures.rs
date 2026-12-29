@@ -5,7 +5,9 @@ use wgpu::util::TextureDataOrder;
 
 use super::paint::SymbolUniforms;
 use crate::{
-    coords::WorldTileCoords, render::resource::share_gpu, sdf::assets::SymbolAtlas,
+    coords::WorldTileCoords,
+    render::{resource::share_gpu, upload_queue::UploadQueue},
+    sdf::{assets::SymbolAtlas, SymbolLayerData},
     style::layer::SymbolPaint,
 };
 
@@ -36,8 +38,43 @@ impl Drop for DrawBinding {
 
 pub(crate) struct TextureContext<'a> {
     pub device: &'a wgpu::Device,
-    pub queue: &'a crate::render::upload_queue::UploadQueue,
+    pub queue: &'a UploadQueue,
     pub atlas_layout: &'a wgpu::BindGroupLayout,
+}
+
+/// The symbol layers of one tile: those that are drawn, and those that wait for their upload.
+#[derive(Clone, Copy)]
+pub(in crate::layers::sdf) struct TileLabels<'a> {
+    pub committed: &'a [SymbolLayerData],
+    pub pending: &'a [SymbolLayerData],
+}
+
+impl<'a> TileLabels<'a> {
+    fn of(tiles: &'a crate::tcs::tiles::Tiles, coords: WorldTileCoords) -> Option<Self> {
+        let committed = tiles.query::<&crate::sdf::SymbolLayersDataComponent>(coords)?;
+        let pending = tiles.query::<&crate::sdf::SymbolLayerReplacements>(coords);
+        Some(Self {
+            committed: &committed.layers,
+            pending: pending.map_or(&[], |pending| &pending.symbols),
+        })
+    }
+
+    /// Whether `layer` has labels to draw. A layer whose labels are gone has no atlas.
+    fn draw(&self, layer: crate::style::StyleLayerId) -> bool {
+        self.committed
+            .iter()
+            .any(|data| data.atlas.is_some() && data.style_layer_id == layer.as_str())
+    }
+
+    /// Whether a layer still has `atlas`, drawn with it already or not: the pixels of an atlas
+    /// can be uploaded only once, so it has to stay for a layer that comes later.
+    fn have(&self, atlas: &TileAtlas) -> bool {
+        self.committed.iter().chain(self.pending).any(|data| {
+            data.atlas
+                .as_ref()
+                .is_some_and(|own| own.same_gpu_atlas(&atlas.source))
+        })
+    }
 }
 
 #[derive(Default)]
@@ -171,6 +208,15 @@ impl SymbolTextures {
         self.binding_by_id(coords, crate::style::StyleLayerId::intern(layer))
     }
 
+    /// How many atlases are on the GPU.
+    #[cfg(all(test, feature = "headless"))]
+    pub fn atlas_count(&self) -> usize {
+        self.atlases
+            .values()
+            .filter(|atlas| atlas.strong_count() > 0)
+            .count()
+    }
+
     #[inline]
     pub(crate) fn binding_by_id(
         &self,
@@ -204,33 +250,42 @@ impl SymbolTextures {
         }
         self.bindings.retain(|(coords, layer), _| {
             symbol_layers.contains(layer)
-                && tiles
-                    .query::<&crate::sdf::SymbolLayersDataComponent>(*coords)
-                    .is_some()
+                && TileLabels::of(tiles, *coords).is_some_and(|labels| labels.draw(*layer))
         });
-        if self.bindings.is_empty() {
-            self.clear();
-            return;
-        }
-        let mut combined_count = 0_usize;
-        let mut separate_count = 0_usize;
-        for binding in self.bindings.values() {
-            if binding.separate_halo {
-                separate_count += 1;
-            } else {
-                combined_count += 1;
+        self.tile_atlases.retain(|(coords, _), atlas| {
+            TileLabels::of(tiles, *coords).is_some_and(|labels| labels.have(atlas))
+        });
+        self.forget_released();
+    }
+
+    /// Lets go what the tile at `coords` does not draw with any more: the bindings of layers
+    /// whose labels are gone, and the atlases that none of its layers has.
+    pub(in crate::layers::sdf) fn release_unused(
+        &mut self,
+        queue: &UploadQueue,
+        coords: WorldTileCoords,
+        labels: TileLabels<'_>,
+    ) {
+        self.bindings.retain(|(tile, layer), binding| {
+            let stays = *tile != coords || labels.draw(*layer);
+            if !stays {
+                queue.cancel_staged_buffer(&binding.buffer);
             }
-        }
-        self.combined_count = combined_count;
-        self.separate_count = separate_count;
-        let referenced: rustc_hash::FxHashSet<(WorldTileCoords, usize)> = self
-            .bindings
-            .iter()
-            .map(|((coords, _), binding)| (*coords, Arc::as_ptr(&binding.atlas) as usize))
-            .collect();
-        self.tile_atlases.retain(|&(coords, _), atlas| {
-            referenced.contains(&(coords, Arc::as_ptr(atlas) as usize))
+            stays
         });
+        self.tile_atlases
+            .retain(|(tile, _), atlas| *tile != coords || labels.have(atlas));
+        self.forget_released();
+    }
+
+    /// Brings the counts and the shared atlases in line with the bindings that are left.
+    fn forget_released(&mut self) {
+        self.separate_count = self
+            .bindings
+            .values()
+            .filter(|binding| binding.separate_halo)
+            .count();
+        self.combined_count = self.bindings.len().saturating_sub(self.separate_count);
         self.atlases.retain(|_, atlas| atlas.strong_count() > 0);
     }
 }
