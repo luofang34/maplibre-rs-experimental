@@ -232,15 +232,18 @@ fn update_velocity_prefetch_view(
     let zoom_after = view.zoom().value();
     let pos_after = view.camera().position();
     let dt_sec = dt.as_secs_f64();
+    let dz = zoom_after - zoom_before;
+    let zoom_active = dz.abs() >= 0.05;
     let world_size = TILE_SIZE * 2_f64.powf(zoom_after);
-    if dt_sec > 1e-4 && (zoom_after - zoom_before).abs() < 0.05 {
-        let mut dx = pos_after.x - pos_before.x;
+    if dt_sec > 1e-4 {
+        let scale = if zoom_active { 2_f64.powf(dz) } else { 1.0 };
+        let mut dx = pos_after.x - pos_before.x * scale;
         if dx > world_size * 0.5 {
             dx -= world_size;
         } else if dx < -world_size * 0.5 {
             dx += world_size;
         }
-        let dy = pos_after.y - pos_before.y;
+        let dy = pos_after.y - pos_before.y * scale;
         let inst_vel = Vector2::new(dx, dy) / dt_sec.max(1.0 / 240.0);
         let alpha = (dt_sec * 14.0).clamp(0.0, 1.0);
         *smoothed_vel = *smoothed_vel * (1.0 - alpha) + inst_vel * alpha;
@@ -248,27 +251,41 @@ fn update_velocity_prefetch_view(
         *smoothed_vel *= 0.5;
     }
     let speed = smoothed_vel.magnitude();
-    if speed > 25.0 {
-        let max_reach = view.width().max(view.height()) * 0.9;
-        let mut lead = *smoothed_vel * 0.80;
-        if lead.magnitude() > max_reach {
-            lead *= max_reach / lead.magnitude();
-        }
-        let eye = view.eye_position();
-        let to_nadir = Vector2::new(eye.x - pos_after.x, eye.y - pos_after.y);
-        if to_nadir.magnitude() > 1.0 {
-            let align = (*smoothed_vel / speed).dot(to_nadir / to_nadir.magnitude());
-            lead += to_nadir * (0.55 * align.max(0.0));
-        }
+    if speed > 25.0 || zoom_active {
         let mut ahead = view.clone();
-        ahead.camera_mut().move_to(cgmath::Point2::new(
-            (pos_after.x + lead.x).rem_euclid(world_size),
-            (pos_after.y + lead.y).clamp(0.0, world_size),
-        ));
-        world.resources.get_or_init_mut::<PrefetchView>().view_state = Some(ahead);
-    } else if let Some(prefetch) = world.resources.get_mut::<PrefetchView>() {
+        if speed > 25.0 {
+            let max_reach = view.width().max(view.height()) * 0.9;
+            let mut lead = *smoothed_vel * 0.80;
+            if lead.magnitude() > max_reach {
+                lead *= max_reach / lead.magnitude();
+            }
+            let eye = view.eye_position();
+            let to_nadir = Vector2::new(eye.x - pos_after.x, eye.y - pos_after.y);
+            if to_nadir.magnitude() > 1.0 {
+                let align = (*smoothed_vel / speed).dot(to_nadir / to_nadir.magnitude());
+                lead += to_nadir * (0.55 * align.max(0.0));
+            }
+            ahead.camera_mut().move_to(cgmath::Point2::new(
+                (pos_after.x + lead.x).rem_euclid(world_size),
+                (pos_after.y + lead.y).clamp(0.0, world_size),
+            ));
+        }
+        if zoom_active && dt_sec > 1e-4 {
+            let zoom_vel = dz / dt_sec.max(1.0 / 240.0);
+            let min_z = view.min_zoom().unwrap_or(0.0);
+            let max_z = view.max_zoom().unwrap_or(crate::coords::MAX_ZOOM as f64);
+            let target_zoom = (zoom_after + (zoom_vel * 0.65).clamp(-1.5, 1.5)).clamp(min_z, max_z);
+            ahead.zoom_to(crate::coords::Zoom::new(target_zoom));
+        }
+        let prefetch = world.resources.get_or_init_mut::<PrefetchView>();
         if prefetch.placement.is_none() {
-            prefetch.view_state = None;
+            prefetch.view_state = Some(ahead);
+        }
+    } else if !crate::map::context_ops::flight::has_active_flight(world) {
+        if let Some(prefetch) = world.resources.get_mut::<PrefetchView>() {
+            if prefetch.placement.is_none() {
+                prefetch.view_state = None;
+            }
         }
     }
 }

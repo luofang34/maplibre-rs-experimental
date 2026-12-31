@@ -81,6 +81,10 @@ fn make_bucket(
     let indices: Vec<u32> = (0..vert_count as u32).collect();
     let vertex_colors =
         vec![FillShaderFeatureMetadata::from_rgba([1.0, 0.0, 0.0, 1.0]); vert_count];
+    let bounds = (
+        [0.0, 100.0, 20.0],
+        [(vert_count as f32) * 10.0, 100.0, 20.0],
+    );
     AvailableMeshLayerBucket {
         coords,
         source_layer: "landmarks".to_owned(),
@@ -90,9 +94,16 @@ fn make_bucket(
         vertex_colors,
         features: vec![MeshFeatureSpan {
             bbox_center: [100.0, 100.0],
+            bounds_3d: bounds,
+            ground_offset_m: 0.0,
             vertex_range: 0..(vert_count as u32),
             index_range: 0..(vert_count as u32),
         }],
+        clusters: vec![crate::mesh::MeshCluster {
+            bounds_3d: bounds,
+            index_range: 0..(vert_count as u32),
+        }],
+        tile_bounds_3d: bounds,
         cpu_released: false,
     }
 }
@@ -140,10 +151,7 @@ fn resident_bucket_replaced_updates_vertex_count_and_empty_removes_layer() {
         .expect("spawn")
         .insert(MeshLayerBucketComponent {
             layers: vec![make_bucket(coords, 1, MeshHeightMode::Absolute)],
-            pending_replacements: Vec::new(),
-            uploaded_stamp: None,
-            dem_epoch: 0,
-            evicted_after_release: false,
+            ..MeshLayerBucketComponent::default()
         });
 
     let (style_key, view_key) = test_keys(&style);
@@ -198,6 +206,8 @@ fn resident_bucket_replaced_updates_vertex_count_and_empty_removes_layer() {
             buffer: empty.buffer,
             vertex_colors: empty.vertex_colors,
             features: empty.features,
+            clusters: empty.clusters,
+            tile_bounds_3d: empty.tile_bounds_3d,
             cpu_released: false,
         });
     sync_pool_and_upload_tiles(
@@ -230,10 +240,7 @@ fn replacement_removes_and_reallocates_same_frame_when_pool_cannot_hold_both() {
         .expect("spawn")
         .insert(MeshLayerBucketComponent {
             layers: vec![make_bucket(coords, 2, MeshHeightMode::Absolute)],
-            pending_replacements: Vec::new(),
-            uploaded_stamp: None,
-            dem_epoch: 0,
-            evicted_after_release: false,
+            ..MeshLayerBucketComponent::default()
         });
 
     let (style_key, view_key) = test_keys(&style);
@@ -289,10 +296,7 @@ fn evicted_after_release_tile_does_not_force_per_frame_rescan() {
         .expect("spawn")
         .insert(MeshLayerBucketComponent {
             layers: vec![make_bucket(coords, 1, MeshHeightMode::Absolute)],
-            pending_replacements: Vec::new(),
-            uploaded_stamp: None,
-            dem_epoch: 0,
-            evicted_after_release: false,
+            ..MeshLayerBucketComponent::default()
         });
 
     let (style_key, view_key) = test_keys(&style);

@@ -10,7 +10,7 @@ use crate::{
         apc::{IntoMessage, Message, MessageTag},
         vector_tile::MeshHeightMode,
     },
-    mesh::{AvailableMeshLayerBucket, MeshFeatureSpan},
+    mesh::{AvailableMeshLayerBucket, MeshCluster, MeshFeatureSpan, EMPTY_BOUNDS_3D},
     render::{
         resource::{IndexDataType, OverAlignedVertexBuffer},
         shaders::{FillShaderFeatureMetadata, MeshVertex},
@@ -43,6 +43,10 @@ pub struct MeshLayerPayload {
     pub vertex_colors: Vec<FillShaderFeatureMetadata>,
     /// Per-feature spans used for `Ground` DEM offsets and ancestor quadrant filtering.
     pub features: Vec<MeshFeatureSpan>,
+    /// Morton-ordered contiguous cluster spans used for 3D AABB frustum culling.
+    pub clusters: Vec<MeshCluster>,
+    /// Tight tile-wide 3D `(min, max)` AABB covering all clusters in this payload.
+    pub tile_bounds_3d: ([f32; 3], [f32; 3]),
 }
 
 impl MeshLayerPayload {
@@ -60,6 +64,8 @@ impl MeshLayerPayload {
             buffer: OverAlignedVertexBuffer::empty(),
             vertex_colors: Vec::new(),
             features: Vec::new(),
+            clusters: Vec::new(),
+            tile_bounds_3d: EMPTY_BOUNDS_3D,
         }
     }
 }
@@ -109,6 +115,10 @@ pub struct DefaultMeshLayerTessellated {
     pub vertex_colors: Vec<FillShaderFeatureMetadata>,
     /// Per-feature spans used for `Ground` DEM offsets and ancestor quadrant filtering.
     pub features: Vec<MeshFeatureSpan>,
+    /// Morton-ordered contiguous cluster spans used for 3D AABB frustum culling.
+    pub clusters: Vec<MeshCluster>,
+    /// Tight tile-wide 3D `(min, max)` AABB covering all clusters in this message.
+    pub tile_bounds_3d: ([f32; 3], [f32; 3]),
 }
 
 impl Debug for DefaultMeshLayerTessellated {
@@ -141,6 +151,8 @@ impl MeshLayerTessellated for DefaultMeshLayerTessellated {
             buffer: payload.buffer,
             vertex_colors: payload.vertex_colors,
             features: payload.features,
+            clusters: payload.clusters,
+            tile_bounds_3d: payload.tile_bounds_3d,
         }
     }
 
@@ -165,6 +177,8 @@ impl MeshLayerTessellated for DefaultMeshLayerTessellated {
             buffer: self.buffer,
             vertex_colors: self.vertex_colors,
             features: self.features,
+            clusters: self.clusters,
+            tile_bounds_3d: self.tile_bounds_3d,
             cpu_released: false,
         }
     }

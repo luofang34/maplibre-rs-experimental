@@ -3,7 +3,7 @@
 use crate::{
     coords::{WorldTileCoords, EXTENT},
     io::vector_tile::MeshHeightMode,
-    mesh::AvailableMeshLayerBucket,
+    mesh::{union_bounds_3d, AvailableMeshLayerBucket, EMPTY_BOUNDS_3D},
     render::shaders::MeshVertex,
     terrain::dem_lookup::DemLookup,
 };
@@ -57,6 +57,61 @@ pub(crate) fn apply_ground_offsets_into(
     }
 }
 
+/// Shifts `bounds_3d` on `Ground` features, clusters, and `tile_bounds_3d` using per-feature delta
+/// from `ground_offset_m` so repeated DEM updates never double-shift Z bounds.
+pub(crate) fn reground_bucket_bounds(
+    bucket: &mut AvailableMeshLayerBucket,
+    offsets: Option<&[f32]>,
+) {
+    if bucket.height_mode != MeshHeightMode::Ground {
+        return;
+    }
+    let mut changed = false;
+    for (idx, span) in bucket.features.iter_mut().enumerate() {
+        let new_off = offsets
+            .and_then(|slice| slice.get(idx).copied())
+            .unwrap_or(0.0);
+        let delta = new_off - span.ground_offset_m;
+        if delta != 0.0 {
+            span.bounds_3d.0[2] += delta;
+            span.bounds_3d.1[2] += delta;
+            span.ground_offset_m = new_off;
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    let mut tile_bounds: Option<([f32; 3], [f32; 3])> = None;
+    let mut f_cursor = 0_usize;
+    for cluster in &mut bucket.clusters {
+        let mut c_bounds: Option<([f32; 3], [f32; 3])> = None;
+        while let Some(span) = bucket.features.get(f_cursor) {
+            if span.index_range.start < cluster.index_range.start {
+                f_cursor += 1;
+                continue;
+            }
+            if span.index_range.end > cluster.index_range.end {
+                break;
+            }
+            c_bounds =
+                Some(c_bounds.map_or(span.bounds_3d, |b| union_bounds_3d(b, span.bounds_3d)));
+            f_cursor += 1;
+        }
+        if let Some(bounds) = c_bounds {
+            cluster.bounds_3d = bounds;
+            tile_bounds = Some(tile_bounds.map_or(bounds, |t| union_bounds_3d(t, bounds)));
+        }
+    }
+    if tile_bounds.is_none() {
+        for span in &bucket.features {
+            tile_bounds =
+                Some(tile_bounds.map_or(span.bounds_3d, |t| union_bounds_3d(t, span.bounds_3d)));
+        }
+    }
+    bucket.tile_bounds_3d = tile_bounds.unwrap_or(EMPTY_BOUNDS_3D);
+}
+
 #[cfg(test)]
 /// Applies rigid-body per-feature ground offsets directly from `lookup` into `out`.
 pub(crate) fn elevate_ground_vertices_into(
@@ -79,7 +134,7 @@ mod tests {
     use super::*;
     use crate::{
         coords::ZoomLevel,
-        mesh::MeshFeatureSpan,
+        mesh::{MeshCluster, MeshFeatureSpan},
         render::resource::OverAlignedVertexBuffer,
         style::{
             source::{DemEncoding, RasterDemSource, Source},
@@ -90,7 +145,7 @@ mod tests {
         terrain::{source::dem_source, DemTile, DemTileComponent, LoadedDem},
     };
 
-    fn flat_dem(elevation_m: f32, unpack: [f64; 4]) -> DemTile {
+    fn flat_dem(elevation_m: f32, unpack: [f64; 4]) -> Option<DemTile> {
         let encoded = (elevation_m + 32768.0).clamp(0.0, 65535.99);
         let r = (encoded / 256.0).floor() as u8;
         let rem = encoded - f32::from(r) * 256.0;
@@ -110,11 +165,12 @@ mod tests {
             f64::from(elevation_m),
             f64::from(elevation_m),
         )
-        .expect("flat dem")
+        .ok()
     }
 
     #[test]
-    fn ground_mode_shifts_entire_feature_rigidly_including_negative_foundation() {
+    fn ground_mode_shifts_entire_feature_rigidly_including_negative_foundation(
+    ) -> Result<(), &'static str> {
         let mut style = Style::default();
         style.sources.insert(
             "dem".to_owned(),
@@ -131,26 +187,25 @@ mod tests {
             source: "dem".to_owned(),
             exaggeration: 1.0,
         });
-        let dem_src = dem_source(&style).expect("dem source");
+        let dem_src = dem_source(&style).ok_or("missing dem source")?;
         let coords = WorldTileCoords {
             x: 0,
             y: 0,
             z: ZoomLevel::new(0),
         };
         let mut tiles = Tiles::default();
+        let dem = flat_dem(120.0, dem_src.unpack).ok_or("failed to create flat dem")?;
         tiles
             .spawn_mut(coords)
-            .expect("spawn")
-            .insert(DemTileComponent::Loaded(LoadedDem::new(flat_dem(
-                120.0,
-                dem_src.unpack,
-            ))));
+            .ok_or("failed to spawn test tile")?
+            .insert(DemTileComponent::Loaded(LoadedDem::new(dem)));
         let lookup = DemLookup::build(&tiles, &dem_src);
 
         let v0 = MeshVertex::new([1024.0, 1024.0], -5.0, [0.0, 0.0, 1.0]);
         let v1 = MeshVertex::new([2048.0, 1024.0], 25.0, [0.0, 0.0, 1.0]);
         let v2 = MeshVertex::new([1536.0, 2048.0], 0.0, [0.0, 0.0, 1.0]);
-        let bucket = AvailableMeshLayerBucket {
+        let bounds = ([1024.0, 1024.0, -5.0], [2048.0, 2048.0, 25.0]);
+        let mut bucket = AvailableMeshLayerBucket {
             coords,
             source_layer: "landmarks".to_owned(),
             style_layer_id: "landmarks-3d".to_owned(),
@@ -159,17 +214,39 @@ mod tests {
             vertex_colors: vec![],
             features: vec![MeshFeatureSpan {
                 bbox_center: [1536.0, 1536.0],
+                bounds_3d: bounds,
+                ground_offset_m: 0.0,
                 vertex_range: 0..3,
                 index_range: 0..3,
             }],
+            clusters: vec![MeshCluster {
+                bounds_3d: bounds,
+                index_range: 0..3,
+            }],
+            tile_bounds_3d: bounds,
             cpu_released: false,
         };
 
         let mut elevated = Vec::new();
         elevate_ground_vertices_into(&bucket, Some(&lookup), &mut elevated);
-        assert!((elevated[0].elevation - 115.0).abs() < 0.25);
-        assert!((elevated[1].elevation - 145.0).abs() < 0.25);
-        assert!((elevated[2].elevation - 120.0).abs() < 0.25);
-        assert_eq!(elevated[0].normal_oct, v0.normal_oct);
+        assert!((elevated.first().map_or(0.0, |v| v.elevation) - 115.0).abs() < 0.25);
+        assert!((elevated.get(1).map_or(0.0, |v| v.elevation) - 145.0).abs() < 0.25);
+        assert!((elevated.get(2).map_or(0.0, |v| v.elevation) - 120.0).abs() < 0.25);
+        assert_eq!(elevated.first().map(|v| v.normal_oct), Some(v0.normal_oct));
+
+        reground_bucket_bounds(&mut bucket, Some(&[50.0]));
+        assert_eq!(bucket.tile_bounds_3d.0[2], 45.0);
+        assert_eq!(bucket.tile_bounds_3d.1[2], 75.0);
+        reground_bucket_bounds(&mut bucket, Some(&[120.0]));
+        assert_eq!(bucket.tile_bounds_3d.0[2], 115.0);
+        assert_eq!(bucket.tile_bounds_3d.1[2], 145.0);
+        assert_eq!(
+            bucket.clusters.first().map(|c| c.bounds_3d),
+            Some(bucket.tile_bounds_3d)
+        );
+        reground_bucket_bounds(&mut bucket, None);
+        assert_eq!(bucket.tile_bounds_3d.0[2], -5.0);
+        assert_eq!(bucket.tile_bounds_3d.1[2], 25.0);
+        Ok(())
     }
 }

@@ -122,7 +122,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             .resources
             .get::<crate::render::shadow::ShadowCasterTiles>()
             .is_some_and(|c| c.0.iter().any(|t| !self.requested.contains(t)));
-        if multi.is_none() && settled_unchanged && !missing_casters {
+        if multi.is_none() && settled_unchanged && !missing_casters && !motion.reversal_detected {
             if let (Some(key), Some(memo)) = (key.as_ref(), self.memo.as_ref()) {
                 if memo.key == *key {
                     tile_retry::want(world, RequestKind::Vector, &self.requested);
@@ -246,29 +246,8 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             let (coarse_fallbacks, lookahead_fallbacks): (Vec<_>, Vec<_>) = extra_fallbacks
                 .into_iter()
                 .partition(|coords| u8::from(coords.z) < level);
-            let drapes = if draped {
-                world
-                    .resources
-                    .get::<crate::terrain::request_system::DrapeRequests>()
-                    .map(|requests| requests.0.clone())
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let prefetch = if draped {
-                world
-                    .resources
-                    .get::<crate::terrain::request_system::DrapePrefetchRequests>()
-                    .map(|requests| requests.0.clone())
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let drape_ancestors = if draped {
-                fallback::draped::plan_drape_base_ancestors(world, &drapes)
-            } else {
-                Vec::new()
-            };
+            let (drapes, prefetch, drape_ancestors, shadow_casters) =
+                fallback::mesh_lod::load_frame_sources(world, draped);
             let targets = drapes
                 .iter()
                 .chain(view_tiles.iter().filter(|_| needs_view_tiles));
@@ -277,16 +256,13 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 let hidden = &multi.skipped_wanted_vector;
                 tile_retry::due_in_hidden_views(world, RequestKind::Vector, hidden)
             });
-            let shadow_casters = world
-                .resources
-                .get::<crate::render::shadow::ShadowCasterTiles>()
-                .map_or_else(Vec::new, |c| c.0.clone());
-            let mut deferred = false;
+            let mut req_budget = velocity::FrameRequestBudget::new(world, budget, motion);
+            let allow_spec = !req_budget.suppress_prefetch();
             let mut deferred_overscaled = false;
             let mut issued_any = false;
             let defer_overscaled_motion = motion.any_rapid() && multi.is_none();
             let mut frame_style = FrameStyle::new(style);
-            for coords in overview
+            let primary = overview
                 .into_iter()
                 .chain(drape_ancestors)
                 .chain(drapes.iter().copied())
@@ -294,15 +270,16 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 .chain(stand_ins.coarser)
                 .chain(view_tiles.iter().copied().filter(|_| needs_view_tiles))
                 .chain(stand_ins.finer)
-                .chain(prefetch.iter().copied().filter(|_| !motion.rapid_tilt))
-                .chain(
-                    lookahead_fallbacks
-                        .into_iter()
-                        .filter(|_| !motion.rapid_tilt),
-                )
                 .chain(hidden_due)
                 .chain(shadow_casters)
-            {
+                .map(|c| (c, false));
+            let speculative = prefetch
+                .iter()
+                .copied()
+                .chain(lookahead_fallbacks)
+                .filter(|_| allow_spec)
+                .map(|c| (c, true));
+            for (coords, is_speculative) in primary.chain(speculative) {
                 // Past the deepest source zoom the ancestor tile is fetched once and the view
                 // pattern scales it into every descendant in view; a source that ends sooner
                 // is cut into the tile from its own last tile by the worker.
@@ -372,11 +349,9 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                         }
                     };
                 // The rest wait for a later frame, once tiles in flight have landed.
-                if budget == 0 {
-                    deferred = true;
+                if !req_budget.take(is_speculative) {
                     continue;
                 }
-                budget -= 1;
                 issued_any = true;
 
                 // One rejected tile must not cost the frame its other tiles.
@@ -398,8 +373,9 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                     );
                 }
             }
-            crate::io::tile_backpressure::set_vector_deferred(world, deferred);
-            if deferred_overscaled || (deferred && motion.rapid_tilt) {
+            let visible_deferred = req_budget.visible_deferred();
+            crate::io::tile_backpressure::set_vector_deferred(world, visible_deferred);
+            if deferred_overscaled || (visible_deferred && motion.rapid_tilt) {
                 crate::render::frame_signals::keep_animating(world);
             }
             if let Some(multi) = &multi {
@@ -409,7 +385,8 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             tile_retry::want(world, RequestKind::Vector, &self.requested);
             release_unwanted_tiles(world, &self.requested);
             if let Some(key) = key.filter(|_| multi.is_none()) {
-                let settled = !deferred
+                let settled = !req_budget.any_deferred()
+                    && !motion.reversal_detected
                     && !deferred_overscaled
                     && !issued_any
                     && !crate::sdf::provided::awaiting(world)

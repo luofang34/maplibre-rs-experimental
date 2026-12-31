@@ -70,13 +70,9 @@ impl<E: Environment, T: MeshTransferables> System for PopulateWorldSystem<E, T> 
             {
                 component.ingest_bucket(bucket);
             } else if let Some(mut entity) = world.tiles.spawn_mut(coords) {
-                entity.insert(MeshLayerBucketComponent {
-                    layers: vec![bucket],
-                    pending_replacements: Vec::new(),
-                    uploaded_stamp: None,
-                    dem_epoch: 0,
-                    evicted_after_release: false,
-                });
+                let mut component = MeshLayerBucketComponent::default();
+                component.ingest_bucket(bucket);
+                entity.insert(component);
             } else {
                 return Ok(());
             }

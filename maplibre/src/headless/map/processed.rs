@@ -222,13 +222,11 @@ impl ProcessedLayers {
                 let mut tile = tiles
                     .spawn_mut(coords)
                     .ok_or(HeadlessMapOperationError::InvalidTile { coords })?;
-                tile.insert(MeshLayerBucketComponent {
-                    layers: buckets,
-                    pending_replacements: Vec::new(),
-                    uploaded_stamp: None,
-                    dem_epoch: 0,
-                    evicted_after_release: false,
-                });
+                let mut component = MeshLayerBucketComponent::default();
+                for bucket in buckets {
+                    component.ingest_bucket(bucket);
+                }
+                tile.insert(component);
             }
         }
         Ok(())

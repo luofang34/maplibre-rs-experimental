@@ -42,10 +42,13 @@ pub fn style_has_raster(style: &Style) -> bool {
     })
 }
 
-pub fn headless_renderer_settings(has_vector: bool) -> RendererSettings {
+pub fn headless_renderer_settings_with_tight_requests(
+    has_vector: bool,
+    tight_tile_requests: bool,
+) -> RendererSettings {
     let mut settings = RendererSettings {
         msaa: Msaa { samples: 1 },
-        tight_tile_requests: true,
+        tight_tile_requests,
         ..RendererSettings::default()
     };
     if !has_vector {
@@ -92,21 +95,41 @@ pub fn headless_plugins(
 }
 
 pub async fn build_headless_map_with_notify(
-    mut style: Style,
+    style: Style,
     width: u32,
     height: u32,
     timeout_secs: u64,
     warn_on_tile_json_timeout: bool,
 ) -> Result<(HeadlessMap, Arc<tokio::sync::Notify>, Instant), Box<dyn std::error::Error>> {
-    let has_vector = style_has_vector(&style);
-    let has_raster = style_has_raster(&style);
-    let settings = headless_renderer_settings(has_vector);
-
     let cache_dir = std::env::temp_dir()
         .join("maplibre-rs-snapshot-cache")
         .to_string_lossy()
         .into_owned();
     let loader = SharedLoader::new(native_http_client(Some(cache_dir)));
+    build_headless_map_with_loader(
+        style,
+        width,
+        height,
+        timeout_secs,
+        warn_on_tile_json_timeout,
+        loader,
+        true,
+    )
+    .await
+}
+
+pub async fn build_headless_map_with_loader(
+    mut style: Style,
+    width: u32,
+    height: u32,
+    timeout_secs: u64,
+    warn_on_tile_json_timeout: bool,
+    loader: SharedLoader,
+    tight_tile_requests: bool,
+) -> Result<(HeadlessMap, Arc<tokio::sync::Notify>, Instant), Box<dyn std::error::Error>> {
+    let has_vector = style_has_vector(&style);
+    let has_raster = style_has_raster(&style);
+    let settings = headless_renderer_settings_with_tight_requests(has_vector, tight_tile_requests);
     let source_client = SourceClient::new(HttpSourceClient::new(loader.clone()));
 
     let timeout_budget = Duration::from_secs(timeout_secs);

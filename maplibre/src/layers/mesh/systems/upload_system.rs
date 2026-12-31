@@ -1,23 +1,27 @@
 //! Uploads 3D landmark mesh buckets to [`MeshBufferPool`] and re-grounds `Ground` meshes on DEM updates.
 
+mod casters;
 mod pool_sync;
 #[cfg(test)]
 mod tests;
 
 use std::{fmt::Debug, mem, sync::Arc, time::Duration};
 
+use casters::{bucket_bytes, sample_offsets, OffsetKey, OffsetMap, UploadTargets};
 use pool_sync::{
     current_style_and_view_keys, mesh_layer_metadata, sync_pool_style_layers,
     update_pool_layer_metadata, GenericMeshPool, MeshStyleKey, MeshUploadState, MeshViewKey,
 };
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
+#[cfg(test)]
+use rustc_hash::FxHashSet;
 
 use crate::{
     context::MapContext,
     coords::WorldTileCoords,
-    io::{tile_sources::TileKind, vector_tile::MeshHeightMode},
+    io::vector_tile::MeshHeightMode,
     mesh::{
-        elevation::{apply_ground_offsets_into, sample_tile_ground_meters},
+        elevation::{apply_ground_offsets_into, reground_bucket_bounds},
         style_has_mesh_layers, AvailableMeshLayerBucket, MeshBufferPool, MeshLayerBucketComponent,
     },
     render::{
@@ -25,30 +29,24 @@ use crate::{
         frame_signals::defer_uploads,
         memory_budget::{FrameUploads, UploadKind},
         resource::{AllocationError, LayerGeometryUpload, OverAlignedVertexBuffer, Queue},
-        shaders::{FillShaderFeatureMetadata, MeshVertex},
-        tile_view_pattern::WgpuTileViewPattern,
+        shaders::MeshVertex,
     },
     schedule::system::SystemResult,
     style::{layer::StyleLayer, Style},
     tcs::tiles::Tiles,
-    terrain::{
-        dem_lookup::DemLookup,
-        source::{dem_source, DemSource},
-    },
+    terrain::source::{dem_source, DemSource},
 };
 
-type OffsetKey = (bool, WorldTileCoords, usize);
-type OffsetMap = FxHashMap<OffsetKey, Vec<f32>>;
 type SyncKeys<'a> = (MeshStyleKey, MeshViewKey, u64, u64, Option<&'a DemSource>);
 type RunKeys<'a> = (MeshStyleKey, MeshViewKey, u64, Option<&'a DemSource>);
-type MeshState<'a> = (&'a FxHashSet<WorldTileCoords>, &'a mut MeshUploadState);
+type MeshState<'a> = (&'a UploadTargets, &'a mut MeshUploadState);
 
 struct Pass<'a, Q: Queue<B>, B: Debug> {
     pool: &'a mut GenericMeshPool<Q, B>,
     queue: &'a Q,
     layers: &'a FxHashMap<String, Arc<StyleLayer>>,
     meta: (MeshViewKey, (u64, u64), u64),
-    protected: &'a FxHashSet<WorldTileCoords>,
+    protected: &'a rustc_hash::FxHashSet<WorldTileCoords>,
     offsets: &'a OffsetMap,
     scratch: &'a mut Vec<MeshVertex>,
     frame: Option<&'a mut FrameUploads>,
@@ -185,11 +183,8 @@ impl<Q: Queue<B>, B: Debug> Pass<'_, Q, B> {
                         all_ok = false;
                         break;
                     }
-                    apply_ground_offsets_into(
-                        b,
-                        self.offsets.get(&key).map(Vec::as_slice),
-                        self.scratch,
-                    );
+                    let offs = self.offsets.get(&key).map(Vec::as_slice);
+                    apply_ground_offsets_into(b, offs, self.scratch);
                     if let Some(e) = self
                         .pool
                         .as_ref()
@@ -197,6 +192,7 @@ impl<Q: Queue<B>, B: Debug> Pass<'_, Q, B> {
                         .and_then(|es| es.iter().find(|e| e.style_layer.id == b.style_layer_id))
                     {
                         self.pool.update_vertices(self.queue, e, self.scratch);
+                        reground_bucket_bounds(b, offs);
                         self.take(vb);
                         did = true;
                     }
@@ -267,6 +263,7 @@ impl<Q: Queue<B>, B: Debug> Pass<'_, Q, B> {
             tracing::debug!(coords = %b.coords, layer = %b.style_layer_id, ?err, "mesh upload deferred");
             return false;
         }
+        reground_bucket_bounds(b, offs);
         true
     }
 }
@@ -304,21 +301,14 @@ pub(crate) fn upload_system(
             crate::tcs::tile_epochs::mesh_arrival_epoch(world),
             dem_source(style),
         );
-        let mut prot = FxHashSet::default();
-        if let Some(Initialized(tvp)) = world.resources.get::<Eventually<WgpuTileViewPattern>>() {
-            for v in tvp.iter() {
-                v.render_kind(TileKind::Vector, |s| {
-                    let _ = prot.insert(s.coords());
-                });
-            }
-        }
+        let targets = UploadTargets::from_world(world);
         deferred = sync_inner(
             &mut world.tiles,
             pool,
             &renderer.queue,
             style,
             (sk, vk, me, de, cfg.as_ref()),
-            (&prot, &mut state),
+            (&targets, &mut state),
             Some(&mut uploads),
         );
     }
@@ -340,9 +330,13 @@ fn sync_pool_and_upload_tiles<Q: Queue<B>, B: Debug>(
     queue: &Q,
     style: &Style,
     keys: SyncKeys<'_>,
-    state: MeshState<'_>,
+    (protected, state): (&FxHashSet<WorldTileCoords>, &mut MeshUploadState),
 ) {
-    let _ = sync_inner(tiles, pool, queue, style, keys, state, None);
+    let targets = UploadTargets {
+        visible: protected.clone(),
+        protected: protected.clone(),
+    };
+    let _ = sync_inner(tiles, pool, queue, style, keys, (&targets, state), None);
 }
 
 fn sync_inner<Q: Queue<B>, B: Debug>(
@@ -351,7 +345,7 @@ fn sync_inner<Q: Queue<B>, B: Debug>(
     queue: &Q,
     style: &Style,
     (sk, vk, me, de, cfg): SyncKeys<'_>,
-    (prot, state): MeshState<'_>,
+    (targets, state): MeshState<'_>,
     frame: Option<&mut FrameUploads>,
 ) -> bool {
     let (sc, vc) = (
@@ -371,7 +365,14 @@ fn sync_inner<Q: Queue<B>, B: Debug>(
         return false;
     }
     let _ = state.style_layers(style);
-    let (done, deferred) = run_inner(tiles, pool, queue, (sk, vk, de, cfg), (prot, state), frame);
+    let (done, deferred) = run_inner(
+        tiles,
+        pool,
+        queue,
+        (sk, vk, de, cfg),
+        (targets, state),
+        frame,
+    );
     state.last_work_key = (done && !deferred).then_some(wk);
     deferred
 }
@@ -382,9 +383,13 @@ fn run_mesh_uploads<Q: Queue<B>, B: Debug>(
     pool: &mut GenericMeshPool<Q, B>,
     queue: &Q,
     keys: RunKeys<'_>,
-    state: MeshState<'_>,
+    (protected, state): (&FxHashSet<WorldTileCoords>, &mut MeshUploadState),
 ) -> bool {
-    run_inner(tiles, pool, queue, keys, state, None).0
+    let targets = UploadTargets {
+        visible: protected.clone(),
+        protected: protected.clone(),
+    };
+    run_inner(tiles, pool, queue, keys, (&targets, state), None).0
 }
 
 fn run_inner<Q: Queue<B>, B: Debug>(
@@ -392,7 +397,7 @@ fn run_inner<Q: Queue<B>, B: Debug>(
     pool: &mut GenericMeshPool<Q, B>,
     queue: &Q,
     (sk, view_key, dem_epoch, dem_cfg): RunKeys<'_>,
-    (protected, state): MeshState<'_>,
+    (targets, state): MeshState<'_>,
     frame: Option<&mut FrameUploads>,
 ) -> (bool, bool) {
     let stamp = (sk.style_rev, pool.eviction_generation());
@@ -415,7 +420,7 @@ fn run_inner<Q: Queue<B>, B: Debug>(
     if work.is_empty() {
         return (true, false);
     }
-    work.sort_by_key(|&(c, _)| !protected.contains(&c));
+    work.sort_by_key(|&(c, _)| targets.priority(c));
     let offsets = if work.iter().any(|&(_, g)| g) {
         sample_offsets(tiles, dem_cfg, &work)
     } else {
@@ -430,7 +435,7 @@ fn run_inner<Q: Queue<B>, B: Debug>(
         queue,
         layers: state.cached_style_layers(),
         meta: (view_key, stamp, dem_epoch),
-        protected,
+        protected: &targets.protected,
         offsets: &offsets,
         scratch: &mut scratch,
         frame,
@@ -449,51 +454,4 @@ fn run_inner<Q: Queue<B>, B: Debug>(
     let deferred = pass.deferred;
     state.elevated_scratch = scratch;
     (all_done, deferred)
-}
-
-fn sample_offsets(
-    tiles: &Tiles,
-    dem_cfg: Option<&DemSource>,
-    work: &[(WorldTileCoords, bool)],
-) -> OffsetMap {
-    let (mut out, Some(cfg)) = (FxHashMap::default(), dem_cfg) else {
-        return FxHashMap::default();
-    };
-    let lookup = DemLookup::build(tiles, cfg);
-    for &(coords, has_g) in work {
-        let Some(c) = has_g
-            .then(|| tiles.query::<&MeshLayerBucketComponent>(coords))
-            .flatten()
-        else {
-            continue;
-        };
-        for (k, b) in c
-            .layers
-            .iter()
-            .enumerate()
-            .map(|(i, b)| ((true, coords, i), b))
-            .chain(
-                c.pending_replacements
-                    .iter()
-                    .enumerate()
-                    .map(|(i, b)| ((false, coords, i), b)),
-            )
-            .filter(|(_, b)| b.height_mode == MeshHeightMode::Ground)
-        {
-            out.insert(
-                k,
-                b.features
-                    .iter()
-                    .map(|s| sample_tile_ground_meters(b.coords, s.bbox_center, Some(&lookup)))
-                    .collect(),
-            );
-        }
-    }
-    out
-}
-
-fn bucket_bytes(b: &AvailableMeshLayerBucket) -> usize {
-    b.buffer.vertices.len() * mem::size_of::<MeshVertex>()
-        + b.buffer.indices.len() * mem::size_of::<u32>()
-        + b.vertex_colors.len() * mem::size_of::<FillShaderFeatureMetadata>()
 }

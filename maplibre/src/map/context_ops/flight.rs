@@ -94,8 +94,60 @@ impl MapContext {
         if let Some(flight) = flights.active.take() {
             flights.finished = Some((flight.id, outcome));
             self.view_state.thaw_center_elevation();
+            clear_flight_prefetch_view(&mut self.world);
             frame_signals::mark_dirty(&mut self.world);
         }
+    }
+}
+
+const FLIGHT_LOOKAHEAD: Duration = Duration::from_millis(750);
+
+/// Returns whether a map camera flight is currently active.
+pub(crate) fn has_active_flight(world: &crate::tcs::world::World) -> bool {
+    world
+        .resources
+        .get::<CameraFlights>()
+        .is_some_and(|flights| flights.active.is_some())
+}
+
+fn clear_flight_prefetch_view(world: &mut crate::tcs::world::World) {
+    if let Some(prefetch) = world.resources.get_mut::<crate::render::xr::PrefetchView>() {
+        if prefetch.placement.is_none() {
+            prefetch.view_state = None;
+        }
+    }
+}
+
+fn update_flight_prefetch_view(
+    context: &mut MapContext,
+    flight: &Flight,
+    elapsed: Duration,
+    elevation: f64,
+) {
+    if context.view_state.has_external_view() {
+        return;
+    }
+    let has_xr_placement = context
+        .world
+        .resources
+        .get::<crate::render::xr::PrefetchView>()
+        .is_some_and(|prefetch| prefetch.placement.is_some());
+    if has_xr_placement {
+        return;
+    }
+    let target_elapsed = elapsed
+        .saturating_add(FLIGHT_LOOKAHEAD)
+        .min(flight.path.duration());
+    let ahead_options = flight
+        .path
+        .at(target_elapsed, flight.start_elevation, elevation);
+    let mut ahead = context.view_state.clone();
+    if ahead.jump_to(ahead_options).is_ok() {
+        context
+            .world
+            .resources
+            .get_or_init_mut::<crate::render::xr::PrefetchView>()
+            .view_state = Some(ahead);
     }
 }
 
@@ -133,6 +185,7 @@ pub(crate) fn camera_flight_system(context: &mut MapContext) -> SystemResult {
     if let Some(flights) = context.world.resources.get_mut::<CameraFlights>() {
         flights.active = Some(flight);
     }
+    update_flight_prefetch_view(context, &flight, elapsed, elevation);
     frame_signals::keep_animating(&mut context.world);
     Ok(())
 }

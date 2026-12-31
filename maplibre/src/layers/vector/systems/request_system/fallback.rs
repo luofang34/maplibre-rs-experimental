@@ -53,6 +53,7 @@ pub(super) fn plan_non_terrain_fallbacks(
 }
 
 pub(crate) mod draped;
+pub(crate) mod mesh_lod;
 pub(super) mod stand_ins;
 mod web;
 
@@ -65,38 +66,35 @@ fn plan_non_terrain_fallbacks_for_platform(
     (level, magnifies): (u8, bool),
     is_web: bool,
 ) -> Vec<WorldTileCoords> {
-    if style.terrain.is_some() || tight_requests || is_multiview || view_tiles.is_empty() {
-        world.resources.insert(VectorFallbackTiles::default());
-        return Vec::new();
-    }
     let memory = world
         .resources
         .get::<MemoryBudget>()
         .copied()
         .unwrap_or_default();
-    if memory.is_tight() {
-        world.resources.insert(VectorFallbackTiles::default());
+    if tight_requests || is_multiview || memory.is_tight() {
+        mesh_lod::record_suppressed(world, memory.is_tight());
+        clear_fallback_tiles_if_non_empty(world);
         return Vec::new();
     }
     let max_zoom = source_max_zoom(style, TileKind::Vector);
     let min_zoom = source_min_zoom(style, TileKind::Vector);
-    let (extra_requests, handoff_parents) = if is_web && !view_state.has_external_view() {
-        let plan = web::plan_web_fallbacks(
-            style,
-            view_state,
-            world,
-            view_tiles,
-            (level, max_zoom, min_zoom, tight_covering),
-        );
-        if plan.skip_empty {
-            clear_fallback_tiles_if_non_empty(world);
-            return plan.extra_requests;
-        }
-        (plan.extra_requests, plan.handoff_parents)
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    if tight_covering && extra_requests.is_empty() && handoff_parents.is_empty() {
+    let (extra_requests, handoff_parents, skip_empty) = mesh_lod::plan_with_web(
+        style,
+        view_state,
+        world,
+        view_tiles,
+        (level, max_zoom, min_zoom),
+        (tight_covering, is_web),
+    );
+    if skip_empty {
+        clear_fallback_tiles_if_non_empty(world);
+        return extra_requests;
+    }
+    let skip_non_tight = tight_covering || style.terrain.is_some();
+    if (skip_non_tight || view_tiles.is_empty())
+        && extra_requests.is_empty()
+        && handoff_parents.is_empty()
+    {
         clear_fallback_tiles_if_non_empty(world);
         return extra_requests;
     }
@@ -106,7 +104,7 @@ fn plan_non_terrain_fallbacks_for_platform(
         world,
         view_tiles,
         (&extra_requests, &handoff_parents),
-        (level, magnifies, tight_covering, max_zoom, min_zoom),
+        (level, magnifies, skip_non_tight, max_zoom, min_zoom),
     );
     extra_requests
 }

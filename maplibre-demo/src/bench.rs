@@ -18,6 +18,9 @@ use crate::{
     style_loader::{load_style, BundledStyle},
 };
 
+mod s6;
+mod s6_tiles;
+
 const LIBERTY_STYLE_URL: &str = "https://tiles.openfreemap.org/styles/liberty";
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -27,6 +30,7 @@ pub enum BenchScenario {
     S3,
     S4,
     S5,
+    S6,
 }
 
 pub struct BenchOptions {
@@ -51,6 +55,7 @@ struct ScenarioSpec {
     globe: bool,
 }
 
+#[derive(Clone)]
 pub struct PhaseMetrics {
     pub frames: usize,
     pub mean_ms: f64,
@@ -89,11 +94,12 @@ pub struct ScenarioReport {
     pub still: PhaseMetrics,
     pub pan_throughput: PhaseMetrics,
     pub zoom_sweep: PhaseMetrics,
+    pub s6_metrics: Option<s6::S6Metrics>,
 }
 
 impl ScenarioReport {
     fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut obj = serde_json::json!({
             "id": self.id,
             "name": self.name,
             "cold_first_frame_ms": self.cold_first_frame_ms,
@@ -103,7 +109,11 @@ impl ScenarioReport {
             "still": self.still.to_json(),
             "pan_throughput": self.pan_throughput.to_json(),
             "zoom_sweep": self.zoom_sweep.to_json(),
-        })
+        });
+        if let (Some(map), Some(s6)) = (obj.as_object_mut(), self.s6_metrics.as_ref()) {
+            map.insert("s6_metrics".to_owned(), s6.to_json());
+        }
+        obj
     }
 }
 
@@ -160,6 +170,7 @@ fn scenarios_for(choice: BenchScenario) -> Vec<ScenarioSpec> {
         BenchScenario::S3 => all.into_iter().filter(|s| s.id == "S3").collect(),
         BenchScenario::S4 => all.into_iter().filter(|s| s.id == "S4").collect(),
         BenchScenario::S5 => all.into_iter().filter(|s| s.id == "S5").collect(),
+        BenchScenario::S6 => Vec::new(),
     }
 }
 
@@ -177,14 +188,18 @@ pub fn run_bench(opts: &BenchOptions) -> Result<(), Box<dyn std::error::Error>> 
         };
         specs_and_styles.push((spec, style));
     }
+    let include_s6 = matches!(opts.scenario, BenchScenario::All | BenchScenario::S6);
     let frames = opts.frames.max(1);
     let width = opts.width;
     let height = opts.height;
     let timeout_secs = opts.timeout_secs;
     let reports = maplibre::platform::run_multithreaded(async move {
-        let mut out = Vec::with_capacity(specs_and_styles.len());
+        let mut out = Vec::with_capacity(specs_and_styles.len() + usize::from(include_s6));
         for (spec, style) in specs_and_styles {
             out.push(run_single_scenario(spec, style, width, height, frames, timeout_secs).await?);
+        }
+        if include_s6 {
+            out.push(s6::run_s6_scenario(width, height, frames, timeout_secs).await?);
         }
         Ok::<Vec<ScenarioReport>, Box<dyn std::error::Error>>(out)
     })?;
@@ -207,6 +222,9 @@ pub fn run_bench(opts: &BenchOptions) -> Result<(), Box<dyn std::error::Error>> 
                     "  {label:<14} cpu_mean={:.2}ms p50={:.2}ms p95={:.2}ms p99={:.2}ms wall={:.2}ms draws={:.1} upload={:.0}B",
                     m.mean_ms, m.p50_ms, m.p95_ms, m.p99_ms, m.wall_mean_ms, m.avg_draws, m.avg_upload_bytes
                 );
+            }
+            if let Some(s6) = r.s6_metrics.as_ref() {
+                s6.print_stdout();
             }
         }
     }
@@ -311,6 +329,7 @@ async fn run_single_scenario(
         still,
         pan_throughput,
         zoom_sweep,
+        s6_metrics: None,
     })
 }
 

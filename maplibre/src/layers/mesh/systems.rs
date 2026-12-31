@@ -1,5 +1,6 @@
 //! Runtime systems driving [`MeshPlugin`](crate::mesh::MeshPlugin).
 
+mod hlod_cover;
 pub(crate) mod populate_world_system;
 pub(crate) mod queue_system;
 pub(crate) mod render_commands;

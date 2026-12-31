@@ -28,7 +28,7 @@ fn capture_epoch_snapshot(world: &World, has_raster: bool) -> PatternEpochSnapsh
     #[cfg(not(feature = "raster"))]
     let has_active_cross_fade = false;
 
-    let (vector_pool_rev, vector_pool_eviction_gen, vector_pool_has_capacity) =
+    let (mut vector_pool_rev, mut vector_pool_eviction_gen, vector_pool_has_capacity) =
         match world.resources.get::<Eventually<VectorBufferPool>>() {
             Some(Initialized(pool)) => (
                 pool.revision(),
@@ -37,6 +37,20 @@ fn capture_epoch_snapshot(world: &World, has_raster: bool) -> PatternEpochSnapsh
             ),
             _ => (0, 0, false),
         };
+    // Combine mesh and vector pool/arrival epochs so mesh-only changes invalidate the memo.
+    let (mesh_pool_rev, mesh_pool_eviction_gen) = match world
+        .resources
+        .get::<Eventually<crate::mesh::MeshBufferPool>>()
+    {
+        Some(Initialized(pool)) => (pool.revision(), pool.eviction_generation()),
+        _ => (0, 0),
+    };
+    vector_pool_rev = mix_epoch(vector_pool_rev, mesh_pool_rev);
+    vector_pool_eviction_gen = mix_epoch(vector_pool_eviction_gen, mesh_pool_eviction_gen);
+    let vector_arrival_epoch = mix_epoch(
+        crate::vector::arrival_epoch(world),
+        crate::tcs::tile_epochs::mesh_arrival_epoch(world),
+    );
     #[cfg(feature = "raster")]
     let raster_mutation_gen = if has_raster {
         match world
@@ -72,12 +86,23 @@ fn capture_epoch_snapshot(world: &World, has_raster: bool) -> PatternEpochSnapsh
         vector_pool_rev,
         vector_pool_eviction_gen,
         vector_pool_has_capacity,
-        vector_arrival_epoch: crate::vector::arrival_epoch(world),
+        vector_arrival_epoch,
         vector_upload_stamp_epoch: crate::vector::upload_stamp_epoch(world),
         vector_tiles_len: world.tiles.pyramid_of::<VectorLayerBucketComponent>().len(),
         raster_tiles_len,
         raster_mutation_gen,
     }
+}
+
+#[inline]
+fn mix_epoch(primary: u64, secondary: u64) -> u64 {
+    if secondary == 0 {
+        return primary;
+    }
+    primary
+        ^ secondary
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .rotate_left(17)
 }
 
 fn try_reuse_full_memo(
