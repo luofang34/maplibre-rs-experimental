@@ -27,6 +27,7 @@ mod celestial;
 mod coalesce;
 mod images;
 pub(crate) mod options;
+mod rendering;
 mod viewport;
 use coalesce::{
     apply_style_swap, enqueue_geojson, enqueue_jump, CoalescedCommands, PendingGeoJsonPayload,

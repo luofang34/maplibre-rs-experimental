@@ -19,6 +19,38 @@ export function releaseRustFlags({release, webgl = false, worker = false}) {
     ];
 }
 
+export function resolveWebBuildFeatures({
+    webgl = false,
+    arenaTelemetry = false,
+    slim = false,
+    mlt = undefined,
+    pmtiles = undefined,
+    svgSprites = undefined,
+} = {}) {
+    const defaultOptional = !slim;
+    const optional = {
+        mlt: mlt ?? defaultOptional,
+        pmtiles: pmtiles ?? defaultOptional,
+        svgSprites: svgSprites ?? defaultOptional,
+    };
+    const optionalFeatures = [
+        ...(optional.mlt ? ['mlt'] : []),
+        ...(optional.pmtiles ? ['pmtiles'] : []),
+        ...(optional.svgSprites ? ['svg-sprites'] : []),
+    ];
+    const webFeatures = [
+        'renderer',
+        webgl ? 'web-webgl' : 'webgpu',
+        ...optionalFeatures,
+        ...(arenaTelemetry ? ['arena-telemetry'] : []),
+    ];
+    return {
+        webFeatures,
+        workerFeatures: optionalFeatures,
+        optional,
+    };
+}
+
 export function wasmTargetConfig({release, webgl = false, multithreaded = false, worker = false}) {
     const flags = releaseRustFlags({release, webgl, worker})
         .map((flag) => `"${flag}",`)

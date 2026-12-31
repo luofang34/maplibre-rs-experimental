@@ -798,6 +798,12 @@ export const startOffscreenController = async ({
             const copy = new Float32Array(packed);
             return callRpc("setStars", [copy], [copy.buffer]);
         },
+        setShadowsEnabled: (enabled: boolean) => callRpc("setShadowsEnabled", [enabled]),
+        setShadowConfig: (config: unknown) => callRpc("setShadowConfig", [config]),
+        reduceMemoryUse: () => {
+            stPool?.pruneIdleWorkers(undefined, {forceAllSurplus: true});
+            return callRpc("reduceMemoryUse", []);
+        },
         project: (lngLat: unknown) => callRpc("project", [lngLat]),
         projectPoints: (lngLats: Float64Array) => {
             const copy = new Float64Array(lngLats);

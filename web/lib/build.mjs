@@ -4,10 +4,10 @@ import inlineWorker from 'esbuild-plugin-inline-worker';
 import yargs from "yargs";
 import process from "process";
 import {spawnSync} from "child_process"
-import {existsSync, closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from "fs";
+import {existsSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from "fs";
 import {dirname} from "path";
 import {fileURLToPath} from "url";
-import {wasmTargetConfig} from "./build-flags.mjs";
+import {resolveWebBuildFeatures, wasmTargetConfig} from "./build-flags.mjs";
 
 let argv = yargs(process.argv.slice(2))
     .strict(true)
@@ -26,6 +26,23 @@ let argv = yargs(process.argv.slice(2))
     .option('arena-telemetry', {
         type: 'boolean',
         description: 'Enable compile-time arena telemetry hooks'
+    })
+    .option('slim', {
+        type: 'boolean',
+        default: false,
+        description: 'Build Slim WASM by disabling mlt, pmtiles, and svg-sprites unless explicitly enabled'
+    })
+    .option('mlt', {
+        type: 'boolean',
+        description: 'Enable MapLibre Tile (MLT) decoder (disable with --no-mlt)'
+    })
+    .option('pmtiles', {
+        type: 'boolean',
+        description: 'Enable PMTiles archive support (disable with --no-pmtiles)'
+    })
+    .option('svg-sprites', {
+        type: 'boolean',
+        description: 'Enable runtime SVG sprite rasterization (disable with --no-svg-sprites)'
     })
     .option('esm', {
         type: 'boolean',
@@ -47,6 +64,10 @@ let cjs = argv.cjs;
 let release = argv.release;
 let multithreaded = argv.multithreaded;
 let arenaTelemetry = Boolean(argv.arenaTelemetry);
+let slim = Boolean(argv.slim);
+let mlt = argv.mlt;
+let pmtiles = argv.pmtiles;
+let svgSprites = argv.svgSprites;
 
 if (!esm && !iife && !cjs) {
     console.warn("Enabling ESM bundling as no other bundle is enabled.")
@@ -164,14 +185,15 @@ const wasmPack = () => {
 
     spawnTool('cargo', ["--version"])
 
-    const enabledFeatures = [
-        "renderer",
-        webgl ? "web-webgl" : "webgpu",
-        "mlt",
-        "pmtiles",
-        "svg-sprites",
-        ...(arenaTelemetry ? ["arena-telemetry"] : []),
-    ].join(",");
+    const {webFeatures, workerFeatures} = resolveWebBuildFeatures({
+        webgl: Boolean(webgl),
+        arenaTelemetry,
+        slim,
+        mlt,
+        pmtiles,
+        svgSprites,
+    });
+    const enabledFeatures = webFeatures.join(",");
 
     let cargo = spawnTool('cargo', [
         "--config", multithreaded ? multithreaded_config : singlethreaded_config,
@@ -211,6 +233,8 @@ const wasmPack = () => {
             "-p", "web-tile-worker", "--lib",
             "--target", "wasm32-unknown-unknown",
             "--profile", workerProfile,
+            "--no-default-features",
+            ...(workerFeatures.length > 0 ? ["--features", workerFeatures.join(",")] : []),
             ...(release
                 ? ["-Z", "build-std=std,panic_abort", "-Z", "build-std-features=optimize_for_size"]
                 : []),
@@ -219,10 +243,13 @@ const wasmPack = () => {
             throw new Error("Failed to execute cargo build for web-tile-worker")
         }
 
+        const workerOutDirectory = `${outDirectory}/worker`;
+        rmSync(workerOutDirectory, {recursive: true, force: true});
+        mkdirSync(workerOutDirectory, {recursive: true});
         let workerBindgen = spawnTool('wasm-bindgen', [
             `${getProjectDirectory()}/target/wasm32-unknown-unknown/${workerProfile}/web_tile_worker.wasm`,
             "--out-name", "maplibre_tile_worker",
-            "--out-dir", outDirectory,
+            "--out-dir", workerOutDirectory,
             "--typescript",
             "--target", "web",
             ...(release ? [] : ["--debug"]),
@@ -231,7 +258,19 @@ const wasmPack = () => {
             throw new Error("Failed to execute wasm-bindgen for web-tile-worker")
         }
 
-        const workerJs = readFileSync(`${outDirectory}/maplibre_tile_worker.js`, 'utf8');
+        const workerJs = readFileSync(`${workerOutDirectory}/maplibre_tile_worker.js`, 'utf8')
+            .replace(/(from\s+['"])\.\/snippets\//g, '$1./worker/snippets/');
+        writeFileSync(`${outDirectory}/maplibre_tile_worker.js`, workerJs);
+        rmSync(`${workerOutDirectory}/maplibre_tile_worker.js`, {force: true});
+        for (const artifact of [
+            'maplibre_tile_worker.d.ts',
+            'maplibre_tile_worker_bg.wasm',
+            'maplibre_tile_worker_bg.wasm.d.ts',
+        ]) {
+            if (existsSync(`${workerOutDirectory}/${artifact}`)) {
+                renameSync(`${workerOutDirectory}/${artifact}`, `${outDirectory}/${artifact}`);
+            }
+        }
         if (workerJs.includes('GPUDevice') || workerJs.includes('GPURenderPassEncoder')) {
             throw new Error('Render-free web-tile-worker pulled WebGPU symbols into maplibre_tile_worker.js');
         }
@@ -273,6 +312,8 @@ const wasmPack = () => {
         'test/mt-lazy-pool.test.mjs',
         'test/style-input.test.mjs',
         'test/pmtiles-broker.test.mjs',
+        'test/shadows-memory.test.mjs',
+        'test/build-flags.test.mjs',
     ]);
     if (memoryTests.status !== 0) {
         throw new Error('Wasm instance initialization tests failed');
