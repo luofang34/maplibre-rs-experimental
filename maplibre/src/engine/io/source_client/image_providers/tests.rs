@@ -83,6 +83,8 @@ impl StyleImageProvider for Fake {
                         sdf: false,
                     },
                     anchor: None,
+                    sdf: false,
+                    stretch: None,
                 })
             };
             match self.answer.lock().expect("answer").clone() {

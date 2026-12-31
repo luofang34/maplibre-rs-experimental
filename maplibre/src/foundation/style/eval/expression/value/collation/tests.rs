@@ -16,12 +16,14 @@ fn locale_collation(locale: &str, case_sensitive: bool, diacritic_sensitive: boo
     }
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn insensitive_comparison_ignores_case_and_accents() {
     assert_eq!(collation(false, false).compare("a", "Â"), Ordering::Equal);
     assert_eq!(collation(false, false).compare("a", "b"), Ordering::Less);
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn case_alone_separates_letters_when_it_is_significant() {
     assert_eq!(collation(true, false).compare("a", "A"), Ordering::Less);
@@ -30,12 +32,14 @@ fn case_alone_separates_letters_when_it_is_significant() {
     assert_eq!(collation(false, false).compare("a", "A"), Ordering::Equal);
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn accent_alone_separates_diacritics_while_ignoring_case() {
     assert_eq!(collation(false, true).compare("a", "A"), Ordering::Equal);
     assert_eq!(collation(false, true).compare("e", "é"), Ordering::Less);
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn accents_sort_after_the_plain_letter_but_before_the_next_one() {
     let collation = collation(true, true);
@@ -43,6 +47,7 @@ fn accents_sort_after_the_plain_letter_but_before_the_next_one() {
     assert_eq!(collation.compare("\u{e4}", "b"), Ordering::Less);
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn locale_tailoring_reorders_swedish_spanish_and_german_letters() {
     // Swedish treats 'ä' as a distinct primary letter after 'z', unlike German/English.
@@ -69,6 +74,7 @@ fn locale_tailoring_reorders_swedish_spanish_and_german_letters() {
     );
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "locale"))]
 #[test]
 fn resolved_locale_canonicalizes_bcp47_and_falls_back_on_invalid_tags() {
     assert_eq!(collation(false, false).resolved_locale(), "en");
@@ -78,6 +84,27 @@ fn resolved_locale_canonicalizes_bcp47_and_falls_back_on_invalid_tags() {
     );
     assert_eq!(
         locale_collation("not_a_bcp47_tag!", false, false).resolved_locale(),
+        "en"
+    );
+    assert_eq!(locale_collation("", false, false).resolved_locale(), "en");
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "locale")))]
+#[test]
+fn fallback_collation_uses_ascii_case_folding_and_locale_normalization() {
+    assert_eq!(collation(false, false).compare("a", "A"), Ordering::Equal);
+    assert_eq!(collation(false, false).compare("a", "B"), Ordering::Less);
+    assert_eq!(collation(true, false).compare("A", "a"), Ordering::Less);
+    assert_eq!(
+        locale_collation("SV-se", false, false).resolved_locale(),
+        "sv-SE"
+    );
+    assert_eq!(
+        locale_collation("not_a_bcp47_tag!", false, false).resolved_locale(),
+        "en"
+    );
+    assert_eq!(
+        locale_collation("und", false, false).resolved_locale(),
         "en"
     );
     assert_eq!(locale_collation("", false, false).resolved_locale(), "en");

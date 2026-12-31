@@ -20,5 +20,5 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 js-sys.workspace = true
 wasm-bindgen.workspace = true
-web = { path = "../../web", default-features = false }
+web = { path = "../../web", default-features = false, features = ["mlt", "pmtiles", "svg-sprites"] }
 web-sys = { workspace = true, features = ["MessagePort"] }

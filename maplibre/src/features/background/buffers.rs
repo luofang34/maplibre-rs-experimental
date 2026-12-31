@@ -5,7 +5,7 @@ mod scratch;
 mod sky;
 
 use cgmath::{Matrix3, Matrix4, SquareMatrix, Vector3};
-#[cfg(test)]
+#[cfg(all(test, feature = "raster", not(target_arch = "wasm32")))]
 pub(crate) use globe_uniform::globe_layer_bind_group_layout;
 use globe_uniform::GlobeLayerUniformPool;
 use scratch::BackgroundScratch;

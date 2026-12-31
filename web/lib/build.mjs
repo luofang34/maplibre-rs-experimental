@@ -167,6 +167,9 @@ const wasmPack = () => {
     const enabledFeatures = [
         "renderer",
         webgl ? "web-webgl" : "webgpu",
+        "mlt",
+        "pmtiles",
+        "svg-sprites",
         ...(arenaTelemetry ? ["arena-telemetry"] : []),
     ].join(",");
 

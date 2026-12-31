@@ -185,7 +185,7 @@ pub(crate) fn pack_symbol_assets<HC: HttpClient>(
     }
     for (name, image) in config.images {
         if icons.contains(name) {
-            pack_style_image(&mut builder, name, image, None);
+            pack_style_image(&mut builder, name, image, None, false, None);
         }
     }
     // The sprite and the style's own images come first; a provider fills only the gaps.
@@ -230,7 +230,14 @@ fn pack_provided(
     for name in &provided {
         match providers.known(name, pixel_ratio).as_deref() {
             Some(Resolved::Image(image)) => {
-                pack_style_image(builder, name, &image.image, image.anchor);
+                pack_style_image(
+                    builder,
+                    name,
+                    &image.image,
+                    image.anchor,
+                    image.sdf,
+                    image.stretch.as_ref(),
+                );
             }
             Some(Resolved::None) => {}
             None => awaiting.push(name.clone()),
@@ -258,6 +265,8 @@ fn pack_style_image(
     name: &str,
     image: &StyleImage,
     anchor: Option<[f32; 2]>,
+    extra_sdf: bool,
+    stretch: Option<&super::IconStretch>,
 ) {
     if image.width == 0
         || image.height == 0
@@ -265,8 +274,9 @@ fn pack_style_image(
     {
         return;
     }
+    let is_sdf = image.sdf || extra_sdf;
     let premultiplied;
-    let data = if image.sdf {
+    let data = if is_sdf {
         &image.data
     } else {
         premultiplied = premultiply(&image.data);
@@ -283,8 +293,8 @@ fn pack_style_image(
         AtlasEntry {
             rect,
             metrics: [shift_x, shift_y, 0.0, image.pixel_ratio.max(0.01)],
-            kind: if image.sdf { 2 } else { 1 },
-            ..Default::default()
+            kind: if is_sdf { 2 } else { 1 },
+            stretch: stretch.cloned().map(Box::new),
         },
     );
 }

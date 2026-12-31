@@ -66,17 +66,13 @@ impl StyleImageProvider for AeroImageProvider {
             }
             let ratio = request.pixel_ratio.max(1.0);
             let side = (16.0 * ratio).round() as u32;
-            let data = vec![255; (side * side * 4) as usize];
-            Ok(ImageResolution::Image(ProvidedImage {
-                image: StyleImage {
-                    width: side,
-                    height: side,
-                    data,
-                    pixel_ratio: ratio,
-                    sdf: false,
-                },
-                anchor: None,
-            }))
+            Ok(ImageResolution::Image(ProvidedImage::rgba(StyleImage {
+                width: side,
+                height: side,
+                data: vec![255; (side * side * 4) as usize],
+                pixel_ratio: ratio,
+                sdf: false,
+            })))
         })
     }
 }

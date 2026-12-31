@@ -143,6 +143,8 @@ impl StyleImageProvider for Shields {
                 Ok(ImageResolution::Image(ProvidedImage {
                     image: square(side, color, ratio),
                     anchor: None,
+                    sdf: false,
+                    stretch: None,
                 }))
             };
             match *self.answer.lock().expect("answer") {
@@ -172,6 +174,8 @@ impl StyleImageProvider for Shields {
                     Ok(ImageResolution::Image(ProvidedImage {
                         image,
                         anchor: Some([side as f32 / 2.0, banner as f32 + side as f32 / 2.0]),
+                        sdf: false,
+                        stretch: None,
                     }))
                 }
             }

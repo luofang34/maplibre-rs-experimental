@@ -4,7 +4,7 @@
 //! workers fetch tiles, glyphs and sprites with clones of the same handle. Any
 //! [`HttpClient`] is a loader, so a host can pass its own transport or an in-process fake;
 //! `pmtiles://` URLs are read out of their archive with range requests through it, and native
-//! builds with `native-io` also serve local SQLite `mbtiles://` archives directly, and with
+//! builds with `sqlite` also serve local SQLite `mbtiles://` archives directly, and with
 //! `chartpack` render `chartpack://` tiles from chart packs read the same way.
 
 use std::{
@@ -18,18 +18,17 @@ use futures::channel::oneshot;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
 use crate::io::chartpack::{ChartpackReader, ChartpackUrl};
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 use crate::io::mbtiles::{MbtilesReader, MbtilesUrl};
+#[cfg(feature = "pmtiles")]
+use crate::io::pmtiles::{PmtilesReader, PmtilesUrl};
 #[cfg(not(target_arch = "wasm32"))]
 mod local_file;
 mod server_pause;
 
-use crate::io::{
-    pmtiles::{PmtilesReader, PmtilesUrl},
-    source_client::{
-        is_remote_http_url, request::decode_data_url, ByteRange, CachePolicy, HttpClient,
-        HttpRequest, HttpResponse, NetworkStatus, RangeOutOfBounds, ResourceKind, SourceFetchError,
-    },
+use crate::io::source_client::{
+    is_remote_http_url, request::decode_data_url, ByteRange, CachePolicy, HttpClient, HttpRequest,
+    HttpResponse, NetworkStatus, RangeOutOfBounds, ResourceKind, SourceFetchError,
 };
 
 /// Fetches whole resources and byte ranges of them.
@@ -126,10 +125,11 @@ struct Inner {
     loader: Box<dyn ResourceLoader>,
     in_flight: Mutex<HashMap<Key, Vec<oneshot::Sender<Outcome>>>>,
     pauses: server_pause::ServerPauses,
+    #[cfg(feature = "pmtiles")]
     pmtiles: PmtilesReader,
     #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
     chartpack: ChartpackReader,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
     mbtiles: MbtilesReader,
     #[cfg(not(target_arch = "wasm32"))]
     local_files: Mutex<local_file::LocalFileCache>,
@@ -332,10 +332,11 @@ impl SharedLoader {
             loader: Box::new(loader),
             in_flight: Mutex::default(),
             pauses: server_pause::ServerPauses::default(),
+            #[cfg(feature = "pmtiles")]
             pmtiles: PmtilesReader::default(),
             #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
             chartpack: ChartpackReader::default(),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
             mbtiles: MbtilesReader::default(),
             #[cfg(not(target_arch = "wasm32"))]
             local_files: Mutex::default(),
@@ -349,6 +350,7 @@ impl SharedLoader {
     }
 
     /// Drops cached PMTiles metadata for `archive` so the next request re-reads its header and root.
+    #[cfg(feature = "pmtiles")]
     pub fn invalidate_pmtiles(&self, archive: &str) {
         self.0.pmtiles.invalidate(archive);
     }
@@ -400,7 +402,12 @@ impl HttpClient for SharedLoader {
         }
         // An archive's range requests come back through this loader, so concurrent readers of
         // one archive share them.
+        #[cfg(any(
+            feature = "pmtiles",
+            all(not(target_arch = "wasm32"), feature = "chartpack")
+        ))]
         if req.range.is_none() {
+            #[cfg(feature = "pmtiles")]
             if let Some(pmtiles_req) = PmtilesUrl::parse(&req.url) {
                 return self
                     .0
@@ -419,7 +426,7 @@ impl HttpClient for SharedLoader {
                     .map(HttpResponse::from_bytes);
             }
         }
-        #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+        #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
         if let Some(mbtiles_req) = MbtilesUrl::parse(&req.url) {
             return self
                 .0

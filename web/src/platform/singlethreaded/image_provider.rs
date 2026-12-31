@@ -8,8 +8,8 @@ use std::sync::Arc;
 use js_sys::{Function, Promise, Reflect, Uint8Array};
 use maplibre::{
     sdf::assets::{
-        ImageProviderError, ImageRequest, ImageResolution, ProvideFuture, ProvidedImage,
-        StyleImageProvider,
+        IconStretch, ImageProviderError, ImageRequest, ImageResolution, ProvideFuture,
+        ProvidedImage, StyleImageProvider,
     },
     style::StyleImage,
 };
@@ -18,9 +18,10 @@ use wasm_bindgen_futures::JsFuture;
 
 /// A JavaScript function `(id, pixelRatio) => image | Promise<image>`.
 ///
-/// An image is `{width, height, data, pixelRatio?, anchor?}` with `data` straight-alpha RGBA
-/// bytes and `anchor` an `[x, y]` in image pixels; `null`, `undefined` or `{status: "absent"}`
-/// has no image; `{status: "unavailable" | "failed", reason?}` is temporarily unavailable or failed.
+/// An image is `{width, height, data, pixelRatio?, anchor?, sdf?, stretchX?, stretchY?, content?}`
+/// with `data` straight-alpha RGBA bytes and `anchor` an `[x, y]` in image pixels; `null`,
+/// `undefined` or `{status: "absent"}` has no image; `{status: "unavailable" | "failed", reason?}`
+/// is temporarily unavailable or failed.
 struct JsImageProvider {
     draw: Function,
     generation: String,
@@ -63,6 +64,128 @@ fn describe(error: &JsValue) -> String {
 
 fn field(value: &JsValue, name: &str) -> JsValue {
     Reflect::get(value, &name.into()).unwrap_or(JsValue::UNDEFINED)
+}
+
+fn parse_sdf(value: &JsValue) -> Result<bool, ImageProviderError> {
+    let raw = field(value, "sdf");
+    if raw.is_undefined() || raw.is_null() {
+        return Ok(false);
+    }
+    raw.as_bool()
+        .ok_or_else(|| ImageProviderError::Failed("sdf is not a boolean".to_owned()))
+}
+
+fn parse_stretch_ranges(
+    value: &JsValue,
+    name: &str,
+    limit: u32,
+) -> Result<Vec<[f32; 2]>, ImageProviderError> {
+    let raw = field(value, name);
+    if raw.is_undefined() || raw.is_null() {
+        return Ok(Vec::new());
+    }
+    if !js_sys::Array::is_array(&raw) {
+        return Err(ImageProviderError::Failed(format!(
+            "{name} is not an array"
+        )));
+    }
+    let items = js_sys::Array::from(&raw);
+    let max = f64::from(limit);
+    let mut prev_end = 0.0_f64;
+    let mut ranges = Vec::with_capacity(items.length() as usize);
+    for idx in 0..items.length() {
+        let entry = items.get(idx);
+        if !js_sys::Array::is_array(&entry) {
+            return Err(ImageProviderError::Failed(format!(
+                "{name}[{idx}] is not a [start, end] pair"
+            )));
+        }
+        let pair = js_sys::Array::from(&entry);
+        if pair.length() != 2 {
+            return Err(ImageProviderError::Failed(format!(
+                "{name}[{idx}] must have 2 elements"
+            )));
+        }
+        let (Some(start), Some(end)) = (pair.get(0).as_f64(), pair.get(1).as_f64()) else {
+            return Err(ImageProviderError::Failed(format!(
+                "{name}[{idx}] elements must be numbers"
+            )));
+        };
+        if !start.is_finite() || !end.is_finite() || start < prev_end || start > end || end > max {
+            return Err(ImageProviderError::Failed(format!(
+                "{name}[{idx}] is outside valid range [0, {limit}] or overlaps"
+            )));
+        }
+        prev_end = end;
+        ranges.push([start as f32, end as f32]);
+    }
+    Ok(ranges)
+}
+
+fn parse_content(
+    value: &JsValue,
+    width: u32,
+    height: u32,
+) -> Result<Option<[f32; 4]>, ImageProviderError> {
+    let raw = field(value, "content");
+    if raw.is_undefined() || raw.is_null() {
+        return Ok(None);
+    }
+    if !js_sys::Array::is_array(&raw) {
+        return Err(ImageProviderError::Failed(
+            "content is not an array".to_owned(),
+        ));
+    }
+    let rect = js_sys::Array::from(&raw);
+    if rect.length() != 4 {
+        return Err(ImageProviderError::Failed(
+            "content must have 4 elements".to_owned(),
+        ));
+    }
+    let (Some(left), Some(top), Some(right), Some(bottom)) = (
+        rect.get(0).as_f64(),
+        rect.get(1).as_f64(),
+        rect.get(2).as_f64(),
+        rect.get(3).as_f64(),
+    ) else {
+        return Err(ImageProviderError::Failed(
+            "content elements must be numbers".to_owned(),
+        ));
+    };
+    let finite = left.is_finite() && top.is_finite() && right.is_finite() && bottom.is_finite();
+    if !finite
+        || left < 0.0
+        || top < 0.0
+        || left > right
+        || top > bottom
+        || right > f64::from(width)
+        || bottom > f64::from(height)
+    {
+        return Err(ImageProviderError::Failed(
+            "content bounds are outside the image or inverted".to_owned(),
+        ));
+    }
+    Ok(Some([left as f32, top as f32, right as f32, bottom as f32]))
+}
+
+fn parse_stretch(
+    value: &JsValue,
+    width: u32,
+    height: u32,
+) -> Result<Option<IconStretch>, ImageProviderError> {
+    let stretch_x = parse_stretch_ranges(value, "stretchX", width)?;
+    let stretch_y = parse_stretch_ranges(value, "stretchY", height)?;
+    let content = parse_content(value, width, height)?;
+    if stretch_x.is_empty() && stretch_y.is_empty() && content.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(IconStretch {
+        stretch_x,
+        stretch_y,
+        content,
+        text_fit_width: None,
+        text_fit_height: None,
+    }))
 }
 
 impl JsImageProvider {
@@ -126,6 +249,8 @@ fn image(value: &JsValue, pixel_ratio: f32) -> Result<ImageResolution, ImageProv
             ])
         })
         .flatten();
+    let sdf = parse_sdf(value)?;
+    let stretch = parse_stretch(value, width, height)?;
     Ok(ImageResolution::Image(ProvidedImage {
         image: StyleImage {
             width,
@@ -134,9 +259,11 @@ fn image(value: &JsValue, pixel_ratio: f32) -> Result<ImageResolution, ImageProv
             pixel_ratio: field(value, "pixelRatio")
                 .as_f64()
                 .map_or(pixel_ratio, |ratio| ratio as f32),
-            sdf: false,
+            sdf,
         },
         anchor,
+        sdf,
+        stretch,
     }))
 }
 

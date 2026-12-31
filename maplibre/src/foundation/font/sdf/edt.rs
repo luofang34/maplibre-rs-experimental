@@ -114,7 +114,7 @@ pub(super) fn with_coverage_to_sdf(
 }
 
 /// Converts subpixel `[0, 1]` coverage values into an 8-bit TinySDF bitmap.
-#[cfg(test)]
+#[cfg(any(feature = "svg-sprites", test))]
 pub(crate) fn coverage_to_sdf(coverage: &[f32], width: usize, height: usize) -> Vec<u8> {
     with_edt_scratch(|scratch| {
         coverage_to_sdf_fields(coverage, width, height, &mut scratch.buffers)

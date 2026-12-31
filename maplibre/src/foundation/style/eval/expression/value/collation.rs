@@ -3,12 +3,12 @@
 
 use std::cmp::Ordering;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 use icu_collator::{
     options::{CaseLevel, CollatorOptions, Strength},
     CollatorBorrowed,
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 use icu_locale_core::{locale, Locale};
 
 /// How two strings are compared, as `Intl.Collator` sensitivities do.
@@ -22,7 +22,7 @@ pub struct Collation {
     pub locale: Option<String>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 impl Collation {
     /// The canonical BCP-47 locale tag the collation resolves to; unset or invalid tags fall back
     /// to `"en"`.
@@ -72,6 +72,56 @@ impl Collation {
         }
         options
     }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "locale")))]
+impl Collation {
+    /// The canonical ASCII BCP-47 locale tag when `locale` is disabled; unset or invalid tags
+    /// fall back to `"en"`.
+    pub fn resolved_locale(&self) -> String {
+        self.locale
+            .as_deref()
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .and_then(normalize_ascii_bcp47)
+            .unwrap_or_else(|| "en".to_owned())
+    }
+
+    /// Orders two strings using ASCII case folding or `str::cmp` when `locale` is disabled.
+    pub fn compare(&self, a: &str, b: &str) -> Ordering {
+        if self.case_sensitive {
+            a.cmp(b)
+        } else {
+            a.bytes()
+                .map(|byte| byte.to_ascii_lowercase())
+                .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
+        }
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "locale")))]
+fn normalize_ascii_bcp47(tag: &str) -> Option<String> {
+    let mut parts = tag.split('-');
+    let lang = parts.next()?;
+    if !(2..=3).contains(&lang.len())
+        || !lang.bytes().all(|b| b.is_ascii_alphabetic())
+        || lang.eq_ignore_ascii_case("und")
+    {
+        return None;
+    }
+    let mut out = lang.to_ascii_lowercase();
+    for part in parts {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+        out.push('-');
+        if part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()) {
+            out.push_str(&part.to_ascii_uppercase());
+        } else {
+            out.push_str(&part.to_ascii_lowercase());
+        }
+    }
+    Some(out)
 }
 
 #[cfg(target_arch = "wasm32")]

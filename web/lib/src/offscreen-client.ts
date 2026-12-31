@@ -212,6 +212,7 @@ export const startOffscreenController = async ({
     const pending = new Map<number, Waiter>();
     let cameraListener: ((camera: CameraState) => void) | null = null;
     let telemetryListener: ((telemetry: ArenaFrameTelemetry) => void) | null = null;
+    let styleImageMissingListener: ((id: string) => void) | null = null;
 
     const rawRpc = (method: string, args: unknown[], transfer?: Transferable[]): Promise<any> => {
         if (closed) return Promise.resolve(undefined);
@@ -288,6 +289,8 @@ export const startOffscreenController = async ({
             cameraListener?.(msg.payload);
         } else if (msg.type === "telemetry") {
             telemetryListener?.(msg.payload);
+        } else if (msg.type === "styleimagemissing") {
+            styleImageMissingListener?.(msg.id);
         } else if (msg.type === "spawn_mt_worker") {
             if (closed || !MULTITHREADED) return;
             dormantSlots.activate(Number(msg.slot));
@@ -316,6 +319,7 @@ export const startOffscreenController = async ({
         styleAbort?.abort();
         cameraListener = null;
         telemetryListener = null;
+        styleImageMissingListener = null;
         for (const fn of cleanupFns.splice(0)) {
             fn();
         }
@@ -756,6 +760,39 @@ export const startOffscreenController = async ({
             callRpc("updateGeoJsonData", [source, diff]),
         queryRenderedFeatures: (geometry?: unknown, options?: unknown) =>
             callRpc("queryRenderedFeatures", [geometry, options]),
+        addImage: (
+            id: string,
+            width: number,
+            height: number,
+            data: Uint8Array,
+            pixelRatio?: number,
+            sdf?: boolean,
+        ) => {
+            const copy = new Uint8Array(data);
+            return callRpc("addImage", [id, width, height, copy, pixelRatio, sdf], [copy.buffer]);
+        },
+        removeImage: (id: string) => callRpc("removeImage", [id]),
+        hasImage: (id: string) => callRpc("hasImage", [id]),
+        listImages: () => callRpc("listImages", []),
+        invalidateProvidedImages: (namespace: string) =>
+            callRpc("invalidateProvidedImages", [namespace]),
+        registerSvgImage: (
+            id: string,
+            svg: string,
+            size: number,
+            pixelRatio?: number,
+            sdf?: boolean,
+        ) => callRpc("registerSvgImage", [id, svg, size, pixelRatio, sdf]),
+        setStyleImageMissingListener: (cb: ((id: string) => void) | null) => {
+            styleImageMissingListener = cb;
+            if (!closed) {
+                renderWorker.postMessage({
+                    type: "listen",
+                    kind: "styleimagemissing",
+                    enabled: Boolean(cb),
+                });
+            }
+        },
         setSky: (options: unknown) => callRpc("setSky", [options]),
         setStars: (packed: Float32Array) => {
             const copy = new Float32Array(packed);

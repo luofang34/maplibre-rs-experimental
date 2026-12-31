@@ -81,7 +81,7 @@ type RenderWorkerMessage =
     | { type: "preload_begin", urls: string[] }
     | { type: "preload_asset", url: string, buffer: ArrayBuffer | null }
     | { type: "preload_sprite_rgba", url: string, width: number, height: number, rgba: ArrayBuffer, rawBuffer?: ArrayBuffer | null }
-    | { type: "listen", kind: "camera" | "telemetry", enabled: boolean }
+    | { type: "listen", kind: "camera" | "telemetry" | "styleimagemissing", enabled: boolean }
     | { type: "rpc", id: number, method: string, args: unknown[] }
     | { type: "destroy" }
 
@@ -212,6 +212,7 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
         }
         if (controller) {
             controller.setCameraListener?.(null);
+            controller.setStyleImageMissingListener?.(null);
             controller.setArenaCameraListener?.(null);
             controller.setArenaTelemetryListener?.(null);
             controller.free?.();
@@ -464,6 +465,10 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
             if (msg.kind === "camera") {
                 controller.setCameraListener?.(
                     msg.enabled ? (payload: unknown) => postMessage({type: "camera", payload}) : null,
+                );
+            } else if (msg.kind === "styleimagemissing") {
+                controller.setStyleImageMissingListener?.(
+                    msg.enabled ? (id: string) => postMessage({type: "styleimagemissing", id}) : null,
                 );
             } else if (ARENA_TELEMETRY && msg.kind === "telemetry") {
                 controller.setArenaTelemetryListener?.(

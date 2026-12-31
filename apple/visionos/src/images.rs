@@ -131,6 +131,8 @@ fn copied(image: &MaplibreVisionOSImage) -> Result<ProvidedImage, ImageProviderE
             sdf: false,
         },
         anchor: image.has_anchor.then_some([image.anchor_x, image.anchor_y]),
+        sdf: false,
+        stretch: None,
     })
 }
 

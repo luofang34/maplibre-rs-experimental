@@ -1,3 +1,5 @@
+#![cfg(feature = "pmtiles")]
+
 use std::io::Cursor;
 
 use maplibre_chartpack::{

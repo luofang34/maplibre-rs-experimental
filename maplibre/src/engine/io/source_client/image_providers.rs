@@ -22,7 +22,9 @@ use super::asset_cache::{AssetCache, AssetFailure};
 use crate::style::StyleImage;
 
 mod gate;
+mod stretch;
 use gate::Gate;
+pub use stretch::{IconStretch, TextFit};
 
 /// What a provider is asked for.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,12 +41,26 @@ pub struct ImageRequest {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProvidedImage {
     /// Straight-alpha RGBA pixels; `pixel_ratio` says how many of them cover a layout pixel.
-    /// A colour image is never an SDF, so `sdf` stays false for it.
     pub image: StyleImage,
     /// The point, in image pixels from the top-left corner, that `icon-anchor` places as the
-    /// image's centre; `None` uses the centre. A shield with a banner above it names the
-    /// centre of the shield body here, so the body, not the whole picture, sits on the road.
+    /// image's centre; `None` uses the centre.
     pub anchor: Option<[f32; 2]>,
+    /// Whether the alpha channel encodes a signed distance field tinted by `icon-color`.
+    pub sdf: bool,
+    /// Optional nine-slice stretch and content metadata in image pixels.
+    pub stretch: Option<IconStretch>,
+}
+
+impl ProvidedImage {
+    /// Wraps `image` with centered anchor, no stretch zones, and `sdf` taken from `image.sdf`.
+    pub fn rgba(image: StyleImage) -> Self {
+        Self {
+            sdf: image.sdf,
+            image,
+            anchor: None,
+            stretch: None,
+        }
+    }
 }
 
 /// A provider's answer for one name.

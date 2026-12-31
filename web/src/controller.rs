@@ -25,6 +25,7 @@ use crate::error::{ArgumentError, JSError};
 
 mod celestial;
 mod coalesce;
+mod images;
 pub(crate) mod options;
 mod viewport;
 use coalesce::{
@@ -86,6 +87,7 @@ pub struct MapController {
     pub(crate) handle: ControllerHandle,
     coalesced: Rc<CoalescedCommands>,
     pub(crate) camera_watcher: Rc<RefCell<Option<Reply<()>>>>,
+    pub(crate) missing_images: Rc<images::MissingImageSubscription>,
     #[cfg(feature = "arena-telemetry")]
     pub(crate) telemetry_watcher: Rc<RefCell<Option<Reply<()>>>>,
 }
@@ -106,6 +108,7 @@ impl MapController {
             handle: ControllerHandle::Main(handle),
             coalesced: Rc::default(),
             camera_watcher: Rc::default(),
+            missing_images: Rc::default(),
             #[cfg(feature = "arena-telemetry")]
             telemetry_watcher: Rc::default(),
         }
@@ -118,6 +121,7 @@ impl MapController {
             handle: ControllerHandle::Offscreen(handle),
             coalesced: Rc::default(),
             camera_watcher: Rc::default(),
+            missing_images: Rc::default(),
             #[cfg(feature = "arena-telemetry")]
             telemetry_watcher: Rc::default(),
         }
@@ -445,6 +449,7 @@ impl MapController {
     /// Shuts down the running map event loop, worker pool and GPU resources cleanly, as GL JS `remove`.
     pub fn remove(&self) {
         self.camera_watcher.borrow_mut().take();
+        self.missing_images.clear();
         #[cfg(feature = "arena-telemetry")]
         self.telemetry_watcher.borrow_mut().take();
         self.coalesced.drain_waiters();

@@ -18,10 +18,15 @@ use skrifa::{
 pub(super) mod canvas2d;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use canvas2d::rasterize_canvas2d_chars_sdf;
-#[cfg(any(feature = "font-shaping", target_arch = "wasm32", test))]
+#[cfg(any(
+    feature = "font-shaping",
+    feature = "svg-sprites",
+    target_arch = "wasm32",
+    test
+))]
 mod edt;
-#[cfg(test)]
-use edt::coverage_to_sdf;
+#[cfg(any(feature = "svg-sprites", test))]
+pub(crate) use edt::coverage_to_sdf;
 #[cfg(target_arch = "wasm32")]
 use edt::with_coverage_to_sdf;
 #[cfg(feature = "font-shaping")]
