@@ -384,7 +384,7 @@ mod tests {
             coords,
             style_layer,
             &geom,
-            ShaderLayerMetadata::new(0.0, 0.0, [0.0, 0.0].into()),
+            ShaderLayerMetadata::new(0.0, 0.0, [0.0, 0.0]),
             &fms,
         )
         .expect("upload succeeds");
