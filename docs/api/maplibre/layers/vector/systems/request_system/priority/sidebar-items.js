@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_SUPPORTED_ZOOM","NEAR_FIELD_PRIMARY_SLICE","STEEP_PITCH_DEG"],"fn":["append_canyon_lookahead","forward_dir","frustum_weight","plan_canyon_frustum_lookahead","prioritize_view_tiles","wrapped_dx"]};

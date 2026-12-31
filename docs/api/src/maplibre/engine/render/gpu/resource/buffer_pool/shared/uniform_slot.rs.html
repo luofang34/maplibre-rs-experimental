@@ -66,8 +66,8 @@
 <a href=#66 id=66 data-nosnippet>66</a>    <span class="kw">if </span>!eligible {
 <a href=#67 id=67 data-nosnippet>67</a>        <span class="kw">return </span>CompactVertexFormat::Standard;
 <a href=#68 id=68 data-nosnippet>68</a>    }
-<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">if </span>style_layer.type_ == <span class="string">"fill-extrusion"
-<a href=#70 id=70 data-nosnippet>70</a>        </span>&amp;&amp; (source.prepacked_compact.is_extrusion()
+<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">if </span><span class="kw">super</span>::<span class="kw">super</span>::upload::extrusion_allows_compact(style_layer)
+<a href=#70 id=70 data-nosnippet>70</a>        &amp;&amp; (source.prepacked_compact.is_extrusion()
 <a href=#71 id=71 data-nosnippet>71</a>            || (source.prepacked_verts.is_none()
 <a href=#72 id=72 data-nosnippet>72</a>                &amp;&amp; V::can_encode_compact_extrusion(<span class="kw-2">&amp;</span>style_layer.type_, source.source_vertices)))
 <a href=#73 id=73 data-nosnippet>73</a>    {

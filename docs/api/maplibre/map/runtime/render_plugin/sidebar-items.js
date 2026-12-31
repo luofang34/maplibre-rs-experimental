@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["add_draw_passes"],"struct":["RenderPlugin","StopCancelledSystem"]};
+window.SIDEBAR_ITEMS = {"fn":["add_draw_passes","init_render_resources"],"struct":["RenderPlugin","StopCancelledSystem"]};

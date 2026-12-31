@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["LayerGeometryUpload","PreparedGeometryPlan"]};
+window.SIDEBAR_ITEMS = {"fn":["extrusion_allows_compact"],"struct":["LayerGeometryUpload","PreparedGeometryPlan"]};

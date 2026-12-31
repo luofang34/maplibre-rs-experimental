@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["append_block","block","fill_line_sizes","glyph_pass_into","justifications","place_line","wrap_and_reorder_lines"],"mod":["bidirectional","extents","scratch","shaped","styles","vertical"],"struct":["Block","Emitter","Laid"],"type":["TextColorRun"]};
+window.SIDEBAR_ITEMS = {"fn":["append_block","block","build_glyph_emitter","fill_line_sizes","glyph_pass_into","justifications","place_line","wrap_and_reorder_lines"],"mod":["bidirectional","extents","scratch","shaped","styles","vertical"],"struct":["Block","Emitter","Laid"],"type":["TextColorRun"]};

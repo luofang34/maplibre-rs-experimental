@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["FillRule","LineCap","LineJoin","SvgError"],"fn":["svg_err"],"struct":["Affine","DrawStyle"]};
