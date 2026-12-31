@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["line_within","ring_within","slabs"],"struct":["Slab"]};
+window.SIDEBAR_ITEMS = {"fn":["line_within_into","rect_contains","ring_within_into","slabs"],"struct":["LineClipScratch","Slab"]};

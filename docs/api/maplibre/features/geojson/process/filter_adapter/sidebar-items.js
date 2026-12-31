@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["FilteredSelection"],"fn":["bare_geometry_passes","feature_id","integer_id","select_collection","select_filtered_features","stream_filtered"],"struct":["FeatureFilterAdapter"]};

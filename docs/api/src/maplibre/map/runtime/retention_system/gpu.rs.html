@@ -72,20 +72,28 @@
 <a href=#72 id=72 data-nosnippet>72</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::MemoryBudget&gt;()
 <a href=#73 id=73 data-nosnippet>73</a>        .is_some_and(<span class="kw">crate</span>::render::memory_budget::MemoryBudget::is_tight);
 <a href=#74 id=74 data-nosnippet>74</a>    <span class="kw">let </span>keep_spare = usize::from(!is_tight &amp;&amp; !<span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>));
-<a href=#75 id=75 data-nosnippet>75</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
-<a href=#76 id=76 data-nosnippet>76</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
-<a href=#77 id=77 data-nosnippet>77</a>    }
-<a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
-<a href=#79 id=79 data-nosnippet>79</a>        .resources
-<a href=#80 id=80 data-nosnippet>80</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
-<a href=#81 id=81 data-nosnippet>81</a>    {
-<a href=#82 id=82 data-nosnippet>82</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
-<a href=#83 id=83 data-nosnippet>83</a>    }
-<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
-<a href=#85 id=85 data-nosnippet>85</a>        .resources
-<a href=#86 id=86 data-nosnippet>86</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::mesh::MeshBufferPool&gt;&gt;()
-<a href=#87 id=87 data-nosnippet>87</a>    {
-<a href=#88 id=88 data-nosnippet>88</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
-<a href=#89 id=89 data-nosnippet>89</a>    }
-<a href=#90 id=90 data-nosnippet>90</a>}
+<a href=#75 id=75 data-nosnippet>75</a>    reclaim_pool_pages_with_spare(world, queue, keep_spare);
+<a href=#76 id=76 data-nosnippet>76</a>}
+<a href=#77 id=77 data-nosnippet>77</a>
+<a href=#78 id=78 data-nosnippet>78</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>reclaim_pool_pages_with_spare(
+<a href=#79 id=79 data-nosnippet>79</a>    world: <span class="kw-2">&amp;mut </span>World,
+<a href=#80 id=80 data-nosnippet>80</a>    queue: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>UploadQueue&gt;,
+<a href=#81 id=81 data-nosnippet>81</a>    keep_spare: usize,
+<a href=#82 id=82 data-nosnippet>82</a>) {
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world.resources.get_mut::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
+<a href=#84 id=84 data-nosnippet>84</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+<a href=#85 id=85 data-nosnippet>85</a>    }
+<a href=#86 id=86 data-nosnippet>86</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
+<a href=#87 id=87 data-nosnippet>87</a>        .resources
+<a href=#88 id=88 data-nosnippet>88</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
+<a href=#89 id=89 data-nosnippet>89</a>    {
+<a href=#90 id=90 data-nosnippet>90</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+<a href=#91 id=91 data-nosnippet>91</a>    }
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(Initialized(pool)) = world
+<a href=#93 id=93 data-nosnippet>93</a>        .resources
+<a href=#94 id=94 data-nosnippet>94</a>        .get_mut::&lt;Eventually&lt;<span class="kw">crate</span>::mesh::MeshBufferPool&gt;&gt;()
+<a href=#95 id=95 data-nosnippet>95</a>    {
+<a href=#96 id=96 data-nosnippet>96</a>        pool.reclaim_empty_pages_with_queue(keep_spare, queue);
+<a href=#97 id=97 data-nosnippet>97</a>    }
+<a href=#98 id=98 data-nosnippet>98</a>}
 </code></pre></div></section></main></body></html>

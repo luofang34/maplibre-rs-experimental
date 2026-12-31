@@ -127,5 +127,47 @@
 <a href=#127 id=127 data-nosnippet>127</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world);
 <a href=#128 id=128 data-nosnippet>128</a>        <span class="prelude-val">Ok</span>(())
 <a href=#129 id=129 data-nosnippet>129</a>    }
-<a href=#130 id=130 data-nosnippet>130</a>}
+<a href=#130 id=130 data-nosnippet>130</a>
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="doccomment">/// Evicts off-screen cached tiles, drops spare GPU slabs and drape scratch attachments, and
+<a href=#132 id=132 data-nosnippet>132</a>    /// schedules symbol placement cache pruning.
+<a href=#133 id=133 data-nosnippet>133</a>    </span><span class="kw">pub fn </span>reduce_memory_use(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">crate</span>::map::runtime::retention_system::reclaim::reduce_memory_use(
+<a href=#135 id=135 data-nosnippet>135</a>            <span class="kw-2">&amp;mut </span><span class="self">self</span>.world,
+<a href=#136 id=136 data-nosnippet>136</a>            <span class="kw-2">&amp;</span><span class="self">self</span>.style,
+<a href=#137 id=137 data-nosnippet>137</a>            <span class="kw-2">&amp;</span><span class="self">self</span>.renderer,
+<a href=#138 id=138 data-nosnippet>138</a>        );
+<a href=#139 id=139 data-nosnippet>139</a>    }
+<a href=#140 id=140 data-nosnippet>140</a>
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="doccomment">/// Enables or disables 2-cascade directional shadows while preserving other shadow settings.
+<a href=#142 id=142 data-nosnippet>142</a>    </span><span class="kw">pub fn </span>set_shadows_enabled(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span><span class="kw-2">mut </span>config = <span class="self">self
+<a href=#144 id=144 data-nosnippet>144</a>            </span>.world
+<a href=#145 id=145 data-nosnippet>145</a>            .resources
+<a href=#146 id=146 data-nosnippet>146</a>            .get::&lt;<span class="kw">crate</span>::render::shadow::ShadowConfig&gt;()
+<a href=#147 id=147 data-nosnippet>147</a>            .copied()
+<a href=#148 id=148 data-nosnippet>148</a>            .unwrap_or_default();
+<a href=#149 id=149 data-nosnippet>149</a>        config.enabled = enabled;
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="self">self</span>.set_shadow_config(config);
+<a href=#151 id=151 data-nosnippet>151</a>    }
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="doccomment">/// Replaces the 2-cascade directional shadow configuration for subsequent frames.
+<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">pub fn </span>set_shadow_config(<span class="kw-2">&amp;mut </span><span class="self">self</span>, config: <span class="kw">crate</span>::render::shadow::ShadowConfig) {
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="self">self</span>.world.resources.insert(config);
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world);
+<a href=#157 id=157 data-nosnippet>157</a>    }
+<a href=#158 id=158 data-nosnippet>158</a>
+<a href=#159 id=159 data-nosnippet>159</a>    <span class="doccomment">/// Returns whether the shadow depth atlas pass executed on the most recent frame.
+<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub fn </span>shadow_pass_executed_last_frame(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">match </span><span class="self">self
+<a href=#162 id=162 data-nosnippet>162</a>            </span>.world
+<a href=#163 id=163 data-nosnippet>163</a>            .resources
+<a href=#164 id=164 data-nosnippet>164</a>            .get::&lt;<span class="kw">crate</span>::render::eventually::Eventually&lt;<span class="kw">crate</span>::render::shadow::ShadowResources&gt;&gt;()
+<a href=#165 id=165 data-nosnippet>165</a>        {
+<a href=#166 id=166 data-nosnippet>166</a>            <span class="prelude-val">Some</span>(<span class="kw">crate</span>::render::eventually::Eventually::Initialized(shadow)) =&gt; {
+<a href=#167 id=167 data-nosnippet>167</a>                shadow.executed_last_frame()
+<a href=#168 id=168 data-nosnippet>168</a>            }
+<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#170 id=170 data-nosnippet>170</a>        }
+<a href=#171 id=171 data-nosnippet>171</a>    }
+<a href=#172 id=172 data-nosnippet>172</a>}
 </code></pre></div></section></main></body></html>

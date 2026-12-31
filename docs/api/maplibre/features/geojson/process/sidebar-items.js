@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["filter_layer_geojson","process_geojson_features","process_style_layer","process_symbol_layer","process_vector_layer"]};
+window.SIDEBAR_ITEMS = {"fn":["parse_layer_filter","process_geojson_features","process_style_layer","process_symbol_layer","process_vector_layer"],"mod":["filter_adapter"]};

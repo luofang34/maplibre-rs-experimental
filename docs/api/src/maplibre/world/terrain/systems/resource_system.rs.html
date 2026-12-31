@@ -67,19 +67,22 @@
 <a href=#67 id=67 data-nosnippet>67</a>        .with_depth_write()
 <a href=#68 id=68 data-nosnippet>68</a>        .describe_render_pipeline();
 <a href=#69 id=69 data-nosnippet>69</a>        descriptor.primitive.cull_mode = <span class="prelude-val">Some</span>(wgpu::Face::Back);
-<a href=#70 id=70 data-nosnippet>70</a>        descriptor.layout = <span class="prelude-val">Some</span>(<span class="macro">vec!</span>[TerrainResources::bind_group_layout_entries()]);
-<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">let </span>pipeline =
-<a href=#72 id=72 data-nosnippet>72</a>            descriptor.initialize_with_prefix_layouts(device, <span class="kw-2">&amp;</span>[projection_resources.as_ref()]);
-<a href=#73 id=73 data-nosnippet>73</a>        TerrainResources::new_with_mode(
-<a href=#74 id=74 data-nosnippet>74</a>            device,
-<a href=#75 id=75 data-nosnippet>75</a>            queue,
-<a href=#76 id=76 data-nosnippet>76</a>            pipeline,
-<a href=#77 id=77 data-nosnippet>77</a>            surface.surface_format(),
-<a href=#78 id=78 data-nosnippet>78</a>            settings.depth_texture_format,
-<a href=#79 id=79 data-nosnippet>79</a>            msaa,
-<a href=#80 id=80 data-nosnippet>80</a>            settings.effective_terrain_drape_mode(),
-<a href=#81 id=81 data-nosnippet>81</a>        )
-<a href=#82 id=82 data-nosnippet>82</a>    });
-<a href=#83 id=83 data-nosnippet>83</a>    <span class="prelude-val">Ok</span>(())
-<a href=#84 id=84 data-nosnippet>84</a>}
+<a href=#70 id=70 data-nosnippet>70</a>        descriptor.layout = <span class="prelude-val">Some</span>(<span class="macro">vec!</span>[
+<a href=#71 id=71 data-nosnippet>71</a>            TerrainResources::bind_group_layout_entries(),
+<a href=#72 id=72 data-nosnippet>72</a>            <span class="kw">crate</span>::render::shadow::ShadowResources::receiver_bind_group_layout_entries().to_vec(),
+<a href=#73 id=73 data-nosnippet>73</a>        ]);
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>pipeline =
+<a href=#75 id=75 data-nosnippet>75</a>            descriptor.initialize_with_prefix_layouts(device, <span class="kw-2">&amp;</span>[projection_resources.as_ref()]);
+<a href=#76 id=76 data-nosnippet>76</a>        TerrainResources::new_with_mode(
+<a href=#77 id=77 data-nosnippet>77</a>            device,
+<a href=#78 id=78 data-nosnippet>78</a>            queue,
+<a href=#79 id=79 data-nosnippet>79</a>            pipeline,
+<a href=#80 id=80 data-nosnippet>80</a>            surface.surface_format(),
+<a href=#81 id=81 data-nosnippet>81</a>            settings.depth_texture_format,
+<a href=#82 id=82 data-nosnippet>82</a>            msaa,
+<a href=#83 id=83 data-nosnippet>83</a>            settings.effective_terrain_drape_mode(),
+<a href=#84 id=84 data-nosnippet>84</a>        )
+<a href=#85 id=85 data-nosnippet>85</a>    });
+<a href=#86 id=86 data-nosnippet>86</a>    <span class="prelude-val">Ok</span>(())
+<a href=#87 id=87 data-nosnippet>87</a>}
 </code></pre></div></section></main></body></html>

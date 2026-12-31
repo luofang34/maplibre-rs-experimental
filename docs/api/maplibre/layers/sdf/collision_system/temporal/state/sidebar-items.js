@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["feature_hash","immediate_ramp","initial_ramp","position","tile_scale","update_single_ramp","wrapped_dx"],"struct":["State"]};
+window.SIDEBAR_ITEMS = {"fn":["feature_hash","immediate_ramp","initial_ramp","position","request_memory_trim","take_trim","tile_scale","update_single_ramp","wrapped_dx"],"struct":["MemoryTrimEpoch","State"]};

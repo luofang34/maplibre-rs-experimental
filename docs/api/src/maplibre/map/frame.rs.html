@@ -196,5 +196,34 @@
 <a href=#196 id=196 data-nosnippet>196</a>        }
 <a href=#197 id=197 data-nosnippet>197</a>        ready
 <a href=#198 id=198 data-nosnippet>198</a>    }
-<a href=#199 id=199 data-nosnippet>199</a>}
+<a href=#199 id=199 data-nosnippet>199</a>
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="doccomment">/// Evicts off-screen cached tiles and releases spare GPU and CPU caches when initialized.
+<a href=#201 id=201 data-nosnippet>201</a>    </span><span class="kw">pub fn </span>reduce_memory_use(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">if let </span>CurrentMapContext::Ready(context) = <span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context {
+<a href=#203 id=203 data-nosnippet>203</a>            context.reduce_memory_use();
+<a href=#204 id=204 data-nosnippet>204</a>        }
+<a href=#205 id=205 data-nosnippet>205</a>    }
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a>    <span class="doccomment">/// Enables or disables 2-cascade directional shadows once the renderer is ready.
+<a href=#208 id=208 data-nosnippet>208</a>    </span><span class="kw">pub fn </span>set_shadows_enabled(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
+<a href=#209 id=209 data-nosnippet>209</a>        <span class="kw">if let </span>CurrentMapContext::Ready(context) = <span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context {
+<a href=#210 id=210 data-nosnippet>210</a>            context.set_shadows_enabled(enabled);
+<a href=#211 id=211 data-nosnippet>211</a>        }
+<a href=#212 id=212 data-nosnippet>212</a>    }
+<a href=#213 id=213 data-nosnippet>213</a>
+<a href=#214 id=214 data-nosnippet>214</a>    <span class="doccomment">/// Replaces the 2-cascade directional shadow configuration once the renderer is ready.
+<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">pub fn </span>set_shadow_config(<span class="kw-2">&amp;mut </span><span class="self">self</span>, config: <span class="kw">crate</span>::render::shadow::ShadowConfig) {
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="kw">if let </span>CurrentMapContext::Ready(context) = <span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context {
+<a href=#217 id=217 data-nosnippet>217</a>            context.set_shadow_config(config);
+<a href=#218 id=218 data-nosnippet>218</a>        }
+<a href=#219 id=219 data-nosnippet>219</a>    }
+<a href=#220 id=220 data-nosnippet>220</a>
+<a href=#221 id=221 data-nosnippet>221</a>    <span class="doccomment">/// Returns whether the shadow depth atlas pass executed on the most recent frame.
+<a href=#222 id=222 data-nosnippet>222</a>    </span><span class="kw">pub fn </span>shadow_pass_executed_last_frame(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.map_context {
+<a href=#224 id=224 data-nosnippet>224</a>            CurrentMapContext::Ready(context) =&gt; context.shadow_pass_executed_last_frame(),
+<a href=#225 id=225 data-nosnippet>225</a>            CurrentMapContext::Pending(<span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#226 id=226 data-nosnippet>226</a>        }
+<a href=#227 id=227 data-nosnippet>227</a>    }
+<a href=#228 id=228 data-nosnippet>228</a>}
 </code></pre></div></section></main></body></html>

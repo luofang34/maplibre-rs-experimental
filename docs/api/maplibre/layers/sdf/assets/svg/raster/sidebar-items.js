@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DIM","MAX_DPR","MIN_DPR"],"fn":["blend_layer","build_lyon_path","collect_coverage","draw_cmds_nonzero","draw_triangles","raster_fill","raster_stroke","rasterize_svg","render_shape","svg_arc","unpremultiply_to_rgba8"],"struct":["SvgSpriteOptions"]};

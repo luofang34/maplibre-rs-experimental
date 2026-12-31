@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DEPTH","MAX_SHAPES"],"enum":["FillRule","LineCap","LineJoin","SvgError"],"fn":["decode_entities","parse_open_tag","parse_svg","resolve_dimensions","skip_markup_node","split_tag_close","svg_err"],"struct":["Affine","DrawStyle","OpenTag","ParserState","SvgDoc","SvgShape"]};

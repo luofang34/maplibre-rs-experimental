@@ -407,58 +407,78 @@
 <a href=#407 id=407 data-nosnippet>407</a>            projection,
 <a href=#408 id=408 data-nosnippet>408</a>        )
 <a href=#409 id=409 data-nosnippet>409</a>    }
-<a href=#410 id=410 data-nosnippet>410</a>}
-<a href=#411 id=411 data-nosnippet>411</a>
-<a href=#412 id=412 data-nosnippet>412</a><span class="kw">fn </span>initial_view_state(window_size: <span class="kw">crate</span>::window::PhysicalSize, style: <span class="kw-2">&amp;</span>Style) -&gt; ViewState {
-<a href=#413 id=413 data-nosnippet>413</a>    <span class="comment">// The flat world may not be smaller than the viewport is tall, as GL JS constrains the zoom;
-<a href=#414 id=414 data-nosnippet>414</a>    // a globe may be seen whole.
-<a href=#415 id=415 data-nosnippet>415</a>    </span><span class="kw">let </span>globe = style
-<a href=#416 id=416 data-nosnippet>416</a>        .projection
-<a href=#417 id=417 data-nosnippet>417</a>        .as_ref()
-<a href=#418 id=418 data-nosnippet>418</a>        .is_some_and(|specification| specification.projection_type.uses_globe_rendering(<span class="number">0.0</span>));
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">let </span>lowest_zoom = <span class="kw">if </span>globe {
-<a href=#420 id=420 data-nosnippet>420</a>        f64::NEG_INFINITY
-<a href=#421 id=421 data-nosnippet>421</a>    } <span class="kw">else </span>{
-<a href=#422 id=422 data-nosnippet>422</a>        (f64::from(window_size.height()) / <span class="kw">crate</span>::coords::TILE_SIZE).log2()
-<a href=#423 id=423 data-nosnippet>423</a>    };
-<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span>zoom = Zoom::new(style.zoom.unwrap_or_default().max(lowest_zoom));
-<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span><span class="kw-2">mut </span>center = WorldCoords::from_lat_lon(clamped_style_center(style), zoom);
-<a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">if </span>!globe {
-<a href=#427 id=427 data-nosnippet>427</a>        <span class="comment">// The view may not show past the poles of a flat world, as GL JS constrains the centre.
-<a href=#428 id=428 data-nosnippet>428</a>        </span><span class="kw">let </span>world = <span class="kw">crate</span>::coords::TILE_SIZE * <span class="number">2_f64</span>.powf(zoom.value());
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span>half = f64::from(window_size.height()) / <span class="number">2.0</span>;
-<a href=#430 id=430 data-nosnippet>430</a>        <span class="kw">if </span>world &gt; <span class="number">2.0 </span>* half {
-<a href=#431 id=431 data-nosnippet>431</a>            center.y = center.y.clamp(half, world - half);
-<a href=#432 id=432 data-nosnippet>432</a>        }
-<a href=#433 id=433 data-nosnippet>433</a>    }
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="kw">let </span><span class="kw-2">mut </span>view_state = ViewState::new(
-<a href=#435 id=435 data-nosnippet>435</a>        window_size,
-<a href=#436 id=436 data-nosnippet>436</a>        center,
-<a href=#437 id=437 data-nosnippet>437</a>        zoom,
-<a href=#438 id=438 data-nosnippet>438</a>        cgmath::Deg(style.pitch.unwrap_or_default()),
-<a href=#439 id=439 data-nosnippet>439</a>        cgmath::Rad(<span class="number">0.6435011087932844</span>),
-<a href=#440 id=440 data-nosnippet>440</a>    );
-<a href=#441 id=441 data-nosnippet>441</a>    view_state.take_style_center(style);
-<a href=#442 id=442 data-nosnippet>442</a>    view_state
-<a href=#443 id=443 data-nosnippet>443</a>        .camera_mut()
-<a href=#444 id=444 data-nosnippet>444</a>        .set_bearing(cgmath::Deg(style.bearing.unwrap_or_default()));
-<a href=#445 id=445 data-nosnippet>445</a>    view_state
-<a href=#446 id=446 data-nosnippet>446</a>        .camera_mut()
-<a href=#447 id=447 data-nosnippet>447</a>        .set_roll(cgmath::Deg(style.roll.unwrap_or_default()));
-<a href=#448 id=448 data-nosnippet>448</a>    view_state
-<a href=#449 id=449 data-nosnippet>449</a>}
-<a href=#450 id=450 data-nosnippet>450</a>
-<a href=#451 id=451 data-nosnippet>451</a><span class="doccomment">/// Collects processed worker messages locally for the offscreen map to consume.
-<a href=#452 id=452 data-nosnippet>452</a></span><span class="attr">#[derive(Default, Clone)]
-<a href=#453 id=453 data-nosnippet>453</a></span><span class="kw">pub struct </span>HeadlessContext {
-<a href=#454 id=454 data-nosnippet>454</a>    <span class="doccomment">/// Shared output queue; clones append to the same sequence of messages.
-<a href=#455 id=455 data-nosnippet>455</a>    </span><span class="kw">pub </span>messages: Rc&lt;RefCell&lt;Vec&lt;Message&gt;&gt;&gt;,
-<a href=#456 id=456 data-nosnippet>456</a>}
-<a href=#457 id=457 data-nosnippet>457</a>
-<a href=#458 id=458 data-nosnippet>458</a><span class="kw">impl </span>Context <span class="kw">for </span>HeadlessContext {
-<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">fn </span>send_back&lt;T: IntoMessage&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, message: T) -&gt; <span class="prelude-ty">Result</span>&lt;(), SendError&gt; {
-<a href=#460 id=460 data-nosnippet>460</a>        <span class="self">self</span>.messages.deref().borrow_mut().push(message.into());
-<a href=#461 id=461 data-nosnippet>461</a>        <span class="prelude-val">Ok</span>(())
-<a href=#462 id=462 data-nosnippet>462</a>    }
-<a href=#463 id=463 data-nosnippet>463</a>}
+<a href=#410 id=410 data-nosnippet>410</a>
+<a href=#411 id=411 data-nosnippet>411</a>    <span class="doccomment">/// Evicts off-screen cached tiles and releases spare GPU and CPU caches.
+<a href=#412 id=412 data-nosnippet>412</a>    </span><span class="kw">pub fn </span>reduce_memory_use(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="self">self</span>.map_context.reduce_memory_use();
+<a href=#414 id=414 data-nosnippet>414</a>    }
+<a href=#415 id=415 data-nosnippet>415</a>
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="doccomment">/// Enables or disables 2-cascade directional shadows.
+<a href=#417 id=417 data-nosnippet>417</a>    </span><span class="kw">pub fn </span>set_shadows_enabled(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="self">self</span>.map_context.set_shadows_enabled(enabled);
+<a href=#419 id=419 data-nosnippet>419</a>    }
+<a href=#420 id=420 data-nosnippet>420</a>
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="doccomment">/// Replaces the 2-cascade directional shadow configuration.
+<a href=#422 id=422 data-nosnippet>422</a>    </span><span class="kw">pub fn </span>set_shadow_config(<span class="kw-2">&amp;mut </span><span class="self">self</span>, config: <span class="kw">crate</span>::render::shadow::ShadowConfig) {
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="self">self</span>.map_context.set_shadow_config(config);
+<a href=#424 id=424 data-nosnippet>424</a>    }
+<a href=#425 id=425 data-nosnippet>425</a>
+<a href=#426 id=426 data-nosnippet>426</a>    <span class="doccomment">/// Returns whether the shadow depth atlas pass executed on the most recent frame.
+<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">pub fn </span>shadow_pass_executed_last_frame(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="self">self</span>.map_context.shadow_pass_executed_last_frame()
+<a href=#429 id=429 data-nosnippet>429</a>    }
+<a href=#430 id=430 data-nosnippet>430</a>}
+<a href=#431 id=431 data-nosnippet>431</a>
+<a href=#432 id=432 data-nosnippet>432</a><span class="kw">fn </span>initial_view_state(window_size: <span class="kw">crate</span>::window::PhysicalSize, style: <span class="kw-2">&amp;</span>Style) -&gt; ViewState {
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="comment">// The flat world may not be smaller than the viewport is tall, as GL JS constrains the zoom;
+<a href=#434 id=434 data-nosnippet>434</a>    // a globe may be seen whole.
+<a href=#435 id=435 data-nosnippet>435</a>    </span><span class="kw">let </span>globe = style
+<a href=#436 id=436 data-nosnippet>436</a>        .projection
+<a href=#437 id=437 data-nosnippet>437</a>        .as_ref()
+<a href=#438 id=438 data-nosnippet>438</a>        .is_some_and(|specification| specification.projection_type.uses_globe_rendering(<span class="number">0.0</span>));
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">let </span>lowest_zoom = <span class="kw">if </span>globe {
+<a href=#440 id=440 data-nosnippet>440</a>        f64::NEG_INFINITY
+<a href=#441 id=441 data-nosnippet>441</a>    } <span class="kw">else </span>{
+<a href=#442 id=442 data-nosnippet>442</a>        (f64::from(window_size.height()) / <span class="kw">crate</span>::coords::TILE_SIZE).log2()
+<a href=#443 id=443 data-nosnippet>443</a>    };
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="kw">let </span>zoom = Zoom::new(style.zoom.unwrap_or_default().max(lowest_zoom));
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">let </span><span class="kw-2">mut </span>center = WorldCoords::from_lat_lon(clamped_style_center(style), zoom);
+<a href=#446 id=446 data-nosnippet>446</a>    <span class="kw">if </span>!globe {
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="comment">// The view may not show past the poles of a flat world, as GL JS constrains the centre.
+<a href=#448 id=448 data-nosnippet>448</a>        </span><span class="kw">let </span>world = <span class="kw">crate</span>::coords::TILE_SIZE * <span class="number">2_f64</span>.powf(zoom.value());
+<a href=#449 id=449 data-nosnippet>449</a>        <span class="kw">let </span>half = f64::from(window_size.height()) / <span class="number">2.0</span>;
+<a href=#450 id=450 data-nosnippet>450</a>        <span class="kw">if </span>world &gt; <span class="number">2.0 </span>* half {
+<a href=#451 id=451 data-nosnippet>451</a>            center.y = center.y.clamp(half, world - half);
+<a href=#452 id=452 data-nosnippet>452</a>        }
+<a href=#453 id=453 data-nosnippet>453</a>    }
+<a href=#454 id=454 data-nosnippet>454</a>    <span class="kw">let </span><span class="kw-2">mut </span>view_state = ViewState::new(
+<a href=#455 id=455 data-nosnippet>455</a>        window_size,
+<a href=#456 id=456 data-nosnippet>456</a>        center,
+<a href=#457 id=457 data-nosnippet>457</a>        zoom,
+<a href=#458 id=458 data-nosnippet>458</a>        cgmath::Deg(style.pitch.unwrap_or_default()),
+<a href=#459 id=459 data-nosnippet>459</a>        cgmath::Rad(<span class="number">0.6435011087932844</span>),
+<a href=#460 id=460 data-nosnippet>460</a>    );
+<a href=#461 id=461 data-nosnippet>461</a>    view_state.take_style_center(style);
+<a href=#462 id=462 data-nosnippet>462</a>    view_state
+<a href=#463 id=463 data-nosnippet>463</a>        .camera_mut()
+<a href=#464 id=464 data-nosnippet>464</a>        .set_bearing(cgmath::Deg(style.bearing.unwrap_or_default()));
+<a href=#465 id=465 data-nosnippet>465</a>    view_state
+<a href=#466 id=466 data-nosnippet>466</a>        .camera_mut()
+<a href=#467 id=467 data-nosnippet>467</a>        .set_roll(cgmath::Deg(style.roll.unwrap_or_default()));
+<a href=#468 id=468 data-nosnippet>468</a>    view_state
+<a href=#469 id=469 data-nosnippet>469</a>}
+<a href=#470 id=470 data-nosnippet>470</a>
+<a href=#471 id=471 data-nosnippet>471</a><span class="doccomment">/// Collects processed worker messages locally for the offscreen map to consume.
+<a href=#472 id=472 data-nosnippet>472</a></span><span class="attr">#[derive(Default, Clone)]
+<a href=#473 id=473 data-nosnippet>473</a></span><span class="kw">pub struct </span>HeadlessContext {
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="doccomment">/// Shared output queue; clones append to the same sequence of messages.
+<a href=#475 id=475 data-nosnippet>475</a>    </span><span class="kw">pub </span>messages: Rc&lt;RefCell&lt;Vec&lt;Message&gt;&gt;&gt;,
+<a href=#476 id=476 data-nosnippet>476</a>}
+<a href=#477 id=477 data-nosnippet>477</a>
+<a href=#478 id=478 data-nosnippet>478</a><span class="kw">impl </span>Context <span class="kw">for </span>HeadlessContext {
+<a href=#479 id=479 data-nosnippet>479</a>    <span class="kw">fn </span>send_back&lt;T: IntoMessage&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, message: T) -&gt; <span class="prelude-ty">Result</span>&lt;(), SendError&gt; {
+<a href=#480 id=480 data-nosnippet>480</a>        <span class="self">self</span>.messages.deref().borrow_mut().push(message.into());
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="prelude-val">Ok</span>(())
+<a href=#482 id=482 data-nosnippet>482</a>    }
+<a href=#483 id=483 data-nosnippet>483</a>}
 </code></pre></div></section></main></body></html>

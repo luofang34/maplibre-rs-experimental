@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["is_patterned_fill"],"struct":["PaintEvalEnv","PaintRefreshContext"]};
+window.SIDEBAR_ITEMS = {"fn":["is_patterned_fill","queue_pattern_and_opaque_updates"],"struct":["PaintEvalEnv","PaintRefreshContext"]};

@@ -344,81 +344,84 @@
 <a href=#344 id=344 data-nosnippet>344</a>    layer: <span class="kw-2">&amp;</span>SymbolLayerData,
 <a href=#345 id=345 data-nosnippet>345</a>    style: <span class="kw-2">&amp;</span>StyleLayer,
 <a href=#346 id=346 data-nosnippet>346</a>    zoom: f32,
-<a href=#347 id=347 data-nosnippet>347</a>) {
+<a href=#347 id=347 data-nosnippet>347</a>) -&gt; usize {
 <a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">if let </span>(<span class="prelude-val">Some</span>(LayerPaint::Symbol(paint)), <span class="prelude-val">Some</span>(atlas)) = (<span class="kw-2">&amp;</span>style.paint, <span class="kw-2">&amp;</span>layer.atlas) {
-<a href=#349 id=349 data-nosnippet>349</a>        textures.prepare(
-<a href=#350 id=350 data-nosnippet>350</a>            gpu,
-<a href=#351 id=351 data-nosnippet>351</a>            (layer.coords, style.layer_id()),
-<a href=#352 id=352 data-nosnippet>352</a>            atlas,
-<a href=#353 id=353 data-nosnippet>353</a>            paint,
-<a href=#354 id=354 data-nosnippet>354</a>            f64::from(zoom),
-<a href=#355 id=355 data-nosnippet>355</a>        );
-<a href=#356 id=356 data-nosnippet>356</a>    }
-<a href=#357 id=357 data-nosnippet>357</a>}
-<a href=#358 id=358 data-nosnippet>358</a>
-<a href=#359 id=359 data-nosnippet>359</a><span class="doccomment">/// The tessellated data of a style layer that is not in the pool yet. Style layers sharing a
-<a href=#360 id=360 data-nosnippet>360</a>/// source layer each have their own data, so the match is on the style layer id: matching on
-<a href=#361 id=361 data-nosnippet>361</a>/// the source layer would upload one layer's geometry under every sibling's name.
-<a href=#362 id=362 data-nosnippet>362</a></span><span class="kw">fn </span>pending_layer_data&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#363 id=363 data-nosnippet>363</a>    layers: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>[SymbolLayerData],
-<a href=#364 id=364 data-nosnippet>364</a>    loaded_style_layers: <span class="kw-2">&amp;</span>rustc_hash::FxHashSet&lt;<span class="kw">crate</span>::style::StyleLayerId&gt;,
-<a href=#365 id=365 data-nosnippet>365</a>    style_layer: <span class="kw-2">&amp;</span>StyleLayer,
-<a href=#366 id=366 data-nosnippet>366</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>SymbolLayerData&gt; {
-<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">if </span>loaded_style_layers.contains(<span class="kw-2">&amp;</span>style_layer.layer_id()) {
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#369 id=369 data-nosnippet>369</a>    }
-<a href=#370 id=370 data-nosnippet>370</a>    layers
-<a href=#371 id=371 data-nosnippet>371</a>        .iter()
-<a href=#372 id=372 data-nosnippet>372</a>        .find(|layer| layer.style_layer_id == style_layer.id)
-<a href=#373 id=373 data-nosnippet>373</a>}
-<a href=#374 id=374 data-nosnippet>374</a>
-<a href=#375 id=375 data-nosnippet>375</a><span class="attr">#[cfg(test)]
-<a href=#376 id=376 data-nosnippet>376</a></span><span class="kw">mod </span>tests;
+<a href=#349 id=349 data-nosnippet>349</a>        <span class="kw">let </span>pending = layer_upload::atlas_upload_bytes(atlas);
+<a href=#350 id=350 data-nosnippet>350</a>        textures.prepare(
+<a href=#351 id=351 data-nosnippet>351</a>            gpu,
+<a href=#352 id=352 data-nosnippet>352</a>            (layer.coords, style.layer_id()),
+<a href=#353 id=353 data-nosnippet>353</a>            atlas,
+<a href=#354 id=354 data-nosnippet>354</a>            paint,
+<a href=#355 id=355 data-nosnippet>355</a>            f64::from(zoom),
+<a href=#356 id=356 data-nosnippet>356</a>        );
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">return </span>pending;
+<a href=#358 id=358 data-nosnippet>358</a>    }
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="number">0
+<a href=#360 id=360 data-nosnippet>360</a></span>}
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a><span class="doccomment">/// The tessellated data of a style layer that is not in the pool yet. Style layers sharing a
+<a href=#363 id=363 data-nosnippet>363</a>/// source layer each have their own data, so the match is on the style layer id: matching on
+<a href=#364 id=364 data-nosnippet>364</a>/// the source layer would upload one layer's geometry under every sibling's name.
+<a href=#365 id=365 data-nosnippet>365</a></span><span class="kw">fn </span>pending_layer_data&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#366 id=366 data-nosnippet>366</a>    layers: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>[SymbolLayerData],
+<a href=#367 id=367 data-nosnippet>367</a>    loaded_style_layers: <span class="kw-2">&amp;</span>rustc_hash::FxHashSet&lt;<span class="kw">crate</span>::style::StyleLayerId&gt;,
+<a href=#368 id=368 data-nosnippet>368</a>    style_layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#369 id=369 data-nosnippet>369</a>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>SymbolLayerData&gt; {
+<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">if </span>loaded_style_layers.contains(<span class="kw-2">&amp;</span>style_layer.layer_id()) {
+<a href=#371 id=371 data-nosnippet>371</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#372 id=372 data-nosnippet>372</a>    }
+<a href=#373 id=373 data-nosnippet>373</a>    layers
+<a href=#374 id=374 data-nosnippet>374</a>        .iter()
+<a href=#375 id=375 data-nosnippet>375</a>        .find(|layer| layer.style_layer_id == style_layer.id)
+<a href=#376 id=376 data-nosnippet>376</a>}
 <a href=#377 id=377 data-nosnippet>377</a>
-<a href=#378 id=378 data-nosnippet>378</a><span class="kw">fn </span>upload_geometry(
-<a href=#379 id=379 data-nosnippet>379</a>    symbol_buffer_pool: <span class="kw-2">&amp;mut </span>SymbolBufferPool,
-<a href=#380 id=380 data-nosnippet>380</a>    gpu: <span class="kw-2">&amp;</span>TextureContext&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#381 id=381 data-nosnippet>381</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
-<a href=#382 id=382 data-nosnippet>382</a>    style_layer: <span class="kw-2">&amp;</span>StyleLayer,
-<a href=#383 id=383 data-nosnippet>383</a>    buffer: <span class="kw-2">&amp;</span>OverAlignedVertexBuffer&lt;<span class="kw">crate</span>::render::shaders::ShaderSymbolVertex, u32&gt;,
-<a href=#384 id=384 data-nosnippet>384</a>    visible_set: <span class="kw-2">&amp;</span>rustc_hash::FxHashSet&lt;<span class="kw">crate</span>::coords::WorldTileCoords&gt;,
-<a href=#385 id=385 data-nosnippet>385</a>    quad_scratch: <span class="kw-2">&amp;mut </span>Vec&lt;<span class="kw">crate</span>::render::shaders::GpuSymbolQuad&gt;,
-<a href=#386 id=386 data-nosnippet>386</a>) -&gt; bool {
-<a href=#387 id=387 data-nosnippet>387</a>    <span class="kw">if </span>!buffer.has_symbol_indices() {
-<a href=#388 id=388 data-nosnippet>388</a>        symbol_buffer_pool.remove_layer(coords, <span class="kw-2">&amp;</span>style_layer.id);
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#390 id=390 data-nosnippet>390</a>    }
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">crate</span>::render::shaders::GpuSymbolQuad::pack_into(buffer, quad_scratch);
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>quad_count = quad_scratch.len();
-<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">if </span>quad_count == <span class="number">0 </span>{
-<a href=#394 id=394 data-nosnippet>394</a>        symbol_buffer_pool.remove_layer(coords, <span class="kw-2">&amp;</span>style_layer.id);
-<a href=#395 id=395 data-nosnippet>395</a>        <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#396 id=396 data-nosnippet>396</a>    }
-<a href=#397 id=397 data-nosnippet>397</a>    <span class="kw">let </span>packed = OverAlignedVertexBuffer::from_vecs(
-<a href=#398 id=398 data-nosnippet>398</a>        std::mem::take(quad_scratch),
-<a href=#399 id=399 data-nosnippet>399</a>        Vec::new(),
-<a href=#400 id=400 data-nosnippet>400</a>        u32::try_from(quad_count).unwrap_or(u32::MAX),
-<a href=#401 id=401 data-nosnippet>401</a>    );
-<a href=#402 id=402 data-nosnippet>402</a>    <span class="comment">// Collision placement supplies elevation before a new label can become visible.
-<a href=#403 id=403 data-nosnippet>403</a>    </span><span class="macro">tracing::debug!</span>(%coords, <span class="string">"allocating symbol geometry"</span>);
-<a href=#404 id=404 data-nosnippet>404</a>    <span class="kw">let </span>result = symbol_buffer_pool.replace_layer_geometry_uniform_unless(
-<a href=#405 id=405 data-nosnippet>405</a>        gpu.queue,
-<a href=#406 id=406 data-nosnippet>406</a>        coords,
-<a href=#407 id=407 data-nosnippet>407</a>        UniformLayerUpload {
-<a href=#408 id=408 data-nosnippet>408</a>            style_layer: style_layer.clone().into(),
-<a href=#409 id=409 data-nosnippet>409</a>            geometry: <span class="kw-2">&amp;</span>packed,
-<a href=#410 id=410 data-nosnippet>410</a>            layer_metadata: EmptyLayerMetadata([<span class="number">0</span>; <span class="number">0</span>]),
-<a href=#411 id=411 data-nosnippet>411</a>            uniform_feature: SDFShaderFeatureMetadata::default(),
-<a href=#412 id=412 data-nosnippet>412</a>            records: quad_count,
-<a href=#413 id=413 data-nosnippet>413</a>        },
-<a href=#414 id=414 data-nosnippet>414</a>        |candidate| visible_set.contains(<span class="kw-2">&amp;</span>candidate),
-<a href=#415 id=415 data-nosnippet>415</a>    );
-<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw-2">*</span>quad_scratch = packed.into_raw_parts().vertices;
-<a href=#417 id=417 data-nosnippet>417</a>    quad_scratch.clear();
-<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = result {
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="macro">tracing::error!</span>(%coords, %error, <span class="string">"tile geometry upload failed"</span>);
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#421 id=421 data-nosnippet>421</a>    }
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="bool-val">true
-<a href=#423 id=423 data-nosnippet>423</a></span>}
+<a href=#378 id=378 data-nosnippet>378</a><span class="attr">#[cfg(test)]
+<a href=#379 id=379 data-nosnippet>379</a></span><span class="kw">mod </span>tests;
+<a href=#380 id=380 data-nosnippet>380</a>
+<a href=#381 id=381 data-nosnippet>381</a><span class="kw">fn </span>upload_geometry(
+<a href=#382 id=382 data-nosnippet>382</a>    symbol_buffer_pool: <span class="kw-2">&amp;mut </span>SymbolBufferPool,
+<a href=#383 id=383 data-nosnippet>383</a>    gpu: <span class="kw-2">&amp;</span>TextureContext&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#384 id=384 data-nosnippet>384</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#385 id=385 data-nosnippet>385</a>    style_layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#386 id=386 data-nosnippet>386</a>    buffer: <span class="kw-2">&amp;</span>OverAlignedVertexBuffer&lt;<span class="kw">crate</span>::render::shaders::ShaderSymbolVertex, u32&gt;,
+<a href=#387 id=387 data-nosnippet>387</a>    visible_set: <span class="kw-2">&amp;</span>rustc_hash::FxHashSet&lt;<span class="kw">crate</span>::coords::WorldTileCoords&gt;,
+<a href=#388 id=388 data-nosnippet>388</a>    quad_scratch: <span class="kw-2">&amp;mut </span>Vec&lt;<span class="kw">crate</span>::render::shaders::GpuSymbolQuad&gt;,
+<a href=#389 id=389 data-nosnippet>389</a>) -&gt; bool {
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">if </span>!buffer.has_symbol_indices() {
+<a href=#391 id=391 data-nosnippet>391</a>        symbol_buffer_pool.remove_layer(coords, <span class="kw-2">&amp;</span>style_layer.id);
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#393 id=393 data-nosnippet>393</a>    }
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="kw">crate</span>::render::shaders::GpuSymbolQuad::pack_into(buffer, quad_scratch);
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>quad_count = quad_scratch.len();
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">if </span>quad_count == <span class="number">0 </span>{
+<a href=#397 id=397 data-nosnippet>397</a>        symbol_buffer_pool.remove_layer(coords, <span class="kw-2">&amp;</span>style_layer.id);
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#399 id=399 data-nosnippet>399</a>    }
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="kw">let </span>packed = OverAlignedVertexBuffer::from_vecs(
+<a href=#401 id=401 data-nosnippet>401</a>        std::mem::take(quad_scratch),
+<a href=#402 id=402 data-nosnippet>402</a>        Vec::new(),
+<a href=#403 id=403 data-nosnippet>403</a>        u32::try_from(quad_count).unwrap_or(u32::MAX),
+<a href=#404 id=404 data-nosnippet>404</a>    );
+<a href=#405 id=405 data-nosnippet>405</a>    <span class="comment">// Collision placement supplies elevation before a new label can become visible.
+<a href=#406 id=406 data-nosnippet>406</a>    </span><span class="macro">tracing::debug!</span>(%coords, <span class="string">"allocating symbol geometry"</span>);
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">let </span>result = symbol_buffer_pool.replace_layer_geometry_uniform_unless(
+<a href=#408 id=408 data-nosnippet>408</a>        gpu.queue,
+<a href=#409 id=409 data-nosnippet>409</a>        coords,
+<a href=#410 id=410 data-nosnippet>410</a>        UniformLayerUpload {
+<a href=#411 id=411 data-nosnippet>411</a>            style_layer: style_layer.clone().into(),
+<a href=#412 id=412 data-nosnippet>412</a>            geometry: <span class="kw-2">&amp;</span>packed,
+<a href=#413 id=413 data-nosnippet>413</a>            layer_metadata: EmptyLayerMetadata([<span class="number">0</span>; <span class="number">0</span>]),
+<a href=#414 id=414 data-nosnippet>414</a>            uniform_feature: SDFShaderFeatureMetadata::default(),
+<a href=#415 id=415 data-nosnippet>415</a>            records: quad_count,
+<a href=#416 id=416 data-nosnippet>416</a>        },
+<a href=#417 id=417 data-nosnippet>417</a>        |candidate| visible_set.contains(<span class="kw-2">&amp;</span>candidate),
+<a href=#418 id=418 data-nosnippet>418</a>    );
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw-2">*</span>quad_scratch = packed.into_raw_parts().vertices;
+<a href=#420 id=420 data-nosnippet>420</a>    quad_scratch.clear();
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = result {
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="macro">tracing::error!</span>(%coords, %error, <span class="string">"tile geometry upload failed"</span>);
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#424 id=424 data-nosnippet>424</a>    }
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="bool-val">true
+<a href=#426 id=426 data-nosnippet>426</a></span>}
 </code></pre></div></section></main></body></html>

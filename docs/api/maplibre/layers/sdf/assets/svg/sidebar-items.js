@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["style_image_from_svg"],"mod":["parse","path","raster","style"],"struct":["Entry","SvgSpriteProvider"]};

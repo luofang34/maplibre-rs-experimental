@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["follow_view","frame_budget","imagery_px","is_steep_pitch","source_tile_px"]};
+window.SIDEBAR_ITEMS = {"fn":["follow_view","frame_budget","imagery_px","is_steep_pitch","orbiting_screen_lod","recompute_tile_details","source_tile_px"],"struct":["DrapeSizeScratch"]};

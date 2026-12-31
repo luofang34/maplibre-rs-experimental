@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["evaluate_extrusion_fields","finite_or","layer_has_translate"],"struct":["EvaluatedLayer","EvaluatedLayerTable"]};

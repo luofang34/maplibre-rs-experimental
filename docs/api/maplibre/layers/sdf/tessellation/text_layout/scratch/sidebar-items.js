@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_CHARS_CAP","MAX_LINES_CAP","TEXT_LAYOUT_SCRATCH"],"fn":["combined_width","flush_glyph_range","gap_spacing","is_glyph_space","paragraph_glyphs","shaped_line_width","store_vec","take_layout_scratch","wrap_ltr_paragraph"],"struct":["TextLayoutScratch"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_HLOD_SEARCH_DEPTH"],"fn":["children_cover_targets","evaluate_atomic_hlod","is_descendant","is_mesh_tile_ready","is_same_or_descendant","subtree_ready","visible_cluster_runs"],"struct":["HlodScratch","MeshFrustum"]};

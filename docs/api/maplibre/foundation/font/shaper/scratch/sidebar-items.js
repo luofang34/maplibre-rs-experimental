@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CLUSTER_CONTINUATION_RANGES","SCRATCH_MAX_BYTES","SCRATCH_MAX_GLYPHS","SCRATCH_MAX_RUNS","SHAPING_SCRATCH"],"fn":["is_cluster_continuation","shape_slice_into","with_shaping_scratch"],"struct":["BufferSlot","ShapingScratch","SliceSpec"]};

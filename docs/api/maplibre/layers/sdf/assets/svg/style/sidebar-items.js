@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KAPPA"],"fn":["apply_one_attr","apply_style_attrs","ellipse_cmds","find_attr","parse_color","parse_length","parse_transform","parse_unit","parse_view_box","poly_cmds","rect_cmds","rot","shape_cmds"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["finish_frame","frame_input_system","resolve_frame_view_system","run_frame","run_stages","run_stages_only"]};
+window.SIDEBAR_ITEMS = {"constant":["EXTERNAL_CAMERA_EPSILON"],"fn":["camera_snapshot_moved","external_camera_moved","finish_frame","frame_input_system","resolve_frame_view_system","run_frame","run_stages","run_stages_only"]};

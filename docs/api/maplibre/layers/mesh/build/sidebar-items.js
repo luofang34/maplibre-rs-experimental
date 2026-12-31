@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["build_mesh_layer","emit_single_feature"],"mod":["coloring","normals"],"struct":["FeatureEmitContext"]};
+window.SIDEBAR_ITEMS = {"constant":["CLUSTER_MAX_FEATURES","CLUSTER_MAX_INDICES"],"fn":["build_clusters_from_features","build_mesh_layer","emit_single_feature","morton_code_2d","sorted_feature_order","spread_bits_u16"],"mod":["coloring","normals"],"struct":["ClusterAcc","FeatureEmitContext","OrderedFeature"]};

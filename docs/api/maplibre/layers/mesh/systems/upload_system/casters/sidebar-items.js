@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bucket_bytes","sample_offsets"],"struct":["UploadTargets"],"type":["OffsetKey","OffsetMap"]};

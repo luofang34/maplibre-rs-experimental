@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_PATH_CMDS"],"enum":["PathCmd"],"fn":["parse_path_data"],"struct":["NumCursor","PathState"]};

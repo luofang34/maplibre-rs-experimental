@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["bind_group_1","draw_extrusion_subchunk","is_extrusion_kind","pass_kind_for","select_extrusion_pipeline"],"struct":["DrawExtrusionStencilClear","SetExtrusionPipeline"]};
+window.SIDEBAR_ITEMS = {"fn":["bind_group_1","bind_shadow_groups","draw_extrusion_subchunk","is_extrusion_kind","needs_feature_slot","pass_kind_for","select_extrusion_pipeline"],"struct":["DrawExtrusionStencilClear","SetExtrusionPipeline"]};

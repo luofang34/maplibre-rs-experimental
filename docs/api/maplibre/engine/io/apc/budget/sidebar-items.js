@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_ATTEMPTS_PER_FRAME","DEFAULT_MAX_BYTES_PER_FRAME","DEFAULT_MAX_CPU_MICROS_PER_FRAME","DEFAULT_MESSAGE_BYTES_ESTIMATE","MAX_VIEWPORT_ONLY_STREAK"],"fn":["drain_budgeted_queues","drain_single_tier","repartition_queues"],"struct":["ReplyIngestionBudget","TierDrainOps"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["filter_by_importance","importance_thresholds","sq_seg_dist","squared_world_tolerance"],"struct":["GeometryWeights"]};
+window.SIDEBAR_ITEMS = {"fn":["filter_by_importance_into","filter_by_importance_points_into","importance_thresholds","sq_seg_dist","squared_world_tolerance"],"struct":["GeometryWeights"]};

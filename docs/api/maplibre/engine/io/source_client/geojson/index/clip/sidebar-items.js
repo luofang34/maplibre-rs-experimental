@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["coords","points"]};
+window.SIDEBAR_ITEMS = {"struct":["TileClipScratch"]};

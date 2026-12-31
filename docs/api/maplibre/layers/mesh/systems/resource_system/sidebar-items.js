@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["create_clear_mark_pipeline","create_mesh_buffer_pool","create_mesh_pass_pipeline","resource_system"]};
+window.SIDEBAR_ITEMS = {"constant":["INITIAL_INDIRECT_ARGS_CAPACITY","MAX_BROADCAST_SLOTS"],"fn":["create_clear_mark_pipeline","create_indirect_buffer","create_mesh_buffer_pool","create_mesh_pass_pipeline","ensure_mode_pipelines","eval_mesh_layer_metadata","resource_system"],"struct":["BroadcastSlot","IndirectDrawBuffer","MeshIndirectBatch"],"type":["LayerBroadcastKey"]};

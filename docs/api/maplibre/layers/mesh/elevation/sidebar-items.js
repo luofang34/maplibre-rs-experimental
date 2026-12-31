@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["apply_ground_offsets_into","sample_tile_ground_meters"]};
+window.SIDEBAR_ITEMS = {"fn":["apply_ground_offsets_into","reground_bucket_bounds","sample_tile_ground_meters"]};

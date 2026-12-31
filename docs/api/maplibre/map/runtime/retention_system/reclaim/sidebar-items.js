@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_frame_settled","reduce_memory_use","reduce_memory_use_with_queue","reset_settle_streak","tick_settle_trim","trim_settled_caches"]};

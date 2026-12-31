@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EDT_INF","EDT_SCRATCH","SCRATCH_MAX_COMMANDS","SCRATCH_MAX_DIM","SCRATCH_MAX_PIXELS"],"fn":["coverage_to_sdf","coverage_to_sdf_fields","edt_1d","edt_2d","trim_vec","with_edt_scratch"],"struct":["EdtBuffers","EdtScratch"]};
