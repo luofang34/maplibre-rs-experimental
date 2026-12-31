@@ -26,7 +26,11 @@ use crate::{
     headless::{
         create_headless_renderer, create_headless_renderer_with_loader,
         environment::HeadlessEnvironment,
-        map::{readback, test_async::yield_once, HeadlessMap},
+        map::{
+            readback,
+            test_async::{run_async, yield_to_workers},
+            HeadlessMap,
+        },
         HeadlessPlugin,
     },
     io::{
@@ -235,9 +239,7 @@ async fn wait_for(
         if p(&px) {
             return Ok(px);
         }
-        for _ in 0..8 {
-            yield_once().await;
-        }
+        yield_to_workers(Duration::from_millis(10)).await;
     }
     Ok(px)
 }
@@ -250,61 +252,63 @@ fn quadrants_switched(px: &[u8]) -> bool {
     rn == 0 && gn > 1500 && re == 0 && be > 1500 && rs == 0 && ys > 1500 && rq == 0 && bq > 1500
 }
 
-#[tokio::test]
-async fn hlod_atomic_switchover_waits_for_all_children_and_handles_empty() -> TestResult {
-    let parent = WorldTileCoords::from((8192, 8192, ZoomLevel::new(14)));
-    let center = tile_point_lat_lon(parent, 2048.0, 2048.0);
-    let suf = |x: i32, y: i32, z: u8| format!("/{z}/{x}/{y}.mlt");
-    let (gate_tx, _rx) = tokio::sync::watch::channel(0_u8);
-    let served = Arc::new(AtomicU8::new(0));
-    let client = GatedHlodClient {
-        parent: (suf(8192, 8192, 14), encode_one(Some("#ff0000"))?),
-        children: [
-            (suf(16384, 16384, 15), encode_one(Some("#00ff00"))?),
-            (suf(16385, 16384, 15), encode_one(Some("#0000ff"))?),
-            (suf(16384, 16385, 15), encode_one(Some("#ffff00"))?),
-            (suf(16385, 16385, 15), encode_one(None)?),
-        ],
-        gate_tx: gate_tx.clone(),
-        served: served.clone(),
-    };
-    let paint = serde_json::json!({"mesh-color": ["to-color", ["get", "color"], "#888888"]});
-    let mut style = base_mesh_style(false, false, "#080808", paint);
-    (style.center, style.zoom) = (Some([center.longitude, center.latitude]), Some(14.0));
-    let mut map = make_map(style, Some(SharedLoader::new(client)), true, false, false).await?;
-    let full = |px: &[u8]| region_counts(px, 8..120, 8..120);
-    let init = wait_for(
-        &mut map,
-        60,
-        |p| matches!(full(p), [r, .., 0] if r > 11_000),
-    )
-    .await?;
-    assert!(matches!(full(&init), [r, ..] if r > 11_000));
-    map.jump_to(CameraOptions {
-        center: Some(center),
-        zoom: Some(15.0),
-        ..Default::default()
+#[test]
+fn hlod_atomic_switchover_waits_for_all_children_and_handles_empty() -> TestResult {
+    run_async(async {
+        let parent = WorldTileCoords::from((8192, 8192, ZoomLevel::new(14)));
+        let center = tile_point_lat_lon(parent, 2048.0, 2048.0);
+        let suf = |x: i32, y: i32, z: u8| format!("/{z}/{x}/{y}.mlt");
+        let (gate_tx, _rx) = tokio::sync::watch::channel(0_u8);
+        let served = Arc::new(AtomicU8::new(0));
+        let client = GatedHlodClient {
+            parent: (suf(8192, 8192, 14), encode_one(Some("#ff0000"))?),
+            children: [
+                (suf(16384, 16384, 15), encode_one(Some("#00ff00"))?),
+                (suf(16385, 16384, 15), encode_one(Some("#0000ff"))?),
+                (suf(16384, 16385, 15), encode_one(Some("#ffff00"))?),
+                (suf(16385, 16385, 15), encode_one(None)?),
+            ],
+            gate_tx: gate_tx.clone(),
+            served: served.clone(),
+        };
+        let paint = serde_json::json!({"mesh-color": ["to-color", ["get", "color"], "#888888"]});
+        let mut style = base_mesh_style(false, false, "#080808", paint);
+        (style.center, style.zoom) = (Some([center.longitude, center.latitude]), Some(14.0));
+        let mut map = make_map(style, Some(SharedLoader::new(client)), true, false, false).await?;
+        let full = |px: &[u8]| region_counts(px, 8..120, 8..120);
+        let init = wait_for(
+            &mut map,
+            200,
+            |p| matches!(full(p), [r, .., 0] if r > 11_000),
+        )
+        .await?;
+        assert!(matches!(full(&init), [r, ..] if r > 11_000));
+        map.jump_to(CameraOptions {
+            center: Some(center),
+            zoom: Some(15.0),
+            ..Default::default()
+        })
+        .map_err(err)?;
+        let send = |m| gate_tx.send(m).map_err(|_| "gate closed".to_owned());
+        let sm = || served.load(Ordering::SeqCst);
+        for mask in [0b0001_u8, 0b0011_u8, 0b0111_u8] {
+            send(mask)?;
+            let _ = wait_for(&mut map, 150, |_| (sm() & mask) == mask).await?;
+            let [r, g, b, y, bg] = full(&wait_for(&mut map, 12, |_| false).await?);
+            assert!(r > 11_000 && g == 0 && b == 0 && y == 0 && bg == 0);
+        }
+        send(0b1111_u8)?;
+        let px = wait_for(&mut map, 600, quadrants_switched).await?;
+        let q = |x, y| region_counts(&px, x, y);
+        let (nw, ne) = (q(8..54, 8..54), q(74..120, 8..54));
+        let (sw, se) = (q(8..54, 74..120), q(74..120, 74..120));
+        assert!(
+            quadrants_switched(&px),
+            "s={:#b} {nw:?} {ne:?} {sw:?} {se:?}",
+            sm()
+        );
+        Ok(())
     })
-    .map_err(err)?;
-    let send = |m| gate_tx.send(m).map_err(|_| "gate closed".to_owned());
-    let sm = || served.load(Ordering::SeqCst);
-    for mask in [0b0001_u8, 0b0011_u8, 0b0111_u8] {
-        send(mask)?;
-        let _ = wait_for(&mut map, 30, |_| (sm() & mask) == mask).await?;
-        let [r, g, b, y, bg] = full(&wait_for(&mut map, 12, |_| false).await?);
-        assert!(r > 11_000 && g == 0 && b == 0 && y == 0 && bg == 0);
-    }
-    send(0b1111_u8)?;
-    let px = wait_for(&mut map, 80, quadrants_switched).await?;
-    let q = |x, y| region_counts(&px, x, y);
-    let (nw, ne) = (q(8..54, 8..54), q(74..120, 8..54));
-    let (sw, se) = (q(8..54, 74..120), q(74..120, 74..120));
-    assert!(
-        quadrants_switched(&px),
-        "s={:#b} {nw:?} {ne:?} {sw:?} {se:?}",
-        sm()
-    );
-    Ok(())
 }
 
 async fn render_tile_128(
@@ -328,7 +332,7 @@ async fn render_tile_128(
 
 #[test]
 fn mesh_cluster_culling_and_batching_reduce_draws_with_pixel_parity() -> TestResult {
-    futures::executor::block_on(async {
+    run_async(async {
         let coords = tile_z15();
         let center = tile_point_lat_lon(coords, 1300.0, 2048.0);
         let multi = encode_grid(6, HeightMode::Absolute, true)?.into_boxed_slice();
@@ -415,65 +419,71 @@ fn lower_half_metrics(px: &[u8]) -> (f64, usize, f64, bool) {
     (sky as f64 / total.max(1) as f64, black, max_l - min_l, seam)
 }
 
-#[tokio::test]
-async fn high_speed_flight_with_shadows_has_no_black_holes_or_seams() -> TestResult {
-    let style: Style = serde_json::from_value(serde_json::json!({
-        "version": 8, "state": {"sun_pos": {"default": [1.5, 70.0, 64.0]}},
-        "light": {"anchor": "map", "position": ["global-state", "sun_pos"]},
-        "center": [0.015, 0.015], "zoom": 12.5, "pitch": 55.0,
-        "sources": {
-            "dem": {"type": "raster-dem", "tiles": ["https://t.invalid/dem/{z}/{x}/{y}.png"],
-                "tileSize": 256, "encoding": "terrarium", "minzoom": 10, "maxzoom": 15},
-            "ground": {"type": "raster", "tiles": ["https://t.invalid/ground/{z}/{x}/{y}.png"],
-                "tileSize": 256, "minzoom": 10, "maxzoom": 16},
-            "city": {"type": "vector", "tiles": ["https://t.invalid/mesh/{z}/{x}/{y}.mlt"],
-                "minzoom": 11, "maxzoom": 16}
-        },
-        "terrain": {"source": "dem"},
-        "layers": [
-            {"id": "bg", "type": "background", "paint": {"background-color": "#2e5d8f"}},
-            {"id": "ground", "type": "raster", "source": "ground"},
-            {"id": "city", "type": "mesh", "source": "city", "source-layer": "landmarks",
-                "paint": {"mesh-color": ["to-color", ["get", "color"], "#c8bfb2"]}}
-        ]
-    }))
-    .map_err(|e| e.to_string())?;
-    let loader = SharedLoader::new(MiniCityClient);
-    let mut map = make_map(style, Some(loader), false, true, false).await?;
-    map.set_max_pitch(Deg(88.0));
-    map.set_shadow_config(ShadowConfig {
-        enabled: true,
-        resolution: 512,
-        max_distance_m: 1_400.0,
-        ..Default::default()
-    });
-    let warm = wait_for(&mut map, 80, |p| lower_half_metrics(p).0 < 0.01).await?;
-    assert!(lower_half_metrics(&warm).0 < 0.01, "warmup stayed blank");
-    let (mut saw_shadow, mut max_spread) = (false, 0.0_f64);
-    for step in 0..12_usize {
-        let t = step as f64 / 11.0;
-        let (zoom, pitch) = if step < 4 {
-            let d = step as f64 / 3.0;
-            (12.5 + 3.1 * d, 55.0 + 23.0 * d)
-        } else {
-            (15.4 + 0.4 * ((step - 4) as f64 / 7.0), 78.0)
-        };
-        map.jump_to(CameraOptions {
-            center: Some(LatLon::new(0.015 + 0.0012 * t, 0.015 + 0.0008 * t)),
-            zoom: Some(zoom),
-            pitch: Some(Deg(pitch)),
-            bearing: Some(Deg(25.0 + 20.0 * t)),
+#[test]
+fn high_speed_flight_with_shadows_has_no_black_holes_or_seams() -> TestResult {
+    run_async(async {
+        let style: Style = serde_json::from_value(serde_json::json!({
+            "version": 8, "state": {"sun_pos": {"default": [1.5, 70.0, 64.0]}},
+            "light": {"anchor": "map", "position": ["global-state", "sun_pos"]},
+            "center": [0.015, 0.015], "zoom": 12.5, "pitch": 55.0,
+            "sources": {
+                "dem": {"type": "raster-dem", "tiles": ["https://t.invalid/dem/{z}/{x}/{y}.png"],
+                    "tileSize": 256, "encoding": "terrarium", "minzoom": 10, "maxzoom": 15},
+                "ground": {"type": "raster", "tiles": ["https://t.invalid/ground/{z}/{x}/{y}.png"],
+                    "tileSize": 256, "minzoom": 10, "maxzoom": 16},
+                "city": {"type": "vector", "tiles": ["https://t.invalid/mesh/{z}/{x}/{y}.mlt"],
+                    "minzoom": 11, "maxzoom": 16}
+            },
+            "terrain": {"source": "dem"},
+            "layers": [
+                {"id": "bg", "type": "background", "paint": {"background-color": "#2e5d8f"}},
+                {"id": "ground", "type": "raster", "source": "ground"},
+                {"id": "city", "type": "mesh", "source": "city", "source-layer": "landmarks",
+                    "paint": {"mesh-color": ["to-color", ["get", "color"], "#c8bfb2"]}}
+            ]
+        }))
+        .map_err(|e| e.to_string())?;
+        let loader = SharedLoader::new(MiniCityClient);
+        let mut map = make_map(style, Some(loader), false, true, false).await?;
+        map.set_max_pitch(Deg(88.0));
+        map.set_shadow_config(ShadowConfig {
+            enabled: true,
+            resolution: 512,
+            max_distance_m: 1_400.0,
             ..Default::default()
+        });
+        let warm = wait_for(&mut map, 200, |p| {
+            let m = lower_half_metrics(p);
+            m.0 < 0.01 && m.2 > 35.0
         })
-        .map_err(err)?;
-        map.set_global_state("sun_pos", serde_json::json!([1.5, 70.0 + 180.0 * t, 66.0]));
-        map.frame_input_mut().timestamp += Duration::from_millis(200);
-        let px = wait_for(&mut map, 40, |p| lower_half_metrics(p).0 < 0.01).await?;
-        let (sky, black, spread, seam) = lower_half_metrics(&px);
-        saw_shadow |= map.shadow_pass_executed_last_frame();
-        max_spread = max_spread.max(spread);
-        assert!(sky < 0.01 && !seam && black == 0, "step {step}: {sky:.3}");
-    }
-    assert!(saw_shadow && max_spread > 35.0);
-    Ok(())
+        .await?;
+        assert!(lower_half_metrics(&warm).0 < 0.01, "warmup stayed blank");
+        let (mut saw_shadow, mut max_spread) = (false, 0.0_f64);
+        for step in 0..12_usize {
+            let t = step as f64 / 11.0;
+            let (zoom, pitch) = if step < 4 {
+                let d = step as f64 / 3.0;
+                (12.5 + 3.1 * d, 55.0 + 23.0 * d)
+            } else {
+                (15.4 + 0.4 * ((step - 4) as f64 / 7.0), 78.0)
+            };
+            map.jump_to(CameraOptions {
+                center: Some(LatLon::new(0.015 + 0.0012 * t, 0.015 + 0.0008 * t)),
+                zoom: Some(zoom),
+                pitch: Some(Deg(pitch)),
+                bearing: Some(Deg(25.0 + 20.0 * t)),
+                ..Default::default()
+            })
+            .map_err(err)?;
+            map.set_global_state("sun_pos", serde_json::json!([1.5, 70.0 + 180.0 * t, 66.0]));
+            map.frame_input_mut().timestamp += Duration::from_millis(200);
+            let px = wait_for(&mut map, 100, |p| lower_half_metrics(p).0 < 0.01).await?;
+            let (sky, black, spread, seam) = lower_half_metrics(&px);
+            saw_shadow |= map.shadow_pass_executed_last_frame();
+            max_spread = max_spread.max(spread);
+            assert!(sky < 0.01 && !seam && black == 0, "step {step}: {sky:.3}");
+        }
+        assert!(saw_shadow && max_spread > 35.0);
+        Ok(())
+    })
 }

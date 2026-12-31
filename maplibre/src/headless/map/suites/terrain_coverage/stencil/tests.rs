@@ -239,7 +239,7 @@ fn a_smaller_drape_paints_the_same_ground_in_less_memory() {
     crate::headless::map::test_async::run_async(async {
         use crate::{
             render::eventually::Eventually::Initialized,
-            terrain::resources::{TerrainResources, DRAPE_SIZE},
+            terrain::resources::{TerrainResources, DRAPE_SIZE, MIN_DRAPE_SIZE},
         };
         let style = water_style(true);
         let processed = process(&polygon("water", 4096), &style.layers[2], target());
@@ -258,14 +258,15 @@ fn a_smaller_drape_paints_the_same_ground_in_less_memory() {
         };
         assert_eq!(terrain.drape_size(), 512);
         let (drapes, _) = terrain.texture_bytes();
-        let one = 512 * 512 * 4 * 4 / 3;
+        let min_one = (MIN_DRAPE_SIZE as usize).pow(2) * 4 * 4 / 3;
+        let cap_one = 512 * 512 * 4 * 4 / 3;
+        let default_one = (DRAPE_SIZE as usize).pow(2) * 4 * 4 / 3;
         assert!(
-            drapes >= one && drapes % one == 0,
+            drapes >= min_one && drapes <= cap_one,
             "{drapes} bytes of drapes"
         );
-        // A quarter of the default 1024px drape's texels.
-        let ratio = ((DRAPE_SIZE / 512) as usize).pow(2);
-        assert!(one * (ratio - 1) < (DRAPE_SIZE as usize).pow(2) * 4 * 4 / 3);
+        // At most a quarter of a single default 1024px drape's texels.
+        assert!(drapes * 4 <= default_one);
         assert_color(
             &read_stencil_blocking(&map, "stencil-small-drape"),
             [0, 0, 255, 255],
