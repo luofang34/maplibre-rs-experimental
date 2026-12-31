@@ -412,6 +412,21 @@ impl HeadlessMap {
     pub fn reduce_memory_use(&mut self) {
         self.map_context.reduce_memory_use();
     }
+
+    /// Enables or disables 2-cascade directional shadows.
+    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+        self.map_context.set_shadows_enabled(enabled);
+    }
+
+    /// Replaces the 2-cascade directional shadow configuration.
+    pub fn set_shadow_config(&mut self, config: crate::render::shadow::ShadowConfig) {
+        self.map_context.set_shadow_config(config);
+    }
+
+    /// Returns whether the shadow depth atlas pass executed on the most recent frame.
+    pub fn shadow_pass_executed_last_frame(&self) -> bool {
+        self.map_context.shadow_pass_executed_last_frame()
+    }
 }
 
 fn initial_view_state(window_size: crate::window::PhysicalSize, style: &Style) -> ViewState {

@@ -68,16 +68,17 @@ pub(crate) enum DomainPassSlot {
     SymbolCovering = 9,
     SymbolTextures = 10,
     MeshPipeline = 11,
+    ShadowResources = 12,
     #[cfg(feature = "raster")]
-    RasterResources = 12,
+    RasterResources = 13,
     #[cfg(feature = "raster")]
-    RasterCrossFade = 13,
+    RasterCrossFade = 14,
 }
 
 #[cfg(feature = "raster")]
-const DOMAIN_SLOT_COUNT: usize = 14;
+const DOMAIN_SLOT_COUNT: usize = 15;
 #[cfg(not(feature = "raster"))]
-const DOMAIN_SLOT_COUNT: usize = 12;
+const DOMAIN_SLOT_COUNT: usize = 13;
 
 /// Callback populating one domain's slots into [`PassFrameRefs`] at render-pass start.
 pub(crate) type PassRefPopulator = for<'w> fn(&'w World, &mut PassFrameRefs<'w>);
@@ -198,11 +199,23 @@ impl<'w> PassFrameRefs<'w> {
     pub(crate) const DOMAIN_DRAPE: u8 = Self::DOMAIN_VECTOR | Self::DOMAIN_RASTER;
     pub(crate) const DOMAIN_DRAPE_PASS: u8 = 1 << 4;
     pub(crate) const DOMAIN_MESH: u8 = 1 << 5;
+    pub(crate) const DOMAIN_SHADOW: u8 = 1 << 6;
 
     /// Snapshots only the resource domains listed in `domains` at render-pass start.
     pub(crate) fn from_world_for(world: &'w World, domains: u8) -> Self {
         let needs_drape = (domains & Self::DOMAIN_DRAPE) != 0;
         let needs_pattern = needs_drape || (domains & Self::DOMAIN_MESH) != 0;
+        let needs_shadow = (domains
+            & (Self::DOMAIN_TERRAIN
+                | Self::DOMAIN_VECTOR
+                | Self::DOMAIN_MESH
+                | Self::DOMAIN_SHADOW))
+            != 0;
+        let effective_domains = if needs_shadow {
+            domains | Self::DOMAIN_SHADOW
+        } else {
+            domains
+        };
         let mut refs = Self {
             capabilities: world.resources.get::<DrawCapabilities>(),
             projection: initialized::<ProjectionGpuResources>(world),
@@ -226,11 +239,11 @@ impl<'w> PassFrameRefs<'w> {
             is_drape_pass: (domains & Self::DOMAIN_DRAPE_PASS) != 0,
             domain_slots: [None; DOMAIN_SLOT_COUNT],
         };
-        if domains != 0
+        if effective_domains != 0
             && let Some(populators) = world.resources.get::<PassRefPopulators>()
         {
             for &(domain, populate) in &populators.0 {
-                if (domain & domains) != 0 {
+                if (domain & effective_domains) != 0 {
                     populate(world, &mut refs);
                 }
             }
@@ -241,6 +254,11 @@ impl<'w> PassFrameRefs<'w> {
     #[inline(always)]
     pub(crate) const fn is_drape(&self) -> bool {
         self.is_drape_pass
+    }
+
+    #[inline(always)]
+    pub(crate) fn shadow_resources(&self) -> Option<&'w crate::render::shadow::ShadowResources> {
+        Self::resolve_slot(Some(self), DomainPassSlot::ShadowResources, || None)
     }
 
     #[inline]

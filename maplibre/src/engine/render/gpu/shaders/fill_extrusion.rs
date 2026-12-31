@@ -47,10 +47,16 @@ impl Shader for StencilClearShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-            )),
+            source: concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
+                ))
+            ),
             entry_point: "depth_flat",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -219,10 +225,16 @@ impl FillExtrusionShader {
                     "/wgsl/engine/render/gpu/shaders/fill_extrusion_translucent_pattern.fragment.wgsl"
                 ))
             }
-            _ => include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-            )),
+            _ => concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
+                ))
+            ),
         };
         FragmentState {
             source,

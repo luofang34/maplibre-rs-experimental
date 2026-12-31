@@ -78,6 +78,10 @@ impl Shader for TerrainShader {
                 )),
                 include_str!(concat!(
                     env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/terrain.fragment.wgsl"
                 ))
             ),

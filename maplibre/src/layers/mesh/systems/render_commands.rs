@@ -137,6 +137,18 @@ fn draw_mesh_subchunk<'w>(
         pass.set_stencil_reference(0);
         state.stencil_zero_set = true;
     }
+    if matches!(kind, LayerDrawKind::MeshOpaque | LayerDrawKind::MeshColor) {
+        let shadow = pass
+            .as_ref()
+            .as_ref()
+            .and_then(PassFrameRefs::shadow_resources)
+            .or_else(|| crate::render::pass_refs::initialized(res.world));
+        let Some(shadow) = shadow else {
+            return;
+        };
+        pass.set_bind_group(1, shadow.empty_bind_group(), &[]);
+        pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
+    }
     for item in sub {
         let globe = res.projection.is_globe_active(item.projection);
         let Some(mode) = res.pipeline.for_globe(globe) else {

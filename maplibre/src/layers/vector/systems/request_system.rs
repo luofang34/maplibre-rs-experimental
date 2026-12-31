@@ -118,7 +118,11 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
             vector_evictions,
             draped,
         );
-        if multi.is_none() && settled_unchanged {
+        let missing_casters = world
+            .resources
+            .get::<crate::render::shadow::ShadowCasterTiles>()
+            .is_some_and(|c| c.0.iter().any(|t| !self.requested.contains(t)));
+        if multi.is_none() && settled_unchanged && !missing_casters {
             if let (Some(key), Some(memo)) = (key.as_ref(), self.memo.as_ref()) {
                 if memo.key == *key {
                     tile_retry::want(world, RequestKind::Vector, &self.requested);
@@ -273,6 +277,10 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 let hidden = &multi.skipped_wanted_vector;
                 tile_retry::due_in_hidden_views(world, RequestKind::Vector, hidden)
             });
+            let shadow_casters = world
+                .resources
+                .get::<crate::render::shadow::ShadowCasterTiles>()
+                .map_or_else(Vec::new, |c| c.0.clone());
             let mut deferred = false;
             let mut deferred_overscaled = false;
             let mut issued_any = false;
@@ -293,6 +301,7 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                         .filter(|_| !motion.rapid_tilt),
                 )
                 .chain(hidden_due)
+                .chain(shadow_casters)
             {
                 // Past the deepest source zoom the ancestor tile is fetched once and the view
                 // pattern scales it into every descendant in view; a source that ends sooner

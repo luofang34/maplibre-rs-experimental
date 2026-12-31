@@ -38,6 +38,7 @@ pub mod builder;
 mod gpu;
 mod pass_context;
 mod passes;
+pub mod shadow;
 mod view;
 
 /// Default logical tile size in CSS/layout pixels.

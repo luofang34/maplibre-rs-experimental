@@ -132,10 +132,16 @@ impl MeshShader {
             ),
         };
         FragmentState {
-            source: include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/mesh.fragment.wgsl"
-            )),
+            source: concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/mesh.fragment.wgsl"
+                ))
+            ),
             entry_point,
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

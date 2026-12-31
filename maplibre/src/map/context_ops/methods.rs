@@ -137,4 +137,36 @@ impl MapContext {
             &self.renderer,
         );
     }
+
+    /// Enables or disables 2-cascade directional shadows while preserving other shadow settings.
+    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+        let mut config = self
+            .world
+            .resources
+            .get::<crate::render::shadow::ShadowConfig>()
+            .copied()
+            .unwrap_or_default();
+        config.enabled = enabled;
+        self.set_shadow_config(config);
+    }
+
+    /// Replaces the 2-cascade directional shadow configuration for subsequent frames.
+    pub fn set_shadow_config(&mut self, config: crate::render::shadow::ShadowConfig) {
+        self.world.resources.insert(config);
+        crate::render::frame_signals::mark_dirty(&mut self.world);
+    }
+
+    /// Returns whether the shadow depth atlas pass executed on the most recent frame.
+    pub fn shadow_pass_executed_last_frame(&self) -> bool {
+        match self
+            .world
+            .resources
+            .get::<crate::render::eventually::Eventually<crate::render::shadow::ShadowResources>>()
+        {
+            Some(crate::render::eventually::Eventually::Initialized(shadow)) => {
+                shadow.executed_last_frame()
+            }
+            _ => false,
+        }
+    }
 }

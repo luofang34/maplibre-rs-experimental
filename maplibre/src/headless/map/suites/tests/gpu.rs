@@ -3,4 +3,6 @@ mod domain;
 mod mesh;
 mod render;
 mod sdf;
+#[cfg(feature = "geojson")]
+mod shadow;
 mod vector;

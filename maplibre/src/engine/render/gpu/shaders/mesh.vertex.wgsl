@@ -15,6 +15,8 @@ struct ColorVertexOutput {
     @location(2) @interpolate(flat) v_light_dir_intensity: vec4<f32>,
     @location(3) @interpolate(flat) v_light_rgb: vec3<f32>,
     @location(4) horizon_distance: f32,
+    @location(5) shadow_local_pos: vec3<f32>,
+    @location(6) @interpolate(flat) shadow_tile_merc: vec4<f32>,
     @builtin(position) @invariant position: vec4<f32>,
 };
 
@@ -23,6 +25,8 @@ struct FlatColorVertexOutput {
     @location(1) v_normal: vec3<f32>,
     @location(2) @interpolate(flat) v_light_dir_intensity: vec4<f32>,
     @location(3) @interpolate(flat) v_light_rgb: vec3<f32>,
+    @location(5) shadow_local_pos: vec3<f32>,
+    @location(6) @interpolate(flat) shadow_tile_merc: vec4<f32>,
     @builtin(position) @invariant position: vec4<f32>,
 };
 
@@ -73,11 +77,14 @@ fn main(
             vec4<f32>(0.0),
             vec3<f32>(0.0),
             -1.0,
+            vec3<f32>(0.0),
+            vec4<f32>(0.0),
             vec4<f32>(2.0, 2.0, 2.0, 1.0),
         );
     }
+    let local_pos = vec3<f32>(v_pos + layer_translate, v_elev);
     let projected = project_tile_position_3d(
-        vec3<f32>(v_pos + layer_translate, v_elev),
+        local_pos,
         mat4x4<f32>(translate1, translate2, translate3, translate4),
         tile_mercator_coords,
     );
@@ -87,6 +94,8 @@ fn main(
         vec4<f32>(light_position.xyz, paint.z),
         light_color.rgb,
         projected.horizon_distance,
+        local_pos,
+        tile_mercator_coords,
         projected.clip_position,
     );
 }
@@ -96,6 +105,7 @@ fn flat_main(
     @location(0) v_pos: vec2<f32>,
     @location(1) v_elev: f32,
     @location(3) v_normal_oct: vec2<f32>,
+    @location(2) tile_mercator_coords: vec4<f32>,
     @location(4) translate1: vec4<f32>,
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
@@ -112,16 +122,21 @@ fn flat_main(
             vec3<f32>(0.0, 0.0, 1.0),
             vec4<f32>(0.0),
             vec3<f32>(0.0),
+            vec3<f32>(0.0),
+            vec4<f32>(0.0),
             vec4<f32>(2.0, 2.0, 2.0, 1.0),
         );
     }
+    let local_pos = vec3<f32>(v_pos + layer_translate, v_elev);
     let clip = mat4x4<f32>(translate1, translate2, translate3, translate4)
-        * vec4<f32>(v_pos + layer_translate, v_elev, 1.0);
+        * vec4<f32>(local_pos, 1.0);
     return FlatColorVertexOutput(
         resolve_mesh_surface_color(color, light_color, paint),
         decode_octahedral_normal(v_normal_oct),
         vec4<f32>(light_position.xyz, paint.z),
         light_color.rgb,
+        local_pos,
+        tile_mercator_coords,
         clip,
     );
 }

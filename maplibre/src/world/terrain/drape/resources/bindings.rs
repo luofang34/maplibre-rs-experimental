@@ -150,11 +150,16 @@ impl TerrainResources {
         &'w self,
         pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
         projection: &'w crate::render::projection::ProjectionGpuResources,
+        shadow: Option<&'w crate::render::shadow::ShadowResources>,
     ) {
         if self.draws.is_empty() {
             tracing::trace!("no terrain draws queued");
             return;
         }
+        let Some(shadow) = shadow else {
+            tracing::trace!("shadow resources unavailable; skipping terrain draw");
+            return;
+        };
         tracing::trace!(draws = self.draws.len(), "drawing terrain");
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(
@@ -162,6 +167,7 @@ impl TerrainResources {
             projection.bind_group_for(crate::render::projection::ProjectionBinding::View),
             &[],
         );
+        pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for draw in &self.draws {
@@ -174,6 +180,24 @@ impl TerrainResources {
     #[inline]
     pub fn draw_count(&self) -> usize {
         self.draws.len()
+    }
+
+    /// Shared grid vertex buffer for the shadow atlas pass.
+    #[inline]
+    pub(crate) fn shadow_vertex_buffer(&self) -> &wgpu::Buffer {
+        &self.vertex_buffer
+    }
+
+    /// Shared grid index buffer (`u32`) for the shadow atlas pass.
+    #[inline]
+    pub(crate) fn shadow_index_buffer(&self) -> &wgpu::Buffer {
+        &self.index_buffer
+    }
+
+    /// Queued terrain draws for shadow cache keying and caster tracking.
+    #[inline]
+    pub(crate) fn shadow_draws(&self) -> &[TerrainDraw] {
+        &self.draws
     }
 
     /// Invokes `f` with `(coords, bind_group, uniform_offset)` for every queued terrain draw.

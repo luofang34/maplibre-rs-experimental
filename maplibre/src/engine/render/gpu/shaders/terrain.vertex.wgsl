@@ -15,6 +15,7 @@ struct VertexOutput {
     @location(5) globe_normal: vec3<f32>,
     // Unskirted stitched terrain elevation in metres MSL for procedural relief & TAWS bands.
     @location(6) surface_elevation: f32,
+    @location(7) shadow_local_pos: vec3<f32>,
     @builtin(position) clip_position: vec4<f32>,
 };
 
@@ -198,6 +199,7 @@ fn main(
         select(0.0, 1.0, is_cap),
         globe_normal,
         msl_elevation,
+        vec3<f32>(surface_position_2d, elevation),
         clip_position,
     );
 }

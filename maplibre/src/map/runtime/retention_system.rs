@@ -133,6 +133,12 @@ fn run_eviction(
         (single, drawn)
     };
     in_use.extend(extra_in_use.iter().copied());
+    if let Some(c) = world
+        .resources
+        .get::<crate::render::shadow::ShadowCasterTiles>()
+    {
+        in_use.extend(c.0.iter().copied());
+    }
     if cancel_unwanted {
         drop_cancelled(world, &in_use, queue);
     }

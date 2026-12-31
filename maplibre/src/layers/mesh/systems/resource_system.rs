@@ -163,7 +163,23 @@ fn create_mesh_pass_pipeline(
             }
         }
     }
-    descriptor.initialize_with_prefix_layouts(&renderer.device, &[projection.as_ref()])
+    match pass {
+        MeshPass::Opaque | MeshPass::Color => {
+            let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
+                &renderer.device,
+            );
+            let shadow = crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                &renderer.device,
+            );
+            descriptor.initialize_with_prefix_layouts(
+                &renderer.device,
+                &[projection.as_ref(), &empty, &shadow],
+            )
+        }
+        MeshPass::Depth => {
+            descriptor.initialize_with_prefix_layouts(&renderer.device, &[projection.as_ref()])
+        }
+    }
 }
 
 fn create_clear_mark_pipeline(

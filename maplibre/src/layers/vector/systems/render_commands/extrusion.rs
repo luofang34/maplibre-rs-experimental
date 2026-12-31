@@ -143,6 +143,29 @@ fn needs_feature_slot(pass_kind: u8, is_uniform: bool, is_compact: bool) -> bool
     ) || !is_compact
 }
 
+fn bind_shadow_groups<'w>(
+    pass_kind: u8,
+    world: &'w World,
+    pass: &mut TrackedRenderPass<'w>,
+) -> bool {
+    if !matches!(pass_kind, extrusion_pass::COLOR | extrusion_pass::PATTERN) {
+        return true;
+    }
+    let shadow = pass
+        .as_ref()
+        .as_ref()
+        .and_then(PassFrameRefs::shadow_resources)
+        .or_else(|| crate::render::pass_refs::initialized(world));
+    let Some(shadow) = shadow else {
+        return false;
+    };
+    if pass_kind == extrusion_pass::COLOR {
+        pass.set_bind_group(1, shadow.empty_bind_group(), &[]);
+    }
+    pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
+    true
+}
+
 pub(super) fn draw_extrusion_subchunk<'w>(
     res: &VectorGroupResources<'w>,
     pipeline: &'w crate::vector::ExtrusionPipeline,
@@ -173,7 +196,8 @@ pub(super) fn draw_extrusion_subchunk<'w>(
         elevations,
         translucent_patterns,
         pass,
-    ) {
+    ) || !bind_shadow_groups(pass_kind, res.world, pass)
+    {
         return;
     }
     let is_pattern = pass_kind == extrusion_pass::PATTERN;
@@ -229,6 +253,9 @@ impl<const PASS: u8> RenderCommand<LayerItem> for SetExtrusionPipeline<PASS> {
         let Some(selected) = select_extrusion_pipeline(mode, PASS, entry) else {
             return RenderCommandResult::Failure;
         };
+        if !bind_shadow_groups(PASS, world, pass) {
+            return RenderCommandResult::Failure;
+        }
         pass.set_pipeline(selected);
         pass.set_bind_group(
             0,

@@ -140,9 +140,14 @@ impl<E: Environment, T: DemTransferables> System for RequestSystem<E, T> {
             dem.tile_size,
             multi.as_ref(),
         );
-        if memo_key
-            .as_ref()
-            .is_some_and(|key| self.memo.try_reuse(world, key))
+        let has_shadow_casters = world
+            .resources
+            .get::<crate::render::shadow::ShadowCasterTiles>()
+            .is_some_and(|c| !c.0.is_empty());
+        if !has_shadow_casters
+            && memo_key
+                .as_ref()
+                .is_some_and(|key| self.memo.try_reuse(world, key))
         {
             return Ok(());
         }
@@ -464,4 +469,10 @@ fn fill_wanted(
             &mut scratch.wanted,
         ),
     );
+    if let Some(casters) = world
+        .resources
+        .get::<crate::render::shadow::ShadowCasterTiles>()
+    {
+        scratch.wanted.extend(casters.0.iter().copied());
+    }
 }

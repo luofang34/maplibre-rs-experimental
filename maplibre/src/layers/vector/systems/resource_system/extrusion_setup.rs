@@ -155,16 +155,52 @@ impl PipelineSetup<'_> {
             shader.describe_vertex_for_globe(globe),
             shader.describe_fragment_for_globe(globe),
         );
-        let layouts: &[&wgpu::BindGroupLayout] = match pass {
-            shaders::ExtrusionPass::PatternColor => &[self.projection, &self.pattern],
-            shaders::ExtrusionPass::ElevationColor => &[self.projection, &self.extrusion_elevation],
-            shaders::ExtrusionPass::TranslucentPatternBack
-            | shaders::ExtrusionPass::TranslucentPatternFront => {
-                &[self.projection, &self.translucent_pattern]
+        match pass {
+            shaders::ExtrusionPass::Color => {
+                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
+                    self.device,
+                );
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &empty, &shadow],
+                    Self::layer_color_binding(),
+                )
             }
-            _ => &[self.projection],
-        };
-        descriptor.initialize_pair_with_binding(self.device, layouts, Self::layer_color_binding())
+            shaders::ExtrusionPass::PatternColor => {
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &self.pattern, &shadow],
+                    Self::layer_color_binding(),
+                )
+            }
+            shaders::ExtrusionPass::ElevationColor => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection, &self.extrusion_elevation],
+                Self::layer_color_binding(),
+            ),
+            shaders::ExtrusionPass::TranslucentPatternBack
+            | shaders::ExtrusionPass::TranslucentPatternFront => descriptor
+                .initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &self.translucent_pattern],
+                    Self::layer_color_binding(),
+                ),
+            shaders::ExtrusionPass::Depth
+            | shaders::ExtrusionPass::TranslucentBack
+            | shaders::ExtrusionPass::TranslucentFront => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection],
+                Self::layer_color_binding(),
+            ),
+        }
     }
 
     fn create_compact_extrusion(
@@ -184,14 +220,28 @@ impl PipelineSetup<'_> {
         if let Some(label) = descriptor.label.take() {
             descriptor.label = Some(std::borrow::Cow::Owned(format!("{label}_compact")));
         }
-        let layouts: &[&wgpu::BindGroupLayout] = match pass {
-            shaders::ExtrusionPass::TranslucentPatternBack
-            | shaders::ExtrusionPass::TranslucentPatternFront => {
-                &[self.projection, &self.translucent_pattern]
+        match pass {
+            shaders::ExtrusionPass::Color => {
+                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
+                    self.device,
+                );
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_with_prefix_layouts(
+                    self.device,
+                    &[self.projection, &empty, &shadow],
+                )
             }
-            _ => &[self.projection],
-        };
-        descriptor.initialize_with_prefix_layouts(self.device, layouts)
+            shaders::ExtrusionPass::TranslucentPatternBack
+            | shaders::ExtrusionPass::TranslucentPatternFront => descriptor
+                .initialize_with_prefix_layouts(
+                    self.device,
+                    &[self.projection, &self.translucent_pattern],
+                ),
+            _ => descriptor.initialize_with_prefix_layouts(self.device, &[self.projection]),
+        }
     }
 
     fn initialize_translucent(

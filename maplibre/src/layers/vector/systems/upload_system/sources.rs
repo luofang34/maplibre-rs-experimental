@@ -108,6 +108,10 @@ pub(super) fn frame_sources_and_painted_mut(
             .get::<FrameSourcesCache>()
             .filter(|cache| cache.key.as_ref() == Some(key))
             .and_then(|cache| cache.result.clone())
+        && world
+            .resources
+            .get::<crate::render::shadow::ShadowCasterTiles>()
+            .is_none_or(|c| c.0.iter().all(|t| hit.source_tiles.contains(t)))
     {
         if let Some(cache) = world.resources.get_mut::<FrameSourcesCache>() {
             cache.view_tiles_scratch = scratch;
@@ -125,6 +129,25 @@ pub(super) fn frame_sources_and_painted_mut(
     Ok(result)
 }
 
+fn append_shadow_casters(world: &World, sources: &mut FrameUploadSources) {
+    let Some(c) = world
+        .resources
+        .get::<crate::render::shadow::ShadowCasterTiles>()
+    else {
+        return;
+    };
+    let extra: Vec<_> =
+        c.0.iter()
+            .copied()
+            .filter(|t| !sources.source_tiles.contains(t))
+            .collect();
+    if !extra.is_empty() {
+        let mut merged = sources.source_tiles.to_vec();
+        merged.extend(extra);
+        sources.source_tiles = Arc::from(merged);
+    }
+}
+
 fn compute_frame_sources_with_tiles(
     world: &World,
     style: &Style,
@@ -138,41 +161,36 @@ fn compute_frame_sources_with_tiles(
         view_tile_sources.of_kind(TileKind::Vector),
         crate::vector::UploadedVectorGeometry::for_world(world),
     );
-    if style.terrain.is_some() {
-        return Ok(merge_terrain_and_view_sources(
-            world,
-            style,
-            view_tiles,
-            &cpu_vector,
-            &gpu_vector,
-        ));
-    }
-    let (source_tiles, mut active_painted, retained_only, uncovered, all_view_painted) =
-        partition_non_terrain_sources(world, view_tiles, &cpu_vector, &gpu_vector);
-    if !all_view_painted {
-        if let Some(tiles) = view_tiles {
+    let mut result = if style.terrain.is_some() {
+        merge_terrain_and_view_sources(world, style, view_tiles, &cpu_vector, &gpu_vector)
+    } else {
+        let (source_tiles, mut active_painted, retained_only, uncovered, all_view_painted) =
+            partition_non_terrain_sources(world, view_tiles, &cpu_vector, &gpu_vector);
+        if !all_view_painted && let Some(tiles) = view_tiles {
             append_missing_gpu_stand_ins(world, tiles, &gpu_vector, &mut active_painted);
         }
-    }
-    let active_arc: Arc<[WorldTileCoords]> = Arc::from(active_painted);
-    let painted_arc = if retained_only.is_empty() {
-        Arc::clone(&active_arc)
-    } else {
-        let mut painted = Vec::with_capacity(active_arc.len() + retained_only.len());
-        painted.extend_from_slice(&active_arc);
-        for c in retained_only {
-            if !active_arc.contains(&c) {
-                painted.push(c);
+        let active_arc: Arc<[WorldTileCoords]> = Arc::from(active_painted);
+        let painted_arc = if retained_only.is_empty() {
+            Arc::clone(&active_arc)
+        } else {
+            let mut painted = Vec::with_capacity(active_arc.len() + retained_only.len());
+            painted.extend_from_slice(&active_arc);
+            for c in retained_only {
+                if !active_arc.contains(&c) {
+                    painted.push(c);
+                }
             }
+            Arc::from(painted)
+        };
+        FrameUploadSources {
+            source_tiles: Arc::from(source_tiles),
+            painted_tiles: painted_arc,
+            active_painted_tiles: active_arc,
+            uncovered: Arc::new(uncovered),
         }
-        Arc::from(painted)
     };
-    Ok(FrameUploadSources {
-        source_tiles: Arc::from(source_tiles),
-        painted_tiles: painted_arc,
-        active_painted_tiles: active_arc,
-        uncovered: Arc::new(uncovered),
-    })
+    append_shadow_casters(world, &mut result);
+    Ok(result)
 }
 
 fn resolve_cached_wrapped_tiles(
