@@ -1,8 +1,8 @@
 //! SVG attribute, CSS color, transform, and primitive shape conversion helpers.
 
 use super::{
-    parse::{svg_err, Affine, DrawStyle, FillRule, LineCap, LineJoin, SvgError},
     path::{parse_path_data, NumCursor, PathCmd},
+    types::{svg_err, Affine, DrawStyle, FillRule, LineCap, LineJoin, SvgError},
 };
 
 const KAPPA: f32 = 0.552_284_8;

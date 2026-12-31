@@ -26,6 +26,7 @@ pub(super) mod fallback;
 mod group_tile;
 mod limiter;
 mod memo;
+mod priority;
 mod velocity;
 mod worker;
 pub use dispatch::depends_on_overscaling;
@@ -256,19 +257,40 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 let hidden = &multi.skipped_wanted_vector;
                 tile_retry::due_in_hidden_views(world, RequestKind::Vector, hidden)
             });
-            let mut req_budget = velocity::FrameRequestBudget::new(world, budget, motion);
+            let suppress_prefetch = fallback::mesh_lod::should_suppress_prefetch(world);
+            let mut req_budget =
+                velocity::FrameRequestBudget::new(world, budget, motion, suppress_prefetch);
             let allow_spec = !req_budget.suppress_prefetch();
             let mut deferred_overscaled = false;
             let mut issued_any = false;
             let defer_overscaled_motion = motion.any_rapid() && multi.is_none();
+            let ordered_view_tiles: Vec<crate::coords::WorldTileCoords> =
+                if needs_view_tiles && view_tiles.len() > 8 && !view_state.has_external_view() {
+                    priority::prioritize_view_tiles(view_state, &view_tiles)
+                } else if needs_view_tiles {
+                    view_tiles.to_vec()
+                } else {
+                    Vec::new()
+                };
+            let steep_pitch = !view_state.has_external_view()
+                && view_state.camera().get_pitch().0.to_degrees().abs()
+                    >= priority::STEEP_PITCH_DEG;
+            let split_at = if steep_pitch && allow_spec && !lookahead_fallbacks.is_empty() {
+                ordered_view_tiles
+                    .len()
+                    .min(priority::NEAR_FIELD_PRIMARY_SLICE)
+            } else {
+                ordered_view_tiles.len()
+            };
+            let (near_view, far_view) = ordered_view_tiles.split_at(split_at);
             let mut frame_style = FrameStyle::new(style);
-            let primary = overview
+            let primary_near = overview
                 .into_iter()
                 .chain(drape_ancestors)
                 .chain(drapes.iter().copied())
                 .chain(coarse_fallbacks)
                 .chain(stand_ins.coarser)
-                .chain(view_tiles.iter().copied().filter(|_| needs_view_tiles))
+                .chain(near_view.iter().copied())
                 .chain(stand_ins.finer)
                 .chain(hidden_due)
                 .chain(shadow_casters)
@@ -279,7 +301,8 @@ impl<E: Environment, T: VectorTransferables> System for RequestSystem<E, T> {
                 .chain(lookahead_fallbacks)
                 .filter(|_| allow_spec)
                 .map(|c| (c, true));
-            for (coords, is_speculative) in primary.chain(speculative) {
+            let primary_far = far_view.iter().copied().map(|c| (c, false));
+            for (coords, is_speculative) in primary_near.chain(speculative).chain(primary_far) {
                 // Past the deepest source zoom the ancestor tile is fetched once and the view
                 // pattern scales it into every descendant in view; a source that ends sooner
                 // is cut into the tile from its own last tile by the worker.

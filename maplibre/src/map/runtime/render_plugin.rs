@@ -44,6 +44,40 @@ use crate::{
 #[derive(Default)]
 pub struct RenderPlugin;
 
+fn init_render_resources(world: &mut World) {
+    crate::render::pass_refs::PassRefPopulators::register(
+        world,
+        crate::render::pass_refs::PassFrameRefs::DOMAIN_SHADOW,
+        crate::render::shadow::ShadowResources::populate_pass_refs,
+    );
+    let resources = &mut world.resources;
+    resources.init::<RenderPhase<LayerItem>>();
+    resources.init::<RenderStats>();
+    resources.init::<RenderPhase<TileMaskItem>>();
+    resources.init::<RenderPhase<TranslucentItem>>();
+    resources.insert(TileBytesEstimator(tile_bytes));
+    resources.insert(TileEvictor(evict_before_upload));
+    resources.insert(Eventually::<WgpuTileViewPattern>::Uninitialized);
+    resources.insert(Eventually::<ProjectionGpuResources>::Uninitialized);
+    resources.init::<GlobeTileMeshCache>();
+    resources.init::<ViewTileSources>();
+    resources.insert(Eventually::<MaskPipeline>::Uninitialized);
+    resources.insert(Eventually::<DepthCopyPipeline>::Uninitialized);
+    resources.init::<crate::render::layer_composite::LayerCompositeResources>();
+    resources.init::<crate::render::render_bundle::MainPassBundleCache>();
+    resources.init::<FrameGround>();
+    resources.init::<crate::render::shadow::ShadowConfig>();
+    resources.init::<crate::render::shadow::ShadowCasterTiles>();
+    resources.init::<crate::render::shadow::ShadowFrameState>();
+    resources.insert(Eventually::<crate::render::shadow::ShadowResources>::Uninitialized);
+    resources
+        .get_or_init_mut::<BeforeSubmitHooks>()
+        .register(gpu_timer::resolve_before_submit);
+    resources
+        .get_or_init_mut::<AfterSubmitCallbacks>()
+        .register(gpu_timer::map_after_submit);
+}
+
 impl<E: Environment> Plugin<E> for RenderPlugin {
     fn build(
         &self,
@@ -53,42 +87,7 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
         renderer: &mut Renderer,
     ) -> Result<(), crate::plugin::PluginError> {
         add_draw_passes(&mut renderer.render_graph)?;
-        crate::render::pass_refs::PassRefPopulators::register(
-            world,
-            crate::render::pass_refs::PassFrameRefs::DOMAIN_SHADOW,
-            crate::render::shadow::ShadowResources::populate_pass_refs,
-        );
-
-        let resources = &mut world.resources;
-
-        // render graph dependency
-        resources.init::<RenderPhase<LayerItem>>();
-        resources.init::<RenderStats>();
-        resources.init::<RenderPhase<TileMaskItem>>();
-        resources.init::<RenderPhase<TranslucentItem>>();
-        resources.insert(TileBytesEstimator(tile_bytes));
-        resources.insert(TileEvictor(evict_before_upload));
-        // tile_view_pattern:
-        resources.insert(Eventually::<WgpuTileViewPattern>::Uninitialized);
-        resources.insert(Eventually::<ProjectionGpuResources>::Uninitialized);
-        resources.init::<GlobeTileMeshCache>();
-        resources.init::<ViewTileSources>();
-        // masks
-        resources.insert(Eventually::<MaskPipeline>::Uninitialized);
-        resources.insert(Eventually::<DepthCopyPipeline>::Uninitialized);
-        resources.init::<crate::render::layer_composite::LayerCompositeResources>();
-        resources.init::<crate::render::render_bundle::MainPassBundleCache>();
-        resources.init::<FrameGround>();
-        resources.init::<crate::render::shadow::ShadowConfig>();
-        resources.init::<crate::render::shadow::ShadowCasterTiles>();
-        resources.init::<crate::render::shadow::ShadowFrameState>();
-        resources.insert(Eventually::<crate::render::shadow::ShadowResources>::Uninitialized);
-        resources
-            .get_or_init_mut::<BeforeSubmitHooks>()
-            .register(gpu_timer::resolve_before_submit);
-        resources
-            .get_or_init_mut::<AfterSubmitCallbacks>()
-            .register(gpu_timer::map_after_submit);
+        init_render_resources(world);
 
         // The frame input comes first: the request systems the plugins add to Request must
         // already see the frame's view. `frame_input_system` is registered as early so hosts may

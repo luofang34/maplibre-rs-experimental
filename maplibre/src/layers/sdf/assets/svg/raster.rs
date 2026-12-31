@@ -12,8 +12,9 @@ use lyon::{
 };
 
 use super::{
-    parse::{parse_svg, Affine, FillRule, LineCap, LineJoin, SvgError, SvgShape},
+    parse::{parse_svg, SvgShape},
     path::PathCmd,
+    types::{Affine, DrawStyle, FillRule, LineCap, LineJoin, SvgError},
 };
 use crate::{font::sdf::coverage_to_sdf, sdf::assets::IconStretch, style::StyleImage};
 
@@ -209,7 +210,7 @@ fn raster_fill(
 fn raster_stroke(
     cmds: &[PathCmd],
     xf: Affine,
-    style: &super::parse::DrawStyle,
+    style: &DrawStyle,
     stroke_w: f32,
     (w, h): (usize, usize),
     out: &mut [f32],

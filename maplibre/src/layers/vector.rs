@@ -147,17 +147,17 @@ struct ExtrusionModePipelines {
     depth: Option<FeaturePipelinePair>,
     color: Option<FeaturePipelinePair>,
     elevation: Option<FeaturePipelinePair>,
-    compact_depth: Option<wgpu::RenderPipeline>,
-    compact_color: Option<wgpu::RenderPipeline>,
+    compact_depth: Option<FeaturePipelinePair>,
+    compact_color: Option<FeaturePipelinePair>,
     pattern: Option<FeaturePipelinePair>,
     translucent_back: Option<FeaturePipelinePair>,
     translucent_front: Option<FeaturePipelinePair>,
-    compact_translucent_back: Option<wgpu::RenderPipeline>,
-    compact_translucent_front: Option<wgpu::RenderPipeline>,
+    compact_translucent_back: Option<FeaturePipelinePair>,
+    compact_translucent_front: Option<FeaturePipelinePair>,
     translucent_pattern_back: Option<FeaturePipelinePair>,
     translucent_pattern_front: Option<FeaturePipelinePair>,
-    compact_translucent_pattern_back: Option<wgpu::RenderPipeline>,
-    compact_translucent_pattern_front: Option<wgpu::RenderPipeline>,
+    compact_translucent_pattern_back: Option<FeaturePipelinePair>,
+    compact_translucent_pattern_front: Option<FeaturePipelinePair>,
 }
 
 /// The passes of extruded polygons: depth, colour once per pixel, stencil reset, and translucent shells.

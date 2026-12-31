@@ -141,10 +141,20 @@ pub(super) fn shape_slice_into(
     if result.is_err() {
         return;
     }
+    push_shaped_glyphs(spec, slice.len(), scale, vertical, slot, out);
+}
 
+fn push_shaped_glyphs(
+    spec: &SliceSpec<'_>,
+    slice_len: usize,
+    scale: f32,
+    vertical: bool,
+    slot: &mut BufferSlot<'_>,
+    out: &mut Vec<ShapedGlyph>,
+) {
     let infos = slot.buffer.glyph_infos();
     let positions = slot.buffer.glyph_positions();
-    if slice.len() > SCRATCH_MAX_BYTES || infos.len() > SCRATCH_MAX_GLYPHS {
+    if slice_len > SCRATCH_MAX_BYTES || infos.len() > SCRATCH_MAX_GLYPHS {
         *slot.oversized = true;
     }
     out.reserve(infos.len());

@@ -235,10 +235,13 @@ pub(super) struct FrameRequestBudget {
 }
 
 impl FrameRequestBudget {
-    pub(super) fn new(world: &World, remaining: usize, motion: MotionState) -> Self {
-        let suppress = motion.rapid_tilt
-            || motion.reversal_detected
-            || super::fallback::mesh_lod::should_suppress_prefetch(world);
+    pub(super) fn new(
+        world: &World,
+        remaining: usize,
+        motion: MotionState,
+        suppress_prefetch: bool,
+    ) -> Self {
+        let suppress = motion.rapid_tilt || motion.reversal_detected || suppress_prefetch;
         Self {
             remaining,
             in_flight_start: crate::io::tile_backpressure::tiles_in_flight(world),

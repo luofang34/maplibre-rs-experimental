@@ -434,7 +434,7 @@ fn inspect_extrusion_bucket(
             *needs_compact = true;
             if terrain_needed
                 || prepared.needs_extrusion_elevation
-                || !bucket.feature_colors.is_empty()
+                || prepared.needs_extrusion_pattern
             {
                 *needs_standard = true;
             }
@@ -445,7 +445,6 @@ fn inspect_extrusion_bucket(
         if !terrain_needed
             && !prepared.needs_extrusion_pattern
             && !prepared.needs_extrusion_elevation
-            && bucket.feature_colors.is_empty()
             && crate::render::shaders::can_encode_compact_extrusion(&bucket.buffer.vertices)
         {
             *needs_compact = true;

@@ -332,7 +332,8 @@ impl Shader for FillExtrusionCompactShader {
             buffers: vec![
                 extrusion_compact_vertex_layout(),
                 ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(true),
+                extrusion_layer_layout(false),
+                extrusion_feature_layout(),
             ],
         }
     }

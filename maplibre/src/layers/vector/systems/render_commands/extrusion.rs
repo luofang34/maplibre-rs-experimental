@@ -25,16 +25,24 @@ pub(super) fn select_extrusion_pipeline<'a>(
     let uniform = entry.is_uniform_feature_metadata();
     if compact {
         match pass_kind {
-            extrusion_pass::DEPTH => mode.compact_depth.as_ref(),
-            extrusion_pass::COLOR => mode.compact_color.as_ref(),
-            extrusion_pass::TRANSLUCENT_BACK => mode.compact_translucent_back.as_ref(),
-            extrusion_pass::TRANSLUCENT_FRONT => mode.compact_translucent_front.as_ref(),
-            extrusion_pass::TRANSLUCENT_PATTERN_BACK => {
-                mode.compact_translucent_pattern_back.as_ref()
-            }
-            extrusion_pass::TRANSLUCENT_PATTERN_FRONT => {
-                mode.compact_translucent_pattern_front.as_ref()
-            }
+            extrusion_pass::DEPTH => mode.compact_depth.as_ref().map(|p| p.select(uniform)),
+            extrusion_pass::COLOR => mode.compact_color.as_ref().map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_BACK => mode
+                .compact_translucent_back
+                .as_ref()
+                .map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_FRONT => mode
+                .compact_translucent_front
+                .as_ref()
+                .map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_PATTERN_BACK => mode
+                .compact_translucent_pattern_back
+                .as_ref()
+                .map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_PATTERN_FRONT => mode
+                .compact_translucent_pattern_front
+                .as_ref()
+                .map(|p| p.select(uniform)),
             _ => None,
         }
     } else {
@@ -133,14 +141,8 @@ fn bind_group_1<'w>(
 }
 
 #[inline]
-fn needs_feature_slot(pass_kind: u8, is_uniform: bool, is_compact: bool) -> bool {
-    if is_uniform {
-        return false;
-    }
-    matches!(
-        pass_kind,
-        extrusion_pass::PATTERN | extrusion_pass::ELEVATION
-    ) || !is_compact
+fn needs_feature_slot(_pass_kind: u8, is_uniform: bool, _is_compact: bool) -> bool {
+    !is_uniform
 }
 
 fn bind_shadow_groups<'w>(

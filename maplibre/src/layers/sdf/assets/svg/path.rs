@@ -1,6 +1,6 @@
 //! Panic-free SVG path data (`d="..."`) and numeric list parser.
 
-use super::parse::{svg_err, SvgError};
+use super::types::{svg_err, SvgError};
 
 const MAX_PATH_CMDS: usize = 16384;
 

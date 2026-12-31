@@ -401,17 +401,15 @@ fn place_line(
     }
 }
 
-fn glyph_pass_into(
+fn build_glyph_emitter<'a>(
     symbol: &CollectedSymbol,
     paint: &SymbolPaint,
     zoom: f64,
-    block: &Block<'_>,
-    justify: f32,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    buffer: &'a mut VertexBuffers<ShaderSymbolVertex, u32>,
     laid: &mut Laid,
-) {
+) -> Emitter<'a> {
     let shift = crate::sdf::translation::tile_translation(paint, "text", zoom);
-    let mut emit = Emitter {
+    Emitter {
         buffer,
         anchor: geo_types::Point::new(symbol.anchor.x() + shift[0], symbol.anchor.y() + shift[1]),
         elevation: if paint.uses_shared_height() {
@@ -427,7 +425,19 @@ fn glyph_pass_into(
         centres: std::mem::take(&mut laid.centres),
         image_sizes: std::mem::take(&mut laid.image_sizes),
         colors: std::mem::take(&mut laid.colors),
-    };
+    }
+}
+
+fn glyph_pass_into(
+    symbol: &CollectedSymbol,
+    paint: &SymbolPaint,
+    zoom: f64,
+    block: &Block<'_>,
+    justify: f32,
+    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    laid: &mut Laid,
+) {
+    let mut emit = build_glyph_emitter(symbol, paint, zoom, buffer, laid);
     let half_leading = (block.line_height - 24.0) / 2.0;
     let grown = block.line_extras.iter().any(|extra| *extra > 0.0);
     let mut line_top = 0.0;
@@ -439,7 +449,6 @@ fn glyph_pass_into(
         ) else {
             continue;
         };
-        // A block with a line taller than the line height is aligned by its whole height alone.
         let leading = if grown {
             0.0
         } else {
@@ -476,9 +485,9 @@ fn glyph_pass_into(
                 line.clone(),
                 &placed,
             );
-            continue;
+        } else {
+            place_line(&mut emit, block, line.clone(), (baseline, content), pen);
         }
-        place_line(&mut emit, block, line.clone(), (baseline, content), pen);
     }
     laid.centres = emit.centres;
     laid.image_sizes = emit.image_sizes;

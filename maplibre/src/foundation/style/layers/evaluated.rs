@@ -189,7 +189,7 @@ pub(crate) struct EvaluatedLayerTable {
 }
 
 impl EvaluatedLayerTable {
-    /// Marks the start of a frame pass, keeping previously allocated `Arc` entries for pointer
+    /// Marks the start of a frame pass, keeping existing allocated `Arc` entries for pointer
     /// reuse while invalidating per-frame generation stamps when frame inputs changed.
     pub(crate) fn begin_frame(
         &mut self,

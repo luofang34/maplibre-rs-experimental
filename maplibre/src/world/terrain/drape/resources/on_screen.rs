@@ -139,7 +139,7 @@ fn most_edge(wanted: Option<u32>, drape_size: u32) -> u32 {
 
 impl TerrainResources {
     /// Sets the detail of the active view's tiles using caller-owned scratch buffers and
-    /// applying hysteresis against previously selected or resident drape edges.
+    /// applying hysteresis against prior selected or resident drape edges.
     /// `flags` carries `(freeze_existing, cap_by_steep_pitch_rank)`.
     pub(crate) fn set_tile_details_with_scratch(
         &mut self,

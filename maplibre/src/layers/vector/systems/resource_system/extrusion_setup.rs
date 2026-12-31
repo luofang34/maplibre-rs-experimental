@@ -207,7 +207,7 @@ impl PipelineSetup<'_> {
         &self,
         pass: shaders::ExtrusionPass,
         globe: bool,
-    ) -> wgpu::RenderPipeline {
+    ) -> crate::render::resource::FeaturePipelinePair {
         let shader = shaders::FillExtrusionCompactShader {
             format: self.format,
             pass,
@@ -229,18 +229,24 @@ impl PipelineSetup<'_> {
                     crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
                         self.device,
                     );
-                descriptor.initialize_with_prefix_layouts(
+                descriptor.initialize_pair_with_binding(
                     self.device,
                     &[self.projection, &empty, &shadow],
+                    Self::layer_color_binding(),
                 )
             }
             shaders::ExtrusionPass::TranslucentPatternBack
             | shaders::ExtrusionPass::TranslucentPatternFront => descriptor
-                .initialize_with_prefix_layouts(
+                .initialize_pair_with_binding(
                     self.device,
                     &[self.projection, &self.translucent_pattern],
+                    Self::layer_color_binding(),
                 ),
-            _ => descriptor.initialize_with_prefix_layouts(self.device, &[self.projection]),
+            _ => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection],
+                Self::layer_color_binding(),
+            ),
         }
     }
 

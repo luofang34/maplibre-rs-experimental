@@ -29,9 +29,20 @@ pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 160 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
-const MOVING_EVICT_SKIP_LIMIT: u8 = 8;
-const MOVING_EVICT_TILE_DELTA: usize = 64;
+pub(super) const MOVING_EVICT_SKIP_LIMIT: u8 = 4;
+const MOVING_EVICT_TILE_DELTA: usize = 32;
 const MOVING_EVICT_MIN_TILES: usize = 32;
+/// Maximum out-of-view tiles evicted in one comfortable-memory `Cleanup` frame so large
+/// steep-pitch sweeps amortize CPU/GPU teardown across consecutive frames.
+pub(super) const AMORTIZED_EVICT_BATCH: usize = 16;
+
+pub(super) fn eviction_batch_limit(world: &World, amortize: bool) -> Option<usize> {
+    let comfortable = world
+        .resources
+        .get::<MemoryBudget>()
+        .is_none_or(|b| b.pressure() == MemoryPressure::Comfortable);
+    (amortize && comfortable).then_some(AMORTIZED_EVICT_BATCH)
+}
 pub(super) const SETTLE_TRIM_FRAMES: u16 = 180;
 pub(super) const SETTLE_MAX_PARKED_DRAPES: usize = if cfg!(target_arch = "wasm32") { 0 } else { 4 };
 pub(super) const SETTLE_MAX_FREE_DRAPES: usize = 0;

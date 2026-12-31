@@ -278,12 +278,12 @@ where
             let uniform_no_paint = self.omit_feature_colors
                 && self.feature_paint_retention
                     == crate::vector::feature_paint::FeaturePaintRetention::None;
-            let compact_mode = if !uniform_no_paint {
-                crate::render::shaders::CompactVertexFormat::Standard
-            } else if style_type == "fill-extrusion"
+            let compact_mode = if style_type == "fill-extrusion"
                 && self.extrusion.as_ref().is_some_and(|e| !e.has_pattern)
             {
                 crate::render::shaders::CompactVertexFormat::Extrusion
+            } else if !uniform_no_paint {
+                crate::render::shaders::CompactVertexFormat::Standard
             } else if style_type == "fill" && self.outline_property.is_none() {
                 crate::render::shaders::CompactVertexFormat::Fill
             } else if style_type == "fill" {

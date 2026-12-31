@@ -749,11 +749,16 @@ fn compact_depth_main(
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
     @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> DepthVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return DepthVertexOutput(-1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
     let base_in = f32((v_packed >> 11u) & 0x3ffu) * 0.5;
@@ -1176,11 +1181,16 @@ fn flat_compact_depth_main(
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
     @location(7) translate4: vec4<f32>,
+    @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
     @location(15) layer_translate: vec2<f32>,
 ) -> FlatDepthVertexOutput {
+    if light_color.a < 0.5 && color.a <= 0.001 {
+        return FlatDepthVertexOutput(vec4<f32>(2.0, 2.0, 2.0, 1.0));
+    }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let kind = v_packed & 3u;
     let base_in = f32((v_packed >> 11u) & 0x3ffu) * 0.5;

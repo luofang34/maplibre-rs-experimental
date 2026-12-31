@@ -4,15 +4,16 @@ mod parse;
 mod path;
 mod raster;
 mod style;
+mod types;
 
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Mutex,
 };
 
-pub use parse::SvgError;
 pub use raster::{rasterize_svg, SvgSpriteOptions};
 use rustc_hash::FxHashMap;
+pub use types::SvgError;
 
 use crate::{
     io::source_client::{
