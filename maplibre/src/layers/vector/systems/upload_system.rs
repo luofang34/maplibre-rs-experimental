@@ -182,9 +182,7 @@ pub fn upload_system(
     }
     let spatial_deferred = spatial.deferred;
     let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
-        let allow_cpu_release = (style.terrain.is_none() || cfg!(target_arch = "wasm32"))
-            && !retain_loaded_tiles
-            && settings.buffer_pools.vertices >= 1_000_000;
+        let allow_cpu_release = !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
         let shared_style_layers = shared_layers.sync(style);
         upload_tessellated_layer_with_uncovered(
             buffer_pool,

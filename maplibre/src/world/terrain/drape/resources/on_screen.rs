@@ -22,36 +22,113 @@ pub(crate) struct TileDetail {
 
 impl TileDetail {
     /// The next power of two that enlarges the drape by no more than half an octave on screen,
-    /// and holds no more pixels than its imagery.
-    fn edge_px(self, largest: u32) -> u32 {
+    /// and holds no more pixels than its imagery, with grow/shrink hysteresis against `prev`.
+    fn edge_px_with_hysteresis(self, prev: Option<u32>, largest: u32) -> u32 {
+        let floor = MIN_DRAPE_SIZE.min(largest);
         let wanted = self.screen_px * std::f64::consts::FRAC_1_SQRT_2;
-        let wanted = self.source_px.map_or(wanted, |source| wanted.min(source));
-        // The cast saturates, so that no distance makes the power of two overflow.
-        let least = (wanted.ceil() as u32).min(largest);
-        least
-            .next_power_of_two()
-            .min(largest)
-            .max(MIN_DRAPE_SIZE.min(largest))
+        let (wanted, cap) = match self.source_px {
+            Some(source) => {
+                let source_cap = (source.ceil() as u32)
+                    .min(largest)
+                    .checked_next_power_of_two()
+                    .unwrap_or(largest)
+                    .min(largest)
+                    .max(floor);
+                (wanted.min(source), source_cap)
+            }
+            None => (wanted, largest),
+        };
+        let target = (wanted.ceil() as u32)
+            .min(cap)
+            .checked_next_power_of_two()
+            .unwrap_or(cap)
+            .min(cap)
+            .max(floor);
+        let Some(cur) = prev.filter(|&p| p > 0) else {
+            return target;
+        };
+        let cur = cur.min(cap).max(floor);
+        if target == cur {
+            return cur;
+        }
+        if target > cur {
+            if wanted > f64::from(cur) * 1.25 {
+                target
+            } else {
+                cur
+            }
+        } else if wanted <= f64::from(cur) * 0.45 {
+            target
+        } else {
+            cur
+        }
+    }
+}
+
+/// Computes the drape edge for each tile into `out`, reusing `large_scratch`.
+/// `flags` carries `(freeze_existing, cap_by_steep_pitch_rank)`.
+pub(super) fn edges_into(
+    details: &[TileDetail],
+    prev_edges: &[Option<u32>],
+    largest: u32,
+    (freeze_existing, cap_by_steep_pitch_rank): (bool, bool),
+    out: &mut Vec<u32>,
+    large_scratch: &mut Vec<(f64, usize)>,
+) {
+    out.clear();
+    out.reserve(details.len().saturating_sub(out.capacity()));
+    for (idx, detail) in details.iter().enumerate() {
+        let prev = prev_edges.get(idx).copied().flatten();
+        let edge = if freeze_existing && let Some(cur) = prev.filter(|&p| p > 0) {
+            cur.min(largest)
+        } else {
+            let cap = if cap_by_steep_pitch_rank {
+                super::drapes::tier_drape_size_for(largest, idx, (false, false, true))
+            } else {
+                largest
+            };
+            detail.edge_px_with_hysteresis(prev, cap)
+        };
+        out.push(edge);
+    }
+    large_scratch.clear();
+    for (idx, (detail, &edge)) in details.iter().zip(out.iter()).enumerate() {
+        if edge > LARGE_PX {
+            let frozen = freeze_existing
+                && prev_edges
+                    .get(idx)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|p| p > 0);
+            let priority = if frozen {
+                f64::INFINITY
+            } else {
+                detail.screen_px
+            };
+            large_scratch.push((priority, idx));
+        }
+    }
+    large_scratch.sort_by(|left, right| right.0.total_cmp(&left.0));
+    for &(_, idx) in large_scratch.iter().skip(MOST_LARGE) {
+        let frozen = freeze_existing
+            && prev_edges
+                .get(idx)
+                .copied()
+                .flatten()
+                .is_some_and(|p| p > 0);
+        if !frozen && let Some(edge) = out.get_mut(idx) {
+            *edge = LARGE_PX;
+        }
     }
 }
 
 /// The drape edge each tile of a view wants.
+#[cfg(test)]
 pub(super) fn edges(details: &[TileDetail], largest: u32) -> Vec<u32> {
-    let mut edges: Vec<u32> = details
-        .iter()
-        .map(|detail| detail.edge_px(largest))
-        .collect();
-    let mut large: Vec<(f64, &mut u32)> = details
-        .iter()
-        .map(|detail| detail.screen_px)
-        .zip(&mut edges)
-        .filter(|(_, edge)| **edge > LARGE_PX)
-        .collect();
-    large.sort_by(|left, right| right.0.total_cmp(&left.0));
-    for (_, edge) in large.into_iter().skip(MOST_LARGE) {
-        *edge = LARGE_PX;
-    }
-    edges
+    let mut out = Vec::new();
+    let mut large = Vec::new();
+    edges_into(details, &[], largest, (false, false), &mut out, &mut large);
+    out
 }
 
 /// The largest edge a drape keeps. Drapes sized by their tile's pixels shrink again once they
@@ -61,13 +138,46 @@ fn most_edge(wanted: Option<u32>, drape_size: u32) -> u32 {
 }
 
 impl TerrainResources {
-    /// Sets the detail of the active view's tiles. Without tiles, drapes are sized by their
-    /// place in the frame's order.
-    pub(crate) fn set_tile_details(&mut self, tiles: &[WorldTileCoords], details: &[TileDetail]) {
-        let edges = edges(details, self.drape_size);
+    /// Sets the detail of the active view's tiles using caller-owned scratch buffers and
+    /// applying hysteresis against previously selected or resident drape edges.
+    /// `flags` carries `(freeze_existing, cap_by_steep_pitch_rank)`.
+    pub(crate) fn set_tile_details_with_scratch(
+        &mut self,
+        tiles: &[WorldTileCoords],
+        details: &[TileDetail],
+        (prev_scratch, edges_scratch): (&mut Vec<Option<u32>>, &mut Vec<u32>),
+        large_scratch: &mut Vec<(f64, usize)>,
+        flags: (bool, bool),
+    ) {
+        prev_scratch.clear();
+        prev_scratch.reserve(tiles.len().saturating_sub(prev_scratch.capacity()));
+        for &coords in tiles {
+            prev_scratch.push(
+                self.on_screen_edges
+                    .get(&coords)
+                    .copied()
+                    .or_else(|| self.drape_edge_px(coords)),
+            );
+        }
+        edges_into(
+            details,
+            prev_scratch,
+            self.drape_size,
+            flags,
+            edges_scratch,
+            large_scratch,
+        );
+        let unchanged = self.on_screen_edges.len() == tiles.len()
+            && tiles
+                .iter()
+                .zip(edges_scratch.iter())
+                .all(|(coords, &edge)| self.on_screen_edges.get(coords) == Some(&edge));
+        if unchanged {
+            return;
+        }
         self.on_screen_edges.clear();
         self.on_screen_edges
-            .extend(tiles.iter().copied().zip(edges));
+            .extend(tiles.iter().copied().zip(edges_scratch.iter().copied()));
     }
 
     /// The edge the tile's drape wants for the pixels it covers, when those are known.
@@ -170,5 +280,77 @@ mod tests {
             .rev()
             .skip(MOST_LARGE)
             .all(|edge| *edge == 1024));
+    }
+
+    #[test]
+    fn hysteresis_prevents_thrashing_across_pow2_boundaries_and_respects_source_cap() {
+        let sqrt2 = std::f64::consts::SQRT_2;
+        assert_eq!(
+            vector(1200.0 * sqrt2).edge_px_with_hysteresis(Some(1024), 2048),
+            1024
+        );
+        assert_eq!(
+            vector(1281.0 * sqrt2).edge_px_with_hysteresis(Some(1024), 2048),
+            2048
+        );
+        assert_eq!(
+            vector(960.0 * sqrt2).edge_px_with_hysteresis(Some(2048), 2048),
+            2048
+        );
+        assert_eq!(
+            vector(920.0 * sqrt2).edge_px_with_hysteresis(Some(2048), 2048),
+            1024
+        );
+        let raster_256 = TileDetail {
+            screen_px: 4000.0,
+            source_px: Some(256.0),
+        };
+        assert_eq!(raster_256.edge_px_with_hysteresis(Some(1024), 2048), 256);
+    }
+
+    #[test]
+    fn edges_into_reuses_scratch_buffers_with_hysteresis() {
+        let sqrt2 = std::f64::consts::SQRT_2;
+        let mut out = Vec::new();
+        let mut large = Vec::new();
+        super::edges_into(
+            &[vector(1200.0 * sqrt2), vector(960.0 * sqrt2)],
+            &[Some(1024), Some(2048)],
+            2048,
+            (false, false),
+            &mut out,
+            &mut large,
+        );
+        assert_eq!(out, [1024, 2048]);
+    }
+
+    #[test]
+    fn freeze_existing_prevents_mid_zoom_resizes() {
+        let mut out = Vec::new();
+        let mut large = Vec::new();
+        super::edges_into(
+            &[vector(4000.0), vector(4000.0), vector(700.0)],
+            &[Some(512), Some(2048), None],
+            2048,
+            (true, false),
+            &mut out,
+            &mut large,
+        );
+        assert_eq!(out, [512, 2048, 512]);
+    }
+
+    #[test]
+    fn steep_pitch_rank_cap_never_enlarges_beyond_tier() {
+        let mut details = vec![vector(4000.0); 20];
+        if let Some(d) = details.get_mut(1) {
+            *d = vector(300.0);
+        }
+        let mut out = Vec::new();
+        let mut large = Vec::new();
+        super::edges_into(&details, &[], 2048, (false, true), &mut out, &mut large);
+        assert_eq!(out.first().copied(), Some(1024));
+        assert_eq!(out.get(1).copied(), Some(256));
+        assert_eq!(out.get(18).copied(), Some(512));
+        assert_eq!(out.get(19).copied(), Some(512));
     }
 }

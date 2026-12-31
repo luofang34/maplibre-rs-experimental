@@ -72,6 +72,14 @@ pub(super) fn reclaim_pool_pages(world: &mut World, queue: Option<&UploadQueue>)
         .get::<crate::render::memory_budget::MemoryBudget>()
         .is_some_and(crate::render::memory_budget::MemoryBudget::is_tight);
     let keep_spare = usize::from(!is_tight && !cfg!(target_arch = "wasm32"));
+    reclaim_pool_pages_with_spare(world, queue, keep_spare);
+}
+
+pub(super) fn reclaim_pool_pages_with_spare(
+    world: &mut World,
+    queue: Option<&UploadQueue>,
+    keep_spare: usize,
+) {
     if let Some(Initialized(pool)) = world.resources.get_mut::<Eventually<VectorBufferPool>>() {
         pool.reclaim_empty_pages_with_queue(keep_spare, queue);
     }

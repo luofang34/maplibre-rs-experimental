@@ -36,6 +36,7 @@ mod bytes_cache;
 mod drawn;
 mod gpu;
 mod policy;
+pub(crate) mod reclaim;
 mod summary;
 
 pub(crate) use ancestors::finish_tiles_in_use;
@@ -80,6 +81,8 @@ pub struct TileRetention {
     before_upload: Option<BeforeUploadState>,
     moving_skip_streak: u8,
     last_evict_tiles_len: usize,
+    settled_frames: u16,
+    settle_trimmed: bool,
 }
 
 use crate::render::RetainLoadedTiles;
@@ -213,6 +216,7 @@ pub fn retention_system(
         }
         (prev.in_use, prev.drawn)
     } else if policy::should_skip_moving_eviction(world, tiles_len) {
+        reclaim::reset_settle_streak(world);
         return Ok(());
     } else {
         run_eviction(
@@ -224,6 +228,7 @@ pub fn retention_system(
             &[],
         )
     };
+    reclaim::tick_settle_trim(world, Some(&renderer.queue));
     if view_state.has_external_view() {
         summary::summarize_residency(world, drawn, in_use.len(), view_state.eye_settled());
         #[cfg(not(target_arch = "wasm32"))]

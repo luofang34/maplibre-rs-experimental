@@ -371,6 +371,10 @@ where
         false
     };
 
+    if emit::is_flat_extrusion(heights) {
+        return Ok(());
+    }
+
     if let Some((_, rounded_rings)) = &rounded {
         round::emit_rounded_walls(buffer, rounded_rings, heights);
         return Ok(());

@@ -26,6 +26,7 @@ mod policy;
 pub(crate) use policy::SymbolDrawRuns;
 mod sliced;
 mod temporal;
+pub(crate) use temporal::request_memory_trim;
 pub(in crate::layers::sdf) use temporal::upload_diff;
 mod upload_flush;
 use upload_flush::signatures;
@@ -50,6 +51,7 @@ pub struct CollisionSystem {
     last_terrain_signature: Option<u64>,
     last_external_view: Option<bool>,
     last_pool_revision: u64,
+    last_trim_epoch: u64,
     history: temporal::PlacementHistory,
     depth_occlusion: upload_flush::DepthOcclusionState,
     uploaded:
@@ -216,11 +218,14 @@ impl CollisionSystem {
         if self.history.is_fading() || depth_fading || self.controller.is_pending() || sort_pending
         {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
-        } else if self.initial_boot_loading
-            && active::can_finish_initial_boot(&ctx.world, in_flight)
-        {
-            self.initial_boot_finished = true;
-            self.initial_boot_loading = false;
+        } else {
+            if self.active_epoch.is_none() && self.history.prune_if_settled() {
+                self.scratch = upload_diff::MetadataScratchPool::default();
+            }
+            if self.initial_boot_loading && active::can_finish_initial_boot(&ctx.world, in_flight) {
+                self.initial_boot_finished = true;
+                self.initial_boot_loading = false;
+            }
         }
     }
 
@@ -301,6 +306,20 @@ impl CollisionSystem {
             }
             keep
         });
+    }
+
+    fn apply_trim(&mut self, world: &crate::tcs::world::World) {
+        if let Some(rel) = temporal::take_trim(world, &mut self.last_trim_epoch) {
+            self.last_pool_revision = self.last_pool_revision.wrapping_sub(1);
+            self.prune_evicted_uploads(world);
+            self.history.prune_offscreen(&self.seen, rel);
+            if rel && self.active_epoch.is_none() {
+                (self.grid_cache, self.draw_sort) = Default::default();
+                (self.sig_cache, self.scratch) = Default::default();
+                self.uploaded.shrink_to_fit();
+                self.seen.shrink_to_fit();
+            }
+        }
     }
 
     fn run_placement_step(
@@ -473,6 +492,7 @@ impl System for CollisionSystem {
             }
             return Ok(());
         }
+        self.apply_trim(&ctx.world);
         self.run_placement_step(ctx, config, caller_immediate)
     }
 }

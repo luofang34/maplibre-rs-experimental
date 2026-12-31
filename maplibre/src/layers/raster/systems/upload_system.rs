@@ -83,6 +83,8 @@ pub fn upload_system(
     }
     world.resources.get_or_init_mut::<FrameUploads>();
     world.resources.get_or_init_mut::<GpuDemPool>();
+    let visible = collect_visible_tiles(world);
+    let cam_center = camera_mercator_center(view_state);
     let Some((Initialized(raster_resources), budget, gpu_dem_pool)) = world.resources.query_mut::<(
         &mut Eventually<RasterResources>,
         &mut FrameUploads,
@@ -91,14 +93,12 @@ pub fn upload_system(
         return Err(SystemError::Dependencies);
     };
 
-    // Every loaded tile gets its texture, as GL JS uploads a raster tile when it arrives, as
-    // far as the frame's image floor reaches; coarser tiles go first so an ancestor stand-in is
-    // ready before a burst of finer children exhausts the frame budget.
-    let source_tiles: Vec<WorldTileCoords> = world
+    let mut source_tiles: Vec<WorldTileCoords> = world
         .tiles
         .pyramid_of::<RasterLayersDataComponent>()
         .coords_coarse_to_fine()
         .collect();
+    sort_by_viewport_and_distance(&mut source_tiles, &visible, cam_center);
     let mut deferred = upload_raster_layer(
         raster_resources,
         (device, queue),
@@ -107,10 +107,12 @@ pub fn upload_system(
         budget,
     );
     if !deferred {
-        let dem_tiles = world
+        let mut dem_tiles: Vec<WorldTileCoords> = world
             .tiles
             .pyramid_of::<DemLayersComponent>()
-            .coords_coarse_to_fine();
+            .coords_coarse_to_fine()
+            .collect();
+        sort_by_viewport_and_distance(&mut dem_tiles, &visible, cam_center);
         deferred |= upload_dem_layers(
             style,
             raster_resources,
@@ -140,75 +142,91 @@ pub fn upload_system(
     Ok(())
 }
 
-/// Maximum imagery textures uploaded in a single moving frame on native hosts so a burst of
-/// arrivals spreads smoothly across consecutive 120 Hz frames (4 tiles/frame = 480 tiles/s,
-/// keeping 5-level mipmap render passes <= 16 per frame; tests keep 16 so synthetic jump suites
-/// fill a viewport immediately).
-#[cfg(all(not(target_arch = "wasm32"), test))]
-const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 16;
-#[cfg(all(not(target_arch = "wasm32"), not(test)))]
-const MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 4;
-/// Maximum raw imagery pixel bytes uploaded in a single moving frame on native hosts (`1024x1024`
-/// 4.19 MB sectional sheets strictly pace at 1/frame while moving since a 2nd sheet hits 8.39 MB;
-/// small `256x256` 262 KB test/drape tiles can fill a viewport jump without single-frame holes).
-#[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_RASTER_BYTES_PER_FRAME: usize = 4_200_000;
-/// Maximum CPU time spent creating imagery textures and encoding mipmaps while moving on native.
-#[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_RASTER_BUDGET: std::time::Duration = std::time::Duration::from_micros(700);
-/// Maximum imagery textures uploaded in a single stationary frame on native hosts so cold-boot
-/// and post-pan backfill never dump tens of megabytes in one frame.
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME: usize = 8;
-/// Maximum raw imagery pixel bytes uploaded in a single stationary frame on native hosts.
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME: usize = 4_500_000;
-/// Maximum CPU time spent uploading imagery textures in a stationary native frame.
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_RASTER_BUDGET: std::time::Duration =
-    std::time::Duration::from_micros(2_000);
-/// Maximum new DEM textures uploaded to the GPU pool in a single moving frame on native hosts.
-#[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_DEM_UPLOADS_PER_FRAME: usize = 1;
-/// Maximum CPU time spent encoding DEM GPU pool uploads while moving on native hosts.
-#[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(800);
-/// Maximum new DEM textures uploaded to the GPU pool in a stationary native frame.
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_DEM_UPLOADS_PER_FRAME: usize = 2;
-/// Maximum CPU time spent encoding DEM GPU pool uploads in a stationary native frame.
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_500);
+fn collect_visible_tiles(
+    world: &crate::tcs::world::World,
+) -> rustc_hash::FxHashSet<WorldTileCoords> {
+    let mut visible = rustc_hash::FxHashSet::default();
+    if let Some(Initialized(pattern)) = world
+        .resources
+        .get::<Eventually<crate::render::tile_view_pattern::WgpuTileViewPattern>>()
+    {
+        for tile in pattern.iter() {
+            visible.insert(tile.coords());
+            tile.render(|shape| {
+                visible.insert(shape.coords());
+            });
+        }
+    }
+    visible
+}
 
-#[cfg(not(target_arch = "wasm32"))]
-type PacingStart = std::time::Instant;
+fn camera_mercator_center(view_state: &crate::render::view_state::ViewState) -> (f64, f64) {
+    let world_size = crate::coords::TILE_SIZE * 2.0_f64.powf(view_state.zoom().value());
+    if world_size <= 0.0 || !world_size.is_finite() {
+        return (0.5, 0.5);
+    }
+    let pos = view_state.camera().position();
+    (pos.x / world_size, pos.y / world_size)
+}
 
+fn normalized_dist_sq(coords: WorldTileCoords, (cam_x, cam_y): (f64, f64)) -> f64 {
+    let scale = 2.0_f64.powi(i32::from(u8::from(coords.z)));
+    let mut dx = ((f64::from(coords.x) + 0.5) / scale - cam_x).abs();
+    if dx > 0.5 {
+        dx = 1.0 - dx;
+    }
+    let dy = (f64::from(coords.y) + 0.5) / scale - cam_y;
+    dx * dx + dy * dy
+}
+
+fn sort_by_viewport_and_distance(
+    tiles: &mut [WorldTileCoords],
+    visible: &rustc_hash::FxHashSet<WorldTileCoords>,
+    cam_center: (f64, f64),
+) {
+    tiles.sort_by(|a, b| {
+        (!visible.contains(a))
+            .cmp(&(!visible.contains(b)))
+            .then_with(|| {
+                normalized_dist_sq(*a, cam_center).total_cmp(&normalized_dist_sq(*b, cam_center))
+            })
+            .then_with(|| u8::from(a.z).cmp(&u8::from(b.z)))
+            .then_with(|| (a.x, a.y).cmp(&(b.x, b.y)))
+    });
+}
+
+#[cfg(test)]
+const MOVING_RASTER_UPLOADS_PER_FRAME: usize = 16;
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+const MOVING_RASTER_UPLOADS_PER_FRAME: usize = 4;
+#[cfg(all(not(test), target_arch = "wasm32"))]
+const MOVING_RASTER_UPLOADS_PER_FRAME: usize = 2;
+#[cfg(not(target_arch = "wasm32"))]
+const RASTER_BYTES_LIMITS: (usize, usize) = (4_200_000, 4_500_000);
 #[cfg(target_arch = "wasm32")]
-#[derive(Clone, Copy)]
-struct PacingStart;
-
+const RASTER_BYTES_LIMITS: (usize, usize) = (2_100_000, 2_500_000);
 #[cfg(not(target_arch = "wasm32"))]
+const RASTER_COUNT_AND_US: ((usize, u64), (usize, u64)) = ((8, 2_000), (2, 1_500));
+#[cfg(target_arch = "wasm32")]
+const RASTER_COUNT_AND_US: ((usize, u64), (usize, u64)) = ((4, 1_500), (2, 1_200));
+const MOVING_RASTER_BUDGET: std::time::Duration = std::time::Duration::from_micros(700);
+const MOVING_DEM_UPLOADS_PER_FRAME: usize = 1;
+const MOVING_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(800);
+
+type PacingStart = instant::Instant;
+
 #[inline]
 fn pacing_start() -> PacingStart {
-    std::time::Instant::now()
+    instant::Instant::now()
 }
 
-#[cfg(target_arch = "wasm32")]
 #[inline]
-const fn pacing_start() -> PacingStart {
-    PacingStart
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[inline]
-fn native_pacing_reached(
+fn pacing_reached(
     (moving, paced): (bool, bool),
     count: usize,
-    max_count: usize,
+    (max_count, max_bytes, max_elapsed): (usize, usize, std::time::Duration),
     next_total_bytes: usize,
-    max_bytes: usize,
     started: PacingStart,
-    max_elapsed: std::time::Duration,
 ) -> bool {
     if !paced || (cfg!(test) && !moving) {
         return false;
@@ -219,7 +237,6 @@ fn native_pacing_reached(
             || (!cfg!(test) && started.elapsed() >= max_elapsed))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn native_raster_pacing_reached(
     (moving, paced): (bool, bool),
@@ -227,42 +244,22 @@ fn native_raster_pacing_reached(
     next_total_bytes: usize,
     started: PacingStart,
 ) -> bool {
-    let (max_count, max_bytes, max_elapsed) = if moving {
+    let limits = if moving {
         (
-            MOVING_NATIVE_RASTER_UPLOADS_PER_FRAME,
-            MOVING_NATIVE_RASTER_BYTES_PER_FRAME,
-            MOVING_NATIVE_RASTER_BUDGET,
+            MOVING_RASTER_UPLOADS_PER_FRAME,
+            RASTER_BYTES_LIMITS.0,
+            MOVING_RASTER_BUDGET,
         )
     } else {
         (
-            STATIONARY_NATIVE_RASTER_UPLOADS_PER_FRAME,
-            STATIONARY_NATIVE_RASTER_BYTES_PER_FRAME,
-            STATIONARY_NATIVE_RASTER_BUDGET,
+            RASTER_COUNT_AND_US.0 .0,
+            RASTER_BYTES_LIMITS.1,
+            std::time::Duration::from_micros(RASTER_COUNT_AND_US.0 .1),
         )
     };
-    native_pacing_reached(
-        (moving, paced),
-        count,
-        max_count,
-        next_total_bytes,
-        max_bytes,
-        started,
-        max_elapsed,
-    )
+    pacing_reached((moving, paced), count, limits, next_total_bytes, started)
 }
 
-#[cfg(target_arch = "wasm32")]
-#[inline]
-const fn native_raster_pacing_reached(
-    _pacing: (bool, bool),
-    _count: usize,
-    _next_total_bytes: usize,
-    _started: PacingStart,
-) -> bool {
-    false
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn native_dem_pacing_reached(
     (moving, paced): (bool, bool),
@@ -270,35 +267,20 @@ fn native_dem_pacing_reached(
     started: PacingStart,
 ) -> bool {
     let (max_count, max_elapsed) = if moving {
-        (
-            MOVING_NATIVE_DEM_UPLOADS_PER_FRAME,
-            MOVING_NATIVE_DEM_BUDGET,
-        )
+        (MOVING_DEM_UPLOADS_PER_FRAME, MOVING_DEM_BUDGET)
     } else {
         (
-            STATIONARY_NATIVE_DEM_UPLOADS_PER_FRAME,
-            STATIONARY_NATIVE_DEM_BUDGET,
+            RASTER_COUNT_AND_US.1 .0,
+            std::time::Duration::from_micros(RASTER_COUNT_AND_US.1 .1),
         )
     };
-    native_pacing_reached(
+    pacing_reached(
         (moving, paced),
         count,
-        max_count,
+        (max_count, usize::MAX, max_elapsed),
         0,
-        usize::MAX,
         started,
-        max_elapsed,
     )
-}
-
-#[cfg(target_arch = "wasm32")]
-#[inline]
-const fn native_dem_pacing_reached(
-    _pacing: (bool, bool),
-    _count: usize,
-    _started: PacingStart,
-) -> bool {
-    false
 }
 
 /// Uploads the imagery textures of loaded tiles that the frame's budget admits, immediately
@@ -457,3 +439,23 @@ fn upload_imagery(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+    use crate::coords::ZoomLevel;
+
+    #[test]
+    fn raster_uploads_prioritize_visible_and_nearest_tiles() {
+        let z2 = ZoomLevel::new(2);
+        let far_vis = WorldTileCoords::from((3, 3, z2));
+        let near_vis = WorldTileCoords::from((1, 1, z2));
+        let near_off = WorldTileCoords::from((1, 2, z2));
+        let mut visible = rustc_hash::FxHashSet::default();
+        visible.insert(far_vis);
+        visible.insert(near_vis);
+        let mut tiles = vec![near_off, far_vis, near_vis];
+        sort_by_viewport_and_distance(&mut tiles, &visible, (0.375, 0.375));
+        assert_eq!(tiles, vec![near_vis, far_vis, near_off]);
+    }
+}

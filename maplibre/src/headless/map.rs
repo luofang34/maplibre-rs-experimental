@@ -407,6 +407,11 @@ impl HeadlessMap {
             projection,
         )
     }
+
+    /// Evicts off-screen cached tiles and releases spare GPU and CPU caches.
+    pub fn reduce_memory_use(&mut self) {
+        self.map_context.reduce_memory_use();
+    }
 }
 
 fn initial_view_state(window_size: crate::window::PhysicalSize, style: &Style) -> ViewState {

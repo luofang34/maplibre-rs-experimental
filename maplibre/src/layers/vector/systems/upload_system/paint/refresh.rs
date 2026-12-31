@@ -53,6 +53,12 @@ impl PaintRefreshScratch {
         let stamp_frame = normalized_frame(ctx.frame, union);
         self.sync_tile_paint_stamp_cache(&ctx, effective_frame_changed);
         self.clear();
+        self.evaluated_layers.begin_frame(
+            self.style_rev,
+            ctx.frame.zoom,
+            ctx.frame.bearing,
+            ctx.frame.paint_transition_rev,
+        );
         let env = PaintEvalEnv {
             queue,
             ctx: &ctx,
@@ -71,40 +77,72 @@ impl PaintRefreshScratch {
             {
                 continue;
             }
-            for entry in layers {
-                let flags = self.flags_for_layer(&entry.style_layer);
-                let touches_transition = env
-                    .ctx
-                    .paint_transitions
-                    .is_some_and(|t| t.touches_layer(entry.style_layer_id));
-                if (flags & active_flags) == 0 && !touches_transition {
-                    continue;
-                }
-                self.refresh_entry_layer_meta(
-                    buffer_pool,
-                    &env,
-                    coords,
-                    entry,
-                    (flags, touches_transition),
-                );
-                let skip_uniform = self.refresh_entry_feature_paint(
-                    buffer_pool,
-                    &env,
-                    (coords, flags),
-                    entry,
-                    &mut updated_any_feature_layer,
-                );
-                if !skip_uniform
-                    && (flags & 32) == 0
-                    && ((changes.zoom_changed && (flags & 64) != 0) || touches_transition)
-                {
-                    self.refresh_entry_uniform_feature_color(buffer_pool, &env, coords, entry);
-                }
-            }
+            self.refresh_tile_entries(
+                buffer_pool,
+                &env,
+                coords,
+                layers,
+                &mut updated_any_feature_layer,
+            );
             let stamp = stamp.unwrap_or_else(|| tile_entries_stamp(layers));
             self.tile_paint_stamps.insert(coords, (stamp_frame, stamp));
         }
         self.apply_deferred_paint_updates(buffer_pool, (ctx.frame, stamp_frame));
+    }
+
+    fn refresh_tile_entries(
+        &mut self,
+        buffer_pool: &VectorBufferPool,
+        env: &PaintEvalEnv<'_>,
+        coords: WorldTileCoords,
+        layers: &std::collections::VecDeque<IndexEntry>,
+        updated_any_feature_layer: &mut bool,
+    ) {
+        let changes = env.changes;
+        let active_flags = changes.active_flags();
+        for entry in layers {
+            let flags = self.flags_for_layer(&entry.style_layer);
+            let touches_transition = env
+                .ctx
+                .paint_transitions
+                .is_some_and(|t| t.touches_layer(entry.style_layer_id));
+            if (flags & active_flags) == 0 && !touches_transition {
+                continue;
+            }
+            let evaluated = self.evaluated_layers.get_or_eval(
+                &entry.style_layer,
+                f64::from(env.ctx.frame.zoom),
+                f64::from(env.ctx.frame.bearing),
+                env.ctx.paint_transitions,
+            );
+            self.refresh_entry_layer_meta(
+                buffer_pool,
+                env,
+                coords,
+                entry,
+                &evaluated,
+                (flags, touches_transition),
+            );
+            let skip_uniform = self.refresh_entry_feature_paint(
+                buffer_pool,
+                env,
+                (coords, flags),
+                entry,
+                updated_any_feature_layer,
+            );
+            if !skip_uniform
+                && (flags & 32) == 0
+                && ((changes.zoom_changed && (flags & 64) != 0) || touches_transition)
+            {
+                self.refresh_entry_uniform_feature_color(
+                    buffer_pool,
+                    env,
+                    coords,
+                    entry,
+                    &evaluated,
+                );
+            }
+        }
     }
 
     fn refresh_entry_layer_meta(
@@ -113,6 +151,7 @@ impl PaintRefreshScratch {
         env: &PaintEvalEnv<'_>,
         coords: WorldTileCoords,
         entry: &IndexEntry,
+        evaluated: &EvaluatedLayer,
         (flags, touches_transition): (u8, bool),
     ) {
         let changes = env.changes;
@@ -123,14 +162,19 @@ impl PaintRefreshScratch {
         if !meta_dirty {
             return;
         }
-        let key = (entry.style_layer.index, u8::from(coords.z));
+        let z_key = if evaluated.has_translate {
+            u8::from(coords.z)
+        } else {
+            u8::MAX
+        };
+        let key = (entry.style_layer.index, z_key);
         let (metadata, changed_vs_prev, can_update_opaque) =
             *self.meta_memo.entry(key).or_insert_with(|| {
-                let metadata = metadata_for_layer_with_transitions(
+                let metadata = metadata_for_layer_with_evaluated(
                     &entry.style_layer,
                     coords,
                     env.ctx.frame,
-                    env.ctx.paint_transitions,
+                    evaluated,
                 );
                 let changed = match (env.ctx.previous, self.prev_meta.get(&key)) {
                     (Some(prev_frame), Some((cached_frame, cached_meta)))
@@ -153,12 +197,7 @@ impl PaintRefreshScratch {
                 let can_update_opaque = entry.style_layer.type_ == "fill"
                     && (flags & 32) != 0
                     && !is_patterned_fill(&entry.style_layer)
-                    && uniform_color_with_transitions(
-                        &entry.style_layer,
-                        f64::from(env.ctx.frame.zoom),
-                        env.ctx.paint_transitions,
-                    )
-                    .is_some();
+                    && evaluated.uniform_color.is_some();
                 (metadata, changed, can_update_opaque)
             });
         let slot_range = entry.layer_metadata_buffer_range();
@@ -185,6 +224,32 @@ fn is_patterned_fill(layer: &StyleLayer) -> bool {
         layer.paint.as_ref(),
         Some(LayerPaint::Fill(f)) if f.fill_pattern.is_some()
     )
+}
+
+fn queue_pattern_and_opaque_updates(
+    coords: WorldTileCoords,
+    entry: &IndexEntry,
+    bucket: &crate::vector::AvailableVectorLayerBucket,
+    colors: &[[f32; 4]],
+    feature_meta: &[FillShaderFeatureMetadata],
+    feature_zoom_updates: &mut Vec<(WorldTileCoords, String, Option<PatternRuns>)>,
+    opaque_updates: &mut Vec<(WorldTileCoords, crate::style::StyleLayerId, bool)>,
+) {
+    let runs = entry
+        .style_layer
+        .paint
+        .as_ref()
+        .and_then(crate::vector::pattern::per_feature_pattern)
+        .filter(|_| !bucket.buffer.indices.is_empty())
+        .map(|_| pattern_runs(&bucket.feature_indices, colors, &bucket.buffer.indices));
+    feature_zoom_updates.push((coords, entry.style_layer.id.clone(), runs));
+    if entry.style_layer.type_ == "fill" && !is_patterned_fill(&entry.style_layer) {
+        opaque_updates.push((
+            coords,
+            entry.style_layer_id,
+            !feature_meta.is_empty() && feature_meta.iter().all(|fm| fm.color[3] == 255),
+        ));
+    }
 }
 
 impl PaintRefreshScratch {
@@ -280,7 +345,12 @@ impl PaintRefreshScratch {
             - entry.feature_metadata_buffer_range().start) as usize
             / size_of::<FillShaderFeatureMetadata>();
         let zoom = env.ctx.frame.zoom;
-        let colors = evaluate_bucket_colors(&entry.style_layer, entries, f64::from(zoom));
+        evaluate_bucket_colors_into(
+            &entry.style_layer,
+            entries,
+            f64::from(zoom),
+            &mut self.feature_colors_scratch,
+        );
         let fallback_color: [f32; 4] = entry
             .style_layer
             .paint
@@ -292,7 +362,7 @@ impl PaintRefreshScratch {
             &mut self.feature_meta_scratch,
             &entry.style_layer,
             &bucket.feature_indices,
-            &colors,
+            &self.feature_colors_scratch,
             fallback_color,
         );
         if self.feature_meta_scratch.len() != allocated_count {
@@ -306,36 +376,15 @@ impl PaintRefreshScratch {
             env.paint_started.set(Some(instant::Instant::now()));
         }
         *updated_any_feature_layer = true;
-        self.queue_pattern_and_opaque_updates(coords, entry, bucket, &colors);
-    }
-
-    fn queue_pattern_and_opaque_updates(
-        &mut self,
-        coords: WorldTileCoords,
-        entry: &IndexEntry,
-        bucket: &crate::vector::AvailableVectorLayerBucket,
-        colors: &[[f32; 4]],
-    ) {
-        let runs = entry
-            .style_layer
-            .paint
-            .as_ref()
-            .and_then(crate::vector::pattern::per_feature_pattern)
-            .filter(|_| !bucket.buffer.indices.is_empty())
-            .map(|_| pattern_runs(&bucket.feature_indices, colors, &bucket.buffer.indices));
-        self.feature_zoom_updates
-            .push((coords, entry.style_layer.id.clone(), runs));
-        if entry.style_layer.type_ == "fill" && !is_patterned_fill(&entry.style_layer) {
-            self.opaque_updates.push((
-                coords,
-                entry.style_layer_id,
-                !self.feature_meta_scratch.is_empty()
-                    && self
-                        .feature_meta_scratch
-                        .iter()
-                        .all(|fm| fm.color[3] == 255),
-            ));
-        }
+        queue_pattern_and_opaque_updates(
+            coords,
+            entry,
+            bucket,
+            &self.feature_colors_scratch,
+            &self.feature_meta_scratch,
+            &mut self.feature_zoom_updates,
+            &mut self.opaque_updates,
+        );
     }
 
     fn refresh_entry_uniform_feature_color(
@@ -344,17 +393,13 @@ impl PaintRefreshScratch {
         env: &PaintEvalEnv<'_>,
         coords: WorldTileCoords,
         entry: &IndexEntry,
+        evaluated: &EvaluatedLayer,
     ) {
-        let zoom = env.ctx.frame.zoom;
         let changed_color = *self
             .color_memo
             .entry(entry.style_layer.index)
             .or_insert_with(|| {
-                let color = uniform_color_with_transitions(
-                    &entry.style_layer,
-                    f64::from(zoom),
-                    env.ctx.paint_transitions,
-                )?;
+                let color = evaluated.uniform_color?;
                 let unchanged = !env
                     .ctx
                     .paint_transitions
@@ -363,7 +408,7 @@ impl PaintRefreshScratch {
                         .ctx
                         .previous
                         .and_then(|prev| {
-                            uniform_color_with_transitions(
+                            crate::style::paint_transitions::uniform_color_with_transitions(
                                 &entry.style_layer,
                                 f64::from(prev.zoom),
                                 None,

@@ -132,6 +132,17 @@ fn bind_group_1<'w>(
     true
 }
 
+#[inline]
+fn needs_feature_slot(pass_kind: u8, is_uniform: bool, is_compact: bool) -> bool {
+    if is_uniform {
+        return false;
+    }
+    matches!(
+        pass_kind,
+        extrusion_pass::PATTERN | extrusion_pass::ELEVATION
+    ) || !is_compact
+}
+
 pub(super) fn draw_extrusion_subchunk<'w>(
     res: &VectorGroupResources<'w>,
     pipeline: &'w crate::vector::ExtrusionPipeline,
@@ -166,7 +177,6 @@ pub(super) fn draw_extrusion_subchunk<'w>(
         return;
     }
     let is_pattern = pass_kind == extrusion_pass::PATTERN;
-    let is_elevation = pass_kind == extrusion_pass::ELEVATION;
     for item in sub {
         let Some(mode) =
             pipeline.for_globe(res.projection_resources.is_globe_active(item.projection))
@@ -179,8 +189,12 @@ pub(super) fn draw_extrusion_subchunk<'w>(
         let Some(selected) = select_extrusion_pipeline(mode, pass_kind, entry) else {
             continue;
         };
-        let has_feature_slot = is_pattern || is_elevation || !entry.is_compact_extrusion();
-        let feature_slot = has_feature_slot.then_some(3);
+        let feature_slot = needs_feature_slot(
+            pass_kind,
+            entry.is_uniform_feature_metadata(),
+            entry.is_compact_extrusion(),
+        )
+        .then_some(3);
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
         state.draw_entry(res, item, entry, pass, (feature_slot, is_pattern));
     }
@@ -243,5 +257,21 @@ impl RenderCommand<LayerItem> for DrawExtrusionStencilClear {
         pass.set_pipeline(clear_mark);
         pass.draw(0..3, 0..1);
         RenderCommandResult::Success
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extrusion_pass, needs_feature_slot};
+
+    #[test]
+    fn uniform_extrusions_skip_feature_slot_in_depth_and_color_passes() {
+        assert!(!needs_feature_slot(extrusion_pass::DEPTH, true, false));
+        assert!(!needs_feature_slot(extrusion_pass::DEPTH, true, true));
+        assert!(!needs_feature_slot(extrusion_pass::COLOR, true, false));
+        assert!(needs_feature_slot(extrusion_pass::DEPTH, false, false));
+        assert!(needs_feature_slot(extrusion_pass::COLOR, false, false));
+        assert!(needs_feature_slot(extrusion_pass::PATTERN, false, true));
+        assert!(needs_feature_slot(extrusion_pass::ELEVATION, false, true));
     }
 }

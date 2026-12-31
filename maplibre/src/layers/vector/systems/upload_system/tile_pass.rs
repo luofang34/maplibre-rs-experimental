@@ -52,6 +52,8 @@ struct TilePassScratch<'a, 'b> {
     time_budget: Option<std::time::Duration>,
     uploaded_any_bucket: bool,
     any_deferred: bool,
+    budget_exhausted: bool,
+    uncovered_remaining: usize,
     needs_refetch: bool,
     any_stamp_mutated: bool,
     stamp: (u64, u64),
@@ -117,6 +119,11 @@ pub(super) fn upload_tessellated_layer_with_uncovered(
         return (false, false, false);
     }
     let protected: rustc_hash::FxHashSet<_> = plan.source_tiles.iter().copied().collect();
+    let uncovered_remaining = plan
+        .source_tiles
+        .iter()
+        .filter(|c| plan.uncovered_sources.contains(*c))
+        .count();
     let time_budget = state.budget.vector_upload_time_budget();
     let mut pass = TilePassScratch {
         feature_meta: Vec::new(),
@@ -128,13 +135,21 @@ pub(super) fn upload_tessellated_layer_with_uncovered(
         time_budget,
         uploaded_any_bucket: false,
         any_deferred: false,
+        budget_exhausted: false,
+        uncovered_remaining,
         needs_refetch: false,
         any_stamp_mutated: false,
         stamp,
         state: &mut state,
     };
     for &coords in plan.source_tiles {
+        if plan.uncovered_sources.contains(&coords) {
+            pass.uncovered_remaining = pass.uncovered_remaining.saturating_sub(1);
+        }
         upload_tile_buckets(buffer_pool, queue, tiles, &plan, coords, &mut pass);
+        if pass.budget_exhausted {
+            break;
+        }
     }
     (
         pass.any_deferred,
@@ -223,14 +238,8 @@ fn upload_tile_buckets(
             continue;
         };
         let keep_atomic = atomic_3d_started && is_atomic_airspace_or_overlay_layer(style_layer);
-        match process_tile_style_layer(
-            buffer_pool,
-            queue,
-            tiles,
-            plan,
-            (coords, style_layer, keep_atomic),
-            pass,
-        ) {
+        let spec = (coords, style_layer, keep_atomic);
+        match process_tile_style_layer(buffer_pool, queue, tiles, plan, spec, pass) {
             LayerStep::Continue => continue,
             LayerStep::Incomplete => tile_incomplete = true,
             LayerStep::Exhausted => {
@@ -250,15 +259,14 @@ fn upload_tile_buckets(
                 release_cpu,
             } => {
                 uploaded |= did_upload;
-                if did_upload && is_atomic_airspace_or_overlay_layer(style_layer) {
-                    atomic_3d_started = true;
-                }
+                atomic_3d_started |= did_upload && is_atomic_airspace_or_overlay_layer(style_layer);
+                let step = (replacement, did_upload, release_cpu);
                 commit_tile_layer_step(
                     tiles,
                     coords,
                     style_layer,
                     pass,
-                    (replacement, did_upload, release_cpu),
+                    step,
                     &mut pending_cpu_releases,
                 );
             }
@@ -266,12 +274,8 @@ fn upload_tile_buckets(
     }
     shared_fallback::flush_safe_cpu_releases(tiles, buffer_pool, coords, &pending_cpu_releases);
     if !tile_incomplete {
-        stamp_completed_tile(
-            tiles,
-            coords,
-            (plan.style.revision(), buffer_pool.eviction_generation()),
-            pass,
-        );
+        let end_stamp = (plan.style.revision(), buffer_pool.eviction_generation());
+        stamp_completed_tile(tiles, coords, end_stamp, pass);
     }
     if uploaded {
         pass.state.budget.count_geometry_tile();
@@ -423,14 +427,22 @@ fn execute_bucket_upload(
         && crate::vector::uniform_paint::uniform_color(style_layer, f64::from(plan.paint.zoom))
             .is_some();
     let bytes = upload_size(style_layer, bucket, is_uniform, is_dynamic_circle);
-    let budget_hit = pass.time_budget.is_some_and(|limit| {
+    let time_hit = pass.time_budget.is_some_and(|limit| {
         pass.uploaded_any_bucket
             && pass
                 .upload_started
                 .is_some_and(|started| started.elapsed() >= limit)
-    }) || pass.state.budget.geometry_tiles_exhausted_for(is_uncovered)
-        || !pass.state.budget.can_take_geometry(bytes, is_uncovered);
-    if !keep_atomic && budget_hit {
+    });
+    let tiles_hit = pass.state.budget.geometry_tiles_exhausted_for(is_uncovered);
+    let bytes_hit = !pass.state.budget.can_take_geometry(bytes, is_uncovered);
+    if !keep_atomic && (time_hit || tiles_hit || bytes_hit) {
+        if time_hit
+            || pass.state.budget.geometry_tiles_exhausted_for(true)
+            || is_uncovered
+            || pass.uncovered_remaining == 0
+        {
+            pass.budget_exhausted = true;
+        }
         return LayerStep::Exhausted;
     }
     let release_cpu = (plan.allow_cpu_release

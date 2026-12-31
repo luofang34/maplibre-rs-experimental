@@ -1,5 +1,7 @@
 //! Ramer-Douglas-Peucker simplification in `[0..1]` world Mercator coordinates.
 
+use geo_types::Coord;
+
 use super::{Geometry, Point, Ring};
 
 /// Squared world-space Douglas-Peucker tolerance at `zoom` for a pixel `tolerance` on a 512-px tile.
@@ -108,15 +110,54 @@ pub(super) fn importance_thresholds(points: &[Point]) -> Vec<f64> {
 }
 
 /// Retains vertices of `points` whose precomputed importance threshold exceeds `sq_tol`.
+#[cfg(test)]
 pub(super) fn filter_by_importance(points: &[Point], importance: &[f64], sq_tol: f64) -> Ring {
+    let mut out = Ring::new();
+    filter_by_importance_points_into(points, importance, sq_tol, &mut out);
+    out
+}
+
+/// Writes retained `Point` vertices into reusable `out` without per-ring allocation.
+pub(super) fn filter_by_importance_points_into(
+    points: &[Point],
+    importance: &[f64],
+    sq_tol: f64,
+    out: &mut Ring,
+) {
+    out.clear();
     if points.len() <= 2 || sq_tol <= 0.0 || importance.len() != points.len() {
-        return points.to_vec();
+        out.extend_from_slice(points);
+        return;
     }
-    points
-        .iter()
-        .zip(importance)
-        .filter_map(|(&point, &threshold)| (threshold > sq_tol).then_some(point))
-        .collect()
+    out.reserve(points.len());
+    for (&point, &threshold) in points.iter().zip(importance) {
+        if threshold > sq_tol {
+            out.push(point);
+        }
+    }
+}
+
+/// Writes retained vertices directly as `Coord<f64>` into reusable `out`, skipping `Ring` copies.
+pub(super) fn filter_by_importance_into(
+    points: &[Point],
+    importance: &[f64],
+    sq_tol: f64,
+    out: &mut Vec<Coord<f64>>,
+) {
+    out.clear();
+    out.reserve(points.len());
+    if points.len() <= 2 || sq_tol <= 0.0 || importance.len() != points.len() {
+        out.extend(points.iter().map(|p| Coord { x: p[0], y: p[1] }));
+        return;
+    }
+    for (&point, &threshold) in points.iter().zip(importance) {
+        if threshold > sq_tol {
+            out.push(Coord {
+                x: point[0],
+                y: point[1],
+            });
+        }
+    }
 }
 
 /// Computes precomputed importance weights matching a [`super::Geometry`].

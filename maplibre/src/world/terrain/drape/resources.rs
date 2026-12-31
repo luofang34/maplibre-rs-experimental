@@ -377,6 +377,29 @@ impl TerrainResources {
         self.scratch_for_size(self.drape_size)
     }
 
+    /// Releases drape scratch attachments and trims spare drapes to `(max_parked, max_free)`.
+    pub fn trim_idle_resources(&mut self, max_parked: usize, max_free: usize) {
+        self.drape_scratches.clear();
+        self.trim_spare_drapes(max_parked, max_free);
+    }
+
+    /// Trims spare drapes to `(max_parked, max_free)` without releasing scratch attachments.
+    pub fn trim_spare_drapes(&mut self, max_parked: usize, max_free: usize) {
+        self.drapes.trim_spares(max_parked, max_free);
+    }
+
+    /// Drops DEM textures outside `keep` and their cached bind groups.
+    pub fn retain_dem_textures(&mut self, keep: impl Fn(&WorldTileCoords) -> bool) {
+        let d: Vec<_> = self
+            .dem_textures
+            .extract_if(|c, _| !keep(c))
+            .map(|(_, v)| v.id)
+            .collect();
+        if !d.is_empty() {
+            self.bind_groups.retain(|(id, _), _| !d.contains(id));
+        }
+    }
+
     /// Writes the per-tile uniform blocks when their bytes changed and returns how many fit.
     pub fn write_uniforms(
         &mut self,
@@ -460,23 +483,17 @@ impl Drop for TerrainResources {
 }
 
 fn uniform_bytes_digest(bytes: &[u8]) -> (u64, u64, usize) {
-    let mut h1 = 0x517c_c1b7_2722_0a95_u64;
-    let mut h2 = 0xcbf2_9ce4_8422_2325_u64;
+    let (mut h1, mut h2) = (0x517c_c1b7_2722_0a95_u64, 0xcbf2_9ce4_8422_2325_u64);
     let (chunks, rem) = bytes.as_chunks::<8>();
-    for &chunk in chunks {
-        let word = u64::from_le_bytes(chunk);
-        h1 = h1
-            .rotate_left(5)
-            .wrapping_add(word)
-            .wrapping_mul(0x517c_c1b7_2722_0a95);
-        h2 = (h2 ^ word).wrapping_mul(0x0100_0000_01b3).rotate_right(7);
-    }
-    for &byte in rem {
-        h1 = h1
-            .rotate_left(5)
-            .wrapping_add(u64::from(byte))
-            .wrapping_mul(0x517c_c1b7_2722_0a95);
-        h2 = (h2 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    }
+    let mut mix = |w: u64, rot: bool| {
+        let t = h1.rotate_left(5).wrapping_add(w);
+        h1 = t.wrapping_mul(0x517c_c1b7_2722_0a95);
+        let v = (h2 ^ w).wrapping_mul(0x0100_0000_01b3);
+        h2 = if rot { v.rotate_right(7) } else { v };
+    };
+    chunks
+        .iter()
+        .for_each(|&c| mix(u64::from_le_bytes(c), true));
+    rem.iter().for_each(|&b| mix(u64::from(b), false));
     (h1, h2, bytes.len())
 }

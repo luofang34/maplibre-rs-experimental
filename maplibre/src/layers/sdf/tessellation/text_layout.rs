@@ -2,9 +2,11 @@
 use std::ops::Range;
 
 use lyon::tessellation::VertexBuffers;
+use smallvec::SmallVec;
 
 mod bidirectional;
 mod extents;
+mod scratch;
 mod shaped;
 mod styles;
 mod vertical;
@@ -56,48 +58,35 @@ pub(super) struct Block<'a> {
     pub(super) shaped: Option<shaped::ShapedBlock<'a>>,
 }
 
-/// The largest scale of any character in each line, how far each line grows past its height to
-/// hold an image taller than its em box, and the height of its content.
-fn line_sizes(
+/// Fills reusable vectors with per-line max scale, image extra height, and content height.
+fn fill_line_sizes(
     styles: &[CharStyle<'_>],
     lines: &[Range<usize>],
     vertical: bool,
-) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
-    let line_scales: Vec<f32> = lines
-        .iter()
-        .map(|line| {
-            styles
-                .get(line.clone())
-                .unwrap_or(&[])
-                .iter()
-                .map(|style| style.scale)
-                .fold(1.0, f32::max)
-        })
-        .collect();
-    let tallest_image = |line: &Range<usize>| {
-        styles
-            .get(line.clone())
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|style| {
-                style
-                    .image
-                    // A vertical column holds the widths of its images.
-                    .map(|(_, size, _)| if vertical { size[0] } else { size[1] })
-            })
-            .fold(0.0, f32::max)
-    };
-    let line_contents: Vec<f32> = lines
-        .iter()
-        .zip(&line_scales)
-        .map(|(line, largest)| (largest * 24.0).max(tallest_image(line)))
-        .collect();
-    let line_extras: Vec<f32> = lines
-        .iter()
-        .zip(&line_scales)
-        .map(|(line, largest)| (tallest_image(line) - largest * 24.0).max(0.0))
-        .collect();
-    (line_scales, line_extras, line_contents)
+    scratch: &mut scratch::TextLayoutScratch,
+) {
+    scratch.line_scales.clear();
+    scratch.line_extras.clear();
+    scratch.line_contents.clear();
+    scratch.line_scales.reserve(lines.len());
+    scratch.line_extras.reserve(lines.len());
+    scratch.line_contents.reserve(lines.len());
+    for line in lines {
+        let slice = styles.get(line.clone()).unwrap_or(&[]);
+        let mut largest = 1.0_f32;
+        let mut tallest_image = 0.0_f32;
+        for style in slice {
+            largest = largest.max(style.scale);
+            if let Some((_, size, _)) = style.image {
+                let dim = if vertical { size[0] } else { size[1] };
+                tallest_image = tallest_image.max(dim);
+            }
+        }
+        let em = largest * 24.0;
+        scratch.line_scales.push(largest);
+        scratch.line_contents.push(em.max(tallest_image));
+        scratch.line_extras.push((tallest_image - em).max(0.0));
+    }
 }
 
 pub(super) fn block<'a>(
@@ -110,46 +99,53 @@ pub(super) fn block<'a>(
         return Some(shaped_block);
     }
     let text = paint.label_among(&symbol.properties, zoom, Some(atlas))?;
-    let mut chars: Vec<char> = text.chars().collect();
-    let mut styles = char_styles(paint, symbol, zoom, atlas, chars.len())?;
+    let mut layout_scratch = scratch::take_layout_scratch();
+    layout_scratch.chars.extend(text.chars());
+    let mut styles = char_styles(paint, symbol, zoom, atlas, layout_scratch.chars.len())?;
     let spacing = paint.number("text-letter-spacing", &symbol.properties, zoom, 0.0) * 24.0;
     let max_width = paint.number("text-max-width", &symbol.properties, zoom, 10.0) * 24.0;
-    let lines = wrap_and_reorder_lines(paint, spacing, max_width, &mut chars, &mut styles);
+    let mut lines = std::mem::take(&mut layout_scratch.lines);
+    lines = wrap_and_reorder_lines(
+        paint,
+        spacing,
+        max_width,
+        &mut layout_scratch.chars,
+        &mut styles,
+        lines,
+    );
     let line_height = paint.number("text-line-height", &symbol.properties, zoom, 1.2) * 24.0;
     let vertical = !super::is_line_placed(paint)
         && symbol
             .vertical
             .unwrap_or_else(|| vertical::prefers_vertical(paint))
-        && vertical::allows_vertical_writing(&chars);
+        && vertical::allows_vertical_writing(&layout_scratch.chars);
     let max_line = lines
         .iter()
         .map(|line| {
             if vertical {
-                vertical::line_length(&chars, &styles, line.clone(), spacing)
+                vertical::line_length(&layout_scratch.chars, &styles, line.clone(), spacing)
             } else {
-                line_width(&chars, &styles, line.clone(), spacing)
+                line_width(&layout_scratch.chars, &styles, line.clone(), spacing)
             }
         })
         .fold(0.0, f32::max);
-    let (line_scales, line_extras, line_contents) = line_sizes(&styles, &lines, vertical);
-    let height = line_scales.iter().sum::<f32>() * line_height + line_extras.iter().sum::<f32>();
+    fill_line_sizes(&styles, &lines, vertical, &mut layout_scratch);
+    let height = layout_scratch.line_scales.iter().sum::<f32>() * line_height
+        + layout_scratch.line_extras.iter().sum::<f32>();
     let mut placed = resolve_block_placement(paint, &symbol.properties, zoom, vertical);
     if vertical && !placed.anchors.is_empty() {
-        // A vertical label with variable anchors is laid out centred before it turns; each
-        // anchor then moves the turned box, which the first one has done already.
         let shift = vertical::anchor_shift(&placed.anchor, [height, max_line], placed.offset);
         placed.fractions = [0.5, 0.5];
         placed.offset = [shift[1], -shift[0]];
     }
     Some(Block {
-        // Every line takes a full line height, with the glyphs centred in it.
         height,
-        chars,
+        chars: layout_scratch.chars,
         styles,
         lines,
-        line_scales,
-        line_extras,
-        line_contents,
+        line_scales: layout_scratch.line_scales,
+        line_extras: layout_scratch.line_extras,
+        line_contents: layout_scratch.line_contents,
         spacing,
         line_height,
         max_line,
@@ -168,10 +164,13 @@ fn wrap_and_reorder_lines(
     max_width: f32,
     chars: &mut Vec<char>,
     styles: &mut Vec<CharStyle<'_>>,
+    mut lines: Vec<Range<usize>>,
 ) -> Vec<Range<usize>> {
     // Text along a line runs the whole line: it is never wrapped.
-    let lines = if super::is_line_placed(paint) {
-        std::iter::once(0..chars.len()).collect()
+    lines.clear();
+    let wrapped = if super::is_line_placed(paint) {
+        lines.push(0..chars.len());
+        lines
     } else {
         bidirectional::split_paragraphs(
             chars,
@@ -189,7 +188,7 @@ fn wrap_and_reorder_lines(
             }),
         )
     };
-    bidirectional::reorder_and_strip_controls(chars, styles, lines)
+    bidirectional::reorder_and_strip_controls(chars, styles, wrapped)
 }
 
 /// The glyph quads of a label, and for text along a line the centre of each glyph; text that
@@ -214,24 +213,22 @@ fn justifications(
     block_justify: f32,
     properties: &FeatureProperties,
     zoom: f64,
-) -> (Vec<f32>, Vec<u8>) {
+) -> (SmallVec<[f32; 4]>, SmallVec<[u8; 8]>) {
     let anchors = variable_anchors(paint);
     let auto = paint.text("text-justify", properties, zoom).as_deref() == Some("auto");
     if !auto || anchors.len() < 2 {
-        return (vec![block_justify], Vec::new());
+        return (smallvec::smallvec![block_justify], SmallVec::new());
     }
-    let mut values: Vec<f32> = Vec::new();
-    let taken = anchors
-        .iter()
-        .map(|anchor| {
-            let value = anchor_fractions(anchor)[0];
-            let at = values.iter().position(|v| *v == value).unwrap_or_else(|| {
-                values.push(value);
-                values.len() - 1
-            });
-            at as u8
-        })
-        .collect();
+    let mut values: SmallVec<[f32; 4]> = SmallVec::new();
+    let mut taken: SmallVec<[u8; 8]> = SmallVec::with_capacity(anchors.len());
+    for anchor in &anchors {
+        let value = anchor_fractions(anchor)[0];
+        let at = values.iter().position(|v| *v == value).unwrap_or_else(|| {
+            values.push(value);
+            values.len() - 1
+        });
+        taken.push(at as u8);
+    }
     (values, taken)
 }
 
@@ -265,19 +262,18 @@ pub(super) fn append_block(
         return laid;
     };
     let (values, anchor_sets) = justifications(paint, block.justify, &symbol.properties, zoom);
+    if values.len() > 1 {
+        laid.sets.reserve(values.len());
+    }
     for justify in &values {
         let start = buffer.indices.len();
-        let (centres, image_sizes, colors) =
-            glyph_pass(symbol, paint, zoom, block, *justify, buffer);
-        laid.centres.extend(centres);
-        laid.image_sizes.extend(image_sizes);
-        laid.colors.extend(colors);
-        laid.sets.push(start..buffer.indices.len());
+        glyph_pass_into(symbol, paint, zoom, block, *justify, buffer, &mut laid);
+        if values.len() > 1 {
+            laid.sets.push(start..buffer.indices.len());
+        }
     }
     if values.len() > 1 {
-        laid.anchor_sets = anchor_sets;
-    } else {
-        laid.sets.clear();
+        laid.anchor_sets = anchor_sets.into_vec();
     }
     laid
 }
@@ -405,14 +401,15 @@ fn place_line(
     }
 }
 
-fn glyph_pass(
+fn glyph_pass_into(
     symbol: &CollectedSymbol,
     paint: &SymbolPaint,
     zoom: f64,
     block: &Block<'_>,
     justify: f32,
     buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
-) -> (Vec<f32>, Vec<[f32; 2]>, Vec<TextColorRun>) {
+    laid: &mut Laid,
+) {
     let shift = crate::sdf::translation::tile_translation(paint, "text", zoom);
     let mut emit = Emitter {
         buffer,
@@ -427,9 +424,9 @@ fn glyph_pass(
             .number("text-rotate", &symbol.properties, zoom, 0.0)
             .to_radians(),
         along_line: symbol.line.is_some() && crate::sdf::paint::text_follows_line(paint, zoom),
-        centres: Vec::new(),
-        image_sizes: Vec::new(),
-        colors: Vec::new(),
+        centres: std::mem::take(&mut laid.centres),
+        image_sizes: std::mem::take(&mut laid.image_sizes),
+        colors: std::mem::take(&mut laid.colors),
     };
     let half_leading = (block.line_height - 24.0) / 2.0;
     let grown = block.line_extras.iter().any(|extra| *extra > 0.0);
@@ -483,7 +480,9 @@ fn glyph_pass(
         }
         place_line(&mut emit, block, line.clone(), (baseline, content), pen);
     }
-    (emit.centres, emit.image_sizes, emit.colors)
+    laid.centres = emit.centres;
+    laid.image_sizes = emit.image_sizes;
+    laid.colors = emit.colors;
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Style layer definitions, identifiers, ordering, feature state, and cache keys.
 
+pub(crate) mod evaluated;
 pub mod feature_state;
 pub mod ids;
 pub mod layer;

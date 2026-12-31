@@ -7,7 +7,8 @@ use slots::SlotMetaCache;
 
 use super::{
     metadata::{
-        feature_metadata_into, metadata_for_layer_with_transitions, paint_depends_on_bearing,
+        feature_metadata_into, metadata_for_layer_with_evaluated,
+        metadata_for_layer_with_transitions, paint_depends_on_bearing,
         paint_metadata_depends_on_zoom, pattern_runs, same_quantized_rgba,
         uniform_color_depends_on_zoom,
     },
@@ -17,12 +18,15 @@ use crate::{
     coords::WorldTileCoords,
     render::shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
     style::{
+        evaluated::{EvaluatedLayer, EvaluatedLayerTable},
         layer::{LayerPaint, StyleLayer},
-        paint_transitions::{uniform_color_with_transitions, PaintTransitionState},
+        paint_transitions::PaintTransitionState,
     },
     tcs::tiles::Tiles,
     vector::{
-        feature_paint::{evaluate_bucket_colors, TileFeaturePaintComponent},
+        feature_paint::{
+            pack_circle_colors, BucketEntryKind, BucketFeatureEntry, TileFeaturePaintComponent,
+        },
         resource::PatternRuns,
         uniform_paint::uses_layer_metadata_uniform_color,
         VectorBufferPool, VectorLayerBucket, VectorLayerBucketComponent,
@@ -107,10 +111,12 @@ pub(super) struct PaintRefreshScratch {
     style_flags_union: u8,
     needs_feature_zoom_settle: bool,
     layer_flags: Vec<u8>,
+    evaluated_layers: EvaluatedLayerTable,
     prev_meta: FxHashMap<(u32, u8), (VectorPaintFrame, ShaderLayerMetadata)>,
     meta_memo: FxHashMap<(u32, u8), (ShaderLayerMetadata, bool, bool)>,
     updated_layer_slots: FxHashSet<(u16, u64)>,
     color_memo: FxHashMap<u32, Option<[f32; 4]>>,
+    feature_colors_scratch: Vec<[f32; 4]>,
     feature_meta_scratch: Vec<FillShaderFeatureMetadata>,
     feature_zoom_updates: Vec<(WorldTileCoords, String, Option<PatternRuns>)>,
     feature_zoom_only_updates: Vec<(WorldTileCoords, String)>,
@@ -242,6 +248,7 @@ impl PaintRefreshScratch {
         self.meta_memo.clear();
         self.updated_layer_slots.clear();
         self.color_memo.clear();
+        self.feature_colors_scratch.clear();
         self.feature_meta_scratch.clear();
         self.feature_zoom_updates.clear();
         self.feature_zoom_only_updates.clear();
@@ -372,6 +379,73 @@ pub(super) fn refresh_layer_paint(
     scratch: &mut PaintRefreshScratch,
 ) {
     scratch.refresh_layer_paint(buffer_pool, queue, ctx);
+}
+
+pub(super) fn evaluate_bucket_colors_into(
+    style_layer: &StyleLayer,
+    entries: &[BucketFeatureEntry],
+    style_zoom: f64,
+    out: &mut Vec<[f32; 4]>,
+) {
+    out.clear();
+    out.reserve(entries.len().saturating_sub(out.capacity()));
+    let Some(paint) = style_layer.paint.as_ref() else {
+        out.resize(entries.len(), [0.0, 0.0, 0.0, 1.0]);
+        return;
+    };
+    let cfg = super::bucket::BucketColorEval::from_paint(paint);
+    for entry in entries {
+        let props = entry.properties.as_ref();
+        let feat_opacity = cfg.opacity.as_ref().map_or(1.0, |prop| {
+            prop.evaluate_for(props, style_zoom)
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0)
+        });
+        let color = match entry.kind {
+            BucketEntryKind::FillOutline => cfg
+                .outline_property
+                .as_ref()
+                .and_then(|prop| prop.evaluate_for(props, style_zoom))
+                .map_or([0.0, 0.0, 0.0, 0.0], |c| {
+                    [c.r, c.g, c.b, c.a * feat_opacity]
+                }),
+            BucketEntryKind::Feature | BucketEntryKind::Line { .. } => {
+                let mut color = cfg
+                    .style_property
+                    .and_then(|prop| prop.evaluate_for(props, style_zoom))
+                    .map_or(cfg.fallback_color, |c| [c.r, c.g, c.b, c.a]);
+                if cfg.line_gradient {
+                    let length = match entry.kind {
+                        BucketEntryKind::Line { length } => length,
+                        _ => 0.0,
+                    };
+                    color = [length, 0.0, 0.0, 1.0];
+                }
+                if cfg.premultiply_extrusion_rgb {
+                    color[0] *= color[3];
+                    color[1] *= color[3];
+                    color[2] *= color[3];
+                    color[3] = 1.0;
+                }
+                color[3] *= feat_opacity;
+                if let Some(prop) = &cfg.pattern_property {
+                    color[0] = crate::style::pattern_key::pattern_value(
+                        prop.evaluate_for(props, style_zoom)
+                            .as_ref()
+                            .map(|name| name.0.as_str()),
+                    );
+                }
+                if let Some(stroke_prop) = cfg.circle_stroke_color {
+                    let stroke = stroke_prop
+                        .evaluate_for(props, style_zoom)
+                        .map_or([0.0, 0.0, 0.0, 1.0], |c| c.to_array());
+                    color = pack_circle_colors(color, stroke);
+                }
+                color
+            }
+        };
+        out.push(color);
+    }
 }
 
 #[cfg(test)]

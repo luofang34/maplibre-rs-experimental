@@ -32,6 +32,9 @@ pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
 const MOVING_EVICT_SKIP_LIMIT: u8 = 8;
 const MOVING_EVICT_TILE_DELTA: usize = 64;
 const MOVING_EVICT_MIN_TILES: usize = 32;
+pub(super) const SETTLE_TRIM_FRAMES: u16 = 180;
+pub(super) const SETTLE_MAX_PARKED_DRAPES: usize = if cfg!(target_arch = "wasm32") { 0 } else { 4 };
+pub(super) const SETTLE_MAX_FREE_DRAPES: usize = 0;
 
 pub(super) fn should_skip_moving_eviction(world: &mut World, tiles_len: usize) -> bool {
     let Some(ret) = world.resources.get::<super::TileRetention>() else {

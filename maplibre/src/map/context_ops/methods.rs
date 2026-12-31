@@ -127,4 +127,14 @@ impl MapContext {
         crate::render::frame_signals::mark_dirty(&mut self.world);
         Ok(())
     }
+
+    /// Evicts off-screen cached tiles, drops spare GPU slabs and drape scratch attachments, and
+    /// schedules symbol placement cache pruning.
+    pub fn reduce_memory_use(&mut self) {
+        crate::map::runtime::retention_system::reclaim::reduce_memory_use(
+            &mut self.world,
+            &self.style,
+            &self.renderer,
+        );
+    }
 }

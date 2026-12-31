@@ -61,6 +61,8 @@ impl GeoJsonIndex {
         to_tile: &impl Fn(&Point) -> (i32, i32),
         encoder: &mut TileEncoder,
     ) {
+        let mut scratch = super::clip::TileClipScratch::default();
+        let mut clipped = Geometry::default();
         for &index in hits {
             let Some(feature) = self.features.get(index as usize) else {
                 continue;
@@ -72,8 +74,19 @@ impl GeoJsonIndex {
                         .lines
                         .get(line_idx)
                         .map_or(&[][..], Vec::as_slice);
-                    let simplified = simplify::filter_by_importance(line, line_weights, sq_tol);
-                    for run in line_metrics::clip_line_with_metrics(&simplified, bounds) {
+                    simplify::filter_by_importance_points_into(
+                        line,
+                        line_weights,
+                        sq_tol,
+                        &mut scratch.metric_points,
+                    );
+                    line_metrics::clip_line_with_metrics_into(
+                        &scratch.metric_points,
+                        bounds,
+                        &mut scratch.cumulative,
+                        &mut scratch.metric_runs,
+                    );
+                    for run in &scratch.metric_runs {
                         encoder.metric_line(
                             feature,
                             &run.points,
@@ -84,9 +97,13 @@ impl GeoJsonIndex {
                     }
                 }
             } else {
-                let clipped = feature
-                    .geometry
-                    .simplified_within(&feature.weights, sq_tol, bounds);
+                feature.geometry.simplified_within_into(
+                    &feature.weights,
+                    sq_tol,
+                    bounds,
+                    &mut scratch,
+                    &mut clipped,
+                );
                 encoder.feature(feature, &clipped, to_tile);
             }
         }

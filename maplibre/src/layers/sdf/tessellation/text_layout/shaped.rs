@@ -4,6 +4,9 @@ use std::ops::Range;
 
 use super::{
     super::text_offset::{resolve_block_placement, CollectedSymbol},
+    scratch::{
+        gap_spacing, paragraph_glyphs, shaped_line_width, take_layout_scratch, wrap_ltr_paragraph,
+    },
     Block, Emitter,
 };
 use crate::{font::ShapedGlyph, sdf::assets::SymbolAtlas, style::layer::SymbolPaint};
@@ -54,14 +57,18 @@ pub(in crate::layers::sdf::tessellation) fn build_shaped_block<'a>(
         .fold(0.0_f32, f32::max);
     let line_count = lines.len();
     let placed = resolve_block_placement(paint, &symbol.properties, zoom, vertical_requested);
+    let mut layout_scratch = take_layout_scratch();
+    layout_scratch.line_scales.resize(line_count, 1.0_f32);
+    layout_scratch.line_extras.resize(line_count, 0.0_f32);
+    layout_scratch.line_contents.resize(line_count, 24.0_f32);
 
     Some(Block {
-        chars: Vec::new(),
+        chars: layout_scratch.chars,
         styles: Vec::new(),
         lines,
-        line_scales: vec![1.0_f32; line_count],
-        line_extras: vec![0.0_f32; line_count],
-        line_contents: vec![24.0_f32; line_count],
+        line_scales: layout_scratch.line_scales,
+        line_extras: layout_scratch.line_extras,
+        line_contents: layout_scratch.line_contents,
         spacing,
         line_height,
         max_line,
@@ -136,7 +143,8 @@ pub(super) fn place_shaped_line(
         let mut pen_y = -block.max_line * block.fractions[1] + block.offset[1];
         for (idx, sg) in slice.iter().enumerate() {
             let adv = vertical_advance(sg);
-            if let Some(entry) = shaped.atlas.face_glyph(&sg.atlas_key()) {
+            let key = sg.atlas_key_buf();
+            if let Some(entry) = shaped.atlas.face_glyph(key.as_str()) {
                 if entry.rect[2] > 0 && entry.rect[3] > 0 {
                     let w = entry.rect[2] as f32;
                     let h = entry.rect[3] as f32;
@@ -156,7 +164,8 @@ pub(super) fn place_shaped_line(
     let mut pen =
         -block.max_line * block.fractions[0] + (block.max_line - width) * justify + block.offset[0];
     for (idx, sg) in slice.iter().enumerate() {
-        if let Some(entry) = shaped.atlas.face_glyph(&sg.atlas_key()) {
+        let key = sg.atlas_key_buf();
+        if let Some(entry) = shaped.atlas.face_glyph(key.as_str()) {
             if entry.rect[2] > 0 && entry.rect[3] > 0 {
                 let x = pen + entry.metrics[0] + sg.x_offset;
                 let y = baseline - (entry.metrics[1] + sg.y_offset) + content - 24.0;
@@ -164,29 +173,11 @@ pub(super) fn place_shaped_line(
                 emit.quad(entry, bounds, pen + sg.x_advance / 2.0);
             }
         }
-        let add_spacing = !sg.rtl
-            && sg.x_advance > 0.0
-            && slice
-                .get(idx + 1)
-                .is_some_and(|next| next.cluster != sg.cluster);
-        pen += sg.x_advance + if add_spacing { block.spacing } else { 0.0 };
+        pen += sg.x_advance;
+        if let Some(next) = slice.get(idx + 1) {
+            pen += gap_spacing(sg, next, block.spacing);
+        }
     }
-}
-
-fn shaped_line_width(slice: &[ShapedGlyph], spacing: f32) -> f32 {
-    if slice.is_empty() {
-        return 0.0;
-    }
-    let mut width = 0.0_f32;
-    for (idx, sg) in slice.iter().enumerate() {
-        let add_spacing = !sg.rtl
-            && sg.x_advance > 0.0
-            && slice
-                .get(idx + 1)
-                .is_some_and(|next| next.cluster != sg.cluster);
-        width += sg.x_advance + if add_spacing { spacing } else { 0.0 };
-    }
-    width
 }
 
 fn wrap_shaped_paragraphs(
@@ -197,17 +188,14 @@ fn wrap_shaped_paragraphs(
 ) -> (Vec<ShapedGlyph>, Vec<Range<usize>>) {
     let mut out_glyphs = Vec::with_capacity(shaped.len());
     let mut out_lines = Vec::new();
+    let mut para_scratch = Vec::new();
     let mut para_start = 0usize;
+    let mut cursor = 0usize;
 
     for part in raw.split('\n') {
         let para_end = para_start + part.len();
-        let para_glyphs: Vec<&ShapedGlyph> = shaped
-            .iter()
-            .filter(|sg| {
-                let c = sg.cluster as usize;
-                c >= para_start && c < para_end
-            })
-            .collect();
+        let para_glyphs =
+            paragraph_glyphs(shaped, para_start, para_end, &mut cursor, &mut para_scratch);
         para_start = para_end + 1;
         if para_glyphs.is_empty() {
             continue;
@@ -215,13 +203,13 @@ fn wrap_shaped_paragraphs(
         let any_rtl = para_glyphs.iter().any(|sg| sg.rtl);
         if max_width < 0.0 || any_rtl {
             let line_start = out_glyphs.len();
-            out_glyphs.extend(para_glyphs.into_iter().cloned());
+            out_glyphs.extend(para_glyphs.iter().cloned());
             out_lines.push(line_start..out_glyphs.len());
             continue;
         }
         wrap_ltr_paragraph(
             raw,
-            &para_glyphs,
+            para_glyphs,
             max_width,
             spacing,
             &mut out_glyphs,
@@ -229,65 +217,6 @@ fn wrap_shaped_paragraphs(
         );
     }
     (out_glyphs, out_lines)
-}
-
-fn wrap_ltr_paragraph(
-    raw: &str,
-    para_glyphs: &[&ShapedGlyph],
-    max_width: f32,
-    spacing: f32,
-    out_glyphs: &mut Vec<ShapedGlyph>,
-    out_lines: &mut Vec<Range<usize>>,
-) {
-    let is_space = |sg: &ShapedGlyph| -> bool {
-        raw.get(sg.cluster as usize..)
-            .and_then(|s| s.chars().next())
-            .is_some_and(char::is_whitespace)
-    };
-
-    let mut tokens: Vec<(bool, Vec<ShapedGlyph>)> = Vec::new();
-    for &sg in para_glyphs {
-        let ws = is_space(sg);
-        if let Some((last_ws, list)) = tokens.last_mut().filter(|(lw, _)| *lw == ws) {
-            let _ = last_ws;
-            list.push(sg.clone());
-        } else {
-            tokens.push((ws, vec![sg.clone()]));
-        }
-    }
-
-    let mut current: Vec<ShapedGlyph> = Vec::new();
-    let mut pending_ws: Vec<ShapedGlyph> = Vec::new();
-    for (ws, glyphs) in tokens {
-        if ws {
-            if !current.is_empty() {
-                pending_ws.extend(glyphs);
-            }
-            continue;
-        }
-        if current.is_empty() {
-            current.extend(glyphs);
-            continue;
-        }
-        let mut candidate = current.clone();
-        candidate.extend(pending_ws.iter().cloned());
-        candidate.extend(glyphs.iter().cloned());
-        if shaped_line_width(&candidate, spacing) <= max_width {
-            current = candidate;
-            pending_ws.clear();
-        } else {
-            let start = out_glyphs.len();
-            out_glyphs.append(&mut current);
-            out_lines.push(start..out_glyphs.len());
-            pending_ws.clear();
-            current.extend(glyphs);
-        }
-    }
-    if !current.is_empty() {
-        let start = out_glyphs.len();
-        out_glyphs.append(&mut current);
-        out_lines.push(start..out_glyphs.len());
-    }
 }
 
 fn vertical_advance(sg: &ShapedGlyph) -> f32 {
@@ -321,29 +250,26 @@ fn wrap_vertical_paragraphs(
 ) -> (Vec<ShapedGlyph>, Vec<Range<usize>>) {
     let mut out_glyphs = Vec::with_capacity(shaped.len());
     let mut out_lines = Vec::new();
+    let mut para_scratch = Vec::new();
     let mut para_start = 0usize;
+    let mut cursor = 0usize;
     for raw_para in raw.split('\n') {
         let para_end = para_start + raw_para.len();
-        let para_glyphs: Vec<&ShapedGlyph> = shaped
-            .iter()
-            .filter(|sg| {
-                let c = sg.cluster as usize;
-                c >= para_start && c < para_end
-            })
-            .collect();
+        let para_glyphs =
+            paragraph_glyphs(shaped, para_start, para_end, &mut cursor, &mut para_scratch);
         para_start = para_end + 1;
         if para_glyphs.is_empty() {
             continue;
         }
         if max_width < 0.0 {
             let start = out_glyphs.len();
-            out_glyphs.extend(para_glyphs.into_iter().cloned());
+            out_glyphs.extend(para_glyphs.iter().cloned());
             out_lines.push(start..out_glyphs.len());
             continue;
         }
         let mut line_start = out_glyphs.len();
         let mut cur_len = 0.0_f32;
-        for (i, &sg) in para_glyphs.iter().enumerate() {
+        for (i, sg) in para_glyphs.iter().enumerate() {
             let adv = vertical_advance(sg);
             if i > 0 && out_glyphs.len() > line_start && cur_len + spacing + adv > max_width {
                 out_lines.push(line_start..out_glyphs.len());
@@ -389,6 +315,79 @@ mod tests {
             .collect();
         let (_glyphs, lines) = wrap_shaped_paragraphs(raw, &shaped, 0.0, 0.0);
         assert_eq!(lines.len(), 3, "each word should wrap onto its own line");
+    }
+
+    #[test]
+    fn incremental_ltr_wrap_matches_naive_clone_reference() {
+        let raw = "  alpha   beta\tgamm\u{0301}a delta  ";
+        let mut shaped = Vec::new();
+        for (byte_idx, ch) in raw.char_indices() {
+            let mut g = fake_glyph(byte_idx as u32);
+            if ch == '\u{0301}' {
+                g.cluster = (byte_idx - 1) as u32;
+                g.x_advance = 0.0;
+            }
+            shaped.push(g);
+        }
+        for spacing in [-1.0_f32, 0.0, 2.0] {
+            for max_width in [0.0_f32, 60.0, 120.0, 400.0] {
+                let (got_glyphs, got_lines) =
+                    wrap_shaped_paragraphs(raw, &shaped, max_width, spacing);
+                let mut ref_glyphs = Vec::new();
+                let mut ref_lines = Vec::new();
+                let mut tokens: Vec<(bool, Vec<ShapedGlyph>)> = Vec::new();
+                for sg in &shaped {
+                    let ws = raw
+                        .get(sg.cluster as usize..)
+                        .and_then(|s| s.chars().next())
+                        .is_some_and(char::is_whitespace);
+                    if let Some((_, list)) = tokens.last_mut().filter(|(lw, _)| *lw == ws) {
+                        list.push(sg.clone());
+                    } else {
+                        tokens.push((ws, vec![sg.clone()]));
+                    }
+                }
+                let (mut cur, mut pend) = (Vec::new(), Vec::new());
+                for (ws, list) in tokens {
+                    if ws {
+                        if !cur.is_empty() {
+                            pend.extend(list);
+                        }
+                        continue;
+                    }
+                    if cur.is_empty() {
+                        cur.extend(list);
+                        continue;
+                    }
+                    let mut cand = cur.clone();
+                    cand.extend(pend.iter().cloned());
+                    cand.extend(list.iter().cloned());
+                    if shaped_line_width(&cand, spacing) <= max_width {
+                        cur = cand;
+                        pend.clear();
+                    } else {
+                        let start = ref_glyphs.len();
+                        ref_glyphs.append(&mut cur);
+                        ref_lines.push(start..ref_glyphs.len());
+                        pend.clear();
+                        cur.extend(list);
+                    }
+                }
+                if !cur.is_empty() {
+                    let start = ref_glyphs.len();
+                    ref_glyphs.append(&mut cur);
+                    ref_lines.push(start..ref_glyphs.len());
+                }
+                assert_eq!(
+                    got_lines, ref_lines,
+                    "spacing={spacing} max_width={max_width}"
+                );
+                assert_eq!(
+                    got_glyphs, ref_glyphs,
+                    "spacing={spacing} max_width={max_width}"
+                );
+            }
+        }
     }
 
     #[test]

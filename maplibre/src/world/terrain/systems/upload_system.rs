@@ -20,49 +20,97 @@ struct TerrainUploadCache {
     last_deferred: bool,
 }
 
+const MOVING_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 1;
+const MOVING_TERRAIN_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(800);
+const STATIONARY_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 2;
 #[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 1;
-#[cfg(not(target_arch = "wasm32"))]
-const MOVING_NATIVE_TERRAIN_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(800);
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME: usize = 2;
-#[cfg(not(target_arch = "wasm32"))]
-const STATIONARY_NATIVE_TERRAIN_DEM_BUDGET: std::time::Duration =
-    std::time::Duration::from_micros(1_500);
+const STATIONARY_TERRAIN_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_500);
+#[cfg(target_arch = "wasm32")]
+const STATIONARY_TERRAIN_DEM_BUDGET: std::time::Duration = std::time::Duration::from_micros(1_200);
 
-#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn dem_pacing_reached(
     count: usize,
     (moving, paced): (bool, bool),
-    started: std::time::Instant,
+    started: instant::Instant,
 ) -> bool {
     if !paced || (cfg!(test) && !moving) {
         return false;
     }
     let (max_count, max_elapsed) = if moving {
         (
-            MOVING_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME,
-            MOVING_NATIVE_TERRAIN_DEM_BUDGET,
+            MOVING_TERRAIN_DEM_UPLOADS_PER_FRAME,
+            MOVING_TERRAIN_DEM_BUDGET,
         )
     } else {
         (
-            STATIONARY_NATIVE_TERRAIN_DEM_UPLOADS_PER_FRAME,
-            STATIONARY_NATIVE_TERRAIN_DEM_BUDGET,
+            STATIONARY_TERRAIN_DEM_UPLOADS_PER_FRAME,
+            STATIONARY_TERRAIN_DEM_BUDGET,
         )
     };
     count >= 1 && (count >= max_count || (!cfg!(test) && started.elapsed() >= max_elapsed))
 }
 
-#[cfg(target_arch = "wasm32")]
-#[inline]
-fn dem_pacing_reached(_count: usize, _pacing: (bool, bool), _started: ()) -> bool {
-    false
+fn collect_visible_tiles(
+    world: &crate::tcs::world::World,
+) -> rustc_hash::FxHashSet<crate::coords::WorldTileCoords> {
+    let mut visible = rustc_hash::FxHashSet::default();
+    if let Some(Initialized(pattern)) = world
+        .resources
+        .get::<Eventually<crate::render::tile_view_pattern::WgpuTileViewPattern>>()
+    {
+        for tile in pattern.iter() {
+            visible.insert(tile.coords());
+            tile.render(|shape| {
+                visible.insert(shape.coords());
+            });
+        }
+    }
+    visible
+}
+
+fn camera_mercator_center(view_state: &crate::render::view_state::ViewState) -> (f64, f64) {
+    let world_size = crate::coords::TILE_SIZE * 2.0_f64.powf(view_state.zoom().value());
+    if world_size <= 0.0 || !world_size.is_finite() {
+        return (0.5, 0.5);
+    }
+    let pos = view_state.camera().position();
+    (pos.x / world_size, pos.y / world_size)
+}
+
+fn normalized_dist_sq(coords: crate::coords::WorldTileCoords, (cam_x, cam_y): (f64, f64)) -> f64 {
+    let scale = 2.0_f64.powi(i32::from(u8::from(coords.z)));
+    let mut dx = ((f64::from(coords.x) + 0.5) / scale - cam_x).abs();
+    if dx > 0.5 {
+        dx = 1.0 - dx;
+    }
+    let dy = (f64::from(coords.y) + 0.5) / scale - cam_y;
+    dx * dx + dy * dy
+}
+
+fn sort_dem_uploads<T>(
+    uploads: &mut [(crate::coords::WorldTileCoords, T)],
+    visible: &rustc_hash::FxHashSet<crate::coords::WorldTileCoords>,
+    cam_center: (f64, f64),
+) {
+    uploads.sort_by(|(a, _), (b, _)| {
+        let a_vis = !visible.contains(a);
+        let b_vis = !visible.contains(b);
+        a_vis
+            .cmp(&b_vis)
+            .then_with(|| {
+                normalized_dist_sq(*a, cam_center).total_cmp(&normalized_dist_sq(*b, cam_center))
+            })
+            .then_with(|| u8::from(a.z).cmp(&u8::from(b.z)))
+            .then_with(|| a.x.cmp(&b.x))
+            .then_with(|| a.y.cmp(&b.y))
+    });
 }
 
 pub fn upload_system(
     MapContext {
         style,
+        view_state,
         world,
         renderer: Renderer { device, queue, .. },
         ..
@@ -106,7 +154,7 @@ pub fn upload_system(
     {
         return Ok(());
     }
-    let to_upload: Vec<_> = world
+    let mut to_upload: Vec<_> = world
         .tiles
         .pyramid_of::<DemTileComponent>()
         .coords_coarse_to_fine()
@@ -131,6 +179,9 @@ pub fn upload_system(
         });
         return Ok(());
     }
+    let visible = collect_visible_tiles(world);
+    let cam_center = camera_mercator_center(view_state);
+    sort_dem_uploads(&mut to_upload, &visible, cam_center);
 
     let mut deferred = false;
     let (pacing, heavy_moving_image) =
@@ -151,10 +202,7 @@ pub fn upload_system(
         crate::render::frame_signals::defer_uploads(world);
         return Ok(());
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    let started = std::time::Instant::now();
-    #[cfg(target_arch = "wasm32")]
-    let started = ();
+    let started = instant::Instant::now();
     let mut uploaded_count = 0_usize;
     for (coords, dem) in to_upload {
         let needs_gpu_write = world
@@ -217,4 +265,33 @@ pub fn upload_system(
         crate::render::frame_signals::defer_uploads(world);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coords::{WorldTileCoords, ZoomLevel};
+
+    #[test]
+    fn terrain_uploads_sort_visible_then_nearest_then_coarse() {
+        let z2 = ZoomLevel::new(2);
+        let far_vis = WorldTileCoords::from((3, 3, z2));
+        let near_vis = WorldTileCoords::from((1, 1, z2));
+        let near_off = WorldTileCoords::from((1, 2, z2));
+        let mut visible = rustc_hash::FxHashSet::default();
+        visible.insert(far_vis);
+        visible.insert(near_vis);
+        let mut list = vec![(near_off, 0), (far_vis, 1), (near_vis, 2)];
+        sort_dem_uploads(&mut list, &visible, (0.375, 0.375));
+        let ordered: Vec<_> = list.into_iter().map(|(c, _)| c).collect();
+        assert_eq!(ordered, vec![near_vis, far_vis, near_off]);
+    }
+
+    #[test]
+    fn terrain_moving_dem_pacing_caps_after_first_upload() {
+        let started = instant::Instant::now();
+        assert!(!dem_pacing_reached(0, (true, true), started));
+        assert!(dem_pacing_reached(1, (true, true), started));
+        assert!(!dem_pacing_reached(1, (true, false), started));
+    }
 }

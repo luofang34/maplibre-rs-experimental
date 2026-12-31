@@ -196,4 +196,11 @@ where
         }
         ready
     }
+
+    /// Evicts off-screen cached tiles and releases spare GPU and CPU caches when initialized.
+    pub fn reduce_memory_use(&mut self) {
+        if let CurrentMapContext::Ready(context) = &mut self.map_context {
+            context.reduce_memory_use();
+        }
+    }
 }

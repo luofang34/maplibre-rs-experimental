@@ -259,17 +259,12 @@ impl FrameUploads {
     }
 
     /// Whether a large imagery texture (`>= 1.5 MB`) was already uploaded and mipmapped during
-    /// this moving native frame, signaling secondary upload systems to defer non-critical work.
+    /// this moving frame, signaling secondary upload systems to defer non-critical work.
     pub(crate) fn heavy_moving_image_uploaded(&self) -> bool {
-        !cfg!(test)
-            && !self.pacing_disabled
-            && cfg!(not(target_arch = "wasm32"))
-            && self.moving
-            && self.image_bytes >= 1_500_000
+        !cfg!(test) && !self.pacing_disabled && self.moving && self.image_bytes >= 1_500_000
     }
 
     /// Whether the camera has moved at least once since startup.
-    #[cfg(test)]
     pub(crate) fn is_post_boot(&self) -> bool {
         self.post_boot
     }

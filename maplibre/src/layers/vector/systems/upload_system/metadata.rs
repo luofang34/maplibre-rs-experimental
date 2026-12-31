@@ -4,10 +4,9 @@ use crate::{
     render::shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
     style::{
         circle::{CirclePitchAlignment, CirclePitchScale},
+        evaluated::EvaluatedLayer,
         layer::{LayerPaint, StyleLayer},
-        paint_transitions::{
-            uniform_color_with_transitions, PaintTransitionState, TrackedPaintProp,
-        },
+        paint_transitions::PaintTransitionState,
     },
     vector::uniform_paint::uses_layer_metadata_uniform_color,
 };
@@ -26,42 +25,35 @@ pub(super) fn metadata_for_layer_with_transitions(
     frame: VectorPaintFrame,
     transitions: Option<&PaintTransitionState>,
 ) -> ShaderLayerMetadata {
-    let VectorPaintFrame {
-        zoom,
-        bearing,
-        light,
-        ..
-    } = frame;
-    let line_width = match &style_layer.paint {
-        Some(LayerPaint::Line(paint)) => paint
-            .line_width
-            .as_ref()
-            .and_then(|w| w.evaluate_at_zoom(f64::from(zoom)))
-            .unwrap_or(1.0),
-        _ => 1.0,
-    };
-    let translate = layer_translate_tile_units(style_layer.paint.as_ref(), coords.z, zoom, bearing);
+    let evaluated = EvaluatedLayer::evaluate(
+        style_layer,
+        f64::from(frame.zoom),
+        f64::from(frame.bearing),
+        transitions,
+    );
+    metadata_for_layer_with_evaluated(style_layer, coords, frame, &evaluated)
+}
+
+pub(super) fn metadata_for_layer_with_evaluated(
+    style_layer: &StyleLayer,
+    coords: WorldTileCoords,
+    frame: VectorPaintFrame,
+    evaluated: &EvaluatedLayer,
+) -> ShaderLayerMetadata {
+    let translate = evaluated.translate_tile_units(coords.z, frame.zoom);
     let mut layer_metadata =
-        ShaderLayerMetadata::new(style_layer.index as f32, line_width, translate);
+        ShaderLayerMetadata::new(style_layer.index as f32, evaluated.line_width, translate);
     if uses_layer_metadata_uniform_color(style_layer) {
-        if let Some(color) =
-            uniform_color_with_transitions(style_layer, f64::from(zoom), transitions)
-        {
+        if let Some(color) = evaluated.uniform_color {
             layer_metadata.uniform_color = color;
         }
     }
-    let extrusion_opacity = transitions.and_then(|t| {
-        t.get(
-            style_layer.layer_id(),
-            TrackedPaintProp::FillExtrusionOpacity,
-        )
-    });
     apply_paint_metadata(
         style_layer,
-        zoom,
+        frame.zoom,
         translate,
-        light,
-        extrusion_opacity,
+        frame.light,
+        evaluated,
         &mut layer_metadata,
     );
     layer_metadata
@@ -72,7 +64,7 @@ fn apply_paint_metadata(
     zoom: f32,
     translate: [f32; 2],
     light: crate::style::light::ExtrusionLight,
-    extrusion_opacity: Option<f32>,
+    evaluated: &EvaluatedLayer,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
     let zoom_f64 = f64::from(zoom);
@@ -124,10 +116,10 @@ fn apply_paint_metadata(
             layer_metadata.circle_flags = [1.0, 0.0, translate[0], translate[1]];
         }
         Some(LayerPaint::FillExtrusion(paint)) => {
-            apply_extrusion_metadata(paint, zoom_f64, light, extrusion_opacity, layer_metadata);
+            apply_extrusion_metadata(paint, light, evaluated, layer_metadata);
         }
         None if style_layer.type_ == "fill-extrusion" => {
-            apply_default_extrusion_metadata(light, extrusion_opacity, layer_metadata);
+            apply_default_extrusion_metadata(light, evaluated, layer_metadata);
         }
         _ => {}
     }
@@ -135,68 +127,42 @@ fn apply_paint_metadata(
 
 fn apply_default_extrusion_metadata(
     light: crate::style::light::ExtrusionLight,
-    extrusion_opacity: Option<f32>,
+    evaluated: &EvaluatedLayer,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
-    let opacity = extrusion_opacity.unwrap_or(1.0).clamp(0.0, 1.0);
     layer_metadata.z_index = 0.0;
     layer_metadata.line_width = 3.0;
     layer_metadata.stroke_color = [light.color[0], light.color[1], light.color[2], 1.0];
-    layer_metadata.circle_params = [opacity, 1.0, light.intensity, 0.0];
+    layer_metadata.circle_params = [evaluated.extrusion_opacity, 1.0, light.intensity, 0.0];
     layer_metadata.circle_flags = [light.position[0], light.position[1], light.position[2], 0.0];
 }
 
 fn apply_extrusion_metadata(
     paint: &crate::style::layer::FillExtrusionPaint,
-    zoom: f64,
     light: crate::style::light::ExtrusionLight,
-    extrusion_opacity: Option<f32>,
+    evaluated: &EvaluatedLayer,
     layer_metadata: &mut ShaderLayerMetadata,
 ) {
-    let is_translucent = paint.fill_extrusion_translucent == Some(true);
-    let per_feature_opacity = !is_translucent && paint.has_per_feature_opacity();
-    // Translucent and per-feature-opacity standard volumes fold `fill-extrusion-opacity` into `.a`.
-    let opacity = if is_translucent {
-        1.0
-    } else if per_feature_opacity {
-        extrusion_opacity.unwrap_or(1.0).clamp(0.0, 1.0)
-    } else {
-        extrusion_opacity
-            .unwrap_or_else(|| {
-                paint
-                    .fill_extrusion_opacity
-                    .as_ref()
-                    .and_then(|opacity| opacity.evaluate_at_zoom(zoom))
-                    .unwrap_or(1.0)
-            })
-            .clamp(0.0, 1.0)
-    };
-    let light_color_a = paint.opacity_mode();
     let gradient = paint.fill_extrusion_vertical_gradient.unwrap_or(true);
-    let height_blend = paint
-        .fill_extrusion_height
-        .as_ref()
-        .and_then(|height| height.zoom_interpolation_factor(zoom))
-        .map_or(0.0, |factor| 1.0 + factor);
-    let base_blend = paint
-        .fill_extrusion_base
-        .as_ref()
-        .and_then(|base| base.zoom_interpolation_factor(zoom))
-        .map_or(0.0, |factor| 1.0 + factor);
-    layer_metadata.z_index = paint.ambient_occlusion_intensity_at(zoom);
-    layer_metadata.line_width = paint.ambient_occlusion_radius_at(zoom);
+    layer_metadata.z_index = evaluated.extrusion_ao_intensity;
+    layer_metadata.line_width = evaluated.extrusion_ao_radius;
     layer_metadata.stroke_color = [
         light.color[0],
         light.color[1],
         light.color[2],
-        light_color_a,
+        paint.opacity_mode(),
     ];
-    layer_metadata.circle_params = [opacity, f32::from(gradient), light.intensity, height_blend];
+    layer_metadata.circle_params = [
+        evaluated.extrusion_opacity,
+        f32::from(gradient),
+        light.intensity,
+        evaluated.extrusion_height_blend,
+    ];
     layer_metadata.circle_flags = [
         light.position[0],
         light.position[1],
         light.position[2],
-        base_blend,
+        evaluated.extrusion_base_blend,
     ];
 }
 
@@ -415,6 +381,7 @@ pub(super) fn upload_size(
         + fm_bytes
 }
 
+#[cfg(test)]
 pub(super) fn layer_translate_tile_units(
     paint: Option<&LayerPaint>,
     tile_zoom: crate::coords::ZoomLevel,

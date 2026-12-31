@@ -352,6 +352,18 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
         self.free.clear();
     }
 
+    /// Trims parked (keeping newest) and spare textures down to at most `(max_parked, max_free)`.
+    pub fn trim_spares(&mut self, max_parked: usize, max_free: usize) {
+        self.parked.truncate(max_parked);
+        self.free.truncate(max_free);
+        if self.parked.is_empty() {
+            self.parked.shrink_to_fit();
+        }
+        if self.free.is_empty() {
+            self.free.shrink_to_fit();
+        }
+    }
+
     /// Cancels an acquired draw, preserving whether the texture has valid tile content.
     pub fn defer(&mut self, coords: K, state: DrapeState) {
         if let Some(entry) = self.entries.get_mut(&coords) {

@@ -1,10 +1,11 @@
 //! Per-layer GeoJSON filtering and tessellation dispatch.
 
-use std::borrow::Cow;
+mod filter_adapter;
+use filter_adapter::{select_filtered_features, stream_filtered, FilteredSelection};
 
 use super::{
-    filter_geojson, geometry_property, index, query_index, tessellator, value_reader,
-    GeoJsonTileRequest, ProcessGeoJsonError, ProjectingTessellator,
+    geometry_property, query_index, tessellator, GeoJsonTileRequest, ProcessGeoJsonError,
+    ProjectingTessellator,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -96,11 +97,16 @@ fn process_style_layer<T: VectorTransferables, C: Context>(
         Some(annotated) if geometry_property::reads_feature_inputs(style_layer) => annotated,
         _ => geojson_value,
     };
-    let Some(filtered) =
-        filter_layer_geojson::<T, C>(source_value, style_layer, request.coords, context)?
-    else {
+    let Some(filter) = parse_layer_filter::<T, C>(style_layer, request.coords, context)? else {
         return Ok(());
     };
+    let selection = select_filtered_features(
+        source_value,
+        filter.as_ref(),
+        f64::from(u8::from(request.coords.z)),
+        request.promote_id.as_deref(),
+        request.generate_id,
+    );
 
     match paint {
         LayerPaint::Fill(_)
@@ -108,11 +114,17 @@ fn process_style_layer<T: VectorTransferables, C: Context>(
         | LayerPaint::Line(_)
         | LayerPaint::Background(_)
         | LayerPaint::Circle(_)
-        | LayerPaint::Heatmap(_) => {
-            process_vector_layer::<T, C>(&filtered, paint, style_layer, request, context)
-        }
+        | LayerPaint::Heatmap(_) => process_vector_layer::<T, C>(
+            source_value,
+            selection,
+            paint,
+            style_layer,
+            request,
+            context,
+        ),
         LayerPaint::Symbol(symbol_paint) => process_symbol_layer::<T, C>(
-            &filtered,
+            source_value,
+            selection,
             symbol_paint,
             style_layer,
             request,
@@ -129,24 +141,20 @@ fn process_style_layer<T: VectorTransferables, C: Context>(
     }
 }
 
-fn filter_layer_geojson<'a, T: VectorTransferables, C: Context>(
-    source_value: &'a serde_json::Value,
+/// Parses a style layer's filter once per layer; returns `Ok(None)` after emitting `LayerMissing`.
+fn parse_layer_filter<T: VectorTransferables, C: Context>(
     style_layer: &StyleLayer,
     coords: WorldTileCoords,
     context: &C,
-) -> Result<Option<Cow<'a, serde_json::Value>>, ProcessGeoJsonError> {
+) -> Result<Option<Option<Filter>>, ProcessGeoJsonError> {
     let Some(raw_filter) = &style_layer.filter else {
-        return Ok(Some(Cow::Borrowed(source_value)));
+        return Ok(Some(None));
     };
     match Filter::parse(raw_filter) {
         Ok(filter) if style_layer.type_ == "symbol" && filter.uses_camera_orientation() => {
-            Ok(Some(Cow::Borrowed(source_value)))
+            Ok(Some(None))
         }
-        Ok(filter) => Ok(Some(Cow::Owned(filter_geojson(
-            source_value,
-            &filter,
-            f64::from(u8::from(coords.z)),
-        )))),
+        Ok(filter) => Ok(Some(Some(filter))),
         Err(error) => {
             tracing::error!(
                 layer = %style_layer.id,
@@ -162,32 +170,40 @@ fn filter_layer_geojson<'a, T: VectorTransferables, C: Context>(
 }
 
 fn process_vector_layer<T: VectorTransferables, C: Context>(
-    filtered: &serde_json::Value,
+    source_value: &serde_json::Value,
+    selection: FilteredSelection,
     paint: &LayerPaint,
     style_layer: &StyleLayer,
     request: &GeoJsonTileRequest,
     context: &C,
 ) -> Result<(), ProcessGeoJsonError> {
     let coords = request.coords;
-    let promoted = request.promote_id.as_deref();
+    let is_empty = matches!(selection, FilteredSelection::Empty);
+    let passing = match &selection {
+        FilteredSelection::Subset { passing, .. } => Some(passing.clone()),
+        FilteredSelection::All { .. } | FilteredSelection::Empty => None,
+    };
+    let source_ids = selection.into_ids();
     let tessellator = tessellator::build_tessellator(
         paint,
         style_layer,
         coords,
         &request.projection,
         (request.style_zoom(), request.overscaling(), request.buffer),
-        index::feature_ids_with(filtered, promoted, request.generate_id),
+        source_ids,
     );
     let mut projecting = ProjectingTessellator::new(coords, tessellator);
 
-    if let Err(e) = value_reader::process_geojson_value(filtered, &mut projecting) {
-        log::warn!(
-            "GeoJSON tessellation for layer {} failed: {e:?}",
-            style_layer.id
-        );
-        return context
-            .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
-            .map_err(ProcessGeoJsonError::SendError);
+    if !is_empty {
+        if let Err(e) = stream_filtered(source_value, passing.as_deref(), &mut projecting) {
+            log::warn!(
+                "GeoJSON tessellation for layer {} failed: {e:?}",
+                style_layer.id
+            );
+            return context
+                .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
+                .map_err(ProcessGeoJsonError::SendError);
+        }
     }
 
     let output = projecting
@@ -222,7 +238,8 @@ fn process_vector_layer<T: VectorTransferables, C: Context>(
 }
 
 fn process_symbol_layer<T: VectorTransferables, C: Context>(
-    filtered: &serde_json::Value,
+    source_value: &serde_json::Value,
+    selection: FilteredSelection,
     symbol_paint: &crate::style::layer::SymbolPaint,
     style_layer: &StyleLayer,
     request: &GeoJsonTileRequest,
@@ -231,6 +248,11 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
 ) -> Result<(), ProcessGeoJsonError> {
     let coords = request.coords;
     let zoom = request.style_zoom();
+    let is_empty = matches!(selection, FilteredSelection::Empty);
+    let passing = match &selection {
+        FilteredSelection::Subset { passing, .. } => Some(passing.clone()),
+        FilteredSelection::All { .. } | FilteredSelection::Empty => None,
+    };
     let atlas = request
         .atlas
         .clone()
@@ -238,23 +260,21 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
     let mut tessellator = TextTessellator::with_assets(symbol_paint.clone(), zoom, atlas.clone());
     tessellator.configure_input(TextTessellationInput {
         overscaling: request.overscaling(),
-        source_ids: index::feature_ids_with(
-            filtered,
-            request.promote_id.as_deref(),
-            request.generate_id,
-        ),
+        source_ids: selection.into_ids(),
         ..Default::default()
     });
     let mut projecting = ProjectingTessellator::new(coords, tessellator);
 
-    if let Err(e) = value_reader::process_geojson_value(filtered, &mut projecting) {
-        log::warn!(
-            "GeoJSON text tessellation for layer {} failed: {e:?}",
-            style_layer.id
-        );
-        return context
-            .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
-            .map_err(ProcessGeoJsonError::SendError);
+    if !is_empty {
+        if let Err(e) = stream_filtered(source_value, passing.as_deref(), &mut projecting) {
+            log::warn!(
+                "GeoJSON text tessellation for layer {} failed: {e:?}",
+                style_layer.id
+            );
+            return context
+                .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
+                .map_err(ProcessGeoJsonError::SendError);
+        }
     }
 
     let output = projecting.into_inner().finish_output(true, None);
