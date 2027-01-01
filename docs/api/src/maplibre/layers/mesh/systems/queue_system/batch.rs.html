@@ -7,7 +7,7 @@
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use crate</span>::{
 <a href=#8 id=8 data-nosnippet>8</a>    mesh::MeshBufferPool,
 <a href=#9 id=9 data-nosnippet>9</a>    render::{render_phase::DrawIndexedIndirectArgs, view_state::ViewState},
-<a href=#10 id=10 data-nosnippet>10</a>    style::Style,
+<a href=#10 id=10 data-nosnippet>10</a>    style::light::ExtrusionLight,
 <a href=#11 id=11 data-nosnippet>11</a>};
 <a href=#12 id=12 data-nosnippet>12</a>
 <a href=#13 id=13 data-nosnippet>13</a><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,10 +67,10 @@
 <a href=#67 id=67 data-nosnippet>67</a>
 <a href=#68 id=68 data-nosnippet>68</a><span class="doccomment">/// Packs `DrawIndexedIndirectArgs` for compatible draw groups and uploads them into `indirect`.
 <a href=#69 id=69 data-nosnippet>69</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>prepare_indirect_batches(
-<a href=#70 id=70 data-nosnippet>70</a>    (device, queue, style, view_state): (
+<a href=#70 id=70 data-nosnippet>70</a>    (device, queue, light, view_state): (
 <a href=#71 id=71 data-nosnippet>71</a>        <span class="kw-2">&amp;</span>wgpu::Device,
 <a href=#72 id=72 data-nosnippet>72</a>        <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::upload_queue::UploadQueue,
-<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw-2">&amp;</span>Style,
+<a href=#73 id=73 data-nosnippet>73</a>        ExtrusionLight,
 <a href=#74 id=74 data-nosnippet>74</a>        <span class="kw-2">&amp;</span>ViewState,
 <a href=#75 id=75 data-nosnippet>75</a>    ),
 <a href=#76 id=76 data-nosnippet>76</a>    pool: <span class="kw-2">&amp;</span>MeshBufferPool,
@@ -96,7 +96,7 @@
 <a href=#96 id=96 data-nosnippet>96</a>                <span class="kw">continue</span>;
 <a href=#97 id=97 data-nosnippet>97</a>            };
 <a href=#98 id=98 data-nosnippet>98</a>            <span class="kw">let </span>meta = eval_mesh_layer_metadata(
-<a href=#99 id=99 data-nosnippet>99</a>                style,
+<a href=#99 id=99 data-nosnippet>99</a>                light,
 <a href=#100 id=100 data-nosnippet>100</a>                <span class="kw-2">&amp;</span>entry.style_layer,
 <a href=#101 id=101 data-nosnippet>101</a>                first.cand.coords.z,
 <a href=#102 id=102 data-nosnippet>102</a>                view_state,

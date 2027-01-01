@@ -146,331 +146,334 @@
 <a href=#146 id=146 data-nosnippet>146</a>        .resources
 <a href=#147 id=147 data-nosnippet>147</a>        .get::&lt;DrawCapabilities&gt;()
 <a href=#148 id=148 data-nosnippet>148</a>        .is_some_and(|caps| caps.base_vertex);
-<a href=#149 id=149 data-nosnippet>149</a>    cache.clear();
-<a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect.as_mut() {
-<a href=#151 id=151 data-nosnippet>151</a>        ind.batches.clear();
-<a href=#152 id=152 data-nosnippet>152</a>    }
-<a href=#153 id=153 data-nosnippet>153</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((Initialized(tvp), Initialized(mesh_pool), layer_phase)) =
-<a href=#154 id=154 data-nosnippet>154</a>        world.resources.query_mut::&lt;(
-<a href=#155 id=155 data-nosnippet>155</a>            <span class="kw-2">&amp;</span>Eventually&lt;WgpuTileViewPattern&gt;,
-<a href=#156 id=156 data-nosnippet>156</a>            <span class="kw-2">&amp;</span>Eventually&lt;MeshBufferPool&gt;,
-<a href=#157 id=157 data-nosnippet>157</a>            <span class="kw-2">&amp;mut </span>RenderPhase&lt;LayerItem&gt;,
-<a href=#158 id=158 data-nosnippet>158</a>        )&gt;()
-<a href=#159 id=159 data-nosnippet>159</a>    {
-<a href=#160 id=160 data-nosnippet>160</a>        <span class="kw">let </span>frustum = MeshFrustum::from_view(view_state, style);
-<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
-<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">let </span>bearing = view_state.camera().get_bearing().<span class="number">0</span>;
-<a href=#163 id=163 data-nosnippet>163</a>        collect_candidates(tvp, mesh_pool, style_zoom, <span class="kw-2">&amp;mut </span>cache);
-<a href=#164 id=164 data-nosnippet>164</a>        build_draw_records(
-<a href=#165 id=165 data-nosnippet>165</a>            <span class="kw-2">&amp;</span>world.tiles,
-<a href=#166 id=166 data-nosnippet>166</a>            mesh_pool,
-<a href=#167 id=167 data-nosnippet>167</a>            (style_zoom, bearing),
-<a href=#168 id=168 data-nosnippet>168</a>            frustum.as_ref(),
-<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw-2">&amp;mut </span>cache,
-<a href=#170 id=170 data-nosnippet>170</a>        );
-<a href=#171 id=171 data-nosnippet>171</a>        emit_sorted_phase_items(layer_phase, <span class="kw-2">&amp;mut </span>cache);
-<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect.as_mut()
-<a href=#173 id=173 data-nosnippet>173</a>            &amp;&amp; whole
-<a href=#174 id=174 data-nosnippet>174</a>        {
-<a href=#175 id=175 data-nosnippet>175</a>            prepare_indirect_batches(
-<a href=#176 id=176 data-nosnippet>176</a>                (<span class="kw-2">&amp;</span>renderer.device, <span class="kw-2">&amp;</span>renderer.queue, style, view_state),
-<a href=#177 id=177 data-nosnippet>177</a>                mesh_pool,
-<a href=#178 id=178 data-nosnippet>178</a>                <span class="kw-2">&amp;</span>cache.draw_records,
-<a href=#179 id=179 data-nosnippet>179</a>                <span class="kw-2">&amp;mut </span>cache.indirect_args,
-<a href=#180 id=180 data-nosnippet>180</a>                ind,
-<a href=#181 id=181 data-nosnippet>181</a>            );
-<a href=#182 id=182 data-nosnippet>182</a>        }
-<a href=#183 id=183 data-nosnippet>183</a>    }
-<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect {
-<a href=#185 id=185 data-nosnippet>185</a>        world.resources.insert(ind);
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">let </span>mesh_light =
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">crate</span>::render::ResolvedFrameLighting::from_world_or_resolve(world, style, view_state)
+<a href=#151 id=151 data-nosnippet>151</a>            .mesh_light();
+<a href=#152 id=152 data-nosnippet>152</a>    cache.clear();
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect.as_mut() {
+<a href=#154 id=154 data-nosnippet>154</a>        ind.batches.clear();
+<a href=#155 id=155 data-nosnippet>155</a>    }
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((Initialized(tvp), Initialized(mesh_pool), layer_phase)) =
+<a href=#157 id=157 data-nosnippet>157</a>        world.resources.query_mut::&lt;(
+<a href=#158 id=158 data-nosnippet>158</a>            <span class="kw-2">&amp;</span>Eventually&lt;WgpuTileViewPattern&gt;,
+<a href=#159 id=159 data-nosnippet>159</a>            <span class="kw-2">&amp;</span>Eventually&lt;MeshBufferPool&gt;,
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="kw-2">&amp;mut </span>RenderPhase&lt;LayerItem&gt;,
+<a href=#161 id=161 data-nosnippet>161</a>        )&gt;()
+<a href=#162 id=162 data-nosnippet>162</a>    {
+<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">let </span>frustum = MeshFrustum::from_view(view_state, style);
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="kw">let </span>style_zoom = view_state.style_zoom().value();
+<a href=#165 id=165 data-nosnippet>165</a>        <span class="kw">let </span>bearing = view_state.camera().get_bearing().<span class="number">0</span>;
+<a href=#166 id=166 data-nosnippet>166</a>        collect_candidates(tvp, mesh_pool, style_zoom, <span class="kw-2">&amp;mut </span>cache);
+<a href=#167 id=167 data-nosnippet>167</a>        build_draw_records(
+<a href=#168 id=168 data-nosnippet>168</a>            <span class="kw-2">&amp;</span>world.tiles,
+<a href=#169 id=169 data-nosnippet>169</a>            mesh_pool,
+<a href=#170 id=170 data-nosnippet>170</a>            (style_zoom, bearing),
+<a href=#171 id=171 data-nosnippet>171</a>            frustum.as_ref(),
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="kw-2">&amp;mut </span>cache,
+<a href=#173 id=173 data-nosnippet>173</a>        );
+<a href=#174 id=174 data-nosnippet>174</a>        emit_sorted_phase_items(layer_phase, <span class="kw-2">&amp;mut </span>cache);
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect.as_mut()
+<a href=#176 id=176 data-nosnippet>176</a>            &amp;&amp; whole
+<a href=#177 id=177 data-nosnippet>177</a>        {
+<a href=#178 id=178 data-nosnippet>178</a>            prepare_indirect_batches(
+<a href=#179 id=179 data-nosnippet>179</a>                (<span class="kw-2">&amp;</span>renderer.device, <span class="kw-2">&amp;</span>renderer.queue, mesh_light, view_state),
+<a href=#180 id=180 data-nosnippet>180</a>                mesh_pool,
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="kw-2">&amp;</span>cache.draw_records,
+<a href=#182 id=182 data-nosnippet>182</a>                <span class="kw-2">&amp;mut </span>cache.indirect_args,
+<a href=#183 id=183 data-nosnippet>183</a>                ind,
+<a href=#184 id=184 data-nosnippet>184</a>            );
+<a href=#185 id=185 data-nosnippet>185</a>        }
 <a href=#186 id=186 data-nosnippet>186</a>    }
-<a href=#187 id=187 data-nosnippet>187</a>    world.resources.insert(cache);
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="prelude-val">Ok</span>(())
-<a href=#189 id=189 data-nosnippet>189</a>}
-<a href=#190 id=190 data-nosnippet>190</a>
-<a href=#191 id=191 data-nosnippet>191</a><span class="kw">fn </span>collect_candidates(
-<a href=#192 id=192 data-nosnippet>192</a>    tvp: <span class="kw-2">&amp;</span>WgpuTileViewPattern,
-<a href=#193 id=193 data-nosnippet>193</a>    pool: <span class="kw-2">&amp;</span>MeshBufferPool,
-<a href=#194 id=194 data-nosnippet>194</a>    style_zoom: f64,
-<a href=#195 id=195 data-nosnippet>195</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
-<a href=#196 id=196 data-nosnippet>196</a>) {
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>pool_index = pool.as_ref();
-<a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">for </span>view_tile <span class="kw">in </span>tvp.iter() {
-<a href=#199 id=199 data-nosnippet>199</a>        <span class="kw">let </span>target_coords = view_tile.coords();
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">let </span>target_z = u8::from(target_coords.z);
-<a href=#201 id=201 data-nosnippet>201</a>        view_tile.render_kind(TileKind::Vector, |shape| {
-<a href=#202 id=202 data-nosnippet>202</a>            cache.view_targets.insert((shape.wrap, target_coords));
-<a href=#203 id=203 data-nosnippet>203</a>            <span class="kw">let </span>coords = shape.coords();
-<a href=#204 id=204 data-nosnippet>204</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(entries) = pool_index.get_layers(coords) <span class="kw">else </span>{
-<a href=#205 id=205 data-nosnippet>205</a>                <span class="kw">return</span>;
-<a href=#206 id=206 data-nosnippet>206</a>            };
-<a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">let </span>source_shape = shape.draw_data();
-<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">for </span>(slot_idx, entry) <span class="kw">in </span>entries.iter().enumerate() {
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">if </span>!is_mesh_entry_visible(entry, style_zoom, target_z) {
-<a href=#210 id=210 data-nosnippet>210</a>                    <span class="kw">continue</span>;
-<a href=#211 id=211 data-nosnippet>211</a>                }
-<a href=#212 id=212 data-nosnippet>212</a>                <span class="kw">let </span>key = (shape.wrap, coords, entry.style_layer.index);
-<a href=#213 id=213 data-nosnippet>213</a>                <span class="kw">if </span>!cache.seen_candidates.insert(key) {
-<a href=#214 id=214 data-nosnippet>214</a>                    <span class="kw">continue</span>;
-<a href=#215 id=215 data-nosnippet>215</a>                }
-<a href=#216 id=216 data-nosnippet>216</a>                cache.candidates.push(CandidateMesh {
-<a href=#217 id=217 data-nosnippet>217</a>                    wrap: shape.wrap,
-<a href=#218 id=218 data-nosnippet>218</a>                    coords,
-<a href=#219 id=219 data-nosnippet>219</a>                    layer_index: entry.style_layer.index,
-<a href=#220 id=220 data-nosnippet>220</a>                    style_layer: entry.style_layer_id,
-<a href=#221 id=221 data-nosnippet>221</a>                    entry_slot: u16::try_from(slot_idx).unwrap_or(UNSET_ENTRY_SLOT),
-<a href=#222 id=222 data-nosnippet>222</a>                    source_shape,
-<a href=#223 id=223 data-nosnippet>223</a>                    is_translucent: mesh_entry_is_translucent(<span class="kw-2">&amp;</span>entry.style_layer, style_zoom),
-<a href=#224 id=224 data-nosnippet>224</a>                    v_buf_addr: std::ptr::from_ref(pool.vertices_for(entry)) <span class="kw">as </span>usize,
-<a href=#225 id=225 data-nosnippet>225</a>                    i_buf_addr: std::ptr::from_ref(pool.indices_for(entry)) <span class="kw">as </span>usize,
-<a href=#226 id=226 data-nosnippet>226</a>                    index_u16: entry.is_u16_indices(),
-<a href=#227 id=227 data-nosnippet>227</a>                    meta_buf_addr: std::ptr::from_ref(pool.metadata_for(entry)) <span class="kw">as </span>usize,
-<a href=#228 id=228 data-nosnippet>228</a>                    meta_offset: entry.layer_metadata_buffer_range().start,
-<a href=#229 id=229 data-nosnippet>229</a>                    first_index: entry.whole_buffer_indices().start,
-<a href=#230 id=230 data-nosnippet>230</a>                    base_vertex: entry.base_vertex(),
-<a href=#231 id=231 data-nosnippet>231</a>                    usable_indices: entry.indices_range().len() <span class="kw">as </span>u32,
-<a href=#232 id=232 data-nosnippet>232</a>                    can_whole_bind: !entry.is_uniform_feature_metadata()
-<a href=#233 id=233 data-nosnippet>233</a>                        &amp;&amp; !entry.is_dual_feature_metadata()
-<a href=#234 id=234 data-nosnippet>234</a>                        &amp;&amp; !entry.feature_metadata_buffer_range().is_empty(),
-<a href=#235 id=235 data-nosnippet>235</a>                });
-<a href=#236 id=236 data-nosnippet>236</a>            }
-<a href=#237 id=237 data-nosnippet>237</a>        });
-<a href=#238 id=238 data-nosnippet>238</a>    }
-<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">for </span><span class="kw-2">&amp;</span>(wrap, coords) <span class="kw">in </span><span class="kw-2">&amp;</span>cache.view_targets {
-<a href=#240 id=240 data-nosnippet>240</a>        cache.wrap_targets.entry(wrap).or_default().push(coords);
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(ind) = indirect {
+<a href=#188 id=188 data-nosnippet>188</a>        world.resources.insert(ind);
+<a href=#189 id=189 data-nosnippet>189</a>    }
+<a href=#190 id=190 data-nosnippet>190</a>    world.resources.insert(cache);
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="prelude-val">Ok</span>(())
+<a href=#192 id=192 data-nosnippet>192</a>}
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a><span class="kw">fn </span>collect_candidates(
+<a href=#195 id=195 data-nosnippet>195</a>    tvp: <span class="kw-2">&amp;</span>WgpuTileViewPattern,
+<a href=#196 id=196 data-nosnippet>196</a>    pool: <span class="kw-2">&amp;</span>MeshBufferPool,
+<a href=#197 id=197 data-nosnippet>197</a>    style_zoom: f64,
+<a href=#198 id=198 data-nosnippet>198</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
+<a href=#199 id=199 data-nosnippet>199</a>) {
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="kw">let </span>pool_index = pool.as_ref();
+<a href=#201 id=201 data-nosnippet>201</a>    <span class="kw">for </span>view_tile <span class="kw">in </span>tvp.iter() {
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">let </span>target_coords = view_tile.coords();
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="kw">let </span>target_z = u8::from(target_coords.z);
+<a href=#204 id=204 data-nosnippet>204</a>        view_tile.render_kind(TileKind::Vector, |shape| {
+<a href=#205 id=205 data-nosnippet>205</a>            cache.view_targets.insert((shape.wrap, target_coords));
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="kw">let </span>coords = shape.coords();
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(entries) = pool_index.get_layers(coords) <span class="kw">else </span>{
+<a href=#208 id=208 data-nosnippet>208</a>                <span class="kw">return</span>;
+<a href=#209 id=209 data-nosnippet>209</a>            };
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">let </span>source_shape = shape.draw_data();
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">for </span>(slot_idx, entry) <span class="kw">in </span>entries.iter().enumerate() {
+<a href=#212 id=212 data-nosnippet>212</a>                <span class="kw">if </span>!is_mesh_entry_visible(entry, style_zoom, target_z) {
+<a href=#213 id=213 data-nosnippet>213</a>                    <span class="kw">continue</span>;
+<a href=#214 id=214 data-nosnippet>214</a>                }
+<a href=#215 id=215 data-nosnippet>215</a>                <span class="kw">let </span>key = (shape.wrap, coords, entry.style_layer.index);
+<a href=#216 id=216 data-nosnippet>216</a>                <span class="kw">if </span>!cache.seen_candidates.insert(key) {
+<a href=#217 id=217 data-nosnippet>217</a>                    <span class="kw">continue</span>;
+<a href=#218 id=218 data-nosnippet>218</a>                }
+<a href=#219 id=219 data-nosnippet>219</a>                cache.candidates.push(CandidateMesh {
+<a href=#220 id=220 data-nosnippet>220</a>                    wrap: shape.wrap,
+<a href=#221 id=221 data-nosnippet>221</a>                    coords,
+<a href=#222 id=222 data-nosnippet>222</a>                    layer_index: entry.style_layer.index,
+<a href=#223 id=223 data-nosnippet>223</a>                    style_layer: entry.style_layer_id,
+<a href=#224 id=224 data-nosnippet>224</a>                    entry_slot: u16::try_from(slot_idx).unwrap_or(UNSET_ENTRY_SLOT),
+<a href=#225 id=225 data-nosnippet>225</a>                    source_shape,
+<a href=#226 id=226 data-nosnippet>226</a>                    is_translucent: mesh_entry_is_translucent(<span class="kw-2">&amp;</span>entry.style_layer, style_zoom),
+<a href=#227 id=227 data-nosnippet>227</a>                    v_buf_addr: std::ptr::from_ref(pool.vertices_for(entry)) <span class="kw">as </span>usize,
+<a href=#228 id=228 data-nosnippet>228</a>                    i_buf_addr: std::ptr::from_ref(pool.indices_for(entry)) <span class="kw">as </span>usize,
+<a href=#229 id=229 data-nosnippet>229</a>                    index_u16: entry.is_u16_indices(),
+<a href=#230 id=230 data-nosnippet>230</a>                    meta_buf_addr: std::ptr::from_ref(pool.metadata_for(entry)) <span class="kw">as </span>usize,
+<a href=#231 id=231 data-nosnippet>231</a>                    meta_offset: entry.layer_metadata_buffer_range().start,
+<a href=#232 id=232 data-nosnippet>232</a>                    first_index: entry.whole_buffer_indices().start,
+<a href=#233 id=233 data-nosnippet>233</a>                    base_vertex: entry.base_vertex(),
+<a href=#234 id=234 data-nosnippet>234</a>                    usable_indices: entry.indices_range().len() <span class="kw">as </span>u32,
+<a href=#235 id=235 data-nosnippet>235</a>                    can_whole_bind: !entry.is_uniform_feature_metadata()
+<a href=#236 id=236 data-nosnippet>236</a>                        &amp;&amp; !entry.is_dual_feature_metadata()
+<a href=#237 id=237 data-nosnippet>237</a>                        &amp;&amp; !entry.feature_metadata_buffer_range().is_empty(),
+<a href=#238 id=238 data-nosnippet>238</a>                });
+<a href=#239 id=239 data-nosnippet>239</a>            }
+<a href=#240 id=240 data-nosnippet>240</a>        });
 <a href=#241 id=241 data-nosnippet>241</a>    }
-<a href=#242 id=242 data-nosnippet>242</a>}
-<a href=#243 id=243 data-nosnippet>243</a>
-<a href=#244 id=244 data-nosnippet>244</a><span class="kw">fn </span>build_draw_records(
-<a href=#245 id=245 data-nosnippet>245</a>    tiles: <span class="kw-2">&amp;</span>Tiles,
-<a href=#246 id=246 data-nosnippet>246</a>    pool: <span class="kw-2">&amp;</span>MeshBufferPool,
-<a href=#247 id=247 data-nosnippet>247</a>    (style_zoom, bearing): (f64, f64),
-<a href=#248 id=248 data-nosnippet>248</a>    frustum: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>MeshFrustum&gt;,
-<a href=#249 id=249 data-nosnippet>249</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
-<a href=#250 id=250 data-nosnippet>250</a>) {
-<a href=#251 id=251 data-nosnippet>251</a>    <span class="kw">if </span>cache.candidates.is_empty() {
-<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">return</span>;
-<a href=#253 id=253 data-nosnippet>253</a>    }
-<a href=#254 id=254 data-nosnippet>254</a>    cache.candidates.sort_unstable_by_key(|c| {
-<a href=#255 id=255 data-nosnippet>255</a>        (
-<a href=#256 id=256 data-nosnippet>256</a>            c.layer_index,
-<a href=#257 id=257 data-nosnippet>257</a>            c.wrap,
-<a href=#258 id=258 data-nosnippet>258</a>            u8::from(c.coords.z),
-<a href=#259 id=259 data-nosnippet>259</a>            c.coords.y,
-<a href=#260 id=260 data-nosnippet>260</a>            c.coords.x,
-<a href=#261 id=261 data-nosnippet>261</a>        )
-<a href=#262 id=262 data-nosnippet>262</a>    });
-<a href=#263 id=263 data-nosnippet>263</a>    <span class="kw">let </span>pool_index = pool.as_ref();
-<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span><span class="kw-2">mut </span>start = <span class="number">0_usize</span>;
-<a href=#265 id=265 data-nosnippet>265</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(first) = cache.candidates.get(start).copied() {
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">let </span><span class="kw-2">mut </span>end = start + <span class="number">1</span>;
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">while </span>cache
-<a href=#268 id=268 data-nosnippet>268</a>            .candidates
-<a href=#269 id=269 data-nosnippet>269</a>            .get(end)
-<a href=#270 id=270 data-nosnippet>270</a>            .is_some_and(|c| c.layer_index == first.layer_index &amp;&amp; c.wrap == first.wrap)
-<a href=#271 id=271 data-nosnippet>271</a>        {
-<a href=#272 id=272 data-nosnippet>272</a>            end += <span class="number">1</span>;
-<a href=#273 id=273 data-nosnippet>273</a>        }
-<a href=#274 id=274 data-nosnippet>274</a>        process_layer_wrap_chunk(
-<a href=#275 id=275 data-nosnippet>275</a>            tiles,
-<a href=#276 id=276 data-nosnippet>276</a>            pool_index,
-<a href=#277 id=277 data-nosnippet>277</a>            (start, end),
-<a href=#278 id=278 data-nosnippet>278</a>            (style_zoom, bearing),
-<a href=#279 id=279 data-nosnippet>279</a>            frustum,
-<a href=#280 id=280 data-nosnippet>280</a>            cache,
-<a href=#281 id=281 data-nosnippet>281</a>        );
-<a href=#282 id=282 data-nosnippet>282</a>        start = end;
-<a href=#283 id=283 data-nosnippet>283</a>    }
-<a href=#284 id=284 data-nosnippet>284</a>    cache
-<a href=#285 id=285 data-nosnippet>285</a>        .draw_records
-<a href=#286 id=286 data-nosnippet>286</a>        .sort_unstable_by_key(QueuedMeshDraw::batch_key);
-<a href=#287 id=287 data-nosnippet>287</a>}
-<a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a><span class="kw">fn </span>process_layer_wrap_chunk(
-<a href=#290 id=290 data-nosnippet>290</a>    tiles: <span class="kw-2">&amp;</span>Tiles,
-<a href=#291 id=291 data-nosnippet>291</a>    pool_index: <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::resource::buffer_pool::RingIndex,
-<a href=#292 id=292 data-nosnippet>292</a>    (start, end): (usize, usize),
-<a href=#293 id=293 data-nosnippet>293</a>    (style_zoom, bearing): (f64, f64),
-<a href=#294 id=294 data-nosnippet>294</a>    frustum: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>MeshFrustum&gt;,
-<a href=#295 id=295 data-nosnippet>295</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
-<a href=#296 id=296 data-nosnippet>296</a>) {
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first) = cache.candidates.get(start).copied() <span class="kw">else </span>{
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">return</span>;
-<a href=#299 id=299 data-nosnippet>299</a>    };
-<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first_entry) =
-<a href=#301 id=301 data-nosnippet>301</a>        pool_index.resolve_entry(first.coords, first.style_layer, first.entry_slot)
-<a href=#302 id=302 data-nosnippet>302</a>    <span class="kw">else </span>{
-<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">return</span>;
-<a href=#304 id=304 data-nosnippet>304</a>    };
-<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">let </span>layer_id = first_entry.style_layer.id.as_str();
-<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span>translate_px =
-<a href=#307 id=307 data-nosnippet>307</a>        layer_translate_pixels(first_entry.style_layer.paint.as_ref(), style_zoom, bearing);
-<a href=#308 id=308 data-nosnippet>308</a>    cache.active_coords.clear();
-<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(slice) = cache.candidates.get(start..end) {
-<a href=#310 id=310 data-nosnippet>310</a>        cache.active_coords.extend(slice.iter().map(|c| c.coords));
-<a href=#311 id=311 data-nosnippet>311</a>    }
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">let </span>targets = cache
-<a href=#313 id=313 data-nosnippet>313</a>        .wrap_targets
-<a href=#314 id=314 data-nosnippet>314</a>        .get(<span class="kw-2">&amp;</span>first.wrap)
-<a href=#315 id=315 data-nosnippet>315</a>        .map_or(<span class="kw-2">&amp;</span>[][..], Vec::as_slice);
-<a href=#316 id=316 data-nosnippet>316</a>    evaluate_atomic_hlod(
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw-2">&amp;</span>cache.active_coords,
-<a href=#318 id=318 data-nosnippet>318</a>        targets,
-<a href=#319 id=319 data-nosnippet>319</a>        |c| is_mesh_tile_ready(tiles, pool_index, c, layer_id),
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw-2">&amp;mut </span>cache.hlod,
-<a href=#321 id=321 data-nosnippet>321</a>    );
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(slice) = cache.candidates.get(start..end) <span class="kw">else </span>{
-<a href=#323 id=323 data-nosnippet>323</a>        <span class="kw">return</span>;
-<a href=#324 id=324 data-nosnippet>324</a>    };
-<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">for </span><span class="kw-2">&amp;</span>cand <span class="kw">in </span>slice {
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">if </span>cache.hlod.retired.contains(<span class="kw-2">&amp;</span>cand.coords)
-<a href=#327 id=327 data-nosnippet>327</a>            || cache.hlod.suppressed.contains(<span class="kw-2">&amp;</span>cand.coords)
-<a href=#328 id=328 data-nosnippet>328</a>            || cand.usable_indices == <span class="number">0
-<a href=#329 id=329 data-nosnippet>329</a>        </span>{
-<a href=#330 id=330 data-nosnippet>330</a>            <span class="kw">continue</span>;
-<a href=#331 id=331 data-nosnippet>331</a>        }
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="kw">let </span>px_to_tile = <span class="number">8.0 </span>* <span class="number">2.0_f32</span>.powf(f32::from(u8::from(cand.coords.z)) - style_zoom <span class="kw">as </span>f32);
-<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">let </span>tx = [
-<a href=#334 id=334 data-nosnippet>334</a>            (translate_px[<span class="number">0</span>] <span class="kw">as </span>f32) * px_to_tile,
-<a href=#335 id=335 data-nosnippet>335</a>            (translate_px[<span class="number">1</span>] <span class="kw">as </span>f32) * px_to_tile,
-<a href=#336 id=336 data-nosnippet>336</a>        ];
-<a href=#337 id=337 data-nosnippet>337</a>        <span class="kw">let </span>bucket = tiles
-<a href=#338 id=338 data-nosnippet>338</a>            .query::&lt;<span class="kw-2">&amp;</span>MeshLayerBucketComponent&gt;(cand.coords)
-<a href=#339 id=339 data-nosnippet>339</a>            .and_then(|comp| comp.layers.iter().find(|b| b.style_layer_id == layer_id));
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>use_runs = <span class="kw">if let </span><span class="prelude-val">Some</span>(bucket) = bucket {
-<a href=#341 id=341 data-nosnippet>341</a>            <span class="kw">if </span>!visible_cluster_runs(
-<a href=#342 id=342 data-nosnippet>342</a>                bucket,
-<a href=#343 id=343 data-nosnippet>343</a>                cand.coords,
-<a href=#344 id=344 data-nosnippet>344</a>                cand.wrap,
-<a href=#345 id=345 data-nosnippet>345</a>                tx,
-<a href=#346 id=346 data-nosnippet>346</a>                frustum,
-<a href=#347 id=347 data-nosnippet>347</a>                <span class="kw-2">&amp;mut </span>cache.runs_scratch,
-<a href=#348 id=348 data-nosnippet>348</a>            ) {
-<a href=#349 id=349 data-nosnippet>349</a>                <span class="kw">continue</span>;
-<a href=#350 id=350 data-nosnippet>350</a>            }
-<a href=#351 id=351 data-nosnippet>351</a>            !cache.runs_scratch.is_empty()
-<a href=#352 id=352 data-nosnippet>352</a>        } <span class="kw">else </span>{
-<a href=#353 id=353 data-nosnippet>353</a>            <span class="bool-val">false
-<a href=#354 id=354 data-nosnippet>354</a>        </span>};
-<a href=#355 id=355 data-nosnippet>355</a>        push_candidate_draws(cand, use_runs, <span class="kw-2">&amp;</span>cache.runs_scratch, <span class="kw-2">&amp;mut </span>cache.draw_records);
-<a href=#356 id=356 data-nosnippet>356</a>    }
-<a href=#357 id=357 data-nosnippet>357</a>}
-<a href=#358 id=358 data-nosnippet>358</a>
-<a href=#359 id=359 data-nosnippet>359</a><span class="kw">fn </span>push_candidate_draws(
-<a href=#360 id=360 data-nosnippet>360</a>    cand: CandidateMesh,
-<a href=#361 id=361 data-nosnippet>361</a>    use_runs: bool,
-<a href=#362 id=362 data-nosnippet>362</a>    runs: <span class="kw-2">&amp;</span>[Range&lt;u32&gt;],
-<a href=#363 id=363 data-nosnippet>363</a>    out: <span class="kw-2">&amp;mut </span>Vec&lt;QueuedMeshDraw&gt;,
-<a href=#364 id=364 data-nosnippet>364</a>) {
-<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">let </span><span class="kw-2">mut </span>push = |kind, key, start, end| {
-<a href=#366 id=366 data-nosnippet>366</a>        out.push(QueuedMeshDraw {
-<a href=#367 id=367 data-nosnippet>367</a>            cand,
-<a href=#368 id=368 data-nosnippet>368</a>            draw_kind: kind,
-<a href=#369 id=369 data-nosnippet>369</a>            run: <span class="prelude-val">Some</span>(SortedRun { key, start, end }),
-<a href=#370 id=370 data-nosnippet>370</a>        });
-<a href=#371 id=371 data-nosnippet>371</a>    };
-<a href=#372 id=372 data-nosnippet>372</a>    <span class="comment">// Emit uniform SortedRun keys so PhaseSort preserves slab-locality order across mixed tiles.
-<a href=#373 id=373 data-nosnippet>373</a>    </span><span class="kw">if </span>!cand.is_translucent {
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">if </span>use_runs {
-<a href=#375 id=375 data-nosnippet>375</a>            <span class="kw">for </span>r <span class="kw">in </span>runs {
-<a href=#376 id=376 data-nosnippet>376</a>                push(LayerDrawKind::MeshOpaque, <span class="number">0.0</span>, r.start, r.end);
-<a href=#377 id=377 data-nosnippet>377</a>            }
-<a href=#378 id=378 data-nosnippet>378</a>        } <span class="kw">else </span>{
-<a href=#379 id=379 data-nosnippet>379</a>            push(LayerDrawKind::MeshOpaque, <span class="number">0.0</span>, <span class="number">0</span>, u32::MAX);
-<a href=#380 id=380 data-nosnippet>380</a>        }
-<a href=#381 id=381 data-nosnippet>381</a>    } <span class="kw">else if </span>use_runs {
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">for </span>r <span class="kw">in </span>runs {
-<a href=#383 id=383 data-nosnippet>383</a>            push(LayerDrawKind::MeshDepth, PASS_KEY_DEPTH, r.start, r.end);
-<a href=#384 id=384 data-nosnippet>384</a>            push(LayerDrawKind::MeshColor, PASS_KEY_COLOR, r.start, r.end);
-<a href=#385 id=385 data-nosnippet>385</a>        }
-<a href=#386 id=386 data-nosnippet>386</a>    } <span class="kw">else </span>{
-<a href=#387 id=387 data-nosnippet>387</a>        push(LayerDrawKind::MeshDepth, PASS_KEY_DEPTH, <span class="number">0</span>, u32::MAX);
-<a href=#388 id=388 data-nosnippet>388</a>        push(LayerDrawKind::MeshColor, PASS_KEY_COLOR, <span class="number">0</span>, u32::MAX);
-<a href=#389 id=389 data-nosnippet>389</a>    }
-<a href=#390 id=390 data-nosnippet>390</a>}
-<a href=#391 id=391 data-nosnippet>391</a>
-<a href=#392 id=392 data-nosnippet>392</a><span class="kw">fn </span>emit_sorted_phase_items(phase: <span class="kw-2">&amp;mut </span>RenderPhase&lt;LayerItem&gt;, cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache) {
-<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">for </span>rec <span class="kw">in </span><span class="kw-2">&amp;</span>cache.draw_records {
-<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">let </span>draw_fn: <span class="kw-2">&amp;</span><span class="lifetime">'static </span><span class="kw">dyn </span><span class="kw">crate</span>::render::render_phase::Draw&lt;LayerItem&gt; = <span class="kw">match </span>rec.draw_kind
-<a href=#395 id=395 data-nosnippet>395</a>        {
-<a href=#396 id=396 data-nosnippet>396</a>            LayerDrawKind::MeshOpaque =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshOpaque&gt;::INSTANCE,
-<a href=#397 id=397 data-nosnippet>397</a>            LayerDrawKind::MeshDepth =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshDepth&gt;::INSTANCE,
-<a href=#398 id=398 data-nosnippet>398</a>            LayerDrawKind::MeshColor =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshColor&gt;::INSTANCE,
-<a href=#399 id=399 data-nosnippet>399</a>            <span class="kw">_ </span>=&gt; <span class="kw">continue</span>,
-<a href=#400 id=400 data-nosnippet>400</a>        };
-<a href=#401 id=401 data-nosnippet>401</a>        phase.add(LayerItem {
-<a href=#402 id=402 data-nosnippet>402</a>            projection: ProjectionBinding::View,
-<a href=#403 id=403 data-nosnippet>403</a>            draw_function: draw_fn,
-<a href=#404 id=404 data-nosnippet>404</a>            index: rec.cand.layer_index,
-<a href=#405 id=405 data-nosnippet>405</a>            generate_borders: <span class="bool-val">false</span>,
-<a href=#406 id=406 data-nosnippet>406</a>            style_layer: rec.cand.style_layer,
-<a href=#407 id=407 data-nosnippet>407</a>            entry_slot: rec.cand.entry_slot,
-<a href=#408 id=408 data-nosnippet>408</a>            tile: Tile {
-<a href=#409 id=409 data-nosnippet>409</a>                coords: rec.cand.coords,
-<a href=#410 id=410 data-nosnippet>410</a>            },
-<a href=#411 id=411 data-nosnippet>411</a>            source_shape: rec.cand.source_shape,
-<a href=#412 id=412 data-nosnippet>412</a>            mask_group: MaskGroup::Unmasked,
-<a href=#413 id=413 data-nosnippet>413</a>            draw_kind: rec.draw_kind,
-<a href=#414 id=414 data-nosnippet>414</a>            run: rec.run,
-<a href=#415 id=415 data-nosnippet>415</a>        });
-<a href=#416 id=416 data-nosnippet>416</a>        <span class="kw">if </span>rec.cand.is_translucent
-<a href=#417 id=417 data-nosnippet>417</a>            &amp;&amp; rec.draw_kind == LayerDrawKind::MeshColor
-<a href=#418 id=418 data-nosnippet>418</a>            &amp;&amp; cache.cleared_layers.insert(rec.cand.style_layer)
-<a href=#419 id=419 data-nosnippet>419</a>        {
-<a href=#420 id=420 data-nosnippet>420</a>            phase.add(LayerItem {
-<a href=#421 id=421 data-nosnippet>421</a>                projection: ProjectionBinding::View,
-<a href=#422 id=422 data-nosnippet>422</a>                draw_function: <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshStencilClear&gt;::INSTANCE,
-<a href=#423 id=423 data-nosnippet>423</a>                index: rec.cand.layer_index,
-<a href=#424 id=424 data-nosnippet>424</a>                generate_borders: <span class="bool-val">false</span>,
-<a href=#425 id=425 data-nosnippet>425</a>                style_layer: rec.cand.style_layer,
-<a href=#426 id=426 data-nosnippet>426</a>                entry_slot: UNSET_ENTRY_SLOT,
-<a href=#427 id=427 data-nosnippet>427</a>                tile: Tile {
-<a href=#428 id=428 data-nosnippet>428</a>                    coords: rec.cand.coords,
-<a href=#429 id=429 data-nosnippet>429</a>                },
-<a href=#430 id=430 data-nosnippet>430</a>                source_shape: rec.cand.source_shape,
-<a href=#431 id=431 data-nosnippet>431</a>                mask_group: MaskGroup::Unmasked,
-<a href=#432 id=432 data-nosnippet>432</a>                draw_kind: LayerDrawKind::MeshStencilClear,
-<a href=#433 id=433 data-nosnippet>433</a>                run: <span class="prelude-val">Some</span>(SortedRun {
-<a href=#434 id=434 data-nosnippet>434</a>                    key: PASS_KEY_CLEAR,
-<a href=#435 id=435 data-nosnippet>435</a>                    start: <span class="number">0</span>,
-<a href=#436 id=436 data-nosnippet>436</a>                    end: <span class="number">0</span>,
-<a href=#437 id=437 data-nosnippet>437</a>                }),
-<a href=#438 id=438 data-nosnippet>438</a>            });
-<a href=#439 id=439 data-nosnippet>439</a>        }
-<a href=#440 id=440 data-nosnippet>440</a>    }
-<a href=#441 id=441 data-nosnippet>441</a>}
-<a href=#442 id=442 data-nosnippet>442</a>
-<a href=#443 id=443 data-nosnippet>443</a><span class="attr">#[inline]
-<a href=#444 id=444 data-nosnippet>444</a></span><span class="kw">fn </span>draw_kind_rank(kind: LayerDrawKind) -&gt; u8 {
-<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">match </span>kind {
-<a href=#446 id=446 data-nosnippet>446</a>        LayerDrawKind::MeshOpaque =&gt; <span class="number">0</span>,
-<a href=#447 id=447 data-nosnippet>447</a>        LayerDrawKind::MeshDepth =&gt; <span class="number">1</span>,
-<a href=#448 id=448 data-nosnippet>448</a>        LayerDrawKind::MeshColor =&gt; <span class="number">2</span>,
-<a href=#449 id=449 data-nosnippet>449</a>        <span class="kw">_ </span>=&gt; <span class="number">3</span>,
-<a href=#450 id=450 data-nosnippet>450</a>    }
-<a href=#451 id=451 data-nosnippet>451</a>}
-<a href=#452 id=452 data-nosnippet>452</a>
-<a href=#453 id=453 data-nosnippet>453</a><span class="kw">fn </span>is_mesh_entry_visible(entry: <span class="kw-2">&amp;</span>IndexEntry, style_zoom: f64, target_z: u8) -&gt; bool {
-<a href=#454 id=454 data-nosnippet>454</a>    <span class="kw">if </span>!entry
-<a href=#455 id=455 data-nosnippet>455</a>        .style_layer
-<a href=#456 id=456 data-nosnippet>456</a>        .is_visible_for_tile(style_zoom, u8::from(entry.coords.z), target_z)
-<a href=#457 id=457 data-nosnippet>457</a>    {
-<a href=#458 id=458 data-nosnippet>458</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#459 id=459 data-nosnippet>459</a>    }
-<a href=#460 id=460 data-nosnippet>460</a>    <span class="kw">match </span>entry.style_layer.paint.as_ref() {
-<a href=#461 id=461 data-nosnippet>461</a>        <span class="prelude-val">Some</span>(LayerPaint::Mesh(paint)) =&gt; {
-<a href=#462 id=462 data-nosnippet>462</a>            paint.has_per_feature_opacity() || paint.layer_opacity_at(style_zoom) &gt; <span class="number">0.0
-<a href=#463 id=463 data-nosnippet>463</a>        </span>}
-<a href=#464 id=464 data-nosnippet>464</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">true</span>,
-<a href=#465 id=465 data-nosnippet>465</a>    }
-<a href=#466 id=466 data-nosnippet>466</a>}
-<a href=#467 id=467 data-nosnippet>467</a>
-<a href=#468 id=468 data-nosnippet>468</a><span class="kw">fn </span>mesh_entry_is_translucent(layer: <span class="kw-2">&amp;</span>StyleLayer, style_zoom: f64) -&gt; bool {
-<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">match </span>layer.paint.as_ref() {
-<a href=#470 id=470 data-nosnippet>470</a>        <span class="prelude-val">Some</span>(LayerPaint::Mesh(paint)) =&gt; {
-<a href=#471 id=471 data-nosnippet>471</a>            paint.has_per_feature_opacity() || paint.layer_opacity_at(style_zoom) &lt; <span class="number">0.999
-<a href=#472 id=472 data-nosnippet>472</a>        </span>}
-<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
-<a href=#474 id=474 data-nosnippet>474</a>    }
-<a href=#475 id=475 data-nosnippet>475</a>}
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">for </span><span class="kw-2">&amp;</span>(wrap, coords) <span class="kw">in </span><span class="kw-2">&amp;</span>cache.view_targets {
+<a href=#243 id=243 data-nosnippet>243</a>        cache.wrap_targets.entry(wrap).or_default().push(coords);
+<a href=#244 id=244 data-nosnippet>244</a>    }
+<a href=#245 id=245 data-nosnippet>245</a>}
+<a href=#246 id=246 data-nosnippet>246</a>
+<a href=#247 id=247 data-nosnippet>247</a><span class="kw">fn </span>build_draw_records(
+<a href=#248 id=248 data-nosnippet>248</a>    tiles: <span class="kw-2">&amp;</span>Tiles,
+<a href=#249 id=249 data-nosnippet>249</a>    pool: <span class="kw-2">&amp;</span>MeshBufferPool,
+<a href=#250 id=250 data-nosnippet>250</a>    (style_zoom, bearing): (f64, f64),
+<a href=#251 id=251 data-nosnippet>251</a>    frustum: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>MeshFrustum&gt;,
+<a href=#252 id=252 data-nosnippet>252</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
+<a href=#253 id=253 data-nosnippet>253</a>) {
+<a href=#254 id=254 data-nosnippet>254</a>    <span class="kw">if </span>cache.candidates.is_empty() {
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">return</span>;
+<a href=#256 id=256 data-nosnippet>256</a>    }
+<a href=#257 id=257 data-nosnippet>257</a>    cache.candidates.sort_unstable_by_key(|c| {
+<a href=#258 id=258 data-nosnippet>258</a>        (
+<a href=#259 id=259 data-nosnippet>259</a>            c.layer_index,
+<a href=#260 id=260 data-nosnippet>260</a>            c.wrap,
+<a href=#261 id=261 data-nosnippet>261</a>            u8::from(c.coords.z),
+<a href=#262 id=262 data-nosnippet>262</a>            c.coords.y,
+<a href=#263 id=263 data-nosnippet>263</a>            c.coords.x,
+<a href=#264 id=264 data-nosnippet>264</a>        )
+<a href=#265 id=265 data-nosnippet>265</a>    });
+<a href=#266 id=266 data-nosnippet>266</a>    <span class="kw">let </span>pool_index = pool.as_ref();
+<a href=#267 id=267 data-nosnippet>267</a>    <span class="kw">let </span><span class="kw-2">mut </span>start = <span class="number">0_usize</span>;
+<a href=#268 id=268 data-nosnippet>268</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(first) = cache.candidates.get(start).copied() {
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span><span class="kw-2">mut </span>end = start + <span class="number">1</span>;
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">while </span>cache
+<a href=#271 id=271 data-nosnippet>271</a>            .candidates
+<a href=#272 id=272 data-nosnippet>272</a>            .get(end)
+<a href=#273 id=273 data-nosnippet>273</a>            .is_some_and(|c| c.layer_index == first.layer_index &amp;&amp; c.wrap == first.wrap)
+<a href=#274 id=274 data-nosnippet>274</a>        {
+<a href=#275 id=275 data-nosnippet>275</a>            end += <span class="number">1</span>;
+<a href=#276 id=276 data-nosnippet>276</a>        }
+<a href=#277 id=277 data-nosnippet>277</a>        process_layer_wrap_chunk(
+<a href=#278 id=278 data-nosnippet>278</a>            tiles,
+<a href=#279 id=279 data-nosnippet>279</a>            pool_index,
+<a href=#280 id=280 data-nosnippet>280</a>            (start, end),
+<a href=#281 id=281 data-nosnippet>281</a>            (style_zoom, bearing),
+<a href=#282 id=282 data-nosnippet>282</a>            frustum,
+<a href=#283 id=283 data-nosnippet>283</a>            cache,
+<a href=#284 id=284 data-nosnippet>284</a>        );
+<a href=#285 id=285 data-nosnippet>285</a>        start = end;
+<a href=#286 id=286 data-nosnippet>286</a>    }
+<a href=#287 id=287 data-nosnippet>287</a>    cache
+<a href=#288 id=288 data-nosnippet>288</a>        .draw_records
+<a href=#289 id=289 data-nosnippet>289</a>        .sort_unstable_by_key(QueuedMeshDraw::batch_key);
+<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a><span class="kw">fn </span>process_layer_wrap_chunk(
+<a href=#293 id=293 data-nosnippet>293</a>    tiles: <span class="kw-2">&amp;</span>Tiles,
+<a href=#294 id=294 data-nosnippet>294</a>    pool_index: <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::resource::buffer_pool::RingIndex,
+<a href=#295 id=295 data-nosnippet>295</a>    (start, end): (usize, usize),
+<a href=#296 id=296 data-nosnippet>296</a>    (style_zoom, bearing): (f64, f64),
+<a href=#297 id=297 data-nosnippet>297</a>    frustum: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>MeshFrustum&gt;,
+<a href=#298 id=298 data-nosnippet>298</a>    cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache,
+<a href=#299 id=299 data-nosnippet>299</a>) {
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first) = cache.candidates.get(start).copied() <span class="kw">else </span>{
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">return</span>;
+<a href=#302 id=302 data-nosnippet>302</a>    };
+<a href=#303 id=303 data-nosnippet>303</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(first_entry) =
+<a href=#304 id=304 data-nosnippet>304</a>        pool_index.resolve_entry(first.coords, first.style_layer, first.entry_slot)
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">else </span>{
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">return</span>;
+<a href=#307 id=307 data-nosnippet>307</a>    };
+<a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">let </span>layer_id = first_entry.style_layer.id.as_str();
+<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw">let </span>translate_px =
+<a href=#310 id=310 data-nosnippet>310</a>        layer_translate_pixels(first_entry.style_layer.paint.as_ref(), style_zoom, bearing);
+<a href=#311 id=311 data-nosnippet>311</a>    cache.active_coords.clear();
+<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(slice) = cache.candidates.get(start..end) {
+<a href=#313 id=313 data-nosnippet>313</a>        cache.active_coords.extend(slice.iter().map(|c| c.coords));
+<a href=#314 id=314 data-nosnippet>314</a>    }
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">let </span>targets = cache
+<a href=#316 id=316 data-nosnippet>316</a>        .wrap_targets
+<a href=#317 id=317 data-nosnippet>317</a>        .get(<span class="kw-2">&amp;</span>first.wrap)
+<a href=#318 id=318 data-nosnippet>318</a>        .map_or(<span class="kw-2">&amp;</span>[][..], Vec::as_slice);
+<a href=#319 id=319 data-nosnippet>319</a>    evaluate_atomic_hlod(
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw-2">&amp;</span>cache.active_coords,
+<a href=#321 id=321 data-nosnippet>321</a>        targets,
+<a href=#322 id=322 data-nosnippet>322</a>        |c| is_mesh_tile_ready(tiles, pool_index, c, layer_id),
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="kw-2">&amp;mut </span>cache.hlod,
+<a href=#324 id=324 data-nosnippet>324</a>    );
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(slice) = cache.candidates.get(start..end) <span class="kw">else </span>{
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">return</span>;
+<a href=#327 id=327 data-nosnippet>327</a>    };
+<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">for </span><span class="kw-2">&amp;</span>cand <span class="kw">in </span>slice {
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">if </span>cache.hlod.retired.contains(<span class="kw-2">&amp;</span>cand.coords)
+<a href=#330 id=330 data-nosnippet>330</a>            || cache.hlod.suppressed.contains(<span class="kw-2">&amp;</span>cand.coords)
+<a href=#331 id=331 data-nosnippet>331</a>            || cand.usable_indices == <span class="number">0
+<a href=#332 id=332 data-nosnippet>332</a>        </span>{
+<a href=#333 id=333 data-nosnippet>333</a>            <span class="kw">continue</span>;
+<a href=#334 id=334 data-nosnippet>334</a>        }
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">let </span>px_to_tile = <span class="number">8.0 </span>* <span class="number">2.0_f32</span>.powf(f32::from(u8::from(cand.coords.z)) - style_zoom <span class="kw">as </span>f32);
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">let </span>tx = [
+<a href=#337 id=337 data-nosnippet>337</a>            (translate_px[<span class="number">0</span>] <span class="kw">as </span>f32) * px_to_tile,
+<a href=#338 id=338 data-nosnippet>338</a>            (translate_px[<span class="number">1</span>] <span class="kw">as </span>f32) * px_to_tile,
+<a href=#339 id=339 data-nosnippet>339</a>        ];
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>bucket = tiles
+<a href=#341 id=341 data-nosnippet>341</a>            .query::&lt;<span class="kw-2">&amp;</span>MeshLayerBucketComponent&gt;(cand.coords)
+<a href=#342 id=342 data-nosnippet>342</a>            .and_then(|comp| comp.layers.iter().find(|b| b.style_layer_id == layer_id));
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">let </span>use_runs = <span class="kw">if let </span><span class="prelude-val">Some</span>(bucket) = bucket {
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="kw">if </span>!visible_cluster_runs(
+<a href=#345 id=345 data-nosnippet>345</a>                bucket,
+<a href=#346 id=346 data-nosnippet>346</a>                cand.coords,
+<a href=#347 id=347 data-nosnippet>347</a>                cand.wrap,
+<a href=#348 id=348 data-nosnippet>348</a>                tx,
+<a href=#349 id=349 data-nosnippet>349</a>                frustum,
+<a href=#350 id=350 data-nosnippet>350</a>                <span class="kw-2">&amp;mut </span>cache.runs_scratch,
+<a href=#351 id=351 data-nosnippet>351</a>            ) {
+<a href=#352 id=352 data-nosnippet>352</a>                <span class="kw">continue</span>;
+<a href=#353 id=353 data-nosnippet>353</a>            }
+<a href=#354 id=354 data-nosnippet>354</a>            !cache.runs_scratch.is_empty()
+<a href=#355 id=355 data-nosnippet>355</a>        } <span class="kw">else </span>{
+<a href=#356 id=356 data-nosnippet>356</a>            <span class="bool-val">false
+<a href=#357 id=357 data-nosnippet>357</a>        </span>};
+<a href=#358 id=358 data-nosnippet>358</a>        push_candidate_draws(cand, use_runs, <span class="kw-2">&amp;</span>cache.runs_scratch, <span class="kw-2">&amp;mut </span>cache.draw_records);
+<a href=#359 id=359 data-nosnippet>359</a>    }
+<a href=#360 id=360 data-nosnippet>360</a>}
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a><span class="kw">fn </span>push_candidate_draws(
+<a href=#363 id=363 data-nosnippet>363</a>    cand: CandidateMesh,
+<a href=#364 id=364 data-nosnippet>364</a>    use_runs: bool,
+<a href=#365 id=365 data-nosnippet>365</a>    runs: <span class="kw-2">&amp;</span>[Range&lt;u32&gt;],
+<a href=#366 id=366 data-nosnippet>366</a>    out: <span class="kw-2">&amp;mut </span>Vec&lt;QueuedMeshDraw&gt;,
+<a href=#367 id=367 data-nosnippet>367</a>) {
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">let </span><span class="kw-2">mut </span>push = |kind, key, start, end| {
+<a href=#369 id=369 data-nosnippet>369</a>        out.push(QueuedMeshDraw {
+<a href=#370 id=370 data-nosnippet>370</a>            cand,
+<a href=#371 id=371 data-nosnippet>371</a>            draw_kind: kind,
+<a href=#372 id=372 data-nosnippet>372</a>            run: <span class="prelude-val">Some</span>(SortedRun { key, start, end }),
+<a href=#373 id=373 data-nosnippet>373</a>        });
+<a href=#374 id=374 data-nosnippet>374</a>    };
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="comment">// Emit uniform SortedRun keys so PhaseSort preserves slab-locality order across mixed tiles.
+<a href=#376 id=376 data-nosnippet>376</a>    </span><span class="kw">if </span>!cand.is_translucent {
+<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">if </span>use_runs {
+<a href=#378 id=378 data-nosnippet>378</a>            <span class="kw">for </span>r <span class="kw">in </span>runs {
+<a href=#379 id=379 data-nosnippet>379</a>                push(LayerDrawKind::MeshOpaque, <span class="number">0.0</span>, r.start, r.end);
+<a href=#380 id=380 data-nosnippet>380</a>            }
+<a href=#381 id=381 data-nosnippet>381</a>        } <span class="kw">else </span>{
+<a href=#382 id=382 data-nosnippet>382</a>            push(LayerDrawKind::MeshOpaque, <span class="number">0.0</span>, <span class="number">0</span>, u32::MAX);
+<a href=#383 id=383 data-nosnippet>383</a>        }
+<a href=#384 id=384 data-nosnippet>384</a>    } <span class="kw">else if </span>use_runs {
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">for </span>r <span class="kw">in </span>runs {
+<a href=#386 id=386 data-nosnippet>386</a>            push(LayerDrawKind::MeshDepth, PASS_KEY_DEPTH, r.start, r.end);
+<a href=#387 id=387 data-nosnippet>387</a>            push(LayerDrawKind::MeshColor, PASS_KEY_COLOR, r.start, r.end);
+<a href=#388 id=388 data-nosnippet>388</a>        }
+<a href=#389 id=389 data-nosnippet>389</a>    } <span class="kw">else </span>{
+<a href=#390 id=390 data-nosnippet>390</a>        push(LayerDrawKind::MeshDepth, PASS_KEY_DEPTH, <span class="number">0</span>, u32::MAX);
+<a href=#391 id=391 data-nosnippet>391</a>        push(LayerDrawKind::MeshColor, PASS_KEY_COLOR, <span class="number">0</span>, u32::MAX);
+<a href=#392 id=392 data-nosnippet>392</a>    }
+<a href=#393 id=393 data-nosnippet>393</a>}
+<a href=#394 id=394 data-nosnippet>394</a>
+<a href=#395 id=395 data-nosnippet>395</a><span class="kw">fn </span>emit_sorted_phase_items(phase: <span class="kw-2">&amp;mut </span>RenderPhase&lt;LayerItem&gt;, cache: <span class="kw-2">&amp;mut </span>MeshPhaseCache) {
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">for </span>rec <span class="kw">in </span><span class="kw-2">&amp;</span>cache.draw_records {
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">let </span>draw_fn: <span class="kw-2">&amp;</span><span class="lifetime">'static </span><span class="kw">dyn </span><span class="kw">crate</span>::render::render_phase::Draw&lt;LayerItem&gt; = <span class="kw">match </span>rec.draw_kind
+<a href=#398 id=398 data-nosnippet>398</a>        {
+<a href=#399 id=399 data-nosnippet>399</a>            LayerDrawKind::MeshOpaque =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshOpaque&gt;::INSTANCE,
+<a href=#400 id=400 data-nosnippet>400</a>            LayerDrawKind::MeshDepth =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshDepth&gt;::INSTANCE,
+<a href=#401 id=401 data-nosnippet>401</a>            LayerDrawKind::MeshColor =&gt; <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshColor&gt;::INSTANCE,
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">_ </span>=&gt; <span class="kw">continue</span>,
+<a href=#403 id=403 data-nosnippet>403</a>        };
+<a href=#404 id=404 data-nosnippet>404</a>        phase.add(LayerItem {
+<a href=#405 id=405 data-nosnippet>405</a>            projection: ProjectionBinding::View,
+<a href=#406 id=406 data-nosnippet>406</a>            draw_function: draw_fn,
+<a href=#407 id=407 data-nosnippet>407</a>            index: rec.cand.layer_index,
+<a href=#408 id=408 data-nosnippet>408</a>            generate_borders: <span class="bool-val">false</span>,
+<a href=#409 id=409 data-nosnippet>409</a>            style_layer: rec.cand.style_layer,
+<a href=#410 id=410 data-nosnippet>410</a>            entry_slot: rec.cand.entry_slot,
+<a href=#411 id=411 data-nosnippet>411</a>            tile: Tile {
+<a href=#412 id=412 data-nosnippet>412</a>                coords: rec.cand.coords,
+<a href=#413 id=413 data-nosnippet>413</a>            },
+<a href=#414 id=414 data-nosnippet>414</a>            source_shape: rec.cand.source_shape,
+<a href=#415 id=415 data-nosnippet>415</a>            mask_group: MaskGroup::Unmasked,
+<a href=#416 id=416 data-nosnippet>416</a>            draw_kind: rec.draw_kind,
+<a href=#417 id=417 data-nosnippet>417</a>            run: rec.run,
+<a href=#418 id=418 data-nosnippet>418</a>        });
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">if </span>rec.cand.is_translucent
+<a href=#420 id=420 data-nosnippet>420</a>            &amp;&amp; rec.draw_kind == LayerDrawKind::MeshColor
+<a href=#421 id=421 data-nosnippet>421</a>            &amp;&amp; cache.cleared_layers.insert(rec.cand.style_layer)
+<a href=#422 id=422 data-nosnippet>422</a>        {
+<a href=#423 id=423 data-nosnippet>423</a>            phase.add(LayerItem {
+<a href=#424 id=424 data-nosnippet>424</a>                projection: ProjectionBinding::View,
+<a href=#425 id=425 data-nosnippet>425</a>                draw_function: <span class="kw-2">&amp;</span>DrawState::&lt;LayerItem, DrawMeshStencilClear&gt;::INSTANCE,
+<a href=#426 id=426 data-nosnippet>426</a>                index: rec.cand.layer_index,
+<a href=#427 id=427 data-nosnippet>427</a>                generate_borders: <span class="bool-val">false</span>,
+<a href=#428 id=428 data-nosnippet>428</a>                style_layer: rec.cand.style_layer,
+<a href=#429 id=429 data-nosnippet>429</a>                entry_slot: UNSET_ENTRY_SLOT,
+<a href=#430 id=430 data-nosnippet>430</a>                tile: Tile {
+<a href=#431 id=431 data-nosnippet>431</a>                    coords: rec.cand.coords,
+<a href=#432 id=432 data-nosnippet>432</a>                },
+<a href=#433 id=433 data-nosnippet>433</a>                source_shape: rec.cand.source_shape,
+<a href=#434 id=434 data-nosnippet>434</a>                mask_group: MaskGroup::Unmasked,
+<a href=#435 id=435 data-nosnippet>435</a>                draw_kind: LayerDrawKind::MeshStencilClear,
+<a href=#436 id=436 data-nosnippet>436</a>                run: <span class="prelude-val">Some</span>(SortedRun {
+<a href=#437 id=437 data-nosnippet>437</a>                    key: PASS_KEY_CLEAR,
+<a href=#438 id=438 data-nosnippet>438</a>                    start: <span class="number">0</span>,
+<a href=#439 id=439 data-nosnippet>439</a>                    end: <span class="number">0</span>,
+<a href=#440 id=440 data-nosnippet>440</a>                }),
+<a href=#441 id=441 data-nosnippet>441</a>            });
+<a href=#442 id=442 data-nosnippet>442</a>        }
+<a href=#443 id=443 data-nosnippet>443</a>    }
+<a href=#444 id=444 data-nosnippet>444</a>}
+<a href=#445 id=445 data-nosnippet>445</a>
+<a href=#446 id=446 data-nosnippet>446</a><span class="attr">#[inline]
+<a href=#447 id=447 data-nosnippet>447</a></span><span class="kw">fn </span>draw_kind_rank(kind: LayerDrawKind) -&gt; u8 {
+<a href=#448 id=448 data-nosnippet>448</a>    <span class="kw">match </span>kind {
+<a href=#449 id=449 data-nosnippet>449</a>        LayerDrawKind::MeshOpaque =&gt; <span class="number">0</span>,
+<a href=#450 id=450 data-nosnippet>450</a>        LayerDrawKind::MeshDepth =&gt; <span class="number">1</span>,
+<a href=#451 id=451 data-nosnippet>451</a>        LayerDrawKind::MeshColor =&gt; <span class="number">2</span>,
+<a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">_ </span>=&gt; <span class="number">3</span>,
+<a href=#453 id=453 data-nosnippet>453</a>    }
+<a href=#454 id=454 data-nosnippet>454</a>}
+<a href=#455 id=455 data-nosnippet>455</a>
+<a href=#456 id=456 data-nosnippet>456</a><span class="kw">fn </span>is_mesh_entry_visible(entry: <span class="kw-2">&amp;</span>IndexEntry, style_zoom: f64, target_z: u8) -&gt; bool {
+<a href=#457 id=457 data-nosnippet>457</a>    <span class="kw">if </span>!entry
+<a href=#458 id=458 data-nosnippet>458</a>        .style_layer
+<a href=#459 id=459 data-nosnippet>459</a>        .is_visible_for_tile(style_zoom, u8::from(entry.coords.z), target_z)
+<a href=#460 id=460 data-nosnippet>460</a>    {
+<a href=#461 id=461 data-nosnippet>461</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#462 id=462 data-nosnippet>462</a>    }
+<a href=#463 id=463 data-nosnippet>463</a>    <span class="kw">match </span>entry.style_layer.paint.as_ref() {
+<a href=#464 id=464 data-nosnippet>464</a>        <span class="prelude-val">Some</span>(LayerPaint::Mesh(paint)) =&gt; {
+<a href=#465 id=465 data-nosnippet>465</a>            paint.has_per_feature_opacity() || paint.layer_opacity_at(style_zoom) &gt; <span class="number">0.0
+<a href=#466 id=466 data-nosnippet>466</a>        </span>}
+<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">true</span>,
+<a href=#468 id=468 data-nosnippet>468</a>    }
+<a href=#469 id=469 data-nosnippet>469</a>}
+<a href=#470 id=470 data-nosnippet>470</a>
+<a href=#471 id=471 data-nosnippet>471</a><span class="kw">fn </span>mesh_entry_is_translucent(layer: <span class="kw-2">&amp;</span>StyleLayer, style_zoom: f64) -&gt; bool {
+<a href=#472 id=472 data-nosnippet>472</a>    <span class="kw">match </span>layer.paint.as_ref() {
+<a href=#473 id=473 data-nosnippet>473</a>        <span class="prelude-val">Some</span>(LayerPaint::Mesh(paint)) =&gt; {
+<a href=#474 id=474 data-nosnippet>474</a>            paint.has_per_feature_opacity() || paint.layer_opacity_at(style_zoom) &lt; <span class="number">0.999
+<a href=#475 id=475 data-nosnippet>475</a>        </span>}
+<a href=#476 id=476 data-nosnippet>476</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#477 id=477 data-nosnippet>477</a>    }
+<a href=#478 id=478 data-nosnippet>478</a>}
 </code></pre></div></section></main></body></html>

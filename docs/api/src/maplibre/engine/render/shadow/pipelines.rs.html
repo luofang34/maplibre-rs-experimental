@@ -467,4 +467,18 @@
 <a href=#467 id=467 data-nosnippet>467</a>        attributes: <span class="macro">vec!</span>[attribute(<span class="number">0</span>, wgpu::VertexFormat::Unorm8x4, <span class="number">8</span>)],
 <a href=#468 id=468 data-nosnippet>468</a>    }
 <a href=#469 id=469 data-nosnippet>469</a>}
+<a href=#470 id=470 data-nosnippet>470</a>
+<a href=#471 id=471 data-nosnippet>471</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>create_shadow_sampler(device: <span class="kw-2">&amp;</span>wgpu::Device) -&gt; wgpu::Sampler {
+<a href=#472 id=472 data-nosnippet>472</a>    device.create_sampler(<span class="kw-2">&amp;</span>wgpu::SamplerDescriptor {
+<a href=#473 id=473 data-nosnippet>473</a>        label: <span class="prelude-val">Some</span>(<span class="string">"shadow comparison sampler"</span>),
+<a href=#474 id=474 data-nosnippet>474</a>        address_mode_u: wgpu::AddressMode::ClampToEdge,
+<a href=#475 id=475 data-nosnippet>475</a>        address_mode_v: wgpu::AddressMode::ClampToEdge,
+<a href=#476 id=476 data-nosnippet>476</a>        address_mode_w: wgpu::AddressMode::ClampToEdge,
+<a href=#477 id=477 data-nosnippet>477</a>        mag_filter: wgpu::FilterMode::Linear,
+<a href=#478 id=478 data-nosnippet>478</a>        min_filter: wgpu::FilterMode::Linear,
+<a href=#479 id=479 data-nosnippet>479</a>        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+<a href=#480 id=480 data-nosnippet>480</a>        compare: <span class="prelude-val">Some</span>(wgpu::CompareFunction::LessEqual),
+<a href=#481 id=481 data-nosnippet>481</a>        ..Default::default()
+<a href=#482 id=482 data-nosnippet>482</a>    })
+<a href=#483 id=483 data-nosnippet>483</a>}
 </code></pre></div></section></main></body></html>

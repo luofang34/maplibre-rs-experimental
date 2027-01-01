@@ -295,7 +295,7 @@
 <a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">if let </span>Initialized(pool) = <span class="kw-2">&amp;mut </span>pool_res
 <a href=#296 id=296 data-nosnippet>296</a>        &amp;&amp; (has_mesh || pool.as_ref().iter().next().is_some())
 <a href=#297 id=297 data-nosnippet>297</a>    {
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>(sk, vk) = current_style_and_view_keys(style, view_state);
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>(sk, vk) = current_style_and_view_keys(world, style, view_state);
 <a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">let </span>(de, me, cfg) = (
 <a href=#300 id=300 data-nosnippet>300</a>            <span class="kw">crate</span>::terrain::dem_arrival_epoch(world),
 <a href=#301 id=301 data-nosnippet>301</a>            <span class="kw">crate</span>::tcs::tile_epochs::mesh_arrival_epoch(world),

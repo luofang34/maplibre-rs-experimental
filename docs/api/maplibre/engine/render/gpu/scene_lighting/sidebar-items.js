@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["SceneLighting"]};
+window.SIDEBAR_ITEMS = {"mod":["resolved"],"struct":["SceneLighting"]};
