@@ -195,3 +195,54 @@ fn shader_tile_metadata_and_globe_mesh_vertex_satisfy_mobile_vulkan_alignments()
     );
     assert_eq!(mesh_layout.attributes[0].offset, 0);
 }
+
+#[test]
+fn domain_layer_metadata_records_preserve_abi_alignment_and_roundtrip() {
+    use std::mem::{offset_of, size_of};
+
+    use super::{
+        CircleLayerMetadata, ExtrusionLayerMetadata, FillLayerMetadata, HeatmapLayerMetadata,
+        LineLayerMetadata, MeshLayerMetadata, ShaderLayerMetadata,
+    };
+
+    assert_eq!(size_of::<ShaderLayerMetadata>(), 80);
+    assert_eq!(size_of::<FillLayerMetadata>(), 80);
+    assert_eq!(size_of::<LineLayerMetadata>(), 80);
+    assert_eq!(size_of::<HeatmapLayerMetadata>(), 80);
+    assert_eq!(size_of::<CircleLayerMetadata>(), 80);
+    assert_eq!(size_of::<ExtrusionLayerMetadata>(), 80);
+    assert_eq!(size_of::<MeshLayerMetadata>(), 80);
+    assert_eq!(
+        offset_of!(FillLayerMetadata, uniform_color) as u64,
+        ShaderLayerMetadata::UNIFORM_COLOR_OFFSET
+    );
+    assert_eq!(
+        offset_of!(ExtrusionLayerMetadata, uniform_color) as u64,
+        ShaderLayerMetadata::UNIFORM_COLOR_OFFSET
+    );
+
+    let ext = ExtrusionLayerMetadata {
+        ao_params: [0.5, 4.0],
+        translate: [1.5, -2.5],
+        light_color: [0.9, 0.8, 0.7, 1.0],
+        shading_params: [0.75, 1.0, 0.4, 1.5],
+        light_position: [0.2, 0.4, 0.9, 1.25],
+        uniform_color: [0.1, 0.2, 0.3, 1.0],
+    };
+    let packed = ShaderLayerMetadata::from(ext);
+    assert_eq!(packed.as_extrusion(), ext);
+
+    let mesh = MeshLayerMetadata::from_light_and_paint(
+        crate::style::light::ExtrusionLight {
+            color: [0.8, 0.9, 1.0],
+            intensity: 0.6,
+            position: [0.0, 0.5, 0.866],
+        },
+        [2.0, 3.0],
+        0.85,
+        true,
+    );
+    assert_eq!(mesh.light_color, [0.8, 0.9, 1.0, 0.0]);
+    assert_eq!(mesh.shading_params, [0.85, 0.0, 0.6, 0.0]);
+    assert_eq!(mesh.light_position, [0.0, 0.5, 0.866, 0.0]);
+}

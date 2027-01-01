@@ -2,7 +2,7 @@
 //! metadata exposed.
 
 use super::{
-    f32_to_f16_bits, FillShaderFeatureMetadata, GpuShaderVertex, Shader, ShaderLayerMetadata,
+    f32_to_f16_bits, CircleLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex, Shader,
     ShaderTileMetadata,
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
@@ -216,32 +216,32 @@ fn circle_layer_layout(include_stroke: bool, include_zero_dyn_radius: bool) -> V
     let mut attributes = Vec::with_capacity(4);
     if include_stroke {
         attributes.push(wgpu::VertexAttribute {
-            offset: std::mem::offset_of!(ShaderLayerMetadata, stroke_color) as u64,
+            offset: std::mem::offset_of!(CircleLayerMetadata, stroke_color) as u64,
             format: wgpu::VertexFormat::Float32x4,
             shader_location: 3,
         });
     }
     if include_zero_dyn_radius {
         attributes.push(wgpu::VertexAttribute {
-            offset: (std::mem::offset_of!(ShaderLayerMetadata, circle_params) + 12) as u64,
+            offset: std::mem::offset_of!(CircleLayerMetadata, zero_dyn_radius) as u64,
             format: wgpu::VertexFormat::Uint32,
             shader_location: 15,
         });
     }
     attributes.extend([
         wgpu::VertexAttribute {
-            offset: std::mem::offset_of!(ShaderLayerMetadata, circle_params) as u64,
+            offset: std::mem::offset_of!(CircleLayerMetadata, circle_params) as u64,
             format: wgpu::VertexFormat::Float32x4,
             shader_location: 13,
         },
         wgpu::VertexAttribute {
-            offset: std::mem::offset_of!(ShaderLayerMetadata, circle_flags) as u64,
+            offset: std::mem::offset_of!(CircleLayerMetadata, circle_flags) as u64,
             format: wgpu::VertexFormat::Float32x4,
             shader_location: 14,
         },
     ]);
     VertexBufferLayout {
-        array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
+        array_stride: std::mem::size_of::<CircleLayerMetadata>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes,
     }

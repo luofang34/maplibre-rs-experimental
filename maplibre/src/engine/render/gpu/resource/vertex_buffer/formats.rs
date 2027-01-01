@@ -5,6 +5,7 @@ use bytemuck_derive::{Pod, Zeroable};
 pub use crate::projection::ShaderVertex;
 use crate::render::resource::VertexBufferLayout;
 
+mod layer_metadata;
 mod packing;
 
 /// Two-component GPU vector in tightly packed scalar order.
@@ -221,40 +222,10 @@ impl SDFShaderFeatureMetadata {
     }
 }
 
-/// Per-layer instance record shared across tile pipelines.
-#[repr(C)]
-#[derive(Copy, Clone, Pod, Zeroable)]
-pub struct ShaderLayerMetadata {
-    /// Style painter-order index carried by the shared instance layout.
-    pub z_index: f32,
-    /// Evaluated line width in style pixels, before per-tile drape scaling.
-    pub line_width: f32,
-    /// Layer translation converted to tile units in map axes.
-    pub translate: Vec2f32,
-    /// Circle stroke colour or extrusion light colour.
-    pub stroke_color: Vec4f32,
-    /// Circle opacity, stroke opacity and blur ratio; the last slot is padding.
-    pub circle_params: Vec4f32,
-    /// Circle pitch-scale (x) and pitch-alignment (y), 1.0 for `map`; the rest is padding.
-    pub circle_flags: Vec4f32,
-    /// Uniform fill/line/extrusion/circle colour (`@location(8)` on `uniform` pipelines).
-    pub uniform_color: Vec4f32,
-}
-
-impl ShaderLayerMetadata {
-    /// Metadata for a layer without circle paint or uniform fill colour override.
-    pub fn new(z_index: f32, line_width: f32, translate: Vec2f32) -> Self {
-        Self {
-            z_index,
-            line_width,
-            translate,
-            stroke_color: [-1.0, 0.0, 0.0, 1.0],
-            circle_params: [1.0, 1.0, 0.0, 0.0],
-            circle_flags: [0.0; 4],
-            uniform_color: [0.0, 0.0, 0.0, 1.0],
-        }
-    }
-}
+pub use layer_metadata::{
+    CircleLayerMetadata, ExtrusionLayerMetadata, FillLayerMetadata, HeatmapLayerMetadata,
+    LineLayerMetadata, MeshLayerMetadata, ShaderLayerMetadata,
+};
 
 /// Per-tile instance record with projection, viewport and line scaling inputs.
 ///

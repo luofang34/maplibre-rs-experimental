@@ -1,6 +1,6 @@
 //! Shader descriptors of the heatmap density pass and its colourising composite.
 
-use super::{GpuShaderVertex, Shader, ShaderLayerMetadata, ShaderTileMetadata};
+use super::{GpuShaderVertex, HeatmapLayerMetadata, Shader, ShaderTileMetadata};
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
 
 /// Format of the density target. Half floats render and blend without device features.
@@ -36,16 +36,17 @@ impl Shader for HeatmapDensityShader {
                 },
                 ShaderTileMetadata::basic_layout(),
                 VertexBufferLayout {
-                    array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
+                    array_stride: std::mem::size_of::<HeatmapLayerMetadata>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: vec![
                         wgpu::VertexAttribute {
-                            offset: std::mem::offset_of!(ShaderLayerMetadata, line_width) as u64,
+                            offset: std::mem::offset_of!(HeatmapLayerMetadata, radius) as u64,
                             format: wgpu::VertexFormat::Float32,
                             shader_location: 13,
                         },
                         wgpu::VertexAttribute {
-                            offset: std::mem::offset_of!(ShaderLayerMetadata, circle_params) as u64,
+                            offset: std::mem::offset_of!(HeatmapLayerMetadata, heatmap_params)
+                                as u64,
                             format: wgpu::VertexFormat::Float32x4,
                             shader_location: 14,
                         },

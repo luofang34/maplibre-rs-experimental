@@ -32,7 +32,7 @@ impl PipelineSetup<'_> {
             layer_slot: 2,
             feature_slot: 3,
             attribute: wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(ShaderLayerMetadata, uniform_color) as u64,
+                offset: ShaderLayerMetadata::UNIFORM_COLOR_OFFSET,
                 format: wgpu::VertexFormat::Float32x4,
                 shader_location: 8,
             },

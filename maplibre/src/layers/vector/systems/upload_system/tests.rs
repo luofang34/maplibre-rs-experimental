@@ -291,8 +291,9 @@ fn a_heatmap_layer_carries_radius_and_intensity_at_the_view_zoom() {
             paint_transition_rev: 0,
         },
     );
-    assert_eq!(metadata.line_width, 20.0);
-    assert_eq!(metadata.circle_params[0], 2.0);
+    let heatmap = metadata.as_heatmap();
+    assert_eq!(heatmap.radius, 20.0);
+    assert_eq!(heatmap.heatmap_params[0], 2.0);
 }
 
 #[test]
@@ -317,7 +318,7 @@ fn a_line_layer_carries_offset_gap_width_and_blur_at_the_view_zoom() {
         },
     );
     // A negative blur is clamped: the edge cannot be sharper than the antialiasing.
-    assert_eq!(metadata.circle_params, [10.0, 3.0, 0.0, 0.0]);
+    assert_eq!(metadata.as_line().line_params, [10.0, 3.0, 0.0, 0.0]);
 }
 
 #[test]

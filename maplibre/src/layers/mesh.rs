@@ -12,7 +12,7 @@ use crate::{
     render::{
         eventually::Eventually,
         resource::{BufferPool, IndexDataType, OverAlignedVertexBuffer},
-        shaders::{FillShaderFeatureMetadata, MeshVertex, ShaderLayerMetadata},
+        shaders::{FillShaderFeatureMetadata, MeshLayerMetadata, MeshVertex},
     },
     schedule::{system::SystemContainer, RenderStageLabel, Schedule},
     tcs::{tiles::TileComponent, world::World},
@@ -36,7 +36,7 @@ pub type MeshBufferPool = BufferPool<
     wgpu::Buffer,
     MeshVertex,
     IndexDataType,
-    ShaderLayerMetadata,
+    MeshLayerMetadata,
     FillShaderFeatureMetadata,
 >;
 

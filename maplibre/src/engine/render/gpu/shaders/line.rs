@@ -1,5 +1,5 @@
 use super::{
-    attribute, FillShaderFeatureMetadata, GpuShaderVertex, Shader, ShaderLayerMetadata,
+    attribute, FillShaderFeatureMetadata, GpuShaderVertex, LineLayerMetadata, Shader,
     ShaderTileMetadata,
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
@@ -190,22 +190,22 @@ fn line_vertex(source: &'static str, tiles: VertexBufferLayout) -> VertexState {
             tiles,
             // layer metadata
             VertexBufferLayout {
-                array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
+                array_stride: std::mem::size_of::<LineLayerMetadata>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: vec![
                     attribute(
-                        wgpu::VertexFormat::Float32.size(),
+                        std::mem::offset_of!(LineLayerMetadata, line_width) as u64,
                         wgpu::VertexFormat::Float32,
                         13,
                     ),
                     attribute(
-                        2 * wgpu::VertexFormat::Float32.size(),
+                        std::mem::offset_of!(LineLayerMetadata, translate) as u64,
                         wgpu::VertexFormat::Float32x2,
                         15,
                     ),
                     // Offset, gap width and blur of the line, in pixels.
                     attribute(
-                        std::mem::offset_of!(ShaderLayerMetadata, circle_params) as u64,
+                        std::mem::offset_of!(LineLayerMetadata, line_params) as u64,
                         wgpu::VertexFormat::Float32x4,
                         3,
                     ),

@@ -368,7 +368,7 @@ fn finalize_uploaded_bucket(
             Some(crate::style::layer::LayerPaint::Fill(f)) if f.fill_pattern.is_some()
         )
         && if let Some(color) = uniform {
-            color[3] >= 1.0 && layer_metadata.stroke_color[3] >= 1.0
+            color[3] >= 1.0 && layer_metadata.as_fill().outline_color[3] >= 1.0
         } else {
             !feature_metadata.is_empty() && feature_metadata.iter().all(|fm| fm.color[3] == 255)
         };

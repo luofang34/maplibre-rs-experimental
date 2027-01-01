@@ -44,20 +44,20 @@ pub enum UniformFeatureBinding {
 }
 
 impl UniformFeatureBinding {
-    /// Binding for uniform `fill` pipelines reading fill + outline colors from `ShaderLayerMetadata`.
+    /// Binding for uniform `fill` pipelines reading fill + outline colors from `FillLayerMetadata`.
     pub fn fill_layer_metadata_outlined() -> Self {
-        use crate::render::shaders::ShaderLayerMetadata;
+        use crate::render::shaders::FillLayerMetadata;
         Self::LayerMetadataOutlined {
             layer_slot: 2,
             feature_slot: 3,
             entry_point: "main_uniform",
             color_attribute: wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(ShaderLayerMetadata, uniform_color) as u64,
+                offset: std::mem::offset_of!(FillLayerMetadata, uniform_color) as u64,
                 format: wgpu::VertexFormat::Float32x4,
                 shader_location: 8,
             },
             outline_attribute: wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(ShaderLayerMetadata, stroke_color) as u64,
+                offset: std::mem::offset_of!(FillLayerMetadata, outline_color) as u64,
                 format: wgpu::VertexFormat::Float32x4,
                 shader_location: 10,
             },

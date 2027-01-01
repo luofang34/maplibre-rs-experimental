@@ -48,7 +48,7 @@ pub(crate) type MeshPoolRef = crate::render::resource::BufferPool<
     wgpu::Buffer,
     crate::render::shaders::MeshVertex,
     crate::render::resource::IndexDataType,
-    crate::render::shaders::ShaderLayerMetadata,
+    crate::render::shaders::MeshLayerMetadata,
     crate::render::shaders::FillShaderFeatureMetadata,
 >;
 

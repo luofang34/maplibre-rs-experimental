@@ -467,7 +467,7 @@ fn extrusion_upload_uses_transition_opacity_on_frame_zero() {
         },
         Some(&transitions),
     );
-    assert!((metadata_f0.circle_params[0] - 0.0).abs() < 1e-6);
+    assert!((metadata_f0.as_extrusion().shading_params[0] - 0.0).abs() < 1e-6);
 
     assert!(transitions.update(&style, 14.02, Duration::from_millis(250), true));
     let metadata_mid = super::super::metadata::metadata_for_layer_with_transitions(
@@ -481,5 +481,5 @@ fn extrusion_upload_uses_transition_opacity_on_frame_zero() {
         },
         Some(&transitions),
     );
-    assert!((metadata_mid.circle_params[0] - 0.4).abs() < 1e-3);
+    assert!((metadata_mid.as_extrusion().shading_params[0] - 0.4).abs() < 1e-3);
 }

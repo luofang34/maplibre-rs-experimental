@@ -1,8 +1,7 @@
 //! 3D landmark triangle mesh shader for MLT v2 `Meshes` layers.
 
 use super::{
-    attribute, FillShaderFeatureMetadata, MeshVertex, Shader, ShaderLayerMetadata,
-    ShaderTileMetadata,
+    attribute, FillShaderFeatureMetadata, MeshLayerMetadata, MeshVertex, Shader, ShaderTileMetadata,
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
 
@@ -64,26 +63,26 @@ fn mesh_vertex_layout() -> VertexBufferLayout {
 
 fn mesh_layer_layout() -> VertexBufferLayout {
     VertexBufferLayout {
-        array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
+        array_stride: std::mem::size_of::<MeshLayerMetadata>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: vec![
             attribute(
-                std::mem::offset_of!(ShaderLayerMetadata, translate) as u64,
+                std::mem::offset_of!(MeshLayerMetadata, translate) as u64,
                 wgpu::VertexFormat::Float32x2,
                 15,
             ),
             attribute(
-                std::mem::offset_of!(ShaderLayerMetadata, stroke_color) as u64,
+                std::mem::offset_of!(MeshLayerMetadata, light_color) as u64,
                 wgpu::VertexFormat::Float32x4,
                 12,
             ),
             attribute(
-                std::mem::offset_of!(ShaderLayerMetadata, circle_params) as u64,
+                std::mem::offset_of!(MeshLayerMetadata, shading_params) as u64,
                 wgpu::VertexFormat::Float32x4,
                 13,
             ),
             attribute(
-                std::mem::offset_of!(ShaderLayerMetadata, circle_flags) as u64,
+                std::mem::offset_of!(MeshLayerMetadata, light_position) as u64,
                 wgpu::VertexFormat::Float32x4,
                 14,
             ),

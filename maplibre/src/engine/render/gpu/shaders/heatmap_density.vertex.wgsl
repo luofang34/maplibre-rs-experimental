@@ -29,7 +29,7 @@ fn main(
     @location(7) translate4: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(13) layer_radius: f32,
-    @location(14) circle_params: vec4<f32>,
+    @location(14) heatmap_params: vec4<f32>,
 ) -> VertexOutput {
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let norm = unpack2x16float(v_norm_packed);
@@ -49,7 +49,7 @@ fn main(
     // One unit for a layer-wide radius, else the point's own radius in pixels.
     let radius = layer_radius * norm.x;
     let weight = norm.y;
-    let intensity = circle_params.x;
+    let intensity = heatmap_params.x;
     let strength = weight * intensity;
     // Extend the quad until the kernel falls below ZERO, so a strong point has no visible edge.
     let peak = max(strength * GAUSS_COEF, ZERO * 1.0001);

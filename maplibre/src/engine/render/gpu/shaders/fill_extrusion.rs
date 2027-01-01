@@ -1,7 +1,7 @@
 //! Extruded polygon shader: the vector buffer layout with the extrusion slots exposed.
 
 use super::{
-    attribute, FillShaderFeatureMetadata, GpuShaderVertex, Shader, ShaderLayerMetadata,
+    attribute, ExtrusionLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex, Shader,
     ShaderTileMetadata,
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
@@ -75,11 +75,15 @@ pub struct FillExtrusionShader {
     pub pass: ExtrusionPass,
 }
 
-fn extrusion_vertex_source() -> &'static str {
+fn extrusion_globe_vertex_source() -> &'static str {
     concat!(
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
         )),
         include_str!(concat!(
             env!("OUT_DIR"),
@@ -88,43 +92,170 @@ fn extrusion_vertex_source() -> &'static str {
     )
 }
 
+fn extrusion_flat_vertex_source() -> &'static str {
+    concat!(
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_flat.vertex.wgsl"
+        ))
+    )
+}
+
+fn extrusion_pattern_vertex_source() -> &'static str {
+    concat!(
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_pattern.vertex.wgsl"
+        ))
+    )
+}
+
+fn extrusion_elevation_vertex_source() -> &'static str {
+    concat!(
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.vertex.wgsl"
+        ))
+    )
+}
+
+fn extrusion_translucent_pattern_vertex_source() -> &'static str {
+    concat!(
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
+        )),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wgsl/engine/render/gpu/shaders/fill_extrusion_translucent_pattern.vertex.wgsl"
+        ))
+    )
+}
+
+fn standard_vertex_stage(pass: ExtrusionPass, globe: bool) -> (&'static str, &'static str) {
+    match (pass, globe) {
+        (ExtrusionPass::Depth, true) => (extrusion_globe_vertex_source(), "depth_main"),
+        (ExtrusionPass::Depth, false) => (extrusion_flat_vertex_source(), "flat_depth_main"),
+        (ExtrusionPass::Color, true) => (extrusion_globe_vertex_source(), "main"),
+        (ExtrusionPass::Color, false) => (extrusion_flat_vertex_source(), "flat_main"),
+        (ExtrusionPass::ElevationColor, true) => {
+            (extrusion_elevation_vertex_source(), "elevation_main")
+        }
+        (ExtrusionPass::ElevationColor, false) => {
+            (extrusion_elevation_vertex_source(), "flat_elevation_main")
+        }
+        (ExtrusionPass::PatternColor, _) => (extrusion_pattern_vertex_source(), "pattern_main"),
+        (ExtrusionPass::TranslucentBack, _) => {
+            (extrusion_globe_vertex_source(), "translucent_back_main")
+        }
+        (ExtrusionPass::TranslucentFront, _) => {
+            (extrusion_globe_vertex_source(), "translucent_front_main")
+        }
+        (ExtrusionPass::TranslucentPatternBack, _) => (
+            extrusion_translucent_pattern_vertex_source(),
+            "translucent_pattern_back_main",
+        ),
+        (ExtrusionPass::TranslucentPatternFront, _) => (
+            extrusion_translucent_pattern_vertex_source(),
+            "translucent_pattern_front_main",
+        ),
+    }
+}
+
+fn compact_vertex_stage(pass: ExtrusionPass, globe: bool) -> (&'static str, &'static str) {
+    match (pass, globe) {
+        (ExtrusionPass::Depth, true) => (extrusion_globe_vertex_source(), "compact_depth_main"),
+        (ExtrusionPass::Depth, false) => {
+            (extrusion_flat_vertex_source(), "flat_compact_depth_main")
+        }
+        (
+            ExtrusionPass::Color | ExtrusionPass::ElevationColor | ExtrusionPass::PatternColor,
+            true,
+        ) => (extrusion_globe_vertex_source(), "compact_main"),
+        (
+            ExtrusionPass::Color | ExtrusionPass::ElevationColor | ExtrusionPass::PatternColor,
+            false,
+        ) => (extrusion_flat_vertex_source(), "flat_compact_main"),
+        (ExtrusionPass::TranslucentBack, _) => (
+            extrusion_globe_vertex_source(),
+            "compact_translucent_back_main",
+        ),
+        (ExtrusionPass::TranslucentFront, _) => (
+            extrusion_globe_vertex_source(),
+            "compact_translucent_front_main",
+        ),
+        (ExtrusionPass::TranslucentPatternBack, _) => (
+            extrusion_translucent_pattern_vertex_source(),
+            "compact_translucent_pattern_back_main",
+        ),
+        (ExtrusionPass::TranslucentPatternFront, _) => (
+            extrusion_translucent_pattern_vertex_source(),
+            "compact_translucent_pattern_front_main",
+        ),
+    }
+}
+
 fn extrusion_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
     let mut attributes = vec![
         attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, z_index) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, ao_params) as u64,
             wgpu::VertexFormat::Float32x2,
             11,
         ),
         attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, translate) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, translate) as u64,
             wgpu::VertexFormat::Float32x2,
             15,
         ),
         attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, stroke_color) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, light_color) as u64,
             wgpu::VertexFormat::Float32x4,
             12,
         ),
         attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, circle_params) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, shading_params) as u64,
             wgpu::VertexFormat::Float32x4,
             13,
         ),
         attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, circle_flags) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, light_position) as u64,
             wgpu::VertexFormat::Float32x4,
             14,
         ),
     ];
     if include_uniform_color {
         attributes.push(attribute(
-            std::mem::offset_of!(ShaderLayerMetadata, uniform_color) as u64,
+            std::mem::offset_of!(ExtrusionLayerMetadata, uniform_color) as u64,
             wgpu::VertexFormat::Float32x4,
             8,
         ));
     }
     VertexBufferLayout {
-        array_stride: std::mem::size_of::<ShaderLayerMetadata>() as u64,
+        array_stride: std::mem::size_of::<ExtrusionLayerMetadata>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes,
     }
@@ -196,20 +327,17 @@ fn extrusion_compact_vertex_layout() -> VertexBufferLayout {
 impl FillExtrusionShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
-        let mut vertex = self.describe_vertex();
-        if !globe {
-            vertex.entry_point = match self.pass {
-                ExtrusionPass::Depth => "flat_depth_main",
-                ExtrusionPass::Color => "flat_main",
-                ExtrusionPass::ElevationColor => "flat_elevation_main",
-                ExtrusionPass::PatternColor => "pattern_main",
-                ExtrusionPass::TranslucentBack => "translucent_back_main",
-                ExtrusionPass::TranslucentFront => "translucent_front_main",
-                ExtrusionPass::TranslucentPatternBack => "translucent_pattern_back_main",
-                ExtrusionPass::TranslucentPatternFront => "translucent_pattern_front_main",
-            };
+        let (source, entry_point) = standard_vertex_stage(self.pass, globe);
+        VertexState {
+            source,
+            entry_point,
+            buffers: vec![
+                extrusion_vertex_layout(),
+                ShaderTileMetadata::basic_layout(),
+                extrusion_layer_layout(false),
+                extrusion_feature_layout(),
+            ],
         }
-        vertex
     }
 
     /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
@@ -259,26 +387,7 @@ impl FillExtrusionShader {
 
 impl Shader for FillExtrusionShader {
     fn describe_vertex(&self) -> VertexState {
-        let buffers = vec![
-            extrusion_vertex_layout(),
-            ShaderTileMetadata::basic_layout(),
-            extrusion_layer_layout(false),
-            extrusion_feature_layout(),
-        ];
-        VertexState {
-            source: extrusion_vertex_source(),
-            entry_point: match self.pass {
-                ExtrusionPass::Depth => "depth_main",
-                ExtrusionPass::ElevationColor => "elevation_main",
-                ExtrusionPass::PatternColor => "pattern_main",
-                ExtrusionPass::TranslucentBack => "translucent_back_main",
-                ExtrusionPass::TranslucentFront => "translucent_front_main",
-                ExtrusionPass::TranslucentPatternBack => "translucent_pattern_back_main",
-                ExtrusionPass::TranslucentPatternFront => "translucent_pattern_front_main",
-                ExtrusionPass::Color => "main",
-            },
-            buffers,
-        }
+        self.describe_vertex_for_globe(true)
     }
 
     fn describe_fragment(&self) -> FragmentState {
@@ -289,20 +398,17 @@ impl Shader for FillExtrusionShader {
 impl FillExtrusionCompactShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
-        let mut vertex = self.describe_vertex();
-        if !globe {
-            vertex.entry_point = match self.pass {
-                ExtrusionPass::Depth => "flat_compact_depth_main",
-                ExtrusionPass::Color
-                | ExtrusionPass::ElevationColor
-                | ExtrusionPass::PatternColor => "flat_compact_main",
-                ExtrusionPass::TranslucentBack => "compact_translucent_back_main",
-                ExtrusionPass::TranslucentFront => "compact_translucent_front_main",
-                ExtrusionPass::TranslucentPatternBack => "compact_translucent_pattern_back_main",
-                ExtrusionPass::TranslucentPatternFront => "compact_translucent_pattern_front_main",
-            };
+        let (source, entry_point) = compact_vertex_stage(self.pass, globe);
+        VertexState {
+            source,
+            entry_point,
+            buffers: vec![
+                extrusion_compact_vertex_layout(),
+                ShaderTileMetadata::basic_layout(),
+                extrusion_layer_layout(false),
+                extrusion_feature_layout(),
+            ],
         }
-        vertex
     }
 
     /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
@@ -317,25 +423,7 @@ impl FillExtrusionCompactShader {
 
 impl Shader for FillExtrusionCompactShader {
     fn describe_vertex(&self) -> VertexState {
-        VertexState {
-            source: extrusion_vertex_source(),
-            entry_point: match self.pass {
-                ExtrusionPass::Depth => "compact_depth_main",
-                ExtrusionPass::TranslucentBack => "compact_translucent_back_main",
-                ExtrusionPass::TranslucentFront => "compact_translucent_front_main",
-                ExtrusionPass::TranslucentPatternBack => "compact_translucent_pattern_back_main",
-                ExtrusionPass::TranslucentPatternFront => "compact_translucent_pattern_front_main",
-                ExtrusionPass::Color
-                | ExtrusionPass::ElevationColor
-                | ExtrusionPass::PatternColor => "compact_main",
-            },
-            buffers: vec![
-                extrusion_compact_vertex_layout(),
-                ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(false),
-                extrusion_feature_layout(),
-            ],
-        }
+        self.describe_vertex_for_globe(true)
     }
 
     fn describe_fragment(&self) -> FragmentState {

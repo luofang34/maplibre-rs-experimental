@@ -3,11 +3,11 @@
 use super::super::{
     fill_extrusion::ExtrusionPass, mesh::MeshPass, texture::DemShading, AtmosphereShader,
     BackgroundPatternShader, BackgroundShader, CircleDynamicRadiusShader,
-    CircleFeatureStrokeShader, CircleShader, FillExtrusionShader, FillPatternShader, FillShader,
-    FlatTileMaskShader, GlobeBackgroundPatternShader, GlobeBackgroundShader,
-    HeatmapCompositeShader, HeatmapDensityShader, LineShader, MeshShader, PlainLineShader,
-    RasterShader, Shader, SkyShader, StencilClearShader, SymbolShader, TerrainLineShader,
-    TerrainShader, TileMaskShader,
+    CircleFeatureStrokeShader, CircleShader, FillExtrusionCompactShader, FillExtrusionShader,
+    FillPatternShader, FillShader, FlatTileMaskShader, GlobeBackgroundPatternShader,
+    GlobeBackgroundShader, HeatmapCompositeShader, HeatmapDensityShader, LineShader, MeshShader,
+    PlainLineShader, RasterShader, Shader, SkyShader, StencilClearShader, SymbolShader,
+    TerrainLineShader, TerrainShader, TileMaskShader,
 };
 
 /// A stage's WGSL and its entry point.
@@ -198,6 +198,58 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
         symbol_f.entry_point,
     ));
     for (name, pass) in [
+        ("fill extrusion flat depth", ExtrusionPass::Depth),
+        ("fill extrusion flat color", ExtrusionPass::Color),
+        (
+            "fill extrusion flat elevation",
+            ExtrusionPass::ElevationColor,
+        ),
+    ] {
+        let shader = FillExtrusionShader { format, pass };
+        let vertex = shader.describe_vertex_for_globe(false);
+        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        let fragment = shader.describe_fragment_for_globe(false);
+        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
+    }
+    for (name, pass, globe) in [
+        ("fill extrusion compact depth", ExtrusionPass::Depth, true),
+        (
+            "fill extrusion compact flat depth",
+            ExtrusionPass::Depth,
+            false,
+        ),
+        ("fill extrusion compact color", ExtrusionPass::Color, true),
+        (
+            "fill extrusion compact flat color",
+            ExtrusionPass::Color,
+            false,
+        ),
+        (
+            "fill extrusion compact translucent back",
+            ExtrusionPass::TranslucentBack,
+            true,
+        ),
+        (
+            "fill extrusion compact translucent front",
+            ExtrusionPass::TranslucentFront,
+            true,
+        ),
+        (
+            "fill extrusion compact translucent pattern back",
+            ExtrusionPass::TranslucentPatternBack,
+            true,
+        ),
+        (
+            "fill extrusion compact translucent pattern front",
+            ExtrusionPass::TranslucentPatternFront,
+            true,
+        ),
+    ] {
+        let shader = FillExtrusionCompactShader { format, pass };
+        let vertex = shader.describe_vertex_for_globe(globe);
+        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+    }
+    for (name, pass) in [
         ("mesh opaque flat", MeshPass::Opaque),
         ("mesh depth flat", MeshPass::Depth),
         ("mesh color flat", MeshPass::Color),
@@ -329,6 +381,8 @@ pub(super) fn stages() -> Vec<Stage> {
         ExtrusionPass::Color,
         ExtrusionPass::ElevationColor,
         ExtrusionPass::PatternColor,
+        ExtrusionPass::TranslucentBack,
+        ExtrusionPass::TranslucentFront,
         ExtrusionPass::TranslucentPatternBack,
         ExtrusionPass::TranslucentPatternFront,
     ]

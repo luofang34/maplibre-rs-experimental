@@ -8,7 +8,7 @@ use crate::{
     coords::{WorldTileCoords, ZoomLevel},
     render::{
         resource::{BufferPool, IndexDataType, Queue},
-        shaders::{FillShaderFeatureMetadata, MeshVertex, ShaderLayerMetadata},
+        shaders::{FillShaderFeatureMetadata, MeshLayerMetadata, MeshVertex},
         ResolvedFrameLighting,
     },
     style::{
@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub(super) type GenericMeshPool<Q, B> =
-    BufferPool<Q, B, MeshVertex, IndexDataType, ShaderLayerMetadata, FillShaderFeatureMetadata>;
+    BufferPool<Q, B, MeshVertex, IndexDataType, MeshLayerMetadata, FillShaderFeatureMetadata>;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct MeshStyleKey {
@@ -95,7 +95,7 @@ pub(super) fn mesh_layer_metadata(
     style_layer: &StyleLayer,
     tile_zoom: ZoomLevel,
     view_key: MeshViewKey,
-) -> ShaderLayerMetadata {
+) -> MeshLayerMetadata {
     let translate_px = layer_translate_pixels(
         style_layer.paint.as_ref(),
         f64::from(view_key.zoom),
@@ -106,7 +106,6 @@ pub(super) fn mesh_layer_metadata(
         (translate_px[0] as f32) * px_to_tile,
         (translate_px[1] as f32) * px_to_tile,
     ];
-    let mut meta = ShaderLayerMetadata::new(style_layer.index as f32, 1.0, translate);
     let (opacity, per_feature_opacity) = match style_layer.paint.as_ref() {
         Some(LayerPaint::Mesh(mesh_paint)) => {
             let per_feat = mesh_paint.has_per_feature_opacity();
@@ -119,21 +118,7 @@ pub(super) fn mesh_layer_metadata(
         }
         _ => (1.0, false),
     };
-    let light_a = if per_feature_opacity { 0.0 } else { 1.0 };
-    meta.stroke_color = [
-        view_key.light.color[0],
-        view_key.light.color[1],
-        view_key.light.color[2],
-        light_a,
-    ];
-    meta.circle_params = [opacity, 0.0, view_key.light.intensity, 0.0];
-    meta.circle_flags = [
-        view_key.light.position[0],
-        view_key.light.position[1],
-        view_key.light.position[2],
-        0.0,
-    ];
-    meta
+    MeshLayerMetadata::from_light_and_paint(view_key.light, translate, opacity, per_feature_opacity)
 }
 
 /// Synchronizes resident [`StyleLayer`] definitions and prunes removed layers from `pool`.

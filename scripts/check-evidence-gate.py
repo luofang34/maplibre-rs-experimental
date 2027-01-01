@@ -142,6 +142,41 @@ def tracked_files(root: Path) -> list[str]:
     return [line for line in out.splitlines() if line and (root / line).is_file()]
 
 
+WGSL_MAX_LINES = 500
+WGSL_EXCLUDE_PREFIXES = (
+    "target/",
+    "node_modules/",
+    "apple/visionos/MapLibreVision/IndicateOverlay/vendor/",
+)
+
+
+def is_wgsl_excluded(rel: str, exclude: list[str]) -> bool:
+    if glob_match(rel, exclude):
+        return True
+    if any(rel.startswith(prefix) for prefix in WGSL_EXCLUDE_PREFIXES):
+        return True
+    return "/node_modules/" in rel
+
+
+def check_wgsl_file_size(
+    root: Path,
+    files: list[str],
+    exclude: list[str],
+    max_lines: int = WGSL_MAX_LINES,
+) -> list[str]:
+    violations = []
+    for rel in files:
+        if not rel.endswith((".wgsl", ".wgsl.part")):
+            continue
+        if is_wgsl_excluded(rel, exclude):
+            continue
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        line_count = len(text.splitlines())
+        if line_count > max_lines:
+            violations.append(f"{rel}: {line_count} lines exceeds WGSL limit {max_lines}")
+    return violations
+
+
 def check_structure(root: Path, cfg: dict, files: list[str], exclude: list[str]) -> list[str]:
     st = cfg.get("structure", {})
     if not st.get("enabled", False):
@@ -384,6 +419,7 @@ def main(argv=None) -> int:
 
     checks = [
         ("structure", lambda: check_structure(root, cfg, files, exclude)),
+        ("wgsl-file-size", lambda: check_wgsl_file_size(root, files, exclude)),
         ("lints", lambda: check_lints(root, cfg, files, exclude)),
         ("floors.json_ceilings", lambda: check_json_ceilings(root, cfg)),
         ("floors.panic_ceilings", lambda: check_panic_floors(root, cfg, files, exclude)),

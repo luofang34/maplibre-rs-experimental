@@ -401,7 +401,7 @@ fn commit_vector_pool_updates(
                 opaque_updates.push((
                     coords,
                     style_layer.layer_id(),
-                    layer_meta.uniform_color[3] >= 1.0 && layer_meta.stroke_color[3] >= 1.0,
+                    layer_meta.as_fill().has_opaque_uniform_colors(),
                 ));
             }
             if let Some(entry) = vector_pool

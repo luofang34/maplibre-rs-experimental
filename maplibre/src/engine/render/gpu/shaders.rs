@@ -46,9 +46,10 @@ pub(crate) use crate::render::resource::vertex_buffer::{
 };
 pub use crate::render::resource::vertex_buffer::{
     formats::{
-        f32_to_f16_bits, FillShaderFeatureMetadata, Mat4x4f32, SDFShaderFeatureMetadata,
-        ShaderLayerMetadata, ShaderTileMetadata, ShaderVertex, SymbolPlacementMetadata, Vec2f32,
-        Vec4f32, POSED_GLYPH, WHOLE_TILE,
+        f32_to_f16_bits, CircleLayerMetadata, ExtrusionLayerMetadata, FillLayerMetadata,
+        FillShaderFeatureMetadata, HeatmapLayerMetadata, LineLayerMetadata, Mat4x4f32,
+        MeshLayerMetadata, SDFShaderFeatureMetadata, ShaderLayerMetadata, ShaderTileMetadata,
+        ShaderVertex, SymbolPlacementMetadata, Vec2f32, Vec4f32, POSED_GLYPH, WHOLE_TILE,
     },
     gpu_vertex::{
         can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,

@@ -14,7 +14,7 @@ use crate::{
         projection::ProjectionGpuResources,
         render_phase::{DrawIndexedIndirectArgs, LayerDrawKind},
         resource::{BufferPool, RenderPipeline, TilePipeline, TilePipelineOptions},
-        shaders::{MeshPass, MeshShader, Shader, ShaderLayerMetadata, StencilClearShader},
+        shaders::{MeshLayerMetadata, MeshPass, MeshShader, Shader, StencilClearShader},
         STENCIL_MARK,
     },
     schedule::system::{SystemError, SystemResult},
@@ -28,13 +28,13 @@ use crate::{
 const INITIAL_INDIRECT_ARGS_CAPACITY: usize = 64;
 pub(super) const MAX_BROADCAST_SLOTS: usize = 2048;
 
-/// Key identifying a shared Slot-2 broadcast buffer holding one repeated `ShaderLayerMetadata`.
+/// Key identifying a shared Slot-2 broadcast buffer holding one repeated `MeshLayerMetadata`.
 pub(super) type LayerBroadcastKey = (StyleLayerId, u8);
 
 struct BroadcastSlot {
     buffer: wgpu::Buffer,
     capacity: usize,
-    last_meta: [u8; size_of::<ShaderLayerMetadata>()],
+    last_meta: [u8; size_of::<MeshLayerMetadata>()],
 }
 
 /// Planned `multi_draw_indexed_indirect` batch spanning consecutive compatible `LayerItem`s.
@@ -92,14 +92,14 @@ impl IndirectDrawBuffer {
         device: &wgpu::Device,
         queue: &crate::render::upload_queue::UploadQueue,
         key: LayerBroadcastKey,
-        meta: &ShaderLayerMetadata,
+        meta: &MeshLayerMetadata,
         needed_slots: usize,
     ) -> bool {
         if needed_slots == 0 || needed_slots > MAX_BROADCAST_SLOTS {
             return false;
         }
         let meta_bytes = bytemuck::bytes_of(meta);
-        let Ok(meta_arr) = <[u8; size_of::<ShaderLayerMetadata>()]>::try_from(meta_bytes) else {
+        let Ok(meta_arr) = <[u8; size_of::<MeshLayerMetadata>()]>::try_from(meta_bytes) else {
             return false;
         };
         let needs_alloc = self
@@ -108,7 +108,7 @@ impl IndirectDrawBuffer {
             .is_none_or(|slot| slot.capacity < needed_slots);
         if needs_alloc {
             let capacity = needed_slots.next_power_of_two().min(MAX_BROADCAST_SLOTS);
-            let byte_size = (capacity * size_of::<ShaderLayerMetadata>()) as u64;
+            let byte_size = (capacity * size_of::<MeshLayerMetadata>()) as u64;
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("mesh_layer_meta_broadcast"),
                 size: byte_size,
@@ -155,13 +155,13 @@ fn create_indirect_buffer(device: &wgpu::Device, cap_args: usize) -> wgpu::Buffe
     })
 }
 
-/// Evaluates `ShaderLayerMetadata` matching `upload_system::pool_sync::mesh_layer_metadata`.
+/// Evaluates `MeshLayerMetadata` matching `upload_system::pool_sync::mesh_layer_metadata`.
 pub(super) fn eval_mesh_layer_metadata(
     light: ExtrusionLight,
     style_layer: &StyleLayer,
     tile_zoom: ZoomLevel,
     view_state: &crate::render::view_state::ViewState,
-) -> ShaderLayerMetadata {
+) -> MeshLayerMetadata {
     let zoom = (view_state.style_zoom().level() * 256.0).round() / 256.0;
     let bearing = ((view_state.camera().get_bearing().0.to_degrees() * 4.0).round() * 0.25)
         .to_radians() as f32;
@@ -175,7 +175,6 @@ pub(super) fn eval_mesh_layer_metadata(
         (translate_px[0] as f32) * px_to_tile,
         (translate_px[1] as f32) * px_to_tile,
     ];
-    let mut meta = ShaderLayerMetadata::new(style_layer.index as f32, 1.0, translate);
     let (opacity, per_feature_opacity) = match style_layer.paint.as_ref() {
         Some(LayerPaint::Mesh(mesh_paint)) => {
             let per_feat = mesh_paint.has_per_feature_opacity();
@@ -188,11 +187,7 @@ pub(super) fn eval_mesh_layer_metadata(
         }
         _ => (1.0, false),
     };
-    let light_a = if per_feature_opacity { 0.0 } else { 1.0 };
-    meta.stroke_color = [light.color[0], light.color[1], light.color[2], light_a];
-    meta.circle_params = [opacity, 0.0, light.intensity, 0.0];
-    meta.circle_flags = [light.position[0], light.position[1], light.position[2], 0.0];
-    meta
+    MeshLayerMetadata::from_light_and_paint(light, translate, opacity, per_feature_opacity)
 }
 
 pub(crate) fn resource_system(
