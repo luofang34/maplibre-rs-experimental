@@ -4,8 +4,8 @@ use rustc_hash::FxHashSet;
 
 use super::{
     covering::{build_multi_view_coverings, build_slot_view_state, record_slot_post_render},
-    swap_slot_resources, CoveringPolicy, MultiViewError, MultiViewFrame, MultiViewRegistry,
-    SlotView, ViewSlotEntry,
+    CoveringPolicy, MultiViewError, MultiViewFrame, MultiViewRegistry, SlotView, ViewSlotEntry,
+    ViewSlotGuard,
 };
 use crate::{
     headless::map::HeadlessMap,
@@ -40,6 +40,7 @@ impl HeadlessMap {
             let slot_size = self
                 .slot_ref(entry.slot)
                 .ok_or(MultiViewError::UnknownSlot { slot: entry.slot })?
+                .swap
                 .surface
                 .size();
             match entry.policy {
@@ -270,34 +271,22 @@ impl HeadlessMap {
         self.map_context.view_state = slot_view.clone();
         self.prepare_slot_resources(entry, registry, frame_number);
         self.map_context.world.resources.insert(floor.clone());
-        self.map_context.renderer.resources.render_target.take();
-
         let slot_state = registry
             .slots
             .get_mut(&entry.slot)
             .ok_or(MultiViewError::UnknownSlot { slot: entry.slot })?;
-        swap_slot_resources(
-            slot_state,
-            &mut self.map_context.renderer,
-            &mut self.map_context.world,
-        );
-        let stage_result = crate::map::runtime::frame::run_stages(
-            &mut self.schedule,
-            &mut self.map_context,
-            |label| {
-                label != &RenderStageLabel::Input as &dyn StageLabel
-                    && label != &RenderStageLabel::Request as &dyn StageLabel
-                    && label != &RenderStageLabel::Cleanup as &dyn StageLabel
-            },
-        );
-        self.map_context.renderer.resources.render_target.take();
-        if let Some(slot_state) = registry.slots.get_mut(&entry.slot) {
-            swap_slot_resources(
-                slot_state,
-                &mut self.map_context.renderer,
-                &mut self.map_context.world,
-            );
-        }
+        let stage_result = {
+            let mut guard = ViewSlotGuard::enter(&mut slot_state.swap, &mut self.map_context);
+            crate::map::runtime::frame::run_stages(
+                &mut self.schedule,
+                guard.map_context_mut(),
+                |label| {
+                    label != &RenderStageLabel::Input as &dyn StageLabel
+                        && label != &RenderStageLabel::Request as &dyn StageLabel
+                        && label != &RenderStageLabel::Cleanup as &dyn StageLabel
+                },
+            )
+        };
         stage_result.map_err(|source| MultiViewError::SlotStage {
             slot: Some(entry.slot),
             source,

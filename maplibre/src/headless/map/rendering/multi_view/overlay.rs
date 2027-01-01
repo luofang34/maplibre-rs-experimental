@@ -11,7 +11,7 @@ impl HeadlessMap {
         slot: ViewSlotId,
         mesh: OverlayMesh,
     ) -> Result<(), MultiViewError> {
-        self.slot_mut(slot)?.overlay.set(mesh);
+        self.slot_mut(slot)?.swap.overlay.set(mesh);
         Ok(())
     }
 
@@ -23,7 +23,7 @@ impl HeadlessMap {
         slot: ViewSlotId,
         mesh: OverlayMesh,
     ) -> Result<(), MultiViewError> {
-        self.slot_mut(slot)?.overlay.set_above_symbols(mesh);
+        self.slot_mut(slot)?.swap.overlay.set_above_symbols(mesh);
         Ok(())
     }
 
@@ -33,7 +33,7 @@ impl HeadlessMap {
         slot: ViewSlotId,
         probes: Vec<DepthProbe>,
     ) -> Result<u64, MultiViewError> {
-        Ok(self.slot_mut(slot)?.overlay.set_probes(probes))
+        Ok(self.slot_mut(slot)?.swap.overlay.set_probes(probes))
     }
 
     /// Takes the latest completed [`ProbeResults`] for `slot`, if ready.
@@ -41,6 +41,6 @@ impl HeadlessMap {
         &mut self,
         slot: ViewSlotId,
     ) -> Result<Option<ProbeResults>, MultiViewError> {
-        Ok(self.slot_mut(slot)?.overlay.take_answers())
+        Ok(self.slot_mut(slot)?.swap.overlay.take_answers())
     }
 }

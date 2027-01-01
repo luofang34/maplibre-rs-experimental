@@ -15,8 +15,10 @@ mod covering;
 mod execute;
 #[cfg(feature = "experimental")]
 mod overlay;
+mod swap_guard;
 
 use covering::StereoSnapshot;
+use swap_guard::{ViewSlotGuard, ViewSlotSwapState};
 
 pub use crate::render::eye_covering::ViewSlotId;
 use crate::{
@@ -25,19 +27,11 @@ use crate::{
     render::{
         eventually::Eventually,
         eye_covering::FrameLodHistory,
-        resource::{Head, Surface, Texture},
+        resource::{Head, Surface},
         view_state::{ExternalView, ExternalViewError, NavigationError},
-        Renderer,
     },
     schedule::StageError,
-    sdf::SymbolDepth,
-    tcs::world::World,
     window::PhysicalSize,
-};
-#[cfg(feature = "experimental")]
-use crate::{
-    overlay::{HostOverlay, OverlayGpu, ProbeGpu},
-    starfield::sun::depth::SunDepth,
 };
 
 /// Attachment configuration for a registered [`ViewSlotId`].
@@ -160,21 +154,7 @@ pub enum MultiViewError {
 }
 
 struct SlotState {
-    surface: Surface,
-    depth_readout: bool,
-    depth_texture: Eventually<Texture>,
-    depth_readout_texture: Eventually<Texture>,
-    multisampling_texture: Eventually<Option<Texture>>,
-    symbol_depth: Eventually<SymbolDepth>,
-    #[cfg(feature = "experimental")]
-    sun_depth: Eventually<SunDepth>,
-    #[cfg(feature = "experimental")]
-    overlay: HostOverlay,
-    #[cfg(feature = "experimental")]
-    overlay_gpu: Eventually<OverlayGpu>,
-    #[cfg(feature = "experimental")]
-    probe_gpu: Eventually<ProbeGpu>,
-    edge_cache: crate::terrain::queue_system::edges::EdgeCache,
+    swap: ViewSlotSwapState,
     lod_history: FrameLodHistory,
     stereo_snapshot: Option<StereoSnapshot>,
     prepared_terrain: Option<crate::terrain::coverage::PreparedTerrainRegion>,
@@ -194,51 +174,6 @@ struct MultiViewRegistry {
     next_id: u32,
     frame_counter: u64,
     slots: BTreeMap<ViewSlotId, SlotState>,
-}
-
-fn swap_slot_resources(slot: &mut SlotState, renderer: &mut Renderer, world: &mut World) {
-    std::mem::swap(&mut slot.surface, &mut renderer.resources.surface);
-    std::mem::swap(
-        &mut slot.depth_readout,
-        &mut renderer.settings.depth_readout,
-    );
-    std::mem::swap(
-        &mut slot.depth_texture,
-        &mut renderer.resources.depth_texture,
-    );
-    std::mem::swap(
-        &mut slot.depth_readout_texture,
-        &mut renderer.resources.depth_readout_texture,
-    );
-    std::mem::swap(
-        &mut slot.multisampling_texture,
-        &mut renderer.resources.multisampling_texture,
-    );
-    if let Some(symbol_depth) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
-        std::mem::swap(&mut slot.symbol_depth, symbol_depth);
-    }
-    #[cfg(feature = "experimental")]
-    if let Some(sun_depth) = world.resources.get_mut::<Eventually<SunDepth>>() {
-        std::mem::swap(&mut slot.sun_depth, sun_depth);
-    }
-    #[cfg(feature = "experimental")]
-    if let Some(overlay) = world.resources.get_mut::<HostOverlay>() {
-        std::mem::swap(&mut slot.overlay, overlay);
-    }
-    #[cfg(feature = "experimental")]
-    if let Some(overlay_gpu) = world.resources.get_mut::<Eventually<OverlayGpu>>() {
-        std::mem::swap(&mut slot.overlay_gpu, overlay_gpu);
-    }
-    #[cfg(feature = "experimental")]
-    if let Some(probe_gpu) = world.resources.get_mut::<Eventually<ProbeGpu>>() {
-        std::mem::swap(&mut slot.probe_gpu, probe_gpu);
-    }
-    std::mem::swap(
-        &mut slot.edge_cache,
-        world
-            .resources
-            .get_or_init_mut::<crate::terrain::queue_system::edges::EdgeCache>(),
-    );
 }
 
 impl HeadlessMap {
@@ -261,21 +196,7 @@ impl HeadlessMap {
         registry.slots.insert(
             id,
             SlotState {
-                surface,
-                depth_readout: config.depth_readout,
-                depth_texture: Eventually::Uninitialized,
-                depth_readout_texture: Eventually::Uninitialized,
-                multisampling_texture: Eventually::Uninitialized,
-                symbol_depth: Eventually::Uninitialized,
-                #[cfg(feature = "experimental")]
-                sun_depth: Eventually::Uninitialized,
-                #[cfg(feature = "experimental")]
-                overlay: HostOverlay::default(),
-                #[cfg(feature = "experimental")]
-                overlay_gpu: Eventually::Uninitialized,
-                #[cfg(feature = "experimental")]
-                probe_gpu: Eventually::Uninitialized,
-                edge_cache: crate::terrain::queue_system::edges::EdgeCache::default(),
+                swap: ViewSlotSwapState::new(surface, config.depth_readout),
                 lod_history: FrameLodHistory::default(),
                 stereo_snapshot: None,
                 prepared_terrain: None,
@@ -299,7 +220,7 @@ impl HeadlessMap {
         size: PhysicalSize,
     ) -> Result<(), MultiViewError> {
         let state = self.slot_mut(slot)?;
-        state.surface.resize(size);
+        state.swap.surface.resize(size);
         Ok(())
     }
 
@@ -344,7 +265,7 @@ impl HeadlessMap {
         enabled: bool,
     ) -> Result<(), MultiViewError> {
         let state = self.slot_mut(slot)?;
-        state.depth_readout = enabled;
+        state.swap.depth_readout = enabled;
         Ok(())
     }
 
@@ -392,7 +313,7 @@ impl HeadlessMap {
 
     /// Borrows `slot`'s resolved single-sample color [`wgpu::Texture`].
     pub fn view_slot_color_texture(&self, slot: ViewSlotId) -> Option<&wgpu::Texture> {
-        match self.slot_ref(slot)?.surface.as_ref() {
+        match self.slot_ref(slot)?.swap.surface.as_ref() {
             Head::Headless(head) => Some((**head).as_ref()),
             Head::Headed(_) => None,
         }
@@ -400,7 +321,7 @@ impl HeadlessMap {
 
     /// Borrows `slot`'s resolved single-sample color [`wgpu::TextureView`].
     pub fn view_slot_color_view(&self, slot: ViewSlotId) -> Option<&wgpu::TextureView> {
-        match self.slot_ref(slot)?.surface.as_ref() {
+        match self.slot_ref(slot)?.swap.surface.as_ref() {
             Head::Headless(head) => Some((**head).as_ref()),
             Head::Headed(_) => None,
         }
@@ -409,7 +330,7 @@ impl HeadlessMap {
     /// Borrows `slot`'s resolved 1× `Depth32Float` [`wgpu::Texture`], once rendered with
     /// `depth_readout: true`.
     pub fn view_slot_depth_texture(&self, slot: ViewSlotId) -> Option<&wgpu::Texture> {
-        match &self.slot_ref(slot)?.depth_readout_texture {
+        match &self.slot_ref(slot)?.swap.depth_readout_texture {
             Eventually::Initialized(tex) => Some(tex.as_ref()),
             Eventually::Uninitialized => None,
         }
@@ -418,7 +339,7 @@ impl HeadlessMap {
     /// Borrows `slot`'s resolved 1× `Depth32Float` [`wgpu::TextureView`], once rendered with
     /// `depth_readout: true`.
     pub fn view_slot_depth_view(&self, slot: ViewSlotId) -> Option<&wgpu::TextureView> {
-        match &self.slot_ref(slot)?.depth_readout_texture {
+        match &self.slot_ref(slot)?.swap.depth_readout_texture {
             Eventually::Initialized(tex) => Some(tex),
             Eventually::Uninitialized => None,
         }
@@ -426,7 +347,7 @@ impl HeadlessMap {
 
     /// Whether `slot`'s offscreen head has allocated a CPU `MAP_READ` staging buffer.
     pub fn view_slot_has_readback_buffer(&self, slot: ViewSlotId) -> Option<bool> {
-        match self.slot_ref(slot)?.surface.as_ref() {
+        match self.slot_ref(slot)?.swap.surface.as_ref() {
             Head::Headless(head) => Some(head.has_readback_buffer()),
             Head::Headed(_) => None,
         }
