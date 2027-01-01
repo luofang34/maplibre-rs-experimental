@@ -426,45 +426,49 @@
 <a href=#426 id=426 data-nosnippet>426</a>        }
 <a href=#427 id=427 data-nosnippet>427</a>        <span class="self">self</span>.write_geometry_indices(queue, entry, upload.geometry, plan.index_bytes);
 <a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">if </span>plan.strides.layer_metadata &gt; <span class="number">0 </span>&amp;&amp; entry.layer_page != NO_SLAB {
-<a href=#429 id=429 data-nosnippet>429</a>            queue.write_buffer(
-<a href=#430 id=430 data-nosnippet>430</a>                <span class="self">self</span>.metadata_for(entry),
-<a href=#431 id=431 data-nosnippet>431</a>                entry.buffer_layer_metadata.start,
-<a href=#432 id=432 data-nosnippet>432</a>                bytemuck::bytes_of(<span class="kw-2">&amp;</span>upload.layer_metadata),
-<a href=#433 id=433 data-nosnippet>433</a>            );
-<a href=#434 id=434 data-nosnippet>434</a>        }
-<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw">if </span>plan.fm_bytes &gt; <span class="number">0 </span>{
-<a href=#436 id=436 data-nosnippet>436</a>            <span class="kw">let </span>skip_zero_fill = <span class="kw">if </span>entry.fm_kind == FmStorageKind::Paired {
-<a href=#437 id=437 data-nosnippet>437</a>                <span class="kw">let </span>is_zero = <span class="self">self</span>.zero_initialized_slabs
-<a href=#438 id=438 data-nosnippet>438</a>                    &amp;&amp; bytemuck::bytes_of(<span class="kw-2">&amp;</span>upload.uniform_feature)
-<a href=#439 id=439 data-nosnippet>439</a>                        .iter()
-<a href=#440 id=440 data-nosnippet>440</a>                        .all(|<span class="kw-2">&amp;</span>b| b == <span class="number">0</span>);
-<a href=#441 id=441 data-nosnippet>441</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(v_slab) = <span class="self">self
-<a href=#442 id=442 data-nosnippet>442</a>                    </span>.vertex_slabs
-<a href=#443 id=443 data-nosnippet>443</a>                    .get_mut(usize::from(entry.vertex_page))
-<a href=#444 id=444 data-nosnippet>444</a>                    .and_then(Option::as_mut)
-<a href=#445 id=445 data-nosnippet>445</a>                {
-<a href=#446 id=446 data-nosnippet>446</a>                    <span class="kw">let </span>untouched =
-<a href=#447 id=447 data-nosnippet>447</a>                        entry.buffer_feature_metadata.start &gt;= v_slab.paired_fm_dirty_end;
-<a href=#448 id=448 data-nosnippet>448</a>                    v_slab.paired_fm_dirty_end = v_slab
-<a href=#449 id=449 data-nosnippet>449</a>                        .paired_fm_dirty_end
-<a href=#450 id=450 data-nosnippet>450</a>                        .max(entry.buffer_feature_metadata.end);
-<a href=#451 id=451 data-nosnippet>451</a>                    is_zero &amp;&amp; untouched
-<a href=#452 id=452 data-nosnippet>452</a>                } <span class="kw">else </span>{
-<a href=#453 id=453 data-nosnippet>453</a>                    <span class="bool-val">false
-<a href=#454 id=454 data-nosnippet>454</a>                </span>}
-<a href=#455 id=455 data-nosnippet>455</a>            } <span class="kw">else </span>{
-<a href=#456 id=456 data-nosnippet>456</a>                <span class="bool-val">false
-<a href=#457 id=457 data-nosnippet>457</a>            </span>};
-<a href=#458 id=458 data-nosnippet>458</a>            <span class="kw">if </span>!skip_zero_fill {
-<a href=#459 id=459 data-nosnippet>459</a>                <span class="self">Self</span>::write_repeated_feature_metadata(
-<a href=#460 id=460 data-nosnippet>460</a>                    queue,
-<a href=#461 id=461 data-nosnippet>461</a>                    <span class="self">self</span>.feature_metadata_for(entry),
-<a href=#462 id=462 data-nosnippet>462</a>                    entry.buffer_feature_metadata.start,
-<a href=#463 id=463 data-nosnippet>463</a>                    upload.uniform_feature,
-<a href=#464 id=464 data-nosnippet>464</a>                    plan.fm_records,
-<a href=#465 id=465 data-nosnippet>465</a>                );
-<a href=#466 id=466 data-nosnippet>466</a>            }
-<a href=#467 id=467 data-nosnippet>467</a>        }
-<a href=#468 id=468 data-nosnippet>468</a>    }
-<a href=#469 id=469 data-nosnippet>469</a>}
+<a href=#429 id=429 data-nosnippet>429</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(buf) = <span class="self">self</span>.metadata_for(entry) {
+<a href=#430 id=430 data-nosnippet>430</a>                queue.write_buffer(
+<a href=#431 id=431 data-nosnippet>431</a>                    buf,
+<a href=#432 id=432 data-nosnippet>432</a>                    entry.buffer_layer_metadata.start,
+<a href=#433 id=433 data-nosnippet>433</a>                    bytemuck::bytes_of(<span class="kw-2">&amp;</span>upload.layer_metadata),
+<a href=#434 id=434 data-nosnippet>434</a>                );
+<a href=#435 id=435 data-nosnippet>435</a>            }
+<a href=#436 id=436 data-nosnippet>436</a>        }
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">if </span>plan.fm_bytes &gt; <span class="number">0 </span>{
+<a href=#438 id=438 data-nosnippet>438</a>            <span class="kw">let </span>skip_zero_fill = <span class="kw">if </span>entry.fm_kind == FmStorageKind::Paired {
+<a href=#439 id=439 data-nosnippet>439</a>                <span class="kw">let </span>is_zero = <span class="self">self</span>.zero_initialized_slabs
+<a href=#440 id=440 data-nosnippet>440</a>                    &amp;&amp; bytemuck::bytes_of(<span class="kw-2">&amp;</span>upload.uniform_feature)
+<a href=#441 id=441 data-nosnippet>441</a>                        .iter()
+<a href=#442 id=442 data-nosnippet>442</a>                        .all(|<span class="kw-2">&amp;</span>b| b == <span class="number">0</span>);
+<a href=#443 id=443 data-nosnippet>443</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(v_slab) = <span class="self">self
+<a href=#444 id=444 data-nosnippet>444</a>                    </span>.vertex_slabs
+<a href=#445 id=445 data-nosnippet>445</a>                    .get_mut(usize::from(entry.vertex_page))
+<a href=#446 id=446 data-nosnippet>446</a>                    .and_then(Option::as_mut)
+<a href=#447 id=447 data-nosnippet>447</a>                {
+<a href=#448 id=448 data-nosnippet>448</a>                    <span class="kw">let </span>untouched =
+<a href=#449 id=449 data-nosnippet>449</a>                        entry.buffer_feature_metadata.start &gt;= v_slab.paired_fm_dirty_end;
+<a href=#450 id=450 data-nosnippet>450</a>                    v_slab.paired_fm_dirty_end = v_slab
+<a href=#451 id=451 data-nosnippet>451</a>                        .paired_fm_dirty_end
+<a href=#452 id=452 data-nosnippet>452</a>                        .max(entry.buffer_feature_metadata.end);
+<a href=#453 id=453 data-nosnippet>453</a>                    is_zero &amp;&amp; untouched
+<a href=#454 id=454 data-nosnippet>454</a>                } <span class="kw">else </span>{
+<a href=#455 id=455 data-nosnippet>455</a>                    <span class="bool-val">false
+<a href=#456 id=456 data-nosnippet>456</a>                </span>}
+<a href=#457 id=457 data-nosnippet>457</a>            } <span class="kw">else </span>{
+<a href=#458 id=458 data-nosnippet>458</a>                <span class="bool-val">false
+<a href=#459 id=459 data-nosnippet>459</a>            </span>};
+<a href=#460 id=460 data-nosnippet>460</a>            <span class="kw">if </span>!skip_zero_fill {
+<a href=#461 id=461 data-nosnippet>461</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(buf) = <span class="self">self</span>.feature_metadata_for(entry) {
+<a href=#462 id=462 data-nosnippet>462</a>                    <span class="self">Self</span>::write_repeated_feature_metadata(
+<a href=#463 id=463 data-nosnippet>463</a>                        queue,
+<a href=#464 id=464 data-nosnippet>464</a>                        buf,
+<a href=#465 id=465 data-nosnippet>465</a>                        entry.buffer_feature_metadata.start,
+<a href=#466 id=466 data-nosnippet>466</a>                        upload.uniform_feature,
+<a href=#467 id=467 data-nosnippet>467</a>                        plan.fm_records,
+<a href=#468 id=468 data-nosnippet>468</a>                    );
+<a href=#469 id=469 data-nosnippet>469</a>                }
+<a href=#470 id=470 data-nosnippet>470</a>            }
+<a href=#471 id=471 data-nosnippet>471</a>        }
+<a href=#472 id=472 data-nosnippet>472</a>    }
+<a href=#473 id=473 data-nosnippet>473</a>}
 </code></pre></div></section></main></body></html>

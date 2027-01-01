@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-fdb06ab2.js";
+            window.path_to_searchindex_js = "../searchindex-82534d31.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-74294f3a.js"></script>
@@ -210,7 +210,7 @@ const STYLE_URL: &amp;str = "https://demotiles.maplibre.org/style.json";
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     let mut style: Style = maplibre::platform::run_multithreaded(async {
         reqwest::get(STYLE_URL).await?.json().await
-    })?;
+    })??;
     style.center = Some([-74.006, 40.7128]);
     style.zoom = Some(11.0);
     for (index, layer) in style.layers.iter_mut().enumerate() {

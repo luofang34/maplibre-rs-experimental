@@ -285,7 +285,7 @@
 <a href=#285 id=285 data-nosnippet>285</a>        pass,
 <a href=#286 id=286 data-nosnippet>286</a>        entry,
 <a href=#287 id=287 data-nosnippet>287</a>        ((!entry.compact_format().is_compact()).then_some(<span class="number">3</span>), whole),
-<a href=#288 id=288 data-nosnippet>288</a>    );
+<a href=#288 id=288 data-nosnippet>288</a>    )<span class="question-mark">?</span>;
 <a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">let </span>tile_view_pattern_buffer = source_shape.buffer_range()<span class="question-mark">?</span>;
 <a href=#290 id=290 data-nosnippet>290</a>    pass.set_vertex_buffer(
 <a href=#291 id=291 data-nosnippet>291</a>        <span class="number">1</span>,
@@ -295,8 +295,8 @@
 <a href=#295 id=295 data-nosnippet>295</a>    pass.set_vertex_buffer(
 <a href=#296 id=296 data-nosnippet>296</a>        <span class="number">2</span>,
 <a href=#297 id=297 data-nosnippet>297</a>        buffer_pool
-<a href=#298 id=298 data-nosnippet>298</a>            .metadata_for(entry)
-<a href=#299 id=299 data-nosnippet>299</a>            .slice(entry.layer_metadata_buffer_range()),
+<a href=#298 id=298 data-nosnippet>298</a>            .metadata_for(entry)<span class="question-mark">?
+<a href=#299 id=299 data-nosnippet>299</a>            </span>.slice(entry.layer_metadata_buffer_range()),
 <a href=#300 id=300 data-nosnippet>300</a>    );
 <a href=#301 id=301 data-nosnippet>301</a>    <span class="prelude-val">Some</span>((first, base_vertex, instances))
 <a href=#302 id=302 data-nosnippet>302</a>}
