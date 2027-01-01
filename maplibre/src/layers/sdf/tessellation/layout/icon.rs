@@ -1,11 +1,10 @@
 //! Icon quad layout and `icon-text-fit` bounds computation.
 
 use geo_types::Point;
-use lyon::tessellation::VertexBuffers;
 
 use super::{anchor_fractions, offset, quad, CollectedSymbol};
 use crate::{
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::assets::{AtlasEntry, SymbolAtlas},
     style::layer::SymbolPaint,
 };
@@ -18,7 +17,7 @@ pub(super) fn append_icon(
     zoom: f64,
     atlas: &SymbolAtlas,
     text_block: Option<&super::super::text_layout::Block<'_>>,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
 ) -> f32 {
     let Some(icon) = paint
         .text_among_images("icon-image", &symbol.properties, zoom, atlas)
@@ -67,7 +66,7 @@ pub(super) fn append_icon(
             icon_size,
             text_block,
         },
-        buffer,
+        quads,
     )
 }
 
@@ -82,10 +81,7 @@ struct IconPiecesSpec<'a> {
     text_block: Option<&'a super::super::text_layout::Block<'a>>,
 }
 
-fn emit_icon_pieces(
-    spec: IconPiecesSpec<'_>,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
-) -> f32 {
+fn emit_icon_pieces(spec: IconPiecesSpec<'_>, quads: &mut Vec<GpuSymbolQuad>) -> f32 {
     let IconPiecesSpec {
         symbol,
         paint,
@@ -131,7 +127,7 @@ fn emit_icon_pieces(
             ..icon.clone()
         };
         quad(
-            buffer,
+            quads,
             anchor,
             piece.bounds.map(|edge| edge * undo_size),
             &part,

@@ -77,7 +77,7 @@ mod tests {
         coords::{WorldCoords, WorldTileCoords, Zoom, ZoomLevel, EXTENT, TILE_SIZE},
         euclid::{Box2D, Point2D},
         io::geometry_index::{FeatureMeta, IndexedGeometry, TileIndex},
-        render::{resource::OverAlignedVertexBuffer, shaders::ShaderSymbolVertex},
+        render::{resource::OverAlignedVertexBuffer, shaders::GpuSymbolQuad},
         sdf::{
             query::{PlacedSymbol, PlacedSymbols, QueryGeometry, QueryOptions},
             Feature, SymbolFeatureData, SymbolLayerData, SymbolLayersDataComponent,
@@ -223,7 +223,7 @@ mod tests {
             coords: tile,
             style_layer_id: "labels".into(),
             source_layer: "lbl".into(),
-            buffer: OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
+            buffer: OverAlignedVertexBuffer::<GpuSymbolQuad, u32>::from_iters(
                 Vec::new(),
                 Vec::new(),
                 0,

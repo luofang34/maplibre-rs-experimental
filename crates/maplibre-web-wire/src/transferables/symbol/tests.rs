@@ -6,7 +6,7 @@ use maplibre::{
     benchmarking::tessellation::OverAlignedVertexBuffer,
     coords::WorldTileCoords,
     euclid::{Box2D, Point2D},
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{assets::SymbolAtlas, Feature, SymbolFeatureData},
     style::{expression::empty_feature_properties, filter::GeometryType},
     tile::Layer,
@@ -19,16 +19,14 @@ use super::*;
 #[wasm_bindgen_test]
 fn parse_symbol_header_uses_total_len_and_roundtrips_bucket() {
     let coords = WorldTileCoords::from((12, 34, 6_u8.into()));
-    let vertices = vec![
-        ShaderSymbolVertex {
-            a_pos_offset: [1, 2, 3, 4],
-            a_data: [5, 6, 7, 8],
-            a_pixel_and_height: [9, 10],
-        };
-        4
-    ];
-    let indices = vec![0_u32, 1, 2, 2, 1, 3];
-    let buffer = OverAlignedVertexBuffer::from_vecs(vertices, indices, 6);
+    let quads = vec![GpuSymbolQuad {
+        a_anchor_c0: [1, 2, 3, 4],
+        a_c1_c2: [5, 6, 7, 8],
+        a_uv_rect: [9, 10, 11, 12],
+        a_c3_px_off: [13, 14],
+        a_meta_height: [15, 16],
+    }];
+    let buffer = OverAlignedVertexBuffer::from_vecs(quads, Vec::new(), 1);
     let feature = Feature {
         parts: [None, None, None],
         data: SymbolFeatureData {
@@ -71,8 +69,7 @@ fn parse_symbol_header_uses_total_len_and_roundtrips_bucket() {
     let hdr = parse_symbol_header(&full[..SYMBOL_HEADER_BYTES], full.len())
         .expect("40-byte header slice with full byte_len must succeed");
     assert_eq!(hdr.coords, coords);
-    assert_eq!(hdr.vert_count, 4);
-    assert_eq!(hdr.idx_count, 6);
+    assert_eq!(hdr.quad_count, 1);
     assert!(hdr.has_atlas);
     assert!(
         parse_symbol_header(&full[..SYMBOL_HEADER_BYTES], full.len() - 1).is_none(),
@@ -92,8 +89,9 @@ fn parse_symbol_header_uses_total_len_and_roundtrips_bucket() {
     assert_eq!(bucket.coords, coords);
     assert_eq!(bucket.source_layer, "transportation_name");
     assert_eq!(bucket.style_layer_id, "road-label");
-    assert_eq!(bucket.buffer.vertices.len(), 4);
-    assert_eq!(bucket.buffer.indices.len(), 6);
+    assert_eq!(bucket.buffer.vertices.len(), 1);
+    assert!(bucket.buffer.indices.is_empty());
+    assert_eq!(bucket.buffer.usable_indices, 1);
     assert_eq!(bucket.features.len(), 1);
     assert_eq!(bucket.features[0].str, "Amstel");
     assert_eq!(bucket.features[0].data.source_feature_index, Some(17));
@@ -108,18 +106,7 @@ fn parse_symbol_header_uses_total_len_and_roundtrips_bucket() {
     ));
     let alpha_msg = <FlatBufferTransferable as SymbolLayerTessellated>::build_from(
         alpha_coords,
-        OverAlignedVertexBuffer::from_vecs(
-            vec![
-                ShaderSymbolVertex {
-                    a_pos_offset: [1, 2, 3, 4],
-                    a_data: [5, 6, 7, 8],
-                    a_pixel_and_height: [9, 10],
-                };
-                4
-            ],
-            vec![0_u32, 1, 2, 0, 2, 3],
-            6,
-        ),
+        OverAlignedVertexBuffer::from_vecs(vec![GpuSymbolQuad::default()], Vec::new(), 1),
         Vec::new(),
         Some(alpha_atlas),
         Layer {

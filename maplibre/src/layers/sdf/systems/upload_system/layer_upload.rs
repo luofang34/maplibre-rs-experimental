@@ -27,7 +27,6 @@ struct SymbolLayerUploadCtx<'a> {
     symbol_style: &'a SymbolStyleIndex,
     visible_set: &'a rustc_hash::FxHashSet<crate::coords::WorldTileCoords>,
     budget: &'a mut FrameUploads,
-    quad_scratch: &'a mut Vec<crate::render::shaders::GpuSymbolQuad>,
     atlas_zoom: f32,
     exact_zoom_q32: i32,
     target_zoom_q32: i32,
@@ -246,7 +245,6 @@ fn upload_pending_symbol_geometry(
         style_layer,
         buffer,
         ctx.visible_set,
-        ctx.quad_scratch,
     ) {
         *flags.tile_incomplete = true;
         if replacement.is_some() {
@@ -260,10 +258,9 @@ fn upload_pending_symbol_geometry(
 }
 
 fn symbol_upload_bytes(
-    buffer: &OverAlignedVertexBuffer<crate::render::shaders::ShaderSymbolVertex, u32>,
+    buffer: &OverAlignedVertexBuffer<crate::render::shaders::GpuSymbolQuad, u32>,
 ) -> usize {
-    let quad_count = buffer.vertex_count() / 4;
-    quad_count
+    buffer.vertex_count()
         * (size_of::<crate::render::shaders::GpuSymbolQuad>()
             + size_of::<SDFShaderFeatureMetadata>())
 }
@@ -297,7 +294,7 @@ fn commit_symbol_upload(
 ) {
     if let Some(index) = replacement {
         let mut committed = pending.symbols.remove(index);
-        committed.buffer.release_uploaded_symbol_vertices();
+        committed.buffer.release_uploaded_symbol_quads();
         commit_symbols(layers, committed);
     } else if did_upload {
         if let Some(committed) = layers
@@ -305,7 +302,7 @@ fn commit_symbol_upload(
             .iter_mut()
             .find(|item| item.style_layer_id == style_layer.id)
         {
-            committed.buffer.release_uploaded_symbol_vertices();
+            committed.buffer.release_uploaded_symbol_quads();
         }
     }
 }
@@ -324,7 +321,6 @@ pub(crate) fn upload_symbol_layer(
         f32,
     ),
     budget: &mut FrameUploads,
-    quad_scratch: &mut Vec<crate::render::shaders::GpuSymbolQuad>,
 ) -> (bool, bool, bool) {
     let stamp = (style.revision(), symbol_buffer_pool.eviction_generation());
     let moving = symbol_style.has_zoom_dependent_uniforms && budget.is_moving();
@@ -357,7 +353,6 @@ pub(crate) fn upload_symbol_layer(
         symbol_style,
         visible_set: &visible_set,
         budget,
-        quad_scratch,
         atlas_zoom,
         exact_zoom_q32,
         target_zoom_q32,

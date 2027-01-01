@@ -9,7 +9,7 @@ use crate::{
     io::apc::{IntoMessage, Message, MessageTag},
     render::{
         resource::{IndexDataType, OverAlignedVertexBuffer},
-        shaders::ShaderSymbolVertex,
+        shaders::GpuSymbolQuad,
     },
     sdf::{Feature, SymbolLayerData},
 };
@@ -33,7 +33,7 @@ pub trait SymbolLayerTessellated: IntoMessage + Debug + Send {
     /// Atlas ownership is shared so its texels remain available when the renderer uploads them.
     fn build_from(
         coords: WorldTileCoords,
-        buffer: OverAlignedVertexBuffer<ShaderSymbolVertex, IndexDataType>,
+        buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
         features: Vec<Feature>,
         atlas: Option<std::sync::Arc<crate::sdf::assets::SymbolAtlas>>,
         layer_data: Layer,
@@ -45,7 +45,7 @@ pub trait SymbolLayerTessellated: IntoMessage + Debug + Send {
     /// Tile-grid coordinates whose local space contains the symbol anchors.
     fn coords(&self) -> WorldTileCoords;
 
-    /// Whether there are no usable symbol draw indices, excluding alignment padding.
+    /// Whether there are no usable symbol quads, excluding alignment padding.
     fn is_empty(&self) -> bool;
 
     /// Consumes the message into the renderer's symbol layer data.
@@ -64,8 +64,8 @@ pub struct DefaultSymbolLayerTessellated {
     pub atlas: Option<std::sync::Arc<crate::sdf::assets::SymbolAtlas>>,
     /// Tile-grid coordinates whose local space contains the symbol anchors.
     pub coords: WorldTileCoords,
-    /// Padded symbol vertex/index storage and usable draw index count.
-    pub buffer: OverAlignedVertexBuffer<ShaderSymbolVertex, IndexDataType>,
+    /// Indexless symbol quad storage and usable quad count.
+    pub buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
     /// Placement metadata and geometry ranges for the symbols in this buffer.
     pub features: Vec<Feature>,
     /// Decoded source layer; bucket conversion retains its name.
@@ -93,7 +93,7 @@ impl SymbolLayerTessellated for DefaultSymbolLayerTessellated {
 
     fn build_from(
         coords: WorldTileCoords,
-        buffer: OverAlignedVertexBuffer<ShaderSymbolVertex, IndexDataType>,
+        buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
         features: Vec<Feature>,
         atlas: Option<std::sync::Arc<crate::sdf::assets::SymbolAtlas>>,
         layer_data: Layer,

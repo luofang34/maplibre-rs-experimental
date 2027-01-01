@@ -1,11 +1,10 @@
 //! Text and sprite quads in logical pixels around a geographic anchor.
 use geo::Centroid;
 use geo_types::{Geometry, Point};
-use lyon::tessellation::VertexBuffers;
 
 use crate::{
     euclid::{Box2D, Point2D},
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{assets::SymbolAtlas, Feature},
     style::{expression::FeatureProperties, layer::SymbolPaint},
 };
@@ -111,19 +110,19 @@ pub(super) fn append(
     symbol: &CollectedSymbol,
     (paint, zoom, overscaling): (&SymbolPaint, f64, f64),
     atlas: &SymbolAtlas,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
     features: &mut Vec<Feature>,
 ) {
-    let start = buffer.indices.len();
-    let first_vertex = buffer.vertices.len();
+    let first_quad = quads.len();
+    let start = first_quad * 6;
     let text = paint
         .label_among(&symbol.properties, zoom, Some(atlas))
         .unwrap_or_default();
     let text_block = super::text_layout::block(symbol, paint, zoom, atlas);
-    let icon_padding = icon::append_icon(symbol, paint, zoom, atlas, text_block.as_ref(), buffer);
-    let first_glyph_index = buffer.indices.len();
-    let laid = super::text_layout::append_block(symbol, paint, zoom, text_block.as_ref(), buffer);
-    if start == buffer.indices.len() {
+    let icon_padding = icon::append_icon(symbol, paint, zoom, atlas, text_block.as_ref(), quads);
+    let first_glyph_index = quads.len() * 6;
+    let laid = super::text_layout::append_block(symbol, paint, zoom, text_block.as_ref(), quads);
+    if quads.len() == first_quad {
         return;
     }
     // Collision follows the text where there is one, as the icon alone otherwise.
@@ -136,13 +135,7 @@ pub(super) fn append(
         (symbol.anchor.x() + shift[0]) as f32,
         (symbol.anchor.y() + shift[1]) as f32,
     );
-    let parts = measure_symbol_parts(
-        symbol,
-        buffer,
-        first_vertex,
-        icon_padding,
-        text_block.as_ref(),
-    );
+    let parts = measure_symbol_parts(symbol, quads, first_quad, icon_padding, text_block.as_ref());
     let anchor_shifts =
         super::text_layout::variable_shifts_from_block(symbol, paint, zoom, text_block.as_ref());
     if !avoid_edges::keep_symbol_within_tile(
@@ -153,16 +146,15 @@ pub(super) fn append(
         &anchor_shifts,
         &laid.centres,
     ) {
-        buffer.vertices.truncate(first_vertex);
-        buffer.indices.truncate(start);
+        quads.truncate(first_quad);
         return;
     }
-    let indices = buffer.indices.get(start..).unwrap_or(&[]);
-    let bbox = bounds(&buffer.vertices, indices, paint, &symbol.properties, zoom);
+    let slice = quads.get(first_quad..).unwrap_or(&[]);
+    let bbox = bounds(slice, paint, &symbol.properties, zoom);
     push_symbol_feature(
         features,
         symbol,
-        (paint, zoom, start, buffer.indices.len(), first_glyph_index),
+        (paint, zoom, start, quads.len() * 6, first_glyph_index),
         (parts, bbox, anchor, anchor_shifts, text, laid),
         text_block.as_ref().map_or(0.0, |b| b.line_offset_y),
     );
@@ -170,12 +162,12 @@ pub(super) fn append(
 
 fn measure_symbol_parts(
     symbol: &CollectedSymbol,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
-    first_vertex: usize,
+    quads: &mut [GpuSymbolQuad],
+    first_quad: usize,
     icon_padding: f32,
     text_block: Option<&super::text_layout::Block<'_>>,
 ) -> [Option<crate::sdf::placement_geometry::SymbolBounds>; 3] {
-    let slice = buffer.vertices.get_mut(first_vertex..).unwrap_or(&mut []);
+    let slice = quads.get_mut(first_quad..).unwrap_or(&mut []);
     let mut parts = crate::sdf::placement_geometry::measure(slice);
     // An icon collides by its image, not by the clear border its quad reaches into.
     let (_, rest_parts) = parts.split_at_mut(1);
@@ -193,12 +185,12 @@ fn measure_symbol_parts(
     // the layout's.
     let block_extent = super::text_layout::extent_from_block(text_block);
     if parts[0].is_none() {
-        let image = slice.iter().find(|vertex| vertex.kind() == 3);
-        if let (Some(vertex), Some(extent)) = (image, block_extent) {
+        let image = slice.iter().find(|quad| quad.kind() == 3);
+        if let (Some(quad), Some(extent)) = (image, block_extent) {
             parts[0] = Some(crate::sdf::placement_geometry::SymbolBounds {
                 bounds: extent.map(f64::from),
-                height: f64::from(vertex.height()),
-                angle: f64::from(vertex.angle()),
+                height: f64::from(quad.height()),
+                angle: f64::from(quad.angle()),
                 text: true,
             });
         }
@@ -264,8 +256,7 @@ fn push_symbol_feature(
 }
 
 fn bounds(
-    vertices: &[ShaderSymbolVertex],
-    indices: &[u32],
+    quads: &[GpuSymbolQuad],
     paint: &SymbolPaint,
     properties: &FeatureProperties,
     zoom: f64,
@@ -280,22 +271,20 @@ fn bounds(
         Point2D::new(f32::INFINITY, f32::INFINITY),
         Point2D::new(f32::NEG_INFINITY, f32::NEG_INFINITY),
     );
-    for index in indices {
-        let Some(vertex) = vertices.get(*index as usize) else {
-            continue;
-        };
-        let scale = if matches!(vertex.kind(), 0 | 3) {
+    for quad in quads {
+        let scale = if matches!(quad.kind(), 0 | 3) {
             text_size / 24.0
         } else {
             icon_size
         };
-        let [ox, oy] = vertex.offset_px();
-        let point: Point2D<f32, crate::sdf::TileSpace> =
-            Point2D::new(ox as f32 * scale, oy as f32 * scale);
-        bounds.min.x = bounds.min.x.min(point.x);
-        bounds.min.y = bounds.min.y.min(point.y);
-        bounds.max.x = bounds.max.x.max(point.x);
-        bounds.max.y = bounds.max.y.max(point.y);
+        for [ox, oy] in quad.corner_offsets_px() {
+            let point: Point2D<f32, crate::sdf::TileSpace> =
+                Point2D::new(ox as f32 * scale, oy as f32 * scale);
+            bounds.min.x = bounds.min.x.min(point.x);
+            bounds.min.y = bounds.min.y.min(point.y);
+            bounds.max.x = bounds.max.x.max(point.x);
+            bounds.max.y = bounds.max.y.max(point.y);
+        }
     }
     bounds
 }

@@ -166,3 +166,89 @@ fn native_system_fallback_rasterizes_cjk_ideographs() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn shape_cache_reuses_runs_isolates_modes_and_invalidates_on_register() -> TestResult {
+    let sfnt = build_synthetic_sfnt()?;
+    let woff2 = encode_woff2_transformed(&sfnt)?;
+    let mut sys = FontSystem::new();
+    sys.register_font_bytes(Some("TestSans"), woff2.clone())?;
+
+    let first = sys
+        .shape_text("TestSans", "fi", false)
+        .ok_or("first shape 'fi' failed")?;
+    assert_eq!(sys.shape_cache_stats().misses, 1);
+    assert_eq!(sys.shape_cache_stats().hits, 0);
+
+    let second = sys
+        .shape_text("TestSans", "fi", false)
+        .ok_or("second shape 'fi' failed")?;
+    assert_eq!(first, second);
+    assert_eq!(sys.shape_cache_stats().misses, 1);
+    assert_eq!(sys.shape_cache_stats().hits, 1);
+
+    let _vertical = sys.shape_text_vertical("TestSans", "fi", false);
+    assert_eq!(sys.shape_cache_stats().misses, 2);
+    let _fallback = sys.shape_text("TestSans", "fi", true);
+    assert_eq!(sys.shape_cache_stats().misses, 3);
+
+    sys.register_font_bytes(Some("ExtraSans"), woff2)?;
+    let _after_register = sys.shape_text("TestSans", "fi", false);
+    assert_eq!(
+        sys.shape_cache_stats().misses,
+        4,
+        "registering a new face must invalidate shaped run cache"
+    );
+    Ok(())
+}
+
+#[test]
+fn glyph_sdf_cache_reuses_arc_across_repeated_rasterizations() -> TestResult {
+    let sfnt = build_synthetic_sfnt()?;
+    let mut sys = FontSystem::new();
+    let ids = sys.register_font_bytes(Some("TestSans"), sfnt)?;
+    let face_id = *ids.first().ok_or("missing face id")?;
+
+    let first = sys
+        .rasterize_face_char_cached(face_id, 'A')
+        .ok_or("first rasterize 'A' failed")?;
+    let second = sys
+        .rasterize_face_char_cached(face_id, 'A')
+        .ok_or("second rasterize 'A' failed")?;
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    assert_eq!(sys.glyph_sdf_cache_stats().misses, 1);
+    assert_eq!(sys.glyph_sdf_cache_stats().hits, 1);
+
+    let shaped = sys
+        .shape_text("TestSans", "A", false)
+        .ok_or("shape 'A' failed")?;
+    let glyph_id = shaped.first().ok_or("missing shaped 'A'")?.glyph_id;
+    let g1 = sys
+        .rasterize_face_glyph_cached(face_id, glyph_id)
+        .ok_or("first glyph_id rasterize failed")?;
+    let g2 = sys
+        .rasterize_face_glyph_cached(face_id, glyph_id)
+        .ok_or("second glyph_id rasterize failed")?;
+    assert!(std::sync::Arc::ptr_eq(&g1, &g2));
+    assert_eq!(sys.glyph_sdf_cache_stats().misses, 2);
+    assert_eq!(sys.glyph_sdf_cache_stats().hits, 2);
+    assert_eq!(sys.caches.sdf.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn shape_cache_respects_fifo_capacity_bound() {
+    let mut cache = super::shape_cache::ShapeCache::with_capacity(2);
+    cache.insert("A", false, false, "one", Some(std::sync::Arc::from([])));
+    cache.insert("A", false, false, "two", Some(std::sync::Arc::from([])));
+    assert_eq!(cache.len(), 2);
+
+    cache.insert("B", false, false, "three", Some(std::sync::Arc::from([])));
+    assert_eq!(cache.len(), 2);
+    assert!(cache.get("A", false, false, "one").is_none());
+    assert!(cache.get("A", false, false, "two").is_some());
+    assert!(cache.get("B", false, false, "three").is_some());
+
+    cache.clear();
+    assert_eq!(cache.len(), 0);
+}

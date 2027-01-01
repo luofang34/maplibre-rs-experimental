@@ -59,7 +59,7 @@ pub use crate::render::resource::vertex_buffer::{
         GpuShaderVertex, PoolVertex,
     },
     mesh_vertex::{decode_octahedral_normal, encode_octahedral_normal, MeshVertex},
-    symbol_vertex::{GpuSymbolQuad, ShaderSymbolVertex, SymbolTileUniform},
+    symbol_vertex::{GpuSymbolQuad, SymbolTileUniform},
 };
 use crate::render::resource::{FragmentState, VertexBufferLayout, VertexState};
 

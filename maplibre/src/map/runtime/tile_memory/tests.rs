@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     coords::ZoomLevel,
     map::runtime::retention_system::{evict_beyond, CacheBudget},
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{assets::SymbolAtlas, SymbolLayerData},
     tcs::world::World,
     vector::tessellation::OverAlignedVertexBuffer,
@@ -119,13 +119,8 @@ fn pending_and_committed_layers_share_one_atlas_charge() {
 fn symbol_geometry_cache_budget_counts_each_cpu_allocation_once() {
     let mut world = World::default();
     let coords = WorldTileCoords::default();
-    let buffer = OverAlignedVertexBuffer::from_iters(
-        [ShaderSymbolVertex::default(); 4],
-        [0, 1, 2, 2, 3, 0],
-        6,
-    );
-    let owned_bytes = buffer.buffer.vertices.capacity() * size_of::<ShaderSymbolVertex>()
-        + buffer.buffer.indices.capacity() * size_of::<u32>();
+    let buffer = OverAlignedVertexBuffer::from_symbol_quads(vec![GpuSymbolQuad::default(); 2]);
+    let owned_bytes = buffer.buffer.vertices.capacity() * size_of::<GpuSymbolQuad>();
     world
         .tiles
         .spawn_mut(coords)

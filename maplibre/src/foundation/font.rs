@@ -15,6 +15,7 @@ pub(crate) mod sdf;
     feature = "thread-safe-futures"
 ))]
 mod sfnt;
+mod shape_cache;
 mod shaper;
 mod spec;
 mod system;
@@ -39,6 +40,7 @@ pub use sdf::{
     rasterize_char_sdf, rasterize_glyph_sdf, RasterizedGlyph, SDF_BUFFER, SDF_CUTOFF, SDF_EM_SIZE,
     SDF_RADIUS,
 };
+pub use shape_cache::FontCacheStats;
 pub use shaper::{face_glyph_atlas_key, GlyphKey, ShapedGlyph};
 #[cfg(feature = "font-shaping")]
 pub use shaper::{

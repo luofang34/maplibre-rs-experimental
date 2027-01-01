@@ -22,8 +22,7 @@ pub(super) struct SymbolHeader {
     coords: WorldTileCoords,
     has_atlas: bool,
     usable_indices: u32,
-    vert_count: usize,
-    idx_count: usize,
+    quad_count: usize,
     layer_name_len: usize,
     style_id_len: usize,
     feat_len: usize,
@@ -37,15 +36,17 @@ pub(super) fn parse_symbol_header(bytes: &[u8], total_len: usize) -> Option<Symb
     let coords = read_coords_at(bytes, 0)?;
     let has_atlas = *bytes.get(9)? != 0;
     let usable_indices = read_u32_le(bytes, 12)?;
-    let vert_count = read_u32_le(bytes, 16)? as usize;
+    let quad_count = read_u32_le(bytes, 16)? as usize;
     let idx_count = read_u32_le(bytes, 20)? as usize;
+    if idx_count != 0 {
+        return None;
+    }
     let layer_name_len = read_u32_le(bytes, 24)? as usize;
     let style_id_len = read_u32_le(bytes, 28)? as usize;
     let feat_len = read_u32_le(bytes, 32)? as usize;
     let atlas_len = read_u32_le(bytes, 36)? as usize;
-    let body = vert_count
-        .checked_mul(std::mem::size_of::<ShaderSymbolVertex>())?
-        .checked_add(idx_count.checked_mul(4)?)?
+    let body = quad_count
+        .checked_mul(std::mem::size_of::<GpuSymbolQuad>())?
         .checked_add(layer_name_len)?
         .checked_add(style_id_len)?
         .checked_add(feat_len)?
@@ -57,8 +58,7 @@ pub(super) fn parse_symbol_header(bytes: &[u8], total_len: usize) -> Option<Symb
         coords,
         has_atlas,
         usable_indices,
-        vert_count,
-        idx_count,
+        quad_count,
         layer_name_len,
         style_id_len,
         feat_len,
@@ -73,7 +73,7 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
 
     fn build_from(
         coords: WorldTileCoords,
-        buffer: OverAlignedVertexBuffer<ShaderSymbolVertex, IndexDataType>,
+        buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
         features: Vec<Feature>,
         atlas: Option<std::sync::Arc<maplibre::sdf::assets::SymbolAtlas>>,
         layer_data: Layer,
@@ -81,18 +81,8 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
     ) -> Self {
         let parts = buffer.into_raw_parts();
         let usable_indices = parts.usable_indices;
-        let raw_vertices = parts.vertices;
-        let raw_indices =
-            if maplibre::render::resource::vertex_buffer::is_canonical_symbol_quad_indices(
-                &parts.indices,
-                usable_indices as usize,
-            ) {
-                Vec::new()
-            } else {
-                parts.indices
-            };
-        let vert_bytes = raw_vertices.len() * std::mem::size_of::<ShaderSymbolVertex>();
-        let idx_bytes = raw_indices.len() * 4;
+        let raw_quads = parts.vertices;
+        let quad_bytes = raw_quads.len() * std::mem::size_of::<GpuSymbolQuad>();
         let layer_bytes = layer_data.name.as_bytes();
         let style_bytes = style_layer_id.as_bytes();
         let feature_bytes = maplibre::sdf::assets::wire::encode_symbol_features(&features);
@@ -101,8 +91,7 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         let atlas_len = atlas_plan.map_or(0, |(_, _, _, len)| len);
 
         let total = SYMBOL_HEADER_BYTES
-            + vert_bytes
-            + idx_bytes
+            + quad_bytes
             + layer_bytes.len()
             + style_bytes.len()
             + feature_bytes.len()
@@ -114,17 +103,15 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
         out.push(u8::from(atlas_plan.is_some()));
         out.extend_from_slice(&[0, 0]);
         out.extend_from_slice(&usable_indices.to_le_bytes());
-        out.extend_from_slice(&(raw_vertices.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(raw_indices.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(raw_quads.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
         out.extend_from_slice(&(layer_bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(&(style_bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(&(feature_bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(&(atlas_len as u32).to_le_bytes());
 
-        out.extend_from_slice(bytemuck::cast_slice(&raw_vertices));
-        drop(raw_vertices);
-        out.extend_from_slice(bytemuck::cast_slice(&raw_indices));
-        drop(raw_indices);
+        out.extend_from_slice(bytemuck::cast_slice(&raw_quads));
+        drop(raw_quads);
         out.extend_from_slice(layer_bytes);
         out.extend_from_slice(style_bytes);
         out.extend_from_slice(&feature_bytes);
@@ -173,7 +160,7 @@ impl SymbolLayerTessellated for FlatBufferTransferable {
 
 type SymbolBody = (
     SymbolHeader,
-    OverAlignedVertexBuffer<ShaderSymbolVertex, u32>,
+    OverAlignedVertexBuffer<GpuSymbolQuad, u32>,
     String,
     String,
     Vec<Feature>,
@@ -190,13 +177,9 @@ fn parse_symbol_body(bytes: &[u8]) -> Option<SymbolBody> {
         Some(slice)
     };
 
-    let vert_bytes_len = hdr.vert_count * std::mem::size_of::<ShaderSymbolVertex>();
-    let mut vertices = vec![ShaderSymbolVertex::zeroed(); hdr.vert_count];
-    bytemuck::cast_slice_mut(&mut vertices).copy_from_slice(take(&mut cursor, vert_bytes_len)?);
-
-    let idx_bytes_len = hdr.idx_count * 4;
-    let mut indices = vec![0_u32; hdr.idx_count];
-    bytemuck::cast_slice_mut(&mut indices).copy_from_slice(take(&mut cursor, idx_bytes_len)?);
+    let quad_bytes_len = hdr.quad_count * std::mem::size_of::<GpuSymbolQuad>();
+    let mut quads = vec![GpuSymbolQuad::zeroed(); hdr.quad_count];
+    bytemuck::cast_slice_mut(&mut quads).copy_from_slice(take(&mut cursor, quad_bytes_len)?);
 
     let source_layer = std::str::from_utf8(take(&mut cursor, hdr.layer_name_len)?)
         .unwrap_or_default()
@@ -216,7 +199,7 @@ fn parse_symbol_body(bytes: &[u8]) -> Option<SymbolBody> {
             });
     Some((
         hdr,
-        OverAlignedVertexBuffer::from_vecs(vertices, indices, hdr.usable_indices),
+        OverAlignedVertexBuffer::from_vecs(quads, Vec::new(), hdr.usable_indices),
         source_layer,
         style_layer_id,
         features,

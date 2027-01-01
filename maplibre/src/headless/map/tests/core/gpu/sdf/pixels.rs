@@ -138,16 +138,14 @@ fn layers_at(
         layout.feature_end(0).expect("feature");
     }
     layout.finish();
-    assert!(
-        !layout.quad_buffer.indices.is_empty(),
-        "symbol fixture produced no quads"
-    );
+    assert!(!layout.quads.is_empty(), "symbol fixture produced no quads");
+    let features = std::mem::take(&mut layout.features);
     layers
         .symbols
         .push(Box::new(DefaultSymbolLayerTessellated::build_from(
             coords,
-            layout.quad_buffer.into(),
-            layout.features,
+            layout.into_quad_buffer(),
+            features,
             Some(atlas),
             source,
             "label".into(),

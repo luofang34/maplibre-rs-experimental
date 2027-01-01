@@ -115,8 +115,7 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
     if ramps[0].is_hidden() && ramps[1].is_hidden() {
         return;
     }
-    let vertex_count = layer.buffer.vertex_count();
-    let quad_count = vertex_count / 4;
+    let quad_count = layer.buffer.quad_count();
     if metadata.is_empty() && quad_count > 0 {
         metadata.resize(quad_count, SDFShaderFeatureMetadata::default());
     }
@@ -154,12 +153,11 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
         .and_then(|set| feature.text_sets.get(usize::from(*set)));
     let icon_align_override = feature_icon_alignment_override(paint, properties, zoom, constant);
     for index in feature.indices.clone().step_by(6) {
-        let Some(v_idx) = layer.buffer.symbol_quad_first_vertex(index) else {
+        let Some(quad_idx) = layer.buffer.symbol_quad_index(index) else {
             continue;
         };
-        let v_idx = v_idx as usize;
-        let is_icon = layer.buffer.is_icon_vertex(v_idx);
-        if let Some(quad) = metadata.get_mut(v_idx / 4) {
+        let is_icon = layer.buffer.is_icon_quad(quad_idx);
+        if let Some(quad) = metadata.get_mut(quad_idx) {
             let ramp = if is_icon {
                 ramps[1]
             } else if shown_set.is_some_and(|set| !set.contains(&index)) {
@@ -211,7 +209,7 @@ pub(in crate::layers::sdf::collision_system) fn write_feature_metadata(
     }
 }
 
-/// Puts each glyph's six indices' vertices at its pose along the line.
+/// Puts each glyph's six indices' quads at its pose along the line.
 #[cfg(test)]
 pub(super) fn write_glyph_poses(
     layer: &crate::sdf::SymbolLayerData,
@@ -232,20 +230,17 @@ fn write_glyph_poses_with_anchor(
     let buffer = &layer.buffer;
     for (glyph, pose) in poses.iter().enumerate() {
         let first = line.first_glyph_index + glyph * 6;
-        let Some(vertex_index) = buffer
-            .symbol_quad_first_vertex(first)
-            .map(|index| index as usize)
-        else {
+        let Some(quad_idx) = buffer.symbol_quad_index(first) else {
             continue;
         };
-        let Some(entry) = metadata.get_mut(vertex_index / 4) else {
+        let Some(entry) = metadata.get_mut(quad_idx) else {
             continue;
         };
         let anchor_xy = buffer
             .vertices
-            .get(vertex_index)
-            .map_or(fallback_anchor, |vertex| vertex.anchor_xy());
-        // The vertex anchor is the label anchor rounded to whole tile units.
+            .get(quad_idx)
+            .map_or(fallback_anchor, |quad| quad.anchor_xy());
+        // The quad anchor is the label anchor rounded to whole tile units.
         entry.set_glyph_pose(
             pose.point[0] - anchor_xy[0],
             pose.point[1] - anchor_xy[1],

@@ -16,14 +16,10 @@ mod native;
 pub(super) use self::metadata::inspect_face_metadata;
 #[cfg(feature = "font-shaping")]
 use self::metadata::resolve_face_families;
-use self::metadata::{
-    build_local_fallback_stack, face_matches_name, is_non_renderable_char, normalize_family_token,
-    score_registered_face,
-};
+pub(super) use self::metadata::{build_local_fallback_stack, is_non_renderable_char};
+use self::metadata::{face_matches_name, normalize_family_token, score_registered_face};
 #[cfg(feature = "font-shaping")]
 use super::container::unpack_font_container;
-#[cfg(feature = "font-shaping")]
-use super::shaper::{shape_text_runs, shape_text_runs_vertical};
 use super::{
     sdf::{rasterize_char_sdf, rasterize_glyph_sdf, RasterizedGlyph},
     shaper::ShapedGlyph,
@@ -102,6 +98,7 @@ pub struct FontSystem {
     pub(super) faces: HashMap<u64, Arc<LoadedFace>>,
     registered_order: Vec<u64>,
     rule_keys: HashMap<String, Vec<u64>>,
+    pub(super) caches: super::shape_cache::FontCaches,
     #[cfg(all(not(target_arch = "wasm32"), feature = "font-shaping"))]
     pub(super) native: Option<native::NativeFontDb>,
 }
@@ -279,32 +276,12 @@ impl FontSystem {
         font_stack: &str,
         ch: char,
     ) -> Option<RasterizedGlyph> {
-        if is_non_renderable_char(ch) {
-            return None;
-        }
-        if let Some((_, face)) = self.resolve_face_for_char(font_stack, ch, false) {
-            if let Some(glyph) = face.rasterize_char(ch) {
-                return Some(glyph);
-            }
-        }
-        let combined = build_local_fallback_stack(ideograph_family, font_stack);
-        if let Some((_, face)) = self.resolve_face_for_char(&combined, ch, true) {
-            if let Some(glyph) = face.rasterize_char(ch) {
-                return Some(glyph);
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            super::sdf::canvas2d::rasterize_canvas2d_char_sdf(ideograph_family, font_stack, ch)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            None
-        }
+        self.rasterize_local_char_cached(ideograph_family, font_stack, ch)
+            .map(|glyph| (*glyph).clone())
     }
 
     #[cfg(feature = "font-shaping")]
-    fn resolve_hb_font_for_char(
+    pub(super) fn resolve_hb_font_for_char(
         &mut self,
         font_stack: &str,
         ch: char,
@@ -332,9 +309,7 @@ impl FontSystem {
     ) -> Option<Vec<ShapedGlyph>> {
         #[cfg(feature = "font-shaping")]
         {
-            shape_text_runs(text, |ch| {
-                self.resolve_hb_font_for_char(font_stack, ch, allow_system_fallback)
-            })
+            self.shape_text_cached(font_stack, text, false, allow_system_fallback)
         }
         #[cfg(not(feature = "font-shaping"))]
         {
@@ -353,9 +328,7 @@ impl FontSystem {
     ) -> Option<Vec<ShapedGlyph>> {
         #[cfg(feature = "font-shaping")]
         {
-            shape_text_runs_vertical(text, |ch| {
-                self.resolve_hb_font_for_char(font_stack, ch, allow_system_fallback)
-            })
+            self.shape_text_cached(font_stack, text, true, allow_system_fallback)
         }
         #[cfg(not(feature = "font-shaping"))]
         {
@@ -456,6 +429,7 @@ impl FontSystem {
                 "no valid OpenType faces in container",
             ));
         }
+        self.caches.shape.clear();
         Ok(added)
     }
 }

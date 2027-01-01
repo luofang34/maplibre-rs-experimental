@@ -238,7 +238,7 @@ pub(super) fn place_line(
         let scale = style.scale;
         let line_offset = column_offset / 2.0 - (scale - 1.0) * 24.0;
         if glyph.rect[2] > 0 && glyph.rect[3] > 0 {
-            let first_index = emit.buffer.indices.len();
+            let first_index = emit.quads.len() * 6;
             let (width, height) = (glyph.rect[2] as f32 * scale, glyph.rect[3] as f32 * scale);
             if is_upright(c) {
                 emit_upright(

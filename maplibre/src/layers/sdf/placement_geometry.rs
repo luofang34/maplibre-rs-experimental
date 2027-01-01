@@ -1,7 +1,7 @@
 //! Symbol bounds measured once during layout, shared by collision and near-plane clipping.
 use serde::{Deserialize, Serialize};
 
-use crate::render::shaders::ShaderSymbolVertex;
+use crate::render::shaders::GpuSymbolQuad;
 
 /// Pixel bounds and alignment of a text or icon component at its layout size.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -16,10 +16,10 @@ pub struct SymbolBounds {
     pub text: bool,
 }
 
-pub(crate) fn measure(vertices: &mut [ShaderSymbolVertex]) -> [Option<SymbolBounds>; 3] {
+pub(crate) fn measure(quads: &mut [GpuSymbolQuad]) -> [Option<SymbolBounds>; 3] {
     let mut parts: [Option<SymbolBounds>; 3] = [None, None, None];
-    for vertex in vertices.iter() {
-        let kind = vertex.kind();
+    for quad in quads.iter() {
+        let kind = quad.kind();
         let Some(slot) = parts.get_mut(kind as usize) else {
             continue;
         };
@@ -30,23 +30,24 @@ pub(crate) fn measure(vertices: &mut [ShaderSymbolVertex]) -> [Option<SymbolBoun
                 f64::NEG_INFINITY,
                 f64::NEG_INFINITY,
             ],
-            height: f64::from(vertex.height()),
-            angle: f64::from(vertex.angle()),
+            height: f64::from(quad.height()),
+            angle: f64::from(quad.angle()),
             text: kind == 0,
         });
-        let [x, y] = vertex.offset_px();
-        part.bounds[0] = part.bounds[0].min(x);
-        part.bounds[1] = part.bounds[1].min(y);
-        part.bounds[2] = part.bounds[2].max(x);
-        part.bounds[3] = part.bounds[3].max(y);
+        for [x, y] in quad.corner_offsets_px() {
+            part.bounds[0] = part.bounds[0].min(x);
+            part.bounds[1] = part.bounds[1].min(y);
+            part.bounds[2] = part.bounds[2].max(x);
+            part.bounds[3] = part.bounds[3].max(y);
+        }
     }
-    for vertex in vertices {
-        if let Some(part) = parts.get(vertex.kind() as usize).copied().flatten() {
+    for quad in quads {
+        if let Some(part) = parts.get(quad.kind() as usize).copied().flatten() {
             let radius = part.bounds[0]
                 .abs()
                 .max(part.bounds[2].abs())
                 .hypot(part.bounds[1].abs().max(part.bounds[3].abs()));
-            vertex.set_radius(radius);
+            quad.set_radius(radius);
         }
     }
     parts

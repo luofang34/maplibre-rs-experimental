@@ -1,10 +1,9 @@
 //! Symbol anchor/offset primitives (`CollectedSymbol`, `anchor_fractions`, `text-offset`,
 //! `text-radial-offset`, `text-variable-anchor`, and shared quad emission).
 use geo_types::Point;
-use lyon::tessellation::VertexBuffers;
 
 use crate::{
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::assets::AtlasEntry,
     style::{expression::FeatureProperties, layer::SymbolPaint},
 };
@@ -78,7 +77,7 @@ pub(super) fn anchor_fractions(anchor: &str) -> [f32; 2] {
 }
 
 pub(super) fn quad(
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
     anchor: Point<f64>,
     bounds: [f32; 4],
     image: &AtlasEntry,
@@ -86,38 +85,27 @@ pub(super) fn quad(
     angle: f32,
     rotation: f32,
 ) {
-    let base = buffer.vertices.len() as u32;
     let (sin, cos) = rotation.sin_cos();
     let [x, y, width, height_pixels] = image.rect;
-    for (index, (u, v)) in [
-        (x, y),
-        (x + width, y),
-        (x + width, y + height_pixels),
-        (x, y + height_pixels),
+    let corners = [
+        (bounds[0], bounds[1]),
+        (bounds[2], bounds[1]),
+        (bounds[2], bounds[3]),
+        (bounds[0], bounds[3]),
     ]
-    .into_iter()
-    .enumerate()
-    {
-        let px = if index == 0 || index == 3 {
-            bounds[0]
-        } else {
-            bounds[2]
-        };
-        let py = if index < 2 { bounds[1] } else { bounds[3] };
+    .map(|(px, py)| {
         // The quad turns about the anchor, offsets included, as GL JS rotates its corners.
-        let (px, py) = (px * cos - py * sin, px * sin + py * cos);
-        buffer.vertices.push(ShaderSymbolVertex::new(
-            [anchor.x().round() as i32, anchor.y().round() as i32],
-            [(px * 32.0).round() as i32, (py * 32.0).round() as i32],
-            [u, v],
-            image.kind,
-            height,
-            angle,
-        ));
-    }
-    buffer
-        .indices
-        .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        let (rx, ry) = (px * cos - py * sin, px * sin + py * cos);
+        [(rx * 32.0).round() as i32, (ry * 32.0).round() as i32]
+    });
+    quads.push(GpuSymbolQuad::from_corners(
+        [anchor.x().round() as i32, anchor.y().round() as i32],
+        corners,
+        [x, y, x + width, y + height_pixels],
+        image.kind,
+        height,
+        angle,
+    ));
 }
 
 /// The glyphs appear to start at the baseline, which the text box edge sits above by this much.

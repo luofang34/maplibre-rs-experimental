@@ -14,7 +14,7 @@ use crate::{
         projection::ProjectionGpuResources,
         resource::OverAlignedVertexBuffer,
         settings::BufferPoolSizes,
-        shaders::ShaderSymbolVertex,
+        shaders::GpuSymbolQuad,
         view_state::ViewState,
     },
     schedule::{Schedule, Stage},
@@ -89,18 +89,17 @@ async fn context() -> MapContext {
     context
 }
 
-fn layer(count: usize, atlas: Arc<SymbolAtlas>, text: &str) -> SymbolLayerData {
+fn layer(quad_count: usize, atlas: Arc<SymbolAtlas>, text: &str) -> SymbolLayerData {
     use crate::sdf::SymbolLayerData;
     SymbolLayerData {
         coords: Default::default(),
         source_layer: "places".into(),
         style_layer_id: "label".into(),
         atlas: Some(atlas),
-        buffer: OverAlignedVertexBuffer::from_iters(
-            std::iter::repeat_n(ShaderSymbolVertex::default(), count),
-            [0, 1, 2],
-            3,
-        ),
+        buffer: OverAlignedVertexBuffer::from_symbol_quads(vec![
+            GpuSymbolQuad::default();
+            quad_count
+        ]),
         features: vec![crate::sdf::Feature {
             parts: [None; 3],
             data: Default::default(),
@@ -108,7 +107,7 @@ fn layer(count: usize, atlas: Arc<SymbolAtlas>, text: &str) -> SymbolLayerData {
                 crate::euclid::Point2D::zero(),
                 crate::euclid::Point2D::new(1.0, 1.0),
             ),
-            indices: 0..3,
+            indices: 0..(quad_count * 6),
             text_anchor: crate::euclid::Point2D::zero(),
             anchor_shifts: Vec::new(),
             text_sets: Vec::new(),
@@ -159,7 +158,6 @@ fn upload(context: &mut MapContext, zoom: f32) -> Result<(), &'static str> {
             zoom,
         ),
         &mut FrameUploads::default(),
-        &mut Vec::new(),
     );
     Ok(())
 }
@@ -203,13 +201,13 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
 ) -> Result<(), &'static str> {
     let mut context = context().await;
     let old = atlas(80);
-    replacements::accept_symbols(&mut context.world, layer(4, old.clone(), "old"));
+    replacements::accept_symbols(&mut context.world, layer(1, old.clone(), "old"));
     upload(&mut context, 0.0)?;
     let old_allocation = allocation(&context)?;
     let old_group = binding(&context)?.group.clone();
     assert!(!binding(&context)?.separate_halo);
     let new = atlas(200);
-    replacements::accept_symbols(&mut context.world, layer(260, new.clone(), "new"));
+    replacements::accept_symbols(&mut context.world, layer(65, new.clone(), "new"));
     upload(&mut context, 4.0)?;
     assert_eq!(
         allocation(&context)?,
@@ -240,7 +238,7 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
             .ok_or("missing old atlas")?,
         &old
     ));
-    replacements::accept_symbols(&mut context.world, layer(4, new.clone(), "new"));
+    replacements::accept_symbols(&mut context.world, layer(1, new.clone(), "new"));
     upload(&mut context, 4.0)?;
     assert_ne!(allocation(&context)?, old_allocation);
     assert_ne!(
@@ -303,11 +301,11 @@ fn atlas_count(context: &MapContext) -> Result<usize, &'static str> {
 #[tokio::test]
 async fn labels_that_move_to_another_layer_leave_no_atlas_behind() -> Result<(), &'static str> {
     let mut context = context().await;
-    replacements::accept_symbols(&mut context.world, layer(4, atlas(80), "moves"));
+    replacements::accept_symbols(&mut context.world, layer(1, atlas(80), "moves"));
     upload(&mut context, 0.0)?;
     assert_eq!(atlas_count(&context)?, 1);
     replacements::accept_symbols(&mut context.world, without_labels());
-    replacements::accept_symbols(&mut context.world, upright(4, atlas(200)));
+    replacements::accept_symbols(&mut context.world, upright(1, atlas(200)));
     upload(&mut context, 0.0)?;
     assert!(
         binding(&context).is_err(),
@@ -325,19 +323,19 @@ async fn labels_that_move_to_another_layer_leave_no_atlas_behind() -> Result<(),
 async fn an_atlas_stays_for_a_layer_that_is_not_drawn_yet() -> Result<(), &'static str> {
     let mut context = context().await;
     let old = atlas(80);
-    replacements::accept_symbols(&mut context.world, layer(4, old.clone(), "drawn"));
+    replacements::accept_symbols(&mut context.world, layer(1, old.clone(), "drawn"));
     // More than the pool holds, so it waits.
-    replacements::accept_symbols(&mut context.world, upright(260, old));
+    replacements::accept_symbols(&mut context.world, upright(65, old));
     upload(&mut context, 0.0)?;
     let new = atlas(200);
-    replacements::accept_symbols(&mut context.world, layer(4, new.clone(), "drawn"));
+    replacements::accept_symbols(&mut context.world, layer(1, new.clone(), "drawn"));
     upload(&mut context, 0.0)?;
     assert_eq!(
         atlas_count(&context)?,
         2,
         "its pixels are uploaded only once"
     );
-    replacements::accept_symbols(&mut context.world, upright(4, new));
+    replacements::accept_symbols(&mut context.world, upright(1, new));
     upload(&mut context, 0.0)?;
     assert_eq!(atlas_count(&context)?, 1, "no layer has the old atlas");
     Ok(())

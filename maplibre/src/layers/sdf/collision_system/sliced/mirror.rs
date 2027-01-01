@@ -139,7 +139,7 @@ fn resolve_follower_refs<'a>(
                 live_followers.push((coords, alloc_id));
                 follower_refs.push(layer);
             }
-            (Some(layer), None) if !layer.buffer.has_symbol_indices() => {}
+            (Some(layer), None) if !layer.buffer.has_symbol_quads() => {}
             (Some(_), None) | (None, Some(_)) => *saw_background_change = true,
             (None, None) => {}
         }

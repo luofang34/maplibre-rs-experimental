@@ -13,10 +13,7 @@ use crate::{
     render::{
         eventually::Eventually,
         resource::{BufferPool, IndexDataType, OverAlignedVertexBuffer},
-        shaders::{
-            EmptyLayerMetadata, GpuSymbolQuad, SDFShaderFeatureMetadata, ShaderSymbolVertex,
-            SymbolTileUniform,
-        },
+        shaders::{EmptyLayerMetadata, GpuSymbolQuad, SDFShaderFeatureMetadata, SymbolTileUniform},
     },
     schedule::{system::SystemContainer, RenderStageLabel, Schedule},
     tcs::{tiles::TileComponent, world::World},
@@ -407,8 +404,8 @@ pub struct SymbolLayerData {
     pub source_layer: String,
     /// Style layer whose layout generated the symbols.
     pub style_layer_id: String,
-    /// Symbol quads and indices with an unpadded draw-index count.
-    pub buffer: OverAlignedVertexBuffer<ShaderSymbolVertex, IndexDataType>,
+    /// Indexless packed symbol quads where `usable_indices` holds the quad count.
+    pub buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
     /// Labels with collision bounds and ranges into this bucket's index buffer.
     pub features: Vec<Feature>,
 }

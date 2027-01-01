@@ -99,7 +99,6 @@ pub struct OverAlignedVertexBuffer<V, I> {
     pub usable_indices: u32,
     uploaded_vertices: u32,
     icon_bits: Vec<u64>,
-    uploaded_quad_starts: Option<Vec<u32>>,
     shared_geometry_key: Option<u64>,
     prepacked_gpu: Option<Arc<PrepackedGpuGeometry>>,
 }
@@ -112,7 +111,6 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             usable_indices: 0,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            uploaded_quad_starts: None,
             shared_geometry_key: None,
             prepacked_gpu: None,
         }
@@ -125,7 +123,6 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            uploaded_quad_starts: None,
             shared_geometry_key: None,
             prepacked_gpu: None,
         }
@@ -150,7 +147,6 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            uploaded_quad_starts: None,
             shared_geometry_key: None,
             prepacked_gpu: None,
         }
@@ -280,12 +276,6 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
     pub(crate) fn icon_bits_bytes(&self) -> usize {
         icon_bits_storage_bytes(self.icon_bits.capacity())
     }
-
-    pub(crate) fn uploaded_quad_starts_bytes(&self) -> usize {
-        self.uploaded_quad_starts
-            .as_ref()
-            .map_or(0, |starts| starts.capacity() * std::mem::size_of::<u32>())
-    }
 }
 
 impl<V, I> std::ops::Deref for OverAlignedVertexBuffer<V, I> {
@@ -304,25 +294,31 @@ impl<V, I> std::ops::DerefMut for OverAlignedVertexBuffer<V, I> {
     }
 }
 
-impl<I> OverAlignedVertexBuffer<symbol_vertex::ShaderSymbolVertex, I> {
-    pub(crate) fn is_icon_vertex(&self, index: usize) -> bool {
-        if let Some(vertex) = self.buffer.vertices.get(index) {
-            matches!(vertex.kind(), 1 | 2)
+impl<I> OverAlignedVertexBuffer<symbol_vertex::GpuSymbolQuad, I> {
+    pub(crate) fn is_icon_quad(&self, quad_index: usize) -> bool {
+        if let Some(quad) = self.buffer.vertices.get(quad_index) {
+            matches!(quad.kind(), 1 | 2)
         } else {
-            test_icon_bit(&self.icon_bits, index)
+            test_icon_bit(&self.icon_bits, quad_index)
         }
     }
 }
 
-impl OverAlignedVertexBuffer<symbol_vertex::ShaderSymbolVertex, u32> {
-    /// Compacts per-vertex icon/text flags into 1 bit per vertex and frees CPU vertex/index
-    /// storage once `SymbolBufferPool` holds the GPU copy.
-    pub(crate) fn release_uploaded_symbol_vertices(&mut self) {
+impl OverAlignedVertexBuffer<symbol_vertex::GpuSymbolQuad, u32> {
+    /// Wraps indexless symbol quads where `usable_indices` holds the quad instance count.
+    pub(crate) fn from_symbol_quads(quads: Vec<symbol_vertex::GpuSymbolQuad>) -> Self {
+        let count = logical_count_capped(quads.len());
+        Self::from_vecs(quads, Vec::new(), count)
+    }
+
+    /// Compacts per-quad icon/text flags into 1 bit per quad and frees CPU quad storage
+    /// once `SymbolBufferPool` holds the GPU copy.
+    pub(crate) fn release_uploaded_symbol_quads(&mut self) {
         if !self.buffer.vertices.is_empty() {
             let count = self.buffer.vertices.len();
             let mut bits = Vec::new();
-            for (i, vertex) in self.buffer.vertices.iter().enumerate() {
-                if matches!(vertex.kind(), 1 | 2) {
+            for (i, quad) in self.buffer.vertices.iter().enumerate() {
+                if matches!(quad.kind(), 1 | 2) {
                     if bits.is_empty() {
                         bits.resize(count.div_ceil(64), 0_u64);
                     }
@@ -330,46 +326,36 @@ impl OverAlignedVertexBuffer<symbol_vertex::ShaderSymbolVertex, u32> {
                 }
             }
             self.uploaded_vertices = logical_count_capped(count);
+            self.usable_indices = self.usable_indices.max(self.uploaded_vertices);
             self.icon_bits = bits;
             self.buffer.vertices = Vec::new();
         }
-        let usable = self.usable_indices as usize;
-        if usable > 0
-            && usable.is_multiple_of(6)
-            && let Some(slice) = self.buffer.indices.get(..usable)
-            && let Some(compact) = compact_symbol_quad_indices(slice)
-        {
-            self.uploaded_quad_starts = compact;
-            self.buffer.indices = Vec::new();
-        }
+        self.buffer.indices = Vec::new();
     }
 
     #[inline]
-    pub(crate) fn has_symbol_indices(&self) -> bool {
-        self.usable_indices > 0 || !self.buffer.indices.is_empty()
+    pub(crate) fn quad_count(&self) -> usize {
+        self.vertex_count().max(self.usable_indices as usize)
+    }
+
+    #[inline]
+    pub(crate) fn has_symbol_quads(&self) -> bool {
+        self.quad_count() > 0
     }
 
     #[inline]
     pub(crate) fn symbol_index_count(&self) -> usize {
-        if !self.buffer.indices.is_empty() {
-            self.buffer.indices.len()
-        } else {
-            self.usable_indices as usize
-        }
+        self.quad_count() * 6
     }
 
     #[inline]
-    pub(crate) fn symbol_quad_first_vertex(&self, index: usize) -> Option<u32> {
-        if !self.buffer.indices.is_empty() {
-            return self.buffer.indices.get(index).copied();
+    pub(crate) fn symbol_quad_index(&self, index: usize) -> Option<usize> {
+        if index.is_multiple_of(6) {
+            let quad = index / 6;
+            (quad < self.quad_count()).then_some(quad)
+        } else {
+            None
         }
-        if index < self.usable_indices as usize && index.is_multiple_of(6) {
-            return self.uploaded_quad_starts.as_ref().map_or_else(
-                || u32::try_from((index / 6) * 4).ok(),
-                |starts| starts.get(index / 6).copied(),
-            );
-        }
-        None
     }
 }
 
@@ -383,7 +369,6 @@ impl<V: Pod, I: Pod> From<VertexBuffers<V, I>> for OverAlignedVertexBuffer<V, I>
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            uploaded_quad_starts: None,
             shared_geometry_key: None,
             prepacked_gpu: None,
         }
@@ -441,28 +426,6 @@ fn logical_count_capped(len: usize) -> u32 {
 #[inline]
 fn icon_bits_storage_bytes(bits_cap: usize) -> usize {
     bits_cap * std::mem::size_of::<u64>()
-}
-
-pub use symbol_vertex::is_canonical_symbol_quad_indices;
-
-fn compact_symbol_quad_indices(indices: &[u32]) -> Option<Option<Vec<u32>>> {
-    let mut canonical = true;
-    for (q, chunk) in indices.as_chunks::<6>().0.iter().enumerate() {
-        let v = chunk[0];
-        if *chunk != [v, v + 1, v + 2, v, v + 2, v + 3] {
-            return None;
-        }
-        if v as usize != q * 4 {
-            canonical = false;
-        }
-    }
-    if canonical {
-        Some(None)
-    } else {
-        Some(Some(
-            indices.as_chunks::<6>().0.iter().map(|c| c[0]).collect(),
-        ))
-    }
 }
 
 #[inline]

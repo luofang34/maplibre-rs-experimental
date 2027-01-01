@@ -185,7 +185,7 @@ fn ready(
         let style_id = crate::style::StyleLayerId::intern(&layer.style_layer_id);
         !visible_layers.contains(&style_id)
             || layer.buffer.usable_indices == 0
-            || !layer.buffer.has_symbol_indices()
+            || !layer.buffer.has_symbol_quads()
             || loaded.is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == style_id))
     })
 }

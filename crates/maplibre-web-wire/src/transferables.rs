@@ -15,7 +15,7 @@ use maplibre::{
         AvailableRasterLayerData, LayerRaster, LayerRasterMissing, MissingRasterLayerData,
         RasterSourceId, RasterTransferables, RgbaImage,
     },
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{Feature, SymbolLayerData},
     terrain::transferables::{DemTransferables, LayerDem, LayerDemMissing},
     tile::Layer,

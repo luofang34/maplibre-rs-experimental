@@ -45,12 +45,13 @@ fn layers(style: &Style) -> Result<crate::headless::map::ProcessedLayers, &'stat
         layout.point_end(0).expect("point end");
         layout.feature_end(0).expect("feature");
         layout.finish();
+        let features = std::mem::take(&mut layout.features);
         layers
             .symbols
             .push(Box::new(DefaultSymbolLayerTessellated::build_from(
                 coords,
-                layout.quad_buffer.into(),
-                layout.features,
+                layout.into_quad_buffer(),
+                features,
                 Some(atlas.clone()),
                 geozero::mvt::tile::Layer {
                     name: "places".into(),

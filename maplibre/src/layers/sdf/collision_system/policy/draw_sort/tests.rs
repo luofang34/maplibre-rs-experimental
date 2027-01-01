@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     euclid::{Box2D, Point2D},
     render::resource::OverAlignedVertexBuffer,
-    sdf::{Feature, ShaderSymbolVertex, SymbolFeatureData},
+    sdf::{Feature, GpuSymbolQuad, SymbolFeatureData},
 };
 
 fn label(at: [f32; 2], indices: std::ops::Range<usize>) -> Feature {
@@ -32,17 +32,13 @@ fn label(at: [f32; 2], indices: std::ops::Range<usize>) -> Feature {
 
 #[test]
 fn a_turned_map_draws_its_labels_by_their_rotated_height() {
-    // Three labels of one quad (6 indices) each: low left, high left, low right.
+    // Three labels of one quad (6 logical indices) each: low left, high left, low right.
     let layer = SymbolLayerData {
         atlas: None,
         coords: WorldTileCoords::default(),
         source_layer: "places".into(),
         style_layer_id: "labels".into(),
-        buffer: OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-            vec![ShaderSymbolVertex::default(); 12],
-            vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11],
-            18,
-        ),
+        buffer: OverAlignedVertexBuffer::from_symbol_quads(vec![GpuSymbolQuad::default(); 3]),
         features: vec![
             label([0.0, 100.0], 0..6),
             label([0.0, 0.0], 6..12),
@@ -85,9 +81,7 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
         coords::ZoomLevel,
         headless::create_headless_renderer,
         render::{
-            eventually::Eventually,
-            settings::BufferPoolSizes,
-            shaders::{GpuSymbolQuad, SDFShaderFeatureMetadata},
+            eventually::Eventually, settings::BufferPoolSizes, shaders::SDFShaderFeatureMetadata,
         },
         sdf::SymbolBufferPool,
         style::layer::{LayerPaint, StyleLayer},
@@ -133,17 +127,13 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
                 y: 0,
                 z: ZoomLevel::new(10),
             };
-            let buffer = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-                vec![ShaderSymbolVertex::default(); 8],
-                vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
-                12,
-            );
-            let packed = GpuSymbolQuad::pack_buffer(&buffer);
+            let buffer =
+                OverAlignedVertexBuffer::from_symbol_quads(vec![GpuSymbolQuad::default(); 2]);
             pool.allocate_layer_geometry(
                 &renderer.queue,
                 coords,
                 style_layer.clone(),
-                &packed,
+                &buffer,
                 crate::render::shaders::EmptyLayerMetadata([0; 0]),
                 &[SDFShaderFeatureMetadata::default(); 2],
             )
@@ -178,43 +168,31 @@ async fn budgeted_follow_bearing_caps_buckets_per_frame_until_complete() {
 }
 
 #[test]
-fn released_canonical_and_reordered_symbol_indices_preserve_metadata_and_draw_sort() {
-    let mut canonical = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-        vec![ShaderSymbolVertex::default(); 8],
-        vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
-        12,
-    );
-    canonical.release_uploaded_symbol_vertices();
-    assert!(canonical.buffer.vertices.is_empty());
-    assert!(canonical.buffer.indices.is_empty());
-    assert_eq!(canonical.uploaded_quad_starts_bytes(), 0);
-    assert!(canonical.has_symbol_indices());
-    assert_eq!(canonical.symbol_index_count(), 12);
-    assert_eq!(canonical.symbol_quad_first_vertex(0), Some(0));
-    assert_eq!(canonical.symbol_quad_first_vertex(6), Some(4));
-
-    let mut reordered = OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
-        vec![ShaderSymbolVertex::default(); 8],
-        vec![4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3],
-        12,
-    );
-    reordered.release_uploaded_symbol_vertices();
-    assert!(reordered.buffer.indices.is_empty());
-    assert!(reordered.uploaded_quad_starts_bytes() > 0);
-    assert_eq!(reordered.symbol_quad_first_vertex(0), Some(4));
-    assert_eq!(reordered.symbol_quad_first_vertex(6), Some(0));
+fn released_symbol_quads_preserve_metadata_and_draw_sort() {
+    let mut released =
+        OverAlignedVertexBuffer::from_symbol_quads(vec![GpuSymbolQuad::default(); 2]);
+    released.release_uploaded_symbol_quads();
+    assert!(released.buffer.vertices.is_empty());
+    assert!(released.buffer.indices.is_empty());
+    assert!(released.has_symbol_quads());
+    assert_eq!(released.quad_count(), 2);
+    assert_eq!(released.symbol_index_count(), 12);
+    assert_eq!(released.symbol_quad_index(0), Some(0));
+    assert_eq!(released.symbol_quad_index(6), Some(1));
+    assert_eq!(released.symbol_quad_index(12), None);
+    assert_eq!(released.symbol_quad_index(3), None);
 
     let layer = SymbolLayerData {
         atlas: None,
         coords: WorldTileCoords::default(),
         source_layer: "places".into(),
         style_layer_id: "labels".into(),
-        buffer: reordered,
+        buffer: released,
         features: vec![label([0.0, 100.0], 0..6), label([0.0, 0.0], 6..12)],
     };
     assert_eq!(
         quad_runs_in_order(&layer, 0.0),
-        None,
-        "reordered quads sort back to canonical 0..2"
+        Some(vec![1..2, 0..1]),
+        "released quads preserve draw-order sorting by anchor height"
     );
 }

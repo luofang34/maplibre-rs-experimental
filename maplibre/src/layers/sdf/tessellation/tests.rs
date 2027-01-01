@@ -199,15 +199,10 @@ fn a_point_in_the_tile_buffer_is_left_to_the_tile_that_owns_it() {
 
 fn corner_offsets(tessellator: &TextTessellator) -> Vec<[i32; 2]> {
     tessellator
-        .quad_buffer
-        .vertices
+        .quads
         .iter()
-        .map(|vertex| {
-            [
-                i32::from(vertex.a_pos_offset[2]),
-                i32::from(vertex.a_pos_offset[3]),
-            ]
-        })
+        .flat_map(|quad| quad.corner_offsets_q5())
+        .map(|[x, y]| [i32::from(x), i32::from(y)])
         .collect()
 }
 
@@ -248,19 +243,13 @@ fn icon_text_fit_stretches_the_icon_around_the_text_and_padding() {
     tessellator.point_end(0).expect("end");
     tessellator.feature_end(0).expect("feature");
     tessellator.finish();
-    let corner = |index: usize| {
-        let vertex = tessellator
-            .quad_buffer
-            .vertices
-            .get(index)
-            .expect("quad vertex");
-        [
-            vertex.a_pos_offset[2] as f32 / 32.0,
-            vertex.a_pos_offset[3] as f32 / 32.0,
-        ]
-    };
+    let corners = tessellator
+        .quads
+        .first()
+        .expect("icon quad")
+        .corner_offsets_px();
     // The text box is 10 wide and one 28.8 line high around the anchor.
-    let (top_left, bottom_right) = (corner(0), corner(2));
+    let (top_left, bottom_right) = (corners[0], corners[2]);
     assert!((top_left[0] + 9.0).abs() < 0.1 && (top_left[1] + 15.4).abs() < 0.1);
     assert!((bottom_right[0] - 7.0).abs() < 0.1 && (bottom_right[1] - 17.4).abs() < 0.1);
 }

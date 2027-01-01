@@ -244,7 +244,7 @@ impl ActiveEpoch {
                     pinned_allocations.push(alloc_id);
                     live_refs.push(layer);
                 }
-                (Some(layer), None) if !layer.buffer.has_symbol_indices() => {}
+                (Some(layer), None) if !layer.buffer.has_symbol_quads() => {}
                 (None, None) => {}
                 _ => {
                     self.saw_background_change = true;

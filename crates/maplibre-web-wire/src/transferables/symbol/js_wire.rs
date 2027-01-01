@@ -7,7 +7,7 @@ use js_sys::{ArrayBuffer, Uint8Array};
 use maplibre::{
     benchmarking::tessellation::OverAlignedVertexBuffer,
     coords::WorldTileCoords,
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{assets::SymbolAtlas, SymbolLayerData},
 };
 
@@ -81,11 +81,8 @@ pub(crate) fn decode_symbol_layer_from_js(
     let hdr = parse_symbol_header(&hdr_bytes, byte_len as usize)?;
 
     let mut cur = base_offset + SYMBOL_HEADER_BYTES as u32;
-    let mut vertices = vec![ShaderSymbolVertex::zeroed(); hdr.vert_count];
-    copy_js_slice(buffer, &mut cur, bytemuck::cast_slice_mut(&mut vertices));
-
-    let mut indices = vec![0_u32; hdr.idx_count];
-    copy_js_slice(buffer, &mut cur, bytemuck::cast_slice_mut(&mut indices));
+    let mut quads = vec![GpuSymbolQuad::zeroed(); hdr.quad_count];
+    copy_js_slice(buffer, &mut cur, bytemuck::cast_slice_mut(&mut quads));
 
     let mut layer_buf = vec![0_u8; hdr.layer_name_len];
     copy_js_slice(buffer, &mut cur, &mut layer_buf);
@@ -119,7 +116,7 @@ pub(crate) fn decode_symbol_layer_from_js(
         coords: hdr.coords,
         source_layer,
         style_layer_id,
-        buffer: OverAlignedVertexBuffer::from_vecs(vertices, indices, hdr.usable_indices),
+        buffer: OverAlignedVertexBuffer::from_vecs(quads, Vec::new(), hdr.usable_indices),
         features,
         atlas,
     })

@@ -29,11 +29,11 @@ fn tiles_have_symbols(world: &crate::tcs::world::World) -> bool {
             world
                 .tiles
                 .query::<&crate::sdf::SymbolLayersDataComponent>(coords)
-                .is_some_and(|c| c.layers.iter().any(|l| l.buffer.has_symbol_indices()))
+                .is_some_and(|c| c.layers.iter().any(|l| l.buffer.has_symbol_quads()))
                 || world
                     .tiles
                     .query::<&crate::sdf::SymbolLayerReplacements>(coords)
-                    .is_some_and(|r| r.symbols.iter().any(|l| l.buffer.has_symbol_indices()))
+                    .is_some_and(|r| r.symbols.iter().any(|l| l.buffer.has_symbol_quads()))
         })
 }
 

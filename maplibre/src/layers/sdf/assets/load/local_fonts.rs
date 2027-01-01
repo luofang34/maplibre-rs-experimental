@@ -20,7 +20,7 @@ use crate::{
 struct PendingFont {
     font: String,
     has_registered: bool,
-    registered_glyphs: Vec<(u32, RasterizedGlyph)>,
+    registered_glyphs: Vec<(u32, Arc<RasterizedGlyph>)>,
     remote_chars: HashSet<u32>,
     local_cjk: Vec<(u32, char)>,
     range_start: usize,
@@ -98,12 +98,11 @@ fn classify_font_chars(
             continue;
         };
         if let Some(fs) = fs.as_mut() {
-            if let Some(glyph) = fs
-                .resolve_face_for_char(&font, ch, false)
-                .and_then(|(_, face)| face.rasterize_char(ch))
-            {
-                registered_glyphs.push((code, glyph));
-                continue;
+            if let Some((face_id, _)) = fs.resolve_face_for_char(&font, ch, false) {
+                if let Some(glyph) = fs.rasterize_face_char_cached(face_id, ch) {
+                    registered_glyphs.push((code, glyph));
+                    continue;
+                }
             }
         }
         if ideograph_family.is_some() && is_local_cjk_codepoint(ch) {
@@ -190,8 +189,8 @@ fn pack_registered_and_cjk(
     }
     let mut fs = global_font_system();
     for &(code, ch) in &pending.local_cjk {
-        if let Some(glyph) = fs.rasterize_local_char(ideograph_family, &pending.font, ch) {
-            builder.pack_rasterized_codepoint(&pending.font, code, &glyph);
+        if let Some(glyph) = fs.rasterize_local_char_cached(ideograph_family, &pending.font, ch) {
+            builder.pack_rasterized_codepoint(&pending.font, code, glyph.as_ref());
         }
     }
 }
@@ -245,8 +244,9 @@ fn pack_pbf_and_local_fallback(
             let Some(ch) = char::from_u32(code) else {
                 continue;
             };
-            if let Some(glyph) = fs.rasterize_local_char(ideograph_family, &pending.font, ch) {
-                builder.pack_rasterized_codepoint(&pending.font, code, &glyph);
+            if let Some(glyph) = fs.rasterize_local_char_cached(ideograph_family, &pending.font, ch)
+            {
+                builder.pack_rasterized_codepoint(&pending.font, code, glyph.as_ref());
                 fallback_used = true;
             }
         }
@@ -367,8 +367,8 @@ fn shape_and_pack_direction(
     for sg in &shaped {
         let key = sg.atlas_key();
         if !builder.contains_face_glyph(&key) {
-            if let Some(glyph) = fs.rasterize_face_glyph(sg.face_id, sg.glyph_id) {
-                builder.pack_rasterized_face_glyph(key.clone(), &glyph);
+            if let Some(glyph) = fs.rasterize_face_glyph_cached(sg.face_id, sg.glyph_id) {
+                builder.pack_rasterized_face_glyph(key.clone(), glyph.as_ref());
             }
         }
         if !builder.contains_face_glyph(&key) {

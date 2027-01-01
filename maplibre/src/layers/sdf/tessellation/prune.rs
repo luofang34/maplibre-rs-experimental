@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use lyon::tessellation::VertexBuffers;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
@@ -11,7 +10,7 @@ use super::{
     TextTessellator,
 };
 use crate::{
-    render::{resource::IndexDataType, shaders::ShaderSymbolVertex},
+    render::shaders::GpuSymbolQuad,
     sdf::{assets::SymbolAtlas, Feature},
     style::{
         expression::{empty_feature_properties, FeatureProperties, FEATURE_STATE_PREFIX},
@@ -90,7 +89,7 @@ impl TextTessellator {
                 &mut self.collected,
                 (&self.paint, self.zoom, self.overscaling),
                 &self.atlas,
-                &mut self.quad_buffer,
+                &mut self.quads,
                 &mut self.features,
                 CollectedSymbol {
                     source,
@@ -170,20 +169,14 @@ pub(super) fn push_or_stream_symbol(
     collected: &mut Vec<CollectedSymbol>,
     (paint, zoom, overscaling): (&SymbolPaint, f64, f64),
     atlas: &SymbolAtlas,
-    quad_buffer: &mut VertexBuffers<ShaderSymbolVertex, IndexDataType>,
+    quads: &mut Vec<GpuSymbolQuad>,
     features: &mut Vec<Feature>,
     symbol: CollectedSymbol,
 ) {
     if symbol.line.is_none() {
         if let Some(maybe_needed) = stream_runtime_keys {
             let start_len = features.len();
-            layout::append(
-                &symbol,
-                (paint, zoom, overscaling),
-                atlas,
-                quad_buffer,
-                features,
-            );
+            layout::append(&symbol, (paint, zoom, overscaling), atlas, quads, features);
             if let Some(needed) = maybe_needed {
                 let empty = empty_feature_properties();
                 for feature in features.get_mut(start_len..).into_iter().flatten() {
@@ -200,7 +193,7 @@ pub(super) fn finish_collected(
     collected: Vec<CollectedSymbol>,
     (paint, zoom, overscaling): (&SymbolPaint, f64, f64),
     atlas: &SymbolAtlas,
-    quad_buffer: &mut VertexBuffers<ShaderSymbolVertex, IndexDataType>,
+    quads: &mut Vec<GpuSymbolQuad>,
     features: &mut Vec<Feature>,
 ) {
     if paint.properties.contains_key("symbol-sort-key") && collected.len() > 1 {
@@ -218,26 +211,14 @@ pub(super) fn finish_collected(
             keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
             for &(_, idx) in &keyed {
                 if let Some(symbol) = collected.get(idx) {
-                    layout::append(
-                        symbol,
-                        (paint, zoom, overscaling),
-                        atlas,
-                        quad_buffer,
-                        features,
-                    );
+                    layout::append(symbol, (paint, zoom, overscaling), atlas, quads, features);
                 }
             }
             return;
         }
     }
     for symbol in &collected {
-        layout::append(
-            symbol,
-            (paint, zoom, overscaling),
-            atlas,
-            quad_buffer,
-            features,
-        );
+        layout::append(symbol, (paint, zoom, overscaling), atlas, quads, features);
     }
 }
 
@@ -404,11 +385,7 @@ mod tests {
         streaming.finish();
 
         assert!(streaming.streamed_point_layout());
-        assert_eq!(
-            buffered.quad_buffer.vertices,
-            streaming.quad_buffer.vertices
-        );
-        assert_eq!(buffered.quad_buffer.indices, streaming.quad_buffer.indices);
+        assert_eq!(buffered.quads, streaming.quads);
         assert_eq!(buffered.features.len(), streaming.features.len());
         let (Some(bf), Some(sf)) = (buffered.features.first(), streaming.features.first()) else {
             assert!(!buffered.features.is_empty());

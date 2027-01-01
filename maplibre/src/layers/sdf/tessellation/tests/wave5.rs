@@ -66,7 +66,7 @@ fn symbol_avoid_edges_drops_edge_crossing_point_and_line_labels_and_keeps_interi
         with_avoid.features.first().map(|f| f.text_anchor.x),
         Some(2048.0)
     );
-    assert_eq!(with_avoid.quad_buffer.indices.len(), 4 * 6);
+    assert_eq!(with_avoid.quads.len(), 4);
 
     // Variable anchor near left tile boundary: `right` crosses x < 0, `left` stays inside [0, 4096],
     // so `layout` retains the feature for `first_fitting_anchor` to select `left`.
@@ -169,9 +169,9 @@ fn shaped_opentype_runs_emit_single_ligature_and_indic_conjunct_quads() {
     );
     assert_eq!(fi_tess.features.len(), 1);
     assert_eq!(
-        fi_tess.quad_buffer.indices.len(),
-        6,
-        "`fi` ligature emits 1 quad (6 indices) rather than 2 unjoined char quads"
+        fi_tess.quads.len(),
+        1,
+        "`fi` ligature emits 1 quad rather than 2 unjoined char quads"
     );
 
     let ksha_tess = collect_points(
@@ -185,8 +185,8 @@ fn shaped_opentype_runs_emit_single_ligature_and_indic_conjunct_quads() {
     );
     assert_eq!(ksha_tess.features.len(), 1);
     assert_eq!(
-        ksha_tess.quad_buffer.indices.len(),
-        6,
-        "Devanagari `क्ष` conjunct emits 1 shaped glyph quad (6 indices)"
+        ksha_tess.quads.len(),
+        1,
+        "Devanagari `क्ष` conjunct emits 1 shaped glyph quad"
     );
 }

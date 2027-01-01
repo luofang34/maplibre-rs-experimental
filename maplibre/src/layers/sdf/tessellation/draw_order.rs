@@ -1,9 +1,7 @@
 //! The order a layer's labels are drawn in: by their height on the screen, as GL JS draws labels
 //! that may overlap, so the lower of two overlapping labels covers the other.
-use lyon::tessellation::VertexBuffers;
-
 use crate::{
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::Feature,
     style::{
         expression::FeatureProperties,
@@ -79,14 +77,11 @@ fn may_overlap(paint: &SymbolPaint, zoom: f64) -> bool {
     })
 }
 
-/// Rewrites the index buffer so that the labels draw from the top of the screen down, equal
+/// Rewrites the quad buffer so that the labels draw from the top of the screen down, equal
 /// heights later labels first, as GL JS sorts them. The labels themselves keep their order,
 /// which placement follows. A label that is the second way of writing the one before it stays
 /// with it.
-pub(super) fn reorder(
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
-    features: &mut [Feature],
-) {
+pub(super) fn reorder(quads: &mut Vec<GpuSymbolQuad>, features: &mut [Feature]) {
     let mut spans: Vec<_> = features
         .iter()
         .map(|feature| feature.indices.clone())
@@ -96,7 +91,7 @@ pub(super) fn reorder(
     let contiguous = spans
         .windows(2)
         .all(|pair| matches!(pair, [a, b] if a.end == b.start));
-    if covered != buffer.indices.len() || !contiguous || features.len() < 2 {
+    if covered != quads.len() * 6 || !contiguous || features.len() < 2 {
         return;
     }
     let mut group = 0;
@@ -120,27 +115,23 @@ pub(super) fn reorder(
         })
         .collect();
     order.sort_by_key(|&(_, height, grp)| (height, std::cmp::Reverse(grp)));
-    let mut vertices = Vec::with_capacity(buffer.vertices.len());
-    let mut indices = Vec::with_capacity(buffer.indices.len());
+    let mut reordered = Vec::with_capacity(quads.len());
     for (index, _, _) in order {
         let Some(feature) = features.get_mut(index) else {
             continue;
         };
-        let Some(slice) = buffer.indices.get(feature.indices.clone()) else {
-            continue;
-        };
-        let start = indices.len();
-        for chunk in slice.as_chunks::<6>().0 {
-            let v0 = chunk[0] as usize;
-            if let Some(quad) = buffer.vertices.get(v0..v0 + 4) {
-                let base = vertices.len() as u32;
-                vertices.extend_from_slice(quad);
-                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-            }
+        if !feature.indices.start.is_multiple_of(6) || !feature.indices.end.is_multiple_of(6) {
+            return;
         }
-        let shift = start as isize - feature.indices.start as isize;
+        let Some(slice) = quads.get(feature.indices.start / 6..feature.indices.end / 6) else {
+            return;
+        };
+        let new_start = reordered.len() * 6;
+        reordered.extend_from_slice(slice);
+        let new_end = reordered.len() * 6;
+        let shift = new_start as isize - feature.indices.start as isize;
         let moved = |at: usize| (at as isize + shift) as usize;
-        feature.indices = start..indices.len();
+        feature.indices = new_start..new_end;
         for set in &mut feature.text_sets {
             *set = moved(set.start)..moved(set.end);
         }
@@ -151,9 +142,8 @@ pub(super) fn reorder(
             line.first_glyph_index = moved(line.first_glyph_index);
         }
     }
-    if vertices.len() == buffer.vertices.len() && indices.len() == buffer.indices.len() {
-        buffer.vertices = vertices;
-        buffer.indices = indices;
+    if reordered.len() == quads.len() {
+        *quads = reordered;
     }
 }
 
@@ -169,10 +159,10 @@ pub(crate) struct TextTessellationInput {
     pub stream_point_runtime_keys: Option<Option<rustc_hash::FxHashSet<String>>>,
 }
 
-/// Finalized symbol vertex buffer and collision features produced by [`super::TextTessellator`].
+/// Finalized symbol quad buffer and collision features produced by [`super::TextTessellator`].
 pub(crate) struct TextTessellationOutput {
     pub buffer: crate::render::resource::vertex_buffer::OverAlignedVertexBuffer<
-        ShaderSymbolVertex,
+        GpuSymbolQuad,
         crate::render::resource::vertex_buffer::IndexDataType,
     >,
     pub features: Vec<Feature>,
@@ -210,24 +200,13 @@ impl super::TextTessellator {
         {
             super::prune::prune_symbol_features(&mut self.features, style, promote_prop);
         }
-        self.quad_buffer.vertices.shrink_to_fit();
+        self.quads.shrink_to_fit();
         self.features.shrink_to_fit();
-        let usable = self.quad_buffer.indices.len() as u32;
-        let has_geometry = usable > 0;
-        let buffer = if has_geometry
-            && crate::render::resource::vertex_buffer::is_canonical_symbol_quad_indices(
-                &self.quad_buffer.indices,
-                usable as usize,
-            ) {
-            crate::render::resource::vertex_buffer::OverAlignedVertexBuffer::from_vecs(
-                self.quad_buffer.vertices,
-                Vec::new(),
-                usable,
-            )
-        } else {
-            self.quad_buffer.indices.shrink_to_fit();
-            self.quad_buffer.into()
-        };
+        let has_geometry = !self.quads.is_empty();
+        let buffer =
+            crate::render::resource::vertex_buffer::OverAlignedVertexBuffer::from_symbol_quads(
+                self.quads,
+            );
         TextTessellationOutput {
             buffer,
             features: self.features,

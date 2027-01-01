@@ -1,7 +1,6 @@
 //! Line wrapping and glyph metrics around a symbol anchor.
 use std::ops::Range;
 
-use lyon::tessellation::VertexBuffers;
 use smallvec::SmallVec;
 
 mod bidirectional;
@@ -24,7 +23,7 @@ use super::{
     },
 };
 use crate::{
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::assets::{AtlasEntry, SymbolAtlas},
     style::{expression::FeatureProperties, layer::SymbolPaint},
 };
@@ -238,10 +237,10 @@ pub(super) fn append(
     paint: &SymbolPaint,
     zoom: f64,
     atlas: &SymbolAtlas,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
 ) -> Laid {
     let block = block(symbol, paint, zoom, atlas);
-    append_block(symbol, paint, zoom, block.as_ref(), buffer)
+    append_block(symbol, paint, zoom, block.as_ref(), quads)
 }
 
 pub(super) fn append_block(
@@ -249,7 +248,7 @@ pub(super) fn append_block(
     paint: &SymbolPaint,
     zoom: f64,
     block: Option<&Block<'_>>,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
 ) -> Laid {
     let mut laid = Laid {
         centres: Vec::new(),
@@ -266,10 +265,10 @@ pub(super) fn append_block(
         laid.sets.reserve(values.len());
     }
     for justify in &values {
-        let start = buffer.indices.len();
-        glyph_pass_into(symbol, paint, zoom, block, *justify, buffer, &mut laid);
+        let start = quads.len() * 6;
+        glyph_pass_into(symbol, paint, zoom, block, *justify, quads, &mut laid);
         if values.len() > 1 {
-            laid.sets.push(start..buffer.indices.len());
+            laid.sets.push(start..quads.len() * 6);
         }
     }
     if values.len() > 1 {
@@ -280,7 +279,7 @@ pub(super) fn append_block(
 
 /// Where the quads of one label go and what they have recorded.
 struct Emitter<'a> {
-    buffer: &'a mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &'a mut Vec<GpuSymbolQuad>,
     anchor: geo_types::Point<f64>,
     elevation: f32,
     angle: f32,
@@ -296,7 +295,7 @@ impl Emitter<'_> {
     /// Adds the quad of `entry` at `bounds`, placed along a line by the `centre` of its advance.
     fn quad(&mut self, entry: &AtlasEntry, bounds: [f32; 4], centre: f32) {
         quad(
-            self.buffer,
+            self.quads,
             self.anchor,
             bounds,
             entry,
@@ -305,12 +304,9 @@ impl Emitter<'_> {
             self.rotation,
         );
         if self.along_line {
-            // The vertex carries where the centre lies in the straight layout, in 1/32 pixel.
-            let first = self.buffer.vertices.len().saturating_sub(4);
-            if let Some(vertices) = self.buffer.vertices.get_mut(first..) {
-                for vertex in vertices {
-                    vertex.set_line_centre_q5((centre * 32.0).round() as i32);
-                }
+            // The quad carries where the centre lies in the straight layout, in 1/32 pixel.
+            if let Some(q) = self.quads.last_mut() {
+                q.set_line_centre_q5((centre * 32.0).round() as i32);
             }
             self.centres.push(centre);
             // An image in the text collides by its own size; a glyph by the text size.
@@ -326,7 +322,7 @@ impl Emitter<'_> {
     /// label's own.
     fn quad_rotated(&mut self, entry: &AtlasEntry, bounds: [f32; 4], rotation: f32) {
         quad(
-            self.buffer,
+            self.quads,
             self.anchor,
             bounds,
             entry,
@@ -338,7 +334,7 @@ impl Emitter<'_> {
 
     /// Notes that the glyphs added since `first_index` have a colour of their own.
     fn colour(&mut self, first_index: usize, color: [f32; 4]) {
-        let end = self.buffer.indices.len();
+        let end = self.quads.len() * 6;
         match self.colors.last_mut() {
             Some((range, last)) if *last == color && range.end == first_index => range.end = end,
             _ => self.colors.push((first_index..end, color)),
@@ -385,7 +381,7 @@ fn place_line(
             // Smaller glyphs of a line sit on its bottom, where the largest one does.
             let x = pen + glyph.metrics[0] * scale;
             let y = baseline - glyph.metrics[1] * scale + content - scale * 24.0;
-            let first_index = emit.buffer.indices.len();
+            let first_index = emit.quads.len() * 6;
             let bounds = [
                 x,
                 y,
@@ -405,12 +401,12 @@ fn build_glyph_emitter<'a>(
     symbol: &CollectedSymbol,
     paint: &SymbolPaint,
     zoom: f64,
-    buffer: &'a mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &'a mut Vec<GpuSymbolQuad>,
     laid: &mut Laid,
 ) -> Emitter<'a> {
     let shift = crate::sdf::translation::tile_translation(paint, "text", zoom);
     Emitter {
-        buffer,
+        quads,
         anchor: geo_types::Point::new(symbol.anchor.x() + shift[0], symbol.anchor.y() + shift[1]),
         elevation: if paint.uses_shared_height() {
             0.0
@@ -434,10 +430,10 @@ fn glyph_pass_into(
     zoom: f64,
     block: &Block<'_>,
     justify: f32,
-    buffer: &mut VertexBuffers<ShaderSymbolVertex, u32>,
+    quads: &mut Vec<GpuSymbolQuad>,
     laid: &mut Laid,
 ) {
-    let mut emit = build_glyph_emitter(symbol, paint, zoom, buffer, laid);
+    let mut emit = build_glyph_emitter(symbol, paint, zoom, quads, laid);
     let half_leading = (block.line_height - 24.0) / 2.0;
     let grown = block.line_extras.iter().any(|extra| *extra > 0.0);
     let mut line_top = 0.0;

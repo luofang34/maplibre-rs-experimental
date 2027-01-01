@@ -110,10 +110,8 @@ fn text_writing_mode_parsing_and_orientation_priority() {
 
 #[test]
 fn vertical_glyph_stacking_offsets_advance_downward_by_em() {
-    use lyon::tessellation::VertexBuffers;
-
     use crate::{
-        render::shaders::ShaderSymbolVertex,
+        render::shaders::GpuSymbolQuad,
         sdf::{assets::AtlasEntry, tessellation::text_layout::Emitter},
     };
 
@@ -136,9 +134,9 @@ fn vertical_glyph_stacking_offsets_advance_downward_by_em() {
     };
     let text = chars("東京駅");
     let styles = vec![style.clone(), style.clone(), style];
-    let mut buffer: VertexBuffers<ShaderSymbolVertex, u32> = VertexBuffers::new();
+    let mut quads: Vec<GpuSymbolQuad> = Vec::new();
     let mut emit = Emitter {
-        buffer: &mut buffer,
+        quads: &mut quads,
         anchor: geo_types::Point::new(0.0, 0.0),
         elevation: 0.0,
         angle: 0.0,
@@ -158,20 +156,11 @@ fn vertical_glyph_stacking_offsets_advance_downward_by_em() {
     };
     place_line(&mut emit, (&text, &styles, spacing), 0..3, &placed);
 
-    // 3 glyphs * 4 vertices per quad = 12 vertices.
-    assert_eq!(buffer.vertices.len(), 12);
-    let q0 = [
-        f32::from(buffer.vertices[0].a_pos_offset[2]) / 32.0,
-        f32::from(buffer.vertices[0].a_pos_offset[3]) / 32.0,
-    ];
-    let q1 = [
-        f32::from(buffer.vertices[4].a_pos_offset[2]) / 32.0,
-        f32::from(buffer.vertices[4].a_pos_offset[3]) / 32.0,
-    ];
-    let q2 = [
-        f32::from(buffer.vertices[8].a_pos_offset[2]) / 32.0,
-        f32::from(buffer.vertices[8].a_pos_offset[3]) / 32.0,
-    ];
+    // 3 glyphs = 3 quads.
+    assert_eq!(quads.len(), 3);
+    let q0 = quads[0].corner_offsets_px()[0];
+    let q1 = quads[1].corner_offsets_px()[0];
+    let q2 = quads[2].corner_offsets_px()[0];
     // Column x stays aligned across upright stacked glyphs.
     assert!((q0[0] - q1[0]).abs() < 1e-2);
     assert!((q1[0] - q2[0]).abs() < 1e-2);

@@ -37,18 +37,18 @@ fn letter_spacing_is_between_glyphs_and_does_not_shift_centered_text() {
         repeat_key: None,
         polygon: None,
     };
-    let mut buffer = VertexBuffers::new();
-    append(&symbol, &paint, 12., &atlas, &mut buffer);
-    let left = buffer
-        .vertices
+    let mut quads = Vec::new();
+    append(&symbol, &paint, 12., &atlas, &mut quads);
+    let left = quads
         .iter()
-        .map(|v| v.a_pos_offset[2])
+        .flat_map(|q| q.corner_offsets_q5())
+        .map(|[x, _]| x)
         .min()
         .expect("left");
-    let right = buffer
-        .vertices
+    let right = quads
         .iter()
-        .map(|v| v.a_pos_offset[2])
+        .flat_map(|q| q.corner_offsets_q5())
+        .map(|[x, _]| x)
         .max()
         .expect("right");
     assert_eq!(
@@ -94,12 +94,12 @@ fn label_top(anchor: &str, field: &str) -> i32 {
         repeat_key: None,
         polygon: None,
     };
-    let mut buffer = VertexBuffers::new();
-    append(&symbol, &paint, 12., &atlas, &mut buffer);
-    buffer
-        .vertices
+    let mut quads = Vec::new();
+    append(&symbol, &paint, 12., &atlas, &mut quads);
+    quads
         .iter()
-        .map(|v| i32::from(v.a_pos_offset[3]))
+        .flat_map(|q| q.corner_offsets_q5())
+        .map(|[_, y]| i32::from(y))
         .min()
         .expect("top")
 }
@@ -154,12 +154,11 @@ fn a_bidirectional_mark_is_not_drawn_even_where_the_font_has_a_glyph_for_it() {
             "text-field": field, "text-font": ["test"]
         }))
         .expect("paint");
-        let mut buffer = VertexBuffers::new();
-        append(&symbol, &paint, 12., &atlas, &mut buffer);
-        buffer
-            .vertices
+        let mut quads = Vec::new();
+        append(&symbol, &paint, 12., &atlas, &mut quads);
+        quads
             .iter()
-            .map(|vertex| vertex.a_pos_offset)
+            .map(|q| (q.anchor_xy(), q.corner_offsets_q5()))
             .collect::<Vec<_>>()
     };
     assert_eq!(laid_out("A\u{200E}A"), laid_out("AA"));

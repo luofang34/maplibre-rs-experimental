@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     euclid::{Box2D, Point2D},
     render::resource::OverAlignedVertexBuffer,
-    sdf::{Feature, ShaderSymbolVertex, SymbolFeatureData, SymbolLayerData},
+    sdf::{Feature, GpuSymbolQuad, SymbolFeatureData, SymbolLayerData},
 };
 
 #[test]
@@ -63,7 +63,7 @@ fn bucket(at: WorldTileCoords, layer: &str, features: Vec<Feature>) -> SymbolLay
         coords: at,
         source_layer: "places".into(),
         style_layer_id: layer.into(),
-        buffer: OverAlignedVertexBuffer::<ShaderSymbolVertex, u32>::from_iters(
+        buffer: OverAlignedVertexBuffer::<GpuSymbolQuad, u32>::from_iters(
             Vec::new(),
             Vec::new(),
             0,

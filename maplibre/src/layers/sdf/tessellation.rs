@@ -5,11 +5,10 @@ use geo_types::{Geometry, Point};
 use geozero::{
     geo_types::GeoWriter, ColumnValue, FeatureProcessor, GeomProcessor, PropertyProcessor,
 };
-use lyon::tessellation::VertexBuffers;
 
 use crate::{
     io::vector_tile::property_value,
-    render::shaders::ShaderSymbolVertex,
+    render::shaders::GpuSymbolQuad,
     sdf::{
         assets::{fallback_atlas, SymbolAtlas},
         Feature,
@@ -49,8 +48,8 @@ pub struct TextTessellator {
     properties: FeatureProperties,
     /// Pre-decoded shared properties indexed by feature order when supplied by MVT processing.
     pub(crate) shared_properties: Vec<Arc<FeatureProperties>>,
-    /// Symbol triangles.
-    pub quad_buffer: VertexBuffers<ShaderSymbolVertex, crate::render::resource::IndexDataType>,
+    /// Indexless packed 40-byte symbol quads.
+    pub quads: Vec<GpuSymbolQuad>,
     /// Collision bounds and exact triangle ranges per symbol.
     pub features: Vec<Feature>,
     /// Source layer extent conversion.
@@ -64,7 +63,7 @@ pub struct TextTessellator {
     pub source_indices: Vec<Option<u32>>,
     /// Source `promoteId` and active runtime `feature-state` snapshot for this layer.
     pub(crate) feature_state_ctx: Option<FeatureStateSyncContext>,
-    /// When `Some`, point symbols stream straight into `quad_buffer`/`features` and prune
+    /// When `Some`, point symbols stream straight into `quads`/`features` and prune
     /// feature properties immediately instead of buffering `CollectedSymbol`s.
     stream_point_runtime_keys: Option<Option<rustc_hash::FxHashSet<String>>>,
 }
@@ -95,7 +94,7 @@ impl TextTessellator {
             line_anchors_by_text: rustc_hash::FxHashMap::default(),
             properties: FeatureProperties::default(),
             shared_properties: Vec::new(),
-            quad_buffer: VertexBuffers::new(),
+            quads: Vec::new(),
             features: Vec::new(),
             coordinate_scale: 1.0,
             overscaling: 1.0,
@@ -106,7 +105,7 @@ impl TextTessellator {
         }
     }
 
-    /// Streams point-placed labels straight into vertex/feature buffers and prunes properties
+    /// Streams point-placed labels straight into quad/feature buffers and prunes properties
     /// per feature instead of retaining every `CollectedSymbol` until [`Self::finish`].
     #[cfg(test)]
     pub(crate) fn enable_streaming_point_layout(
@@ -129,6 +128,17 @@ impl TextTessellator {
         self.atlas = atlas;
     }
 
+    /// Wraps this tessellator's packed symbol quads in an indexless GPU buffer.
+    pub fn into_quad_buffer(
+        mut self,
+    ) -> crate::render::resource::OverAlignedVertexBuffer<
+        GpuSymbolQuad,
+        crate::render::resource::IndexDataType,
+    > {
+        self.quads.shrink_to_fit();
+        crate::render::resource::OverAlignedVertexBuffer::from_symbol_quads(self.quads)
+    }
+
     /// Builds quads and collision ranges from the collected map features.
     pub fn finish(&mut self) {
         let pending = std::mem::take(&mut self.pending_lines);
@@ -147,11 +157,11 @@ impl TextTessellator {
             collected,
             (&self.paint, self.zoom, self.overscaling),
             &self.atlas,
-            &mut self.quad_buffer,
+            &mut self.quads,
             &mut self.features,
         );
         if draw_order::sorts_by_height(&self.paint, self.zoom) {
-            draw_order::reorder(&mut self.quad_buffer, &mut self.features);
+            draw_order::reorder(&mut self.quads, &mut self.features);
         }
     }
 }

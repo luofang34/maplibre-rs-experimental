@@ -107,12 +107,13 @@ fn coloured_labels_in(
             layout.feature_end(index as u64)?;
         }
         layout.finish();
+        let features = std::mem::take(&mut layout.features);
         layers
             .symbols
             .push(Box::new(DefaultSymbolLayerTessellated::build_from(
                 coords,
-                layout.quad_buffer.into(),
-                layout.features,
+                layout.into_quad_buffer(),
+                features,
                 Some(atlas.clone()),
                 source.clone(),
                 style_layer.id.clone(),

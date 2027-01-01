@@ -72,11 +72,11 @@ pub(super) fn normalize_family_token(raw: &str) -> String {
     raw.trim().trim_matches(['"', '\'']).to_ascii_lowercase()
 }
 
-pub(super) fn is_non_renderable_char(ch: char) -> bool {
+pub(in crate::foundation::font) fn is_non_renderable_char(ch: char) -> bool {
     ch.is_control() || matches!(ch, '\u{200B}'..='\u{200D}' | '\u{FEFF}')
 }
 
-pub(super) fn build_local_fallback_stack(
+pub(in crate::foundation::font) fn build_local_fallback_stack(
     ideograph_family: Option<&str>,
     font_stack: &str,
 ) -> String {

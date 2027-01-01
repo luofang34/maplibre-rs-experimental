@@ -85,13 +85,14 @@ async fn render_points(avoid_edges: bool, anchors: &[[f64; 2]]) -> TestResult<Ve
     }
     .encode_to_vec();
     let mut layers = process_tile_layers(&base, &style.layers[1], coords, Default::default())?;
-    if !layout.quad_buffer.indices.is_empty() {
+    if !layout.quads.is_empty() {
+        let features = std::mem::take(&mut layout.features);
         layers
             .symbols
             .push(Box::new(DefaultSymbolLayerTessellated::build_from(
                 coords,
-                layout.quad_buffer.into(),
-                layout.features,
+                layout.into_quad_buffer(),
+                features,
                 Some(shared_atlas),
                 geozero::mvt::tile::Layer {
                     name: "places".into(),

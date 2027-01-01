@@ -215,8 +215,7 @@ fn quad_runs_in_order(layer: &SymbolLayerData, bearing: f64) -> Option<Vec<Range
             return None;
         }
         for q_idx in feature.indices.clone().step_by(6) {
-            let v = layer.buffer.symbol_quad_first_vertex(q_idx)?;
-            let quad = v / 4;
+            let quad = u32::try_from(layer.buffer.symbol_quad_index(q_idx)?).ok()?;
             if let Some(last) = runs.last_mut()
                 && last.end == quad
             {

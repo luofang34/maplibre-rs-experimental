@@ -4,27 +4,19 @@ use crate::{
     coords::ZoomLevel,
     render::{
         resource::OverAlignedVertexBuffer,
-        shaders::{SDFShaderFeatureMetadata, ShaderSymbolVertex, POSED_GLYPH},
+        shaders::{GpuSymbolQuad, SDFShaderFeatureMetadata, POSED_GLYPH},
     },
     sdf::{line_glyphs::GlyphPose, Feature, LineLabel},
 };
 
-fn vertex(anchor: [i32; 2]) -> ShaderSymbolVertex {
-    ShaderSymbolVertex::new(anchor, [0, 0], [0, 0], 0, 0.0, 0.0)
+fn quad(anchor: [i32; 2]) -> GpuSymbolQuad {
+    GpuSymbolQuad::from_corners(anchor, [[0, 0]; 4], [0, 0, 0, 0], 0, 0.0, 0.0)
 }
 
 #[test]
 fn each_glyph_writes_its_own_pose_to_its_six_indices() {
-    // Two glyph quads after one icon quad: vertices 4..8 and 8..12.
-    let mut buffer = OverAlignedVertexBuffer::empty();
-    buffer.buffer.vertices = (0..12).map(|_| vertex([100, 200])).collect();
-    for quad in 0..3_u32 {
-        let base = quad * 4;
-        buffer
-            .buffer
-            .indices
-            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
+    // Two glyph quads after one icon quad: quad indices 1 and 2.
+    let buffer = OverAlignedVertexBuffer::from_symbol_quads(vec![quad([100, 200]); 3]);
     let layer = crate::sdf::SymbolLayerData {
         atlas: None,
         coords: crate::coords::WorldTileCoords {

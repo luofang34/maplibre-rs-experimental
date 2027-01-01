@@ -24,7 +24,7 @@ use crate::{
     render::{
         eventually::Eventually::{self, Initialized},
         projection::view_region_for_projection,
-        shaders::ShaderSymbolVertex,
+        shaders::GpuSymbolQuad,
         tile_view_pattern::{HasTile, DEFAULT_TILE_SIZE},
         view_state::{ViewState, ViewStatePadding},
         ShaderVertex,
@@ -209,15 +209,10 @@ fn deliver_pending_vector_tiles(
         kernel.apc().channel.0.send(fill_msg).expect("send fill");
 
         if with_symbols {
-            let sym_buf = OverAlignedVertexBuffer::from_iters(
-                [ShaderSymbolVertex {
-                    a_pos_offset: [512, 512, 0, 0],
-                    a_data: [0; 4],
-                    a_pixel_and_height: [0; 2],
-                }; 4],
-                [0_u32, 1, 2, 1, 3, 2],
-                6,
-            );
+            let sym_buf = OverAlignedVertexBuffer::from_symbol_quads(vec![GpuSymbolQuad {
+                a_anchor_c0: [512, 512, 0, 0],
+                ..GpuSymbolQuad::default()
+            }]);
             let atlas = Arc::new(SymbolAtlas {
                 pixels: vec![255; 16],
                 size: [2, 2],
@@ -406,7 +401,7 @@ async fn cpu_released_tile_evicted_from_gpu_pools_refetches_and_renders_on_pan_b
         .query_mut::<&mut SymbolLayersDataComponent>(target)
     {
         for sym in &mut symbols.layers {
-            sym.buffer.release_uploaded_symbol_vertices();
+            sym.buffer.release_uploaded_symbol_quads();
             assert!(sym.buffer.usable_indices > 0);
             assert!(sym.buffer.buffer.vertices.is_empty());
         }

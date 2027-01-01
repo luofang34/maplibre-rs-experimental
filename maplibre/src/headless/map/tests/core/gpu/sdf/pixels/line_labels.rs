@@ -64,13 +64,14 @@ pub(super) async fn line_map(style: Style, line: &[[f64; 2]]) -> TestResult<Head
     .encode_to_vec();
     let base_layer = style.layers.get(1).ok_or("missing base style layer")?;
     let mut layers = process_tile_layers(&base, base_layer, coords, Default::default())?;
-    if !layout.quad_buffer.indices.is_empty() {
+    if !layout.quads.is_empty() {
+        let features = std::mem::take(&mut layout.features);
         layers
             .symbols
             .push(Box::new(DefaultSymbolLayerTessellated::build_from(
                 coords,
-                layout.quad_buffer.into(),
-                layout.features,
+                layout.into_quad_buffer(),
+                features,
                 Some(atlas),
                 geozero::mvt::tile::Layer {
                     name: "roads".into(),
