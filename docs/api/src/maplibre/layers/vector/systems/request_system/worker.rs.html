@@ -400,7 +400,7 @@
 <a href=#400 id=400 data-nosnippet>400</a>    <span class="kw">let </span>outcome = IntoMessage::into(failures.into_report(coords, RequestKind::Vector, attempt));
 <a href=#401 id=401 data-nosnippet>401</a>    <span class="attr">#[cfg(all(target_arch = <span class="string">"wasm32"</span>, target_feature = <span class="string">"atomics"</span>))]
 <a href=#402 id=402 data-nosnippet>402</a>    </span><span class="kw">let </span>outcome = <span class="kw">match </span>permit {
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="prelude-val">Some</span>(permit) =&gt; outcome.with_shared_permit(permit),
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="prelude-val">Some</span>(permit) =&gt; outcome.with_attachment(permit),
 <a href=#404 id=404 data-nosnippet>404</a>        <span class="prelude-val">None </span>=&gt; outcome,
 <a href=#405 id=405 data-nosnippet>405</a>    };
 <a href=#406 id=406 data-nosnippet>406</a>    context.send_back(outcome).map_err(ProcedureError::Send)

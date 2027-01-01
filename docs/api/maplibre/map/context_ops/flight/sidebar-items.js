@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["FLIGHT_LOOKAHEAD"],"fn":["camera_flight_system","clear_flight_prefetch_view","destination_elevation","has_active_flight","update_flight_prefetch_view"],"struct":["CameraFlights","Flight"]};
+window.SIDEBAR_ITEMS = {"constant":["FLIGHT_LOOKAHEAD"],"fn":["camera_flight_system","clear_flight_prefetch_view","destination_elevation","update_flight_prefetch_view"]};

@@ -312,6 +312,37 @@
 <a href=#312 id=312 data-nosnippet>312</a>    }
 <a href=#313 id=313 data-nosnippet>313</a>}
 <a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a><span class="attr">#[cfg(test)]
-<a href=#316 id=316 data-nosnippet>316</a></span><span class="kw">mod </span>tests;
+<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// The move under way.
+<a href=#316 id=316 data-nosnippet>316</a></span><span class="attr">#[derive(Clone, Copy, Debug)]
+<a href=#317 id=317 data-nosnippet>317</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Flight {
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) id: <span class="kw">crate</span>::context::FlightId,
+<a href=#319 id=319 data-nosnippet>319</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) path: FlightPath,
+<a href=#320 id=320 data-nosnippet>320</a>    <span class="doccomment">/// The height the destination's center rests at when the move names one.
+<a href=#321 id=321 data-nosnippet>321</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) elevation: <span class="prelude-ty">Option</span>&lt;f64&gt;,
+<a href=#322 id=322 data-nosnippet>322</a>    <span class="doccomment">/// The center's height where the move started.
+<a href=#323 id=323 data-nosnippet>323</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) start_elevation: f64,
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="doccomment">/// The frame time of the first frame that advanced the move.
+<a href=#325 id=325 data-nosnippet>325</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) started: <span class="prelude-ty">Option</span>&lt;Duration&gt;,
+<a href=#326 id=326 data-nosnippet>326</a>    <span class="doccomment">/// The camera the move placed last; while it flies, only the move changes it.
+<a href=#327 id=327 data-nosnippet>327</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) placed: <span class="kw">super</span>::ResolvedJump,
+<a href=#328 id=328 data-nosnippet>328</a>}
+<a href=#329 id=329 data-nosnippet>329</a>
+<a href=#330 id=330 data-nosnippet>330</a><span class="doccomment">/// The move under way, and how the last one ended.
+<a href=#331 id=331 data-nosnippet>331</a></span><span class="attr">#[derive(Default)]
+<a href=#332 id=332 data-nosnippet>332</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>CameraFlights {
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) latest: u64,
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) active: <span class="prelude-ty">Option</span>&lt;Flight&gt;,
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) finished: <span class="prelude-ty">Option</span>&lt;(<span class="kw">crate</span>::context::FlightId, <span class="kw">crate</span>::context::FlightOutcome)&gt;,
+<a href=#336 id=336 data-nosnippet>336</a>}
+<a href=#337 id=337 data-nosnippet>337</a>
+<a href=#338 id=338 data-nosnippet>338</a><span class="doccomment">/// Returns whether a map camera flight is currently active.
+<a href=#339 id=339 data-nosnippet>339</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>has_active_flight(world: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tcs::world::World) -&gt; bool {
+<a href=#340 id=340 data-nosnippet>340</a>    world
+<a href=#341 id=341 data-nosnippet>341</a>        .resources
+<a href=#342 id=342 data-nosnippet>342</a>        .get::&lt;CameraFlights&gt;()
+<a href=#343 id=343 data-nosnippet>343</a>        .is_some_and(|flights| flights.active.is_some())
+<a href=#344 id=344 data-nosnippet>344</a>}
+<a href=#345 id=345 data-nosnippet>345</a>
+<a href=#346 id=346 data-nosnippet>346</a><span class="attr">#[cfg(test)]
+<a href=#347 id=347 data-nosnippet>347</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

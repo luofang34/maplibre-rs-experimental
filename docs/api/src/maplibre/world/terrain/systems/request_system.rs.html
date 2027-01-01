@@ -353,7 +353,7 @@
 <a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">let </span>report =
 <a href=#354 id=354 data-nosnippet>354</a>            Failures::of(<span class="kw-2">&amp;</span>name, ending).into_report(coords, RequestKind::Dem, <span class="prelude-val">Some</span>(attempt));
 <a href=#355 id=355 data-nosnippet>355</a>        context
-<a href=#356 id=356 data-nosnippet>356</a>            .send_back(IntoMessage::into(report).with_shared_slot(shared_slot))
+<a href=#356 id=356 data-nosnippet>356</a>            .send_back(shared_slot.attach_to(IntoMessage::into(report)))
 <a href=#357 id=357 data-nosnippet>357</a>            .map_err(ProcedureError::Send)
 <a href=#358 id=358 data-nosnippet>358</a>    })
 <a href=#359 id=359 data-nosnippet>359</a>}

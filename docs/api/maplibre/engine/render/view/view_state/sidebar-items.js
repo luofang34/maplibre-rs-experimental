@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["MAX_N_TILES","VIEW_REGION_PADDING"],"enum":["CameraAuthority","ViewStatePadding"],"mod":["bounds","center","depth","external","flight","horizon","navigation","pose","screen"],"struct":["ViewState"]};
+window.SIDEBAR_ITEMS = {"constant":["MAX_N_TILES","VIEW_REGION_PADDING"],"enum":["CameraAuthority","ViewStatePadding"],"fn":["set_pixel_ratio"],"mod":["bounds","center","depth","external","flight","horizon","navigation","pose","screen"],"struct":["DisplayPixelRatio","ViewState"]};

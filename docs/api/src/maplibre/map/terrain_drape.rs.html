@@ -87,56 +87,57 @@
 <a href=#87 id=87 data-nosnippet>87</a>        world.resources.init::&lt;TerrainFrame&gt;();
 <a href=#88 id=88 data-nosnippet>88</a>        world.resources.init::&lt;TerrainCoverageIndex&gt;();
 <a href=#89 id=89 data-nosnippet>89</a>        coverage::install_elevation_bridge(world);
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">crate</span>::render::pass_refs::PassRefPopulators::register(
-<a href=#91 id=91 data-nosnippet>91</a>            world,
-<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">crate</span>::render::pass_refs::PassFrameRefs::DOMAIN_TERRAIN,
-<a href=#93 id=93 data-nosnippet>93</a>            <span class="kw">crate</span>::terrain::populate_terrain_pass_refs,
-<a href=#94 id=94 data-nosnippet>94</a>        );
-<a href=#95 id=95 data-nosnippet>95</a>
-<a href=#96 id=96 data-nosnippet>96</a>        schedule.add_early_system_to_stage(
-<a href=#97 id=97 data-nosnippet>97</a>            RenderStageLabel::Request,
-<a href=#98 id=98 data-nosnippet>98</a>            SystemContainer::new(PopulateWorldSystem::&lt;E, T&gt;::new(<span class="kw-2">&amp;</span>kernel)),
-<a href=#99 id=99 data-nosnippet>99</a>        )<span class="question-mark">?</span>;
-<a href=#100 id=100 data-nosnippet>100</a>        schedule.add_system_to_stage(
-<a href=#101 id=101 data-nosnippet>101</a>            RenderStageLabel::Request,
-<a href=#102 id=102 data-nosnippet>102</a>            SystemContainer::new(RequestSystem::&lt;E, T&gt;::new(<span class="kw-2">&amp;</span>kernel)),
-<a href=#103 id=103 data-nosnippet>103</a>        )<span class="question-mark">?</span>;
-<a href=#104 id=104 data-nosnippet>104</a>        <span class="comment">// Sync DEM bounds first so center elevation sees arriving DEMs, then resolve center
-<a href=#105 id=105 data-nosnippet>105</a>        // elevation before building the tight terrain covering and `PreparedTerrainRegion`.
-<a href=#106 id=106 data-nosnippet>106</a>        </span>schedule
-<a href=#107 id=107 data-nosnippet>107</a>            .add_system_to_stage(RenderStageLabel::Prepare, coverage::sync_dem_bounds_system)<span class="question-mark">?</span>;
-<a href=#108 id=108 data-nosnippet>108</a>        schedule.add_system_to_stage(RenderStageLabel::Prepare, center_elevation_system)<span class="question-mark">?</span>;
-<a href=#109 id=109 data-nosnippet>109</a>        schedule.add_system_to_stage(RenderStageLabel::Prepare, coverage::coverage_system)<span class="question-mark">?</span>;
-<a href=#110 id=110 data-nosnippet>110</a>        schedule
-<a href=#111 id=111 data-nosnippet>111</a>            .add_system_to_stage(RenderStageLabel::Prepare, resolve_terrain_frame_view_system)<span class="question-mark">?</span>;
-<a href=#112 id=112 data-nosnippet>112</a>        schedule
-<a href=#113 id=113 data-nosnippet>113</a>            .add_system_to_stage(RenderStageLabel::Prepare, resource_system::resource_system)<span class="question-mark">?</span>;
-<a href=#114 id=114 data-nosnippet>114</a>        schedule.add_system_to_stage(RenderStageLabel::Queue, upload_system::upload_system)<span class="question-mark">?</span>;
-<a href=#115 id=115 data-nosnippet>115</a>        schedule.add_system_to_stage(RenderStageLabel::Queue, queue::queue_system)<span class="question-mark">?</span>;
-<a href=#116 id=116 data-nosnippet>116</a>        <span class="comment">// Before the Render stage, so the last measurement is read before this frame's drape
-<a href=#117 id=117 data-nosnippet>117</a>        // passes start the next one.
-<a href=#118 id=118 data-nosnippet>118</a>        </span>schedule.add_system_to_stage(
-<a href=#119 id=119 data-nosnippet>119</a>            RenderStageLabel::PhaseSort,
-<a href=#120 id=120 data-nosnippet>120</a>            drape_timing::drape_timer_system,
-<a href=#121 id=121 data-nosnippet>121</a>        )<span class="question-mark">?</span>;
-<a href=#122 id=122 data-nosnippet>122</a>        world
-<a href=#123 id=123 data-nosnippet>123</a>            .resources
-<a href=#124 id=124 data-nosnippet>124</a>            .get_or_init_mut::&lt;<span class="kw">crate</span>::render::BeforeSubmitHooks&gt;()
-<a href=#125 id=125 data-nosnippet>125</a>            .register(drape_timing::resolve_before_submit);
-<a href=#126 id=126 data-nosnippet>126</a>        world
-<a href=#127 id=127 data-nosnippet>127</a>            .resources
-<a href=#128 id=128 data-nosnippet>128</a>            .get_or_init_mut::&lt;<span class="kw">crate</span>::render::AfterSubmitCallbacks&gt;()
-<a href=#129 id=129 data-nosnippet>129</a>            .register(drape_timing::map_after_submit);
-<a href=#130 id=130 data-nosnippet>130</a>
-<a href=#131 id=131 data-nosnippet>131</a>        <span class="kw">let </span>draw_graph = <span class="kw-2">&amp;mut </span>renderer.render_graph;
-<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>edges = [
-<a href=#133 id=133 data-nosnippet>133</a>            draw_graph.add_node(DRAPE_PASS, DrapePassNode),
-<a href=#134 id=134 data-nosnippet>134</a>            draw_graph.add_node_edge(DRAPE_PASS, draw_graph::node::MAIN_PASS),
-<a href=#135 id=135 data-nosnippet>135</a>        ];
-<a href=#136 id=136 data-nosnippet>136</a>        <span class="kw">for </span>edge <span class="kw">in </span>edges {
-<a href=#137 id=137 data-nosnippet>137</a>            edge<span class="question-mark">?</span>;
-<a href=#138 id=138 data-nosnippet>138</a>        }
-<a href=#139 id=139 data-nosnippet>139</a>        <span class="prelude-val">Ok</span>(())
-<a href=#140 id=140 data-nosnippet>140</a>    }
-<a href=#141 id=141 data-nosnippet>141</a>}
+<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">crate</span>::terrain::resources::install_shadow_caster_hook(world);
+<a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">crate</span>::render::pass_refs::PassRefPopulators::register(
+<a href=#92 id=92 data-nosnippet>92</a>            world,
+<a href=#93 id=93 data-nosnippet>93</a>            <span class="kw">crate</span>::render::pass_refs::PassFrameRefs::DOMAIN_TERRAIN,
+<a href=#94 id=94 data-nosnippet>94</a>            <span class="kw">crate</span>::terrain::populate_terrain_pass_refs,
+<a href=#95 id=95 data-nosnippet>95</a>        );
+<a href=#96 id=96 data-nosnippet>96</a>
+<a href=#97 id=97 data-nosnippet>97</a>        schedule.add_early_system_to_stage(
+<a href=#98 id=98 data-nosnippet>98</a>            RenderStageLabel::Request,
+<a href=#99 id=99 data-nosnippet>99</a>            SystemContainer::new(PopulateWorldSystem::&lt;E, T&gt;::new(<span class="kw-2">&amp;</span>kernel)),
+<a href=#100 id=100 data-nosnippet>100</a>        )<span class="question-mark">?</span>;
+<a href=#101 id=101 data-nosnippet>101</a>        schedule.add_system_to_stage(
+<a href=#102 id=102 data-nosnippet>102</a>            RenderStageLabel::Request,
+<a href=#103 id=103 data-nosnippet>103</a>            SystemContainer::new(RequestSystem::&lt;E, T&gt;::new(<span class="kw-2">&amp;</span>kernel)),
+<a href=#104 id=104 data-nosnippet>104</a>        )<span class="question-mark">?</span>;
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="comment">// Sync DEM bounds first so center elevation sees arriving DEMs, then resolve center
+<a href=#106 id=106 data-nosnippet>106</a>        // elevation before building the tight terrain covering and `PreparedTerrainRegion`.
+<a href=#107 id=107 data-nosnippet>107</a>        </span>schedule
+<a href=#108 id=108 data-nosnippet>108</a>            .add_system_to_stage(RenderStageLabel::Prepare, coverage::sync_dem_bounds_system)<span class="question-mark">?</span>;
+<a href=#109 id=109 data-nosnippet>109</a>        schedule.add_system_to_stage(RenderStageLabel::Prepare, center_elevation_system)<span class="question-mark">?</span>;
+<a href=#110 id=110 data-nosnippet>110</a>        schedule.add_system_to_stage(RenderStageLabel::Prepare, coverage::coverage_system)<span class="question-mark">?</span>;
+<a href=#111 id=111 data-nosnippet>111</a>        schedule
+<a href=#112 id=112 data-nosnippet>112</a>            .add_system_to_stage(RenderStageLabel::Prepare, resolve_terrain_frame_view_system)<span class="question-mark">?</span>;
+<a href=#113 id=113 data-nosnippet>113</a>        schedule
+<a href=#114 id=114 data-nosnippet>114</a>            .add_system_to_stage(RenderStageLabel::Prepare, resource_system::resource_system)<span class="question-mark">?</span>;
+<a href=#115 id=115 data-nosnippet>115</a>        schedule.add_system_to_stage(RenderStageLabel::Queue, upload_system::upload_system)<span class="question-mark">?</span>;
+<a href=#116 id=116 data-nosnippet>116</a>        schedule.add_system_to_stage(RenderStageLabel::Queue, queue::queue_system)<span class="question-mark">?</span>;
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="comment">// Before the Render stage, so the last measurement is read before this frame's drape
+<a href=#118 id=118 data-nosnippet>118</a>        // passes start the next one.
+<a href=#119 id=119 data-nosnippet>119</a>        </span>schedule.add_system_to_stage(
+<a href=#120 id=120 data-nosnippet>120</a>            RenderStageLabel::PhaseSort,
+<a href=#121 id=121 data-nosnippet>121</a>            drape_timing::drape_timer_system,
+<a href=#122 id=122 data-nosnippet>122</a>        )<span class="question-mark">?</span>;
+<a href=#123 id=123 data-nosnippet>123</a>        world
+<a href=#124 id=124 data-nosnippet>124</a>            .resources
+<a href=#125 id=125 data-nosnippet>125</a>            .get_or_init_mut::&lt;<span class="kw">crate</span>::render::BeforeSubmitHooks&gt;()
+<a href=#126 id=126 data-nosnippet>126</a>            .register(drape_timing::resolve_before_submit);
+<a href=#127 id=127 data-nosnippet>127</a>        world
+<a href=#128 id=128 data-nosnippet>128</a>            .resources
+<a href=#129 id=129 data-nosnippet>129</a>            .get_or_init_mut::&lt;<span class="kw">crate</span>::render::AfterSubmitCallbacks&gt;()
+<a href=#130 id=130 data-nosnippet>130</a>            .register(drape_timing::map_after_submit);
+<a href=#131 id=131 data-nosnippet>131</a>
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>draw_graph = <span class="kw-2">&amp;mut </span>renderer.render_graph;
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>edges = [
+<a href=#134 id=134 data-nosnippet>134</a>            draw_graph.add_node(DRAPE_PASS, DrapePassNode),
+<a href=#135 id=135 data-nosnippet>135</a>            draw_graph.add_node_edge(DRAPE_PASS, draw_graph::node::MAIN_PASS),
+<a href=#136 id=136 data-nosnippet>136</a>        ];
+<a href=#137 id=137 data-nosnippet>137</a>        <span class="kw">for </span>edge <span class="kw">in </span>edges {
+<a href=#138 id=138 data-nosnippet>138</a>            edge<span class="question-mark">?</span>;
+<a href=#139 id=139 data-nosnippet>139</a>        }
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="prelude-val">Ok</span>(())
+<a href=#141 id=141 data-nosnippet>141</a>    }
+<a href=#142 id=142 data-nosnippet>142</a>}
 </code></pre></div></section></main></body></html>

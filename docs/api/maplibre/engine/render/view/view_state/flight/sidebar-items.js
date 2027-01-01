@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Course","FlightCurve","Span"],"fn":["nearest_turn"],"struct":["Easing","FlightPath","FlyOptions","Stop"]};
+window.SIDEBAR_ITEMS = {"enum":["Course","FlightCurve","Span"],"fn":["has_active_flight","nearest_turn"],"struct":["CameraFlights","Easing","Flight","FlightPath","FlyOptions","Stop"]};

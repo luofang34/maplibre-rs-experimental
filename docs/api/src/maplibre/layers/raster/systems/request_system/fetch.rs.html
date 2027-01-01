@@ -78,7 +78,7 @@
 <a href=#78 id=78 data-nosnippet>78</a>        }
 <a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">let </span>report = failures.into_report(coords, RequestKind::Raster, <span class="prelude-val">Some</span>(attempt));
 <a href=#80 id=80 data-nosnippet>80</a>        context
-<a href=#81 id=81 data-nosnippet>81</a>            .send_back(IntoMessage::into(report).with_shared_slot(shared_slot))
+<a href=#81 id=81 data-nosnippet>81</a>            .send_back(shared_slot.attach_to(IntoMessage::into(report)))
 <a href=#82 id=82 data-nosnippet>82</a>            .map_err(ProcedureError::Send)
 <a href=#83 id=83 data-nosnippet>83</a>    })
 <a href=#84 id=84 data-nosnippet>84</a>}

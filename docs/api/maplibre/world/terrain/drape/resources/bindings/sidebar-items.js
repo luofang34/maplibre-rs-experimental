@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["create_empty_dem_texture","create_shared_gpu_resources","create_terrain_sampler","texture_binding_entry","texture_layout_entry","uniform_buffer_layout_entry"],"struct":["TerrainGpuInit"]};
+window.SIDEBAR_ITEMS = {"fn":["create_empty_dem_texture","create_shared_gpu_resources","create_terrain_sampler","draw_terrain_shadow_casters","extend_terrain_shadow_visible_tiles","hash_terrain_shadow_state","install_shadow_caster_hook","texture_binding_entry","texture_layout_entry","uniform_buffer_layout_entry"],"struct":["TerrainGpuInit"]};

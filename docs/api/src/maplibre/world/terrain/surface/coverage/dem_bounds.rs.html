@@ -312,19 +312,30 @@
 <a href=#312 id=312 data-nosnippet>312</a>        .map(|idx| idx <span class="kw">as </span><span class="kw-2">&amp;</span><span class="kw">dyn </span><span class="kw">crate</span>::render::projection::TerrainElevationSource)
 <a href=#313 id=313 data-nosnippet>313</a>}
 <a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// Registers terrain's coverage index and drawn-surface callbacks for projection covering.
-<a href=#316 id=316 data-nosnippet>316</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>install_elevation_bridge(world: <span class="kw-2">&amp;mut </span>World) {
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">if </span>world
-<a href=#318 id=318 data-nosnippet>318</a>        .resources
-<a href=#319 id=319 data-nosnippet>319</a>        .get::&lt;<span class="kw">crate</span>::render::projection::TerrainElevationBridge&gt;()
-<a href=#320 id=320 data-nosnippet>320</a>        .is_none()
-<a href=#321 id=321 data-nosnippet>321</a>    {
-<a href=#322 id=322 data-nosnippet>322</a>        world
-<a href=#323 id=323 data-nosnippet>323</a>            .resources
-<a href=#324 id=324 data-nosnippet>324</a>            .insert(<span class="kw">crate</span>::render::projection::TerrainElevationBridge {
-<a href=#325 id=325 data-nosnippet>325</a>                get_index: get_elevation_source,
-<a href=#326 id=326 data-nosnippet>326</a>                drawn_surface_tiles: <span class="kw">super</span>::drawn_surface_tiles,
-<a href=#327 id=327 data-nosnippet>327</a>            });
-<a href=#328 id=328 data-nosnippet>328</a>    }
-<a href=#329 id=329 data-nosnippet>329</a>}
+<a href=#315 id=315 data-nosnippet>315</a><span class="kw">fn </span>terrain_finest_zoom(world: <span class="kw-2">&amp;</span>World) -&gt; <span class="prelude-ty">Option</span>&lt;u8&gt; {
+<a href=#316 id=316 data-nosnippet>316</a>    world
+<a href=#317 id=317 data-nosnippet>317</a>        .resources
+<a href=#318 id=318 data-nosnippet>318</a>        .get::&lt;TerrainCoverageIndex&gt;()
+<a href=#319 id=319 data-nosnippet>319</a>        .and_then(TerrainCoverageIndex::finest_zoom)
+<a href=#320 id=320 data-nosnippet>320</a>}
+<a href=#321 id=321 data-nosnippet>321</a>
+<a href=#322 id=322 data-nosnippet>322</a><span class="doccomment">/// Registers terrain's coverage index and drawn-surface callbacks for projection covering.
+<a href=#323 id=323 data-nosnippet>323</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>install_elevation_bridge(world: <span class="kw-2">&amp;mut </span>World) {
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">if </span>world
+<a href=#325 id=325 data-nosnippet>325</a>        .resources
+<a href=#326 id=326 data-nosnippet>326</a>        .get::&lt;<span class="kw">crate</span>::render::projection::TerrainElevationBridge&gt;()
+<a href=#327 id=327 data-nosnippet>327</a>        .is_none()
+<a href=#328 id=328 data-nosnippet>328</a>    {
+<a href=#329 id=329 data-nosnippet>329</a>        world
+<a href=#330 id=330 data-nosnippet>330</a>            .resources
+<a href=#331 id=331 data-nosnippet>331</a>            .insert(<span class="kw">crate</span>::render::projection::TerrainElevationBridge {
+<a href=#332 id=332 data-nosnippet>332</a>                get_index: get_elevation_source,
+<a href=#333 id=333 data-nosnippet>333</a>                drawn_surface_tiles: <span class="kw">super</span>::drawn_surface_tiles,
+<a href=#334 id=334 data-nosnippet>334</a>            });
+<a href=#335 id=335 data-nosnippet>335</a>    }
+<a href=#336 id=336 data-nosnippet>336</a>    world
+<a href=#337 id=337 data-nosnippet>337</a>        .resources
+<a href=#338 id=338 data-nosnippet>338</a>        .get_or_init_mut::&lt;<span class="kw">crate</span>::render::eye_covering::ResidentDetailHooks&gt;()
+<a href=#339 id=339 data-nosnippet>339</a>        .terrain_finest_zoom = <span class="prelude-val">Some</span>(terrain_finest_zoom);
+<a href=#340 id=340 data-nosnippet>340</a>}
 </code></pre></div></section></main></body></html>
