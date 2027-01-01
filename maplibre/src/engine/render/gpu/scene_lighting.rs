@@ -1,6 +1,12 @@
-//! Neutral scene lighting representation for terrain and background shaders.
+//! Neutral scene lighting representation and canonical per-frame resolved lighting.
+
+mod resolved;
+#[cfg(test)]
+mod tests;
 
 use cgmath::Vector3;
+pub use resolved::ResolvedFrameLighting;
+pub(crate) use resolved::{fallback_sun_dir, resolve_frame_lighting_system};
 
 /// Neutral scene lighting uniform inputs for globe, terrain and atmosphere.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,30 +48,5 @@ impl SceneLighting {
     /// Visible fraction of the sun disc (1.0 outside eclipse).
     pub fn sun_visible(&self) -> f32 {
         self.twilight[3]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_scene_lighting_defaults() {
-        let lighting = SceneLighting::default();
-        assert_eq!(lighting.sun_direction, None);
-        assert_eq!(lighting.daylight_uniform(), [0.0; 4]);
-        assert_eq!(lighting.sun_visible(), 1.0);
-        assert!(!lighting.atmosphere);
-    }
-
-    #[test]
-    fn test_scene_lighting_with_sun() {
-        let lighting = SceneLighting {
-            sun_direction: Some(Vector3::new(1.0, 0.0, 0.0)),
-            twilight: [0.0, 0.0, 0.15, 0.5],
-            ..Default::default()
-        };
-        assert_eq!(lighting.daylight_uniform(), [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(lighting.sun_visible(), 0.5);
     }
 }

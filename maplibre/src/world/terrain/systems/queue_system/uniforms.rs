@@ -353,9 +353,15 @@ pub(crate) fn replay(
         .get::<crate::render::SceneLighting>()
         .copied()
         .unwrap_or_default();
+    let resolved_lighting =
+        crate::render::ResolvedFrameLighting::from_world_or_resolve(world, style, view);
     let zoom = view.zoom();
     let external = view.has_external_view();
-    let relief_strength = if external { 0.45 } else { 0.0 };
+    let relief_strength = if external {
+        0.45 * resolved_lighting.shadow_elevation_fade
+    } else {
+        0.0
+    };
     let external_flag = f32::from(external);
     let daylight = lighting.daylight_uniform();
     if let Some(frame) = world.resources.get_mut::<TerrainEyeFrame>() {

@@ -28,17 +28,9 @@ pub(in crate::layers::vector::systems::upload_system) fn frame_paint(
     };
     let bearing = ((view_state.camera().get_bearing().0.to_degrees() * 4.0).round() * 0.25)
         .to_radians() as f32;
-    let light = style
-        .light
-        .as_ref()
-        .map_or_else(
-            || {
-                crate::style::light::LightSpecification::default()
-                    .extrusion_light(view_state.style_zoom().value(), f64::from(bearing))
-            },
-            |light| light.extrusion_light(view_state.style_zoom().value(), f64::from(bearing)),
-        )
-        .unwrap_or_default();
+    let light =
+        crate::render::ResolvedFrameLighting::from_world_or_resolve(world, style, view_state)
+            .extrusion_light();
     let paint_transition_rev = world
         .resources
         .get::<PaintTransitionState>()

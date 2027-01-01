@@ -163,10 +163,11 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
         );
         shadow_vis = sample_shadow_visibility(world_pos, up_normal, eye_depth);
     }
+    let sun_len_sq = dot(shadow.sun_dir.xyz, shadow.sun_dir.xyz);
     let light = select(
         normalize(vec3<f32>(-0.5, 0.5, 1.0)),
-        normalize(shadow.sun_dir.xyz),
-        shadows_on,
+        shadow.sun_dir.xyz * inverseSqrt(max(sun_len_sq, 1e-8)),
+        sun_len_sq > 1e-8,
     );
     let drape_uv = (terrain_tile.drape_matrix * vec4<f32>(in.tex_coords, 0.0, 1.0)).xy;
     let sampled_drape = textureSampleBias(drape_texture, drape_sampler, drape_uv, -0.5);

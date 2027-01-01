@@ -9,18 +9,20 @@ use super::{ShadowCasterUniforms, ShadowConfig, ShadowUniforms, MAX_SUNWARD_CAST
 use crate::{
     coords::{WorldTileCoords, ZoomLevel, TILE_SIZE},
     projection::globe::mercator_to_angular_radians,
-    render::{resolved_view::ResolvedFrameView, view_state::ViewState, SceneLighting},
-    style::{light::LightSpecification, Style},
+    render::{
+        resolved_view::ResolvedFrameView,
+        scene_lighting::{fallback_sun_dir, ResolvedFrameLighting},
+        view_state::ViewState,
+    },
+    style::Style,
     tcs::world::World,
 };
 
 const MIN_SUN_ELEV_RAD: f64 = 10.0 * std::f64::consts::PI / 180.0;
-const FALLBACK_SUN_DIR: [f64; 3] = [-0.5, 0.5, 1.0];
 const MIN_CASTER_HEIGHT_M: f64 = 300.0;
 const MAX_CASTER_HEIGHT_M: f64 = 2_000.0;
 const RPDB_MAX_BIAS: f32 = 0.0008;
 const PCF_RADIUS: f32 = 1.25;
-const SUNWARD_MIN_Z: f32 = 0.05;
 const MIN_SHADOW_DISTANCE_M: f64 = 200.0;
 
 /// Quantized key gating whether the depth atlas must be re-rendered this frame.
@@ -90,66 +92,12 @@ pub(crate) fn compute_shadow_origin(
     }
 }
 
-/// Converts a globe unit-sphere direction to local map axes (`+x` east, `+y` south, `+z` up).
-fn globe_dir_to_local_map(dir: Vector3<f64>, merc_x: f64, merc_y: f64) -> Option<Vector3<f64>> {
-    let (lon, lat) = mercator_to_angular_radians(merc_x, merc_y);
-    let (sin_lon, cos_lon) = lon.sin_cos();
-    let (sin_lat, cos_lat) = lat.sin_cos();
-    let east = Vector3::new(cos_lon, 0.0, -sin_lon);
-    let south = Vector3::new(sin_lon * sin_lat, -cos_lat, cos_lon * sin_lat);
-    let up = Vector3::new(sin_lon * cos_lat, sin_lat, cos_lon * cos_lat);
-    let local = Vector3::new(dir.dot(east), dir.dot(south), dir.dot(up));
-    normalize_f64(local)
-}
-
 fn normalize_f64(v: Vector3<f64>) -> Option<Vector3<f64>> {
     if !v.x.is_finite() || !v.y.is_finite() || !v.z.is_finite() {
         return None;
     }
     let len = v.magnitude();
     (len > 1e-8).then(|| v / len)
-}
-
-fn fallback_sun_dir() -> [f32; 3] {
-    let v = normalize_f64(Vector3::from(FALLBACK_SUN_DIR)).unwrap_or(Vector3::new(0.0, 0.0, 1.0));
-    [v.x as f32, v.y as f32, v.z as f32]
-}
-
-/// Resolves the unit vector pointing toward the sun in local map axes (`+x` east, `+y` south,
-/// `+z` up). Host [`SceneLighting::sun_direction`] takes priority over `style.light`.
-pub(crate) fn resolve_shadow_sun_direction(
-    world: &World,
-    style: &Style,
-    view_state: &ViewState,
-) -> [f32; 3] {
-    let origin = compute_shadow_origin(world, style, view_state);
-    if let Some(sun) = world
-        .resources
-        .get::<SceneLighting>()
-        .and_then(|lighting| lighting.sun_direction)
-    {
-        if let Some(local) = globe_dir_to_local_map(sun, origin.merc_x, origin.merc_y) {
-            return [local.x as f32, local.y as f32, local.z as f32];
-        }
-    }
-    let zoom = view_state.style_zoom().value();
-    let bearing = view_state.camera().get_bearing().0;
-    let light = style
-        .light
-        .as_ref()
-        .map_or_else(
-            || LightSpecification::default().extrusion_light(zoom, bearing),
-            |spec| spec.extrusion_light(zoom, bearing),
-        )
-        .ok();
-    if let Some(ext_light) = light {
-        let [px, py, pz] = ext_light.position;
-        let vec = Vector3::new(f64::from(px), f64::from(py), f64::from(pz));
-        if let Some(dir) = normalize_f64(vec) {
-            return [dir.x as f32, dir.y as f32, dir.z as f32];
-        }
-    }
-    fallback_sun_dir()
 }
 
 /// Builds a texel-snapped orthographic view-projection matrix in `f64` for one cascade.
@@ -218,11 +166,12 @@ pub(crate) fn compute_cascade_plan(
     world: &World,
     style: &Style,
     view_state: &ViewState,
+    lighting: &ResolvedFrameLighting,
     config: ShadowConfig,
     atlas_height: u32,
 ) -> CascadePlan {
     let origin = compute_shadow_origin(world, style, view_state);
-    let sun_dir = resolve_shadow_sun_direction(world, style, view_state);
+    let sun_dir = lighting.local_sun_dir;
     let [dx, dy, dz] = sun_dir;
     let sun_vec = Vector3::new(f64::from(dx), f64::from(dy), f64::from(dz));
     let max_dist_m = f64::from(config.max_distance_m).max(MIN_SHADOW_DISTANCE_M);
@@ -252,8 +201,8 @@ pub(crate) fn compute_cascade_plan(
         origin.meters_per_merc as f32,
         origin.globe_flag,
     ];
-    let strength = if config.enabled && dz > SUNWARD_MIN_Z {
-        config.strength.clamp(0.0, 1.0)
+    let strength = if config.enabled {
+        lighting.effective_shadow_strength(config.strength)
     } else {
         0.0
     };
@@ -299,7 +248,7 @@ pub(crate) fn compute_sunward_caster_tiles(
     memory_tight: bool,
 ) -> Vec<WorldTileCoords> {
     let [dx_sun, dy_sun, dz_sun] = sun_dir;
-    if !enabled || memory_tight || dz_sun <= SUNWARD_MIN_Z || visible_tiles.is_empty() {
+    if !enabled || memory_tight || dz_sun <= 0.0 || visible_tiles.is_empty() {
         return Vec::new();
     }
     let horiz = f64::from(dx_sun).hypot(f64::from(dy_sun));
@@ -438,14 +387,25 @@ pub(crate) fn tile_meta_if_in_range(
     })
 }
 
-/// Inert `@group(2)` uniform payload with `cascade_splits.w == 0.0` (shadows disabled).
-pub(crate) fn disabled_uniforms() -> ShadowUniforms {
+/// Inert `@group(2)` uniform payload with `cascade_splits.w == 0.0` (shadows disabled)
+/// carrying the resolved local sun direction for continuous terrain relief shading.
+pub(crate) fn disabled_uniforms_with_sun(sun_dir: [f32; 3], ambient_floor: f32) -> ShadowUniforms {
     ShadowUniforms {
         cascade_vp: [[[0.0; 4]; 4]; 2],
         atlas_rects: [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 1.0, 1.0]],
         cascade_splits: [0.0; 4],
         params: [0.5, 1.0, RPDB_MAX_BIAS, PCF_RADIUS],
-        sun_dir: [0.0, 0.0, 1.0, 0.25],
+        sun_dir: [
+            sun_dir[0],
+            sun_dir[1],
+            sun_dir[2],
+            ambient_floor.clamp(0.0, 1.0),
+        ],
         shadow_origin_merc: [0.0, 0.0, 1.0, 0.0],
     }
+}
+
+/// Inert `@group(2)` uniform payload initialized with the default terrain relief sun direction.
+pub(crate) fn disabled_uniforms() -> ShadowUniforms {
+    disabled_uniforms_with_sun(fallback_sun_dir(), 0.25)
 }

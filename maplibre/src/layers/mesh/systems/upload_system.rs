@@ -295,7 +295,7 @@ pub(crate) fn upload_system(
     if let Initialized(pool) = &mut pool_res
         && (has_mesh || pool.as_ref().iter().next().is_some())
     {
-        let (sk, vk) = current_style_and_view_keys(style, view_state);
+        let (sk, vk) = current_style_and_view_keys(world, style, view_state);
         let (de, me, cfg) = (
             crate::terrain::dem_arrival_epoch(world),
             crate::tcs::tile_epochs::mesh_arrival_epoch(world),

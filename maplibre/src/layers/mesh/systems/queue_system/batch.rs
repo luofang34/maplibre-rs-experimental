@@ -7,7 +7,7 @@ use super::{
 use crate::{
     mesh::MeshBufferPool,
     render::{render_phase::DrawIndexedIndirectArgs, view_state::ViewState},
-    style::Style,
+    style::light::ExtrusionLight,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,10 +67,10 @@ pub(super) fn group_compatible_batches(records: &[QueuedMeshDraw]) -> Vec<Planne
 
 /// Packs `DrawIndexedIndirectArgs` for compatible draw groups and uploads them into `indirect`.
 pub(super) fn prepare_indirect_batches(
-    (device, queue, style, view_state): (
+    (device, queue, light, view_state): (
         &wgpu::Device,
         &crate::render::upload_queue::UploadQueue,
-        &Style,
+        ExtrusionLight,
         &ViewState,
     ),
     pool: &MeshBufferPool,
@@ -96,7 +96,7 @@ pub(super) fn prepare_indirect_batches(
                 continue;
             };
             let meta = eval_mesh_layer_metadata(
-                style,
+                light,
                 &entry.style_layer,
                 first.cand.coords.z,
                 view_state,

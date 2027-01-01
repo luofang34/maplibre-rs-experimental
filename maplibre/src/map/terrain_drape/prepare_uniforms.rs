@@ -32,6 +32,7 @@ pub(super) struct SurfaceContext<'a> {
     skirts: crate::terrain::TerrainSkirts,
     poles: crate::terrain::PolarPoleElevations,
     lighting: crate::render::SceneLighting,
+    resolved_lighting: crate::render::ResolvedFrameLighting,
     paint_zoom: f64,
     clear_color: [f32; 4],
     vector_arrival_epoch: u64,
@@ -60,6 +61,8 @@ pub(super) fn surface_context<'a>(
         .get::<crate::render::SceneLighting>()
         .copied()
         .unwrap_or_default();
+    let resolved_lighting =
+        crate::render::ResolvedFrameLighting::from_world_or_resolve(world, style, view_state);
     let paint_zoom = crate::tcs::paint_zoom::current_zoom(world, view_state.style_zoom().value());
     let clear_color = [
         clear.r as f32,
@@ -77,6 +80,7 @@ pub(super) fn surface_context<'a>(
         skirts: skirts.copied().unwrap_or_default(),
         poles,
         lighting,
+        resolved_lighting,
         paint_zoom,
         clear_color,
         vector_arrival_epoch: crate::tcs::tile_epochs::vector_arrival_epoch(world),
@@ -264,6 +268,9 @@ fn prepare_single_tile(
             ctx,
         )
     })?;
+    let relief_fade = ctx.resolved_lighting.shadow_elevation_fade;
+    let mut procedural_relief = cached.procedural_relief;
+    procedural_relief[2] *= relief_fade;
     let mut block = TerrainTileUniforms {
         transform: ctx
             .gpu_view_projection
@@ -279,7 +286,11 @@ fn prepare_single_tile(
         dem_dim: cached.dem_dim,
         exaggeration: cached.exaggeration,
         skirt_length,
-        relief_strength: if ctx.has_external_view { 0.45 } else { 0.0 },
+        relief_strength: if ctx.has_external_view {
+            0.45 * relief_fade
+        } else {
+            0.0
+        },
         fog_color: fog.fog_color,
         horizon_color: fog.horizon_color,
         fog_range: [fog.near, fog.far, fog.ground_blend, fog.horizon_blend],
@@ -297,7 +308,7 @@ fn prepare_single_tile(
         daylight: ctx.lighting.daylight_uniform(),
         twilight: ctx.lighting.twilight,
         moonlight: ctx.lighting.moonlight,
-        procedural_relief: cached.procedural_relief,
+        procedural_relief,
         procedural_grid: cached.procedural_grid,
     };
     let basis = apply_basis_or_clear(

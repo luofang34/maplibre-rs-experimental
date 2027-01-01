@@ -146,6 +146,9 @@ pub(crate) fn queue_system(
         .resources
         .get::<DrawCapabilities>()
         .is_some_and(|caps| caps.base_vertex);
+    let mesh_light =
+        crate::render::ResolvedFrameLighting::from_world_or_resolve(world, style, view_state)
+            .mesh_light();
     cache.clear();
     if let Some(ind) = indirect.as_mut() {
         ind.batches.clear();
@@ -173,7 +176,7 @@ pub(crate) fn queue_system(
             && whole
         {
             prepare_indirect_batches(
-                (&renderer.device, &renderer.queue, style, view_state),
+                (&renderer.device, &renderer.queue, mesh_light, view_state),
                 mesh_pool,
                 &cache.draw_records,
                 &mut cache.indirect_args,

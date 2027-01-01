@@ -99,10 +99,11 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
             .add_system(resolve_frame_view_system);
         schedule.add_stage(RenderStageLabel::Input, input_stage)?;
         schedule.add_stage(RenderStageLabel::Request, SystemStage::default())?;
-        schedule.add_stage(
-            RenderStageLabel::Prepare,
-            SystemStage::default().with_system(SystemContainer::new(ResourceSystem)),
-        )?;
+        let mut prepare_stage = SystemStage::default();
+        prepare_stage
+            .add_early_system(crate::render::scene_lighting::resolve_frame_lighting_system)
+            .add_system(SystemContainer::new(ResourceSystem));
+        schedule.add_stage(RenderStageLabel::Prepare, prepare_stage)?;
         let queue_stage =
             SystemStage::default().with_system(crate::vector::upload_system::upload_system);
         #[cfg(feature = "raster")]

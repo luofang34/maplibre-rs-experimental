@@ -20,8 +20,8 @@ use crate::{
     schedule::system::{SystemError, SystemResult},
     style::{
         layer::{layer_translate_pixels, LayerPaint, StyleLayer},
-        light::{ExtrusionLight, LightSpecification},
-        Style, StyleLayerId,
+        light::ExtrusionLight,
+        StyleLayerId,
     },
 };
 
@@ -157,7 +157,7 @@ fn create_indirect_buffer(device: &wgpu::Device, cap_args: usize) -> wgpu::Buffe
 
 /// Evaluates `ShaderLayerMetadata` matching `upload_system::pool_sync::mesh_layer_metadata`.
 pub(super) fn eval_mesh_layer_metadata(
-    style: &Style,
+    light: ExtrusionLight,
     style_layer: &StyleLayer,
     tile_zoom: ZoomLevel,
     view_state: &crate::render::view_state::ViewState,
@@ -165,17 +165,6 @@ pub(super) fn eval_mesh_layer_metadata(
     let zoom = (view_state.style_zoom().level() * 256.0).round() / 256.0;
     let bearing = ((view_state.camera().get_bearing().0.to_degrees() * 4.0).round() * 0.25)
         .to_radians() as f32;
-    let light: ExtrusionLight = style
-        .light
-        .as_ref()
-        .map_or_else(
-            || {
-                LightSpecification::default()
-                    .extrusion_light(view_state.style_zoom().value(), f64::from(bearing))
-            },
-            |l| l.extrusion_light(view_state.style_zoom().value(), f64::from(bearing)),
-        )
-        .unwrap_or_default();
     let translate_px = layer_translate_pixels(
         style_layer.paint.as_ref(),
         f64::from(zoom),

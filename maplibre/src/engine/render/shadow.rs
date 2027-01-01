@@ -164,6 +164,7 @@ pub(crate) struct ShadowResources {
     caster_meta_buffer: Option<wgpu::Buffer>,
     caster_meta_capacity: usize,
     last_cache_key: Mutex<Option<ShadowCacheKey>>,
+    last_disabled_sun: Mutex<Option<([f32; 3], f32)>>,
     last_enabled: AtomicBool,
     executed_last_frame: AtomicBool,
 }
@@ -244,7 +245,7 @@ impl ShadowResources {
         let c1 = create_caster_pair(device, queue, &caster_layout, "shadow c1", &zero_caster);
         let caster_buffers = [c0.0, c1.0];
         let caster_bind_groups = [c0.1, c1.1];
-        let sampler = create_shadow_sampler(device);
+        let sampler = pipelines::create_shadow_sampler(device);
         let (_dummy_texture, _dummy_view) =
             create_depth_texture(device, queue, 1, 1, "shadow dummy");
         let receiver_bind_group = create_receiver_bind_group(
@@ -272,6 +273,7 @@ impl ShadowResources {
             caster_meta_buffer: None,
             caster_meta_capacity: 0,
             last_cache_key: Mutex::new(None),
+            last_disabled_sun: Mutex::new(None),
             last_enabled: AtomicBool::new(false),
             executed_last_frame: AtomicBool::new(false),
         }
@@ -295,9 +297,25 @@ impl ShadowResources {
         }
     }
 
-    pub(crate) fn upload_disabled(&self, queue: &UploadQueue) {
-        let disabled = cascade::disabled_uniforms();
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&disabled));
+    pub(crate) fn sync_disabled(&self, queue: &UploadQueue, sun_dir: [f32; 3], ambient_floor: f32) {
+        let was_enabled = self.last_enabled.swap(false, Ordering::Relaxed);
+        let key = Some((sun_dir, ambient_floor.clamp(0.0, 1.0)));
+        let changed = self
+            .last_disabled_sun
+            .lock()
+            .ok()
+            .is_none_or(|guard| *guard != key);
+        if was_enabled || changed {
+            let disabled = cascade::disabled_uniforms_with_sun(sun_dir, ambient_floor);
+            queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&disabled));
+            if let Ok(mut guard) = self.last_disabled_sun.lock() {
+                *guard = key;
+            }
+            if was_enabled && let Ok(mut guard) = self.last_cache_key.lock() {
+                *guard = None;
+            }
+        }
+        self.executed_last_frame.store(false, Ordering::Relaxed);
     }
 
     pub(crate) fn upload_uniforms(
@@ -306,6 +324,9 @@ impl ShadowResources {
         uniforms: &ShadowUniforms,
         casters: &[ShadowCasterUniforms; 2],
     ) {
+        if let Ok(mut guard) = self.last_disabled_sun.lock() {
+            *guard = None;
+        }
         let [c0, c1] = casters;
         let [b0, b1] = &self.caster_buffers;
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
@@ -366,20 +387,6 @@ impl ShadowResources {
         self.atlas_height = atlas_height;
         true
     }
-}
-
-fn create_shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
-    device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("shadow comparison sampler"),
-        address_mode_u: wgpu::AddressMode::ClampToEdge,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        address_mode_w: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    })
 }
 
 fn create_caster_pair(

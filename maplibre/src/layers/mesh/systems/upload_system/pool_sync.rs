@@ -9,12 +9,14 @@ use crate::{
     render::{
         resource::{BufferPool, IndexDataType, Queue},
         shaders::{FillShaderFeatureMetadata, MeshVertex, ShaderLayerMetadata},
+        ResolvedFrameLighting,
     },
     style::{
         layer::{layer_translate_pixels, LayerPaint, StyleLayer},
-        light::{ExtrusionLight, LightSpecification},
+        light::ExtrusionLight,
         Style,
     },
+    tcs::world::World,
 };
 
 pub(super) type GenericMeshPool<Q, B> =
@@ -60,23 +62,14 @@ impl MeshUploadState {
 }
 
 pub(super) fn current_style_and_view_keys(
+    world: &World,
     style: &Style,
     view_state: &crate::render::view_state::ViewState,
 ) -> (MeshStyleKey, MeshViewKey) {
     let zoom = (view_state.style_zoom().level() * 256.0).round() / 256.0;
     let bearing = ((view_state.camera().get_bearing().0.to_degrees() * 4.0).round() * 0.25)
         .to_radians() as f32;
-    let light = style
-        .light
-        .as_ref()
-        .map_or_else(
-            || {
-                LightSpecification::default()
-                    .extrusion_light(view_state.style_zoom().value(), f64::from(bearing))
-            },
-            |light| light.extrusion_light(view_state.style_zoom().value(), f64::from(bearing)),
-        )
-        .unwrap_or_default();
+    let light = ResolvedFrameLighting::from_world_or_resolve(world, style, view_state).mesh_light();
     (
         MeshStyleKey {
             style_rev: style.revision(),

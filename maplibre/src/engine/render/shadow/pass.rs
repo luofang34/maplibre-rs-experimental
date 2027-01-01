@@ -26,7 +26,7 @@ use crate::{
         resource::{buffer_pool::IndexEntry, BufferPool, Queue},
         shaders::{FillShaderFeatureMetadata, GpuShaderVertex, MeshVertex, PoolVertex},
         tile_view_pattern::WgpuTileViewPattern,
-        RenderResources,
+        RenderResources, ResolvedFrameLighting,
     },
     schedule::system::SystemResult,
     style::StyleLayerId,
@@ -61,25 +61,25 @@ pub(crate) fn shadow_prepare_system(ctx: &mut MapContext) -> SystemResult {
         .get::<ShadowConfig>()
         .copied()
         .unwrap_or_default();
-    if config.enabled {
-        prepare_enabled(ctx, config);
+    let lighting =
+        ResolvedFrameLighting::from_world_or_resolve(&ctx.world, &ctx.style, &ctx.view_state);
+    if !config.enabled {
+        prepare_disabled(ctx, lighting.terrain_sun_dir, config.ambient_floor);
+    } else if lighting.shadows_suppressed_by_sun {
+        prepare_disabled(ctx, lighting.local_sun_dir, config.ambient_floor);
     } else {
-        prepare_disabled(ctx);
+        prepare_enabled(ctx, config, &lighting);
     }
     Ok(())
 }
 
-fn prepare_disabled(ctx: &mut MapContext) {
+fn prepare_disabled(ctx: &mut MapContext, sun_dir: [f32; 3], ambient_floor: f32) {
     let shadow = ctx
         .world
         .resources
         .get_or_init_mut::<Eventually<ShadowResources>>()
         .initialize(|| ShadowResources::new(&ctx.renderer.device, &ctx.renderer.queue));
-    if shadow.last_enabled.swap(false, Ordering::Relaxed) {
-        shadow.upload_disabled(&ctx.renderer.queue);
-        clear_cached_key(shadow);
-    }
-    shadow.executed_last_frame.store(false, Ordering::Relaxed);
+    shadow.sync_disabled(&ctx.renderer.queue, sun_dir, ambient_floor);
     if let Some(tiles) = ctx.world.resources.get_mut::<ShadowCasterTiles>() {
         tiles.0.clear();
     } else {
@@ -88,13 +88,14 @@ fn prepare_disabled(ctx: &mut MapContext) {
     ctx.world.resources.insert(ShadowFrameState::disabled());
 }
 
-fn prepare_enabled(ctx: &mut MapContext, config: ShadowConfig) {
+fn prepare_enabled(ctx: &mut MapContext, config: ShadowConfig, lighting: &ResolvedFrameLighting) {
     let atlas_height =
         config.effective_atlas_height(ctx.renderer.device.limits().max_texture_dimension_2d);
     let plan = compute_cascade_plan(
         &ctx.world,
         &ctx.style,
         &ctx.view_state,
+        lighting,
         config,
         atlas_height,
     );
