@@ -22,7 +22,7 @@ fn view_at(lng: f64, z: f64) -> Option<ViewState> {
 fn plan(w: &mut World, s: &Style, v: &ViewState, ms: u64, lv: u8) -> TileVec {
     w.resources.get_or_init_mut::<FrameInput>().timestamp = Duration::from_millis(ms);
     let _ = velocity::record_motion_step(w, v);
-    plan_mesh_velocity_prefetch(s, v, w, &[], (lv, Some(15), None))
+    plan_mesh_velocity_prefetch_for_platform(s, v, w, &[], (lv, Some(15), None), (false, 0))
 }
 
 fn has_z(tiles: &[WorldTileCoords], z: u8) -> bool {
@@ -93,4 +93,90 @@ fn visible_headroom_reserves_half_of_in_flight_budget() {
     assert_eq!(velocity::speculative_prefetch_budget(16, 8, 8, false), 0);
     assert_eq!(velocity::speculative_prefetch_budget(16, 0, 16, true), 0);
     assert_eq!(velocity::speculative_prefetch_budget(15, 0, 15, false), 7);
+}
+
+#[test]
+fn wasm_gates_prefetch_by_mesh_gpu_headroom_and_fast_jump_while_native_keeps_canyon() {
+    let flat_json = concat!(
+        r#"{"version":8,"sources":{"v":{"type":"vector","#,
+        r#""tiles":["https://example.invalid/{z}/{x}/{y}.pbf"],"maxzoom":15}},"#,
+        r#""layers":[{"id":"b","type":"fill-extrusion","source":"v","source-layer":"building"}]}"#,
+    );
+    let mesh_json = concat!(
+        r#"{"version":8,"sources":{"v":{"type":"vector","#,
+        r#""tiles":["https://example.invalid/{z}/{x}/{y}.pbf"],"maxzoom":15}},"#,
+        r#""layers":[{"id":"m","type":"mesh","source":"v","source-layer":"mesh"}]}"#,
+    );
+    let flat = serde_json::from_str::<Style>(flat_json).ok();
+    let mesh = serde_json::from_str::<Style>(mesh_json).ok();
+    let (v0, v1, v_jump) = (
+        view_at(139.70, 14.0),
+        view_at(139.72, 14.0),
+        view_at(139.95, 14.0),
+    );
+    assert!(flat.is_some() && mesh.is_some() && v0.is_some() && v1.is_some() && v_jump.is_some());
+    let (Some(flat), Some(mesh), Some(v0), Some(v1), Some(v_jump)) = (flat, mesh, v0, v1, v_jump)
+    else {
+        return;
+    };
+
+    let mut w = World::default();
+    w.resources.get_or_init_mut::<FrameInput>().timestamp = Duration::from_millis(0);
+    let _ = velocity::record_motion_step(&mut w, &v0);
+    w.resources.get_or_init_mut::<FrameInput>().timestamp = Duration::from_millis(100);
+    let _ = velocity::record_motion_step(&mut w, &v1);
+
+    let web_flat = plan_mesh_velocity_prefetch_for_platform(
+        &flat,
+        &v1,
+        &mut w,
+        &[],
+        (14, Some(15), None),
+        (true, 0),
+    );
+    assert!(
+        web_flat.is_empty(),
+        "non-mesh web styles must not hoard velocity/canyon prefetch"
+    );
+
+    let native_flat = plan_mesh_velocity_prefetch_for_platform(
+        &flat,
+        &v1,
+        &mut w,
+        &[],
+        (14, Some(15), None),
+        (false, 0),
+    );
+    assert!(
+        !native_flat.is_empty(),
+        "native canyon keeps full velocity prefetch"
+    );
+
+    let web_mesh_over_cap = plan_mesh_velocity_prefetch_for_platform(
+        &mesh,
+        &v1,
+        &mut w,
+        &[],
+        (14, Some(15), None),
+        (true, WASM_PREFETCH_GPU_HEADROOM_CAP),
+    );
+    assert!(web_mesh_over_cap.is_empty() && should_suppress_prefetch(&w));
+
+    let mut jw = World::default();
+    jw.resources.get_or_init_mut::<FrameInput>().timestamp = Duration::from_millis(0);
+    let _ = velocity::record_motion_step(&mut jw, &v0);
+    jw.resources.get_or_init_mut::<FrameInput>().timestamp = Duration::from_millis(100);
+    let _ = velocity::record_motion_step(&mut jw, &v_jump);
+    let web_fast_jump = plan_mesh_velocity_prefetch_for_platform(
+        &mesh,
+        &v_jump,
+        &mut jw,
+        &[],
+        (14, Some(15), None),
+        (true, 0),
+    );
+    assert!(
+        web_fast_jump.is_empty(),
+        "fast jumps on web suppress speculative prefetch"
+    );
 }

@@ -253,7 +253,7 @@ fn finish_acquire_drapes(
         specs,
         &states,
         prefetch,
-        (budget, limit),
+        (budget, limit, coalesce_motion),
         terrain,
         &mut resizes,
     );
@@ -308,6 +308,29 @@ fn finish_acquire_drapes(
     (redraw, sources, deferred, states)
 }
 
+const fn emergency_drape_limit(
+    budget: usize,
+    limit: usize,
+    is_wasm: bool,
+    coalesce_motion: bool,
+) -> usize {
+    if !is_wasm {
+        return limit;
+    }
+    let floor = if coalesce_motion { 2 } else { 4 };
+    if budget > floor {
+        if budget < limit {
+            budget
+        } else {
+            limit
+        }
+    } else if floor < limit {
+        floor
+    } else {
+        limit
+    }
+}
+
 /// The drapes to draw this frame. Those the view shows take the budget first; a new one with
 /// no drawn ancestor would leave its tile blank, so it is drawn past the budget, up to the count
 /// a frame's command buffer holds. Drapes of another resolution than their tile wants still
@@ -318,18 +341,15 @@ fn choose_redraws_into(
     specs: &[TargetSpec],
     states: &[DrapeState],
     prefetch: &[bool],
-    (budget, limit): (usize, usize),
+    (budget, limit, coalesce_motion): (usize, usize, bool),
     terrain: &TerrainResources,
     resizes: &mut Resizes,
 ) {
     redraw.clear();
     redraw.resize(states.len(), false);
     let mut drawn = fill_budget_redraws(states, Some(prefetch), false, budget, redraw);
-    let emergency_limit = if cfg!(target_arch = "wasm32") {
-        budget.max(4).min(limit)
-    } else {
-        limit
-    };
+    let emergency_limit =
+        emergency_drape_limit(budget, limit, cfg!(target_arch = "wasm32"), coalesce_motion);
     for (((spec, state), &is_prefetch), slot) in specs
         .iter()
         .zip(states)
@@ -349,16 +369,23 @@ fn choose_redraws_into(
         }
     }
     let spare = budget.saturating_sub(drawn);
-    let spare = spare - resizes.choose((specs, states, prefetch), false, spare, redraw, terrain);
+    let resize_used = if coalesce_motion {
+        0
+    } else {
+        resizes.choose((specs, states, prefetch), false, spare, redraw, terrain)
+    };
+    let spare = spare.saturating_sub(resize_used);
     if spare > 0 {
         let ahead = fill_budget_redraws(states, Some(prefetch), true, spare, redraw);
-        resizes.choose(
-            (specs, states, prefetch),
-            true,
-            spare - ahead,
-            redraw,
-            terrain,
-        );
+        if !coalesce_motion {
+            resizes.choose(
+                (specs, states, prefetch),
+                true,
+                spare - ahead,
+                redraw,
+                terrain,
+            );
+        }
     }
 }
 
@@ -436,5 +463,12 @@ mod tests {
             &mut pending,
         ));
         assert!(pending);
+    }
+
+    #[test]
+    fn wasm_motion_caps_emergency_drape_burst_to_two() {
+        assert_eq!(super::emergency_drape_limit(1, 5, true, true), 2);
+        assert_eq!(super::emergency_drape_limit(1, 5, true, false), 4);
+        assert_eq!(super::emergency_drape_limit(1, 24, false, true), 24);
     }
 }

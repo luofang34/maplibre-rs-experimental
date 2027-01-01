@@ -243,12 +243,17 @@ pub(super) fn frame_budget(
     // A moving view draws what fits its time; the view at rest draws the rest at full pace,
     // capping settled low-pitch frames so progressive 2048px upgrades do not burst together.
     let effective = if camera_moved {
+        let moving_limit = if cfg!(target_arch = "wasm32") && !view_state.has_external_view() {
+            limit.min(2)
+        } else {
+            limit
+        };
         world
             .resources
             .get::<crate::terrain::drape_timing::DrapeCost>()
             .copied()
             .unwrap_or_default()
-            .drapes_within(budget.moving_time, limit)
+            .drapes_within(budget.moving_time, moving_limit)
     } else if !is_steep_pitch(view_state) {
         limit.min(2)
     } else {

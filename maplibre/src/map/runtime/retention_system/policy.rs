@@ -25,7 +25,8 @@ pub(super) const NATIVE_MAX_CACHE_TILES: usize = 224;
 pub(super) const WASM_MIN_CACHE_BYTES: usize = 16 << 20;
 pub(super) const WASM_CACHE_BYTES_PER_VIEW_TILE: usize = 2_816 << 10;
 pub(super) const WASM_CACHE_BYTES: usize = 96 << 20;
-pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
+pub(super) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize =
+    crate::render::memory_budget::WASM_TOTAL_GPU_BUFFER_SOFT_CAP;
 pub(super) const WASM_LOW_CACHE_BYTES: usize = 5 << 20;
 pub(super) const NATIVE_CACHE_BYTES: usize = 160 << 20;
 pub(super) const NATIVE_LOW_CACHE_BYTES: usize = 24 << 20;
@@ -37,11 +38,25 @@ const MOVING_EVICT_MIN_TILES: usize = 32;
 pub(super) const AMORTIZED_EVICT_BATCH: usize = 16;
 
 pub(super) fn eviction_batch_limit(world: &World, amortize: bool) -> Option<usize> {
+    let (vector_pool, symbol_pool, mesh_pool) = gpu_pools(&world.resources);
+    let total_gpu = total_gpu_pool_bytes(vector_pool, symbol_pool, mesh_pool);
+    eviction_batch_limit_for_platform(world, amortize, total_gpu, cfg!(target_arch = "wasm32"))
+}
+
+pub(super) fn eviction_batch_limit_for_platform(
+    world: &World,
+    amortize: bool,
+    total_gpu_device_bytes: usize,
+    is_wasm: bool,
+) -> Option<usize> {
+    if !amortize || (is_wasm && total_gpu_device_bytes > WASM_TOTAL_GPU_BUFFER_SOFT_CAP) {
+        return None;
+    }
     let comfortable = world
         .resources
         .get::<MemoryBudget>()
         .is_none_or(|b| b.pressure() == MemoryPressure::Comfortable);
-    (amortize && comfortable).then_some(AMORTIZED_EVICT_BATCH)
+    comfortable.then_some(AMORTIZED_EVICT_BATCH)
 }
 pub(super) const SETTLE_TRIM_FRAMES: u16 = 180;
 pub(super) const SETTLE_MAX_PARKED_DRAPES: usize = if cfg!(target_arch = "wasm32") { 0 } else { 4 };
@@ -99,6 +114,16 @@ pub(super) fn gpu_pools(
     (vector, symbol, mesh)
 }
 
+pub(super) fn total_gpu_pool_bytes(
+    vector_pool: Option<&VectorBufferPool>,
+    symbol_pool: Option<&crate::sdf::SymbolBufferPool>,
+    mesh_pool: Option<&crate::mesh::MeshBufferPool>,
+) -> usize {
+    vector_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+        + mesh_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
+}
+
 pub(super) fn effective_bytes_budget(
     budget_bytes: usize,
     kept_bytes: usize,
@@ -106,9 +131,7 @@ pub(super) fn effective_bytes_budget(
     symbol_pool: Option<&crate::sdf::SymbolBufferPool>,
     mesh_pool: Option<&crate::mesh::MeshBufferPool>,
 ) -> usize {
-    let total_gpu = vector_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
-        + symbol_pool.map_or(0, |p| p.device_buffer_bytes() as usize)
-        + mesh_pool.map_or(0, |p| p.device_buffer_bytes() as usize);
+    let total_gpu = total_gpu_pool_bytes(vector_pool, symbol_pool, mesh_pool);
     tighten_bytes_for_gpu_cap(
         budget_bytes,
         kept_bytes,
@@ -315,5 +338,36 @@ mod tests {
 
         let spared = gentle_handoff_in_flight_parents(&world, &in_use);
         assert_eq!(spared, vec![coarse_z11]);
+    }
+
+    #[test]
+    fn wasm_eviction_batch_cap_lifts_above_gpu_soft_cap() {
+        use super::{
+            eviction_batch_limit_for_platform, AMORTIZED_EVICT_BATCH,
+            WASM_TOTAL_GPU_BUFFER_SOFT_CAP,
+        };
+        let world = World::default();
+        assert_eq!(
+            eviction_batch_limit_for_platform(&world, true, WASM_TOTAL_GPU_BUFFER_SOFT_CAP, true),
+            Some(AMORTIZED_EVICT_BATCH)
+        );
+        assert_eq!(
+            eviction_batch_limit_for_platform(
+                &world,
+                true,
+                WASM_TOTAL_GPU_BUFFER_SOFT_CAP + 1,
+                true
+            ),
+            None
+        );
+        assert_eq!(
+            eviction_batch_limit_for_platform(
+                &world,
+                true,
+                WASM_TOTAL_GPU_BUFFER_SOFT_CAP + (16 << 20),
+                false
+            ),
+            Some(AMORTIZED_EVICT_BATCH)
+        );
     }
 }

@@ -47,6 +47,11 @@ pub(super) fn metadata_for_layer_with_evaluated(
         if let Some(color) = evaluated.uniform_color {
             layer_metadata.uniform_color = color;
         }
+        if style_layer.type_ == "fill" {
+            if let Some(outline) = evaluated.uniform_outline_color.or(evaluated.uniform_color) {
+                layer_metadata.stroke_color = outline;
+            }
+        }
     }
     apply_paint_metadata(
         style_layer,
@@ -259,6 +264,9 @@ pub(super) fn paint_metadata_depends_on_zoom(paint: Option<&LayerPaint>) -> bool
         Some(LayerPaint::Fill(p)) => {
             p.fill_translate.is_some()
                 || p.fill_color.as_ref().is_some_and(|v| !v.is_zoom_constant())
+                || p.fill_outline_color
+                    .as_ref()
+                    .is_some_and(|v| !v.is_zoom_constant())
                 || p.fill_opacity
                     .as_ref()
                     .is_some_and(|v| !v.is_zoom_constant())

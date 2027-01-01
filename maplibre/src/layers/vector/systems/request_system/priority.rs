@@ -50,21 +50,38 @@ fn frustum_weight(coords: WorldTileCoords, center: [f64; 2], fwd: [f64; 2]) -> f
     dist + cross * 1.25 + behind_penalty
 }
 
+/// Writes `tiles` into `out` ordered by near-field and frustum-center weight, reusing `scored`.
+pub(super) fn prioritize_view_tiles_into(
+    view_state: &ViewState,
+    tiles: &[WorldTileCoords],
+    out: &mut Vec<WorldTileCoords>,
+    scored: &mut Vec<(f64, WorldTileCoords)>,
+) {
+    let zoom = view_state.zoom().value();
+    let center = normalized_position(view_state, zoom);
+    let fwd = forward_dir(view_state.camera().get_bearing().0);
+    scored.clear();
+    scored.extend(
+        tiles
+            .iter()
+            .copied()
+            .map(|t| (frustum_weight(t, center, fwd), t)),
+    );
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.clear();
+    out.extend(scored.iter().map(|(_, t)| *t));
+}
+
 /// Returns `tiles` ordered by near-field and frustum-center weight (closest / most centered first).
+#[cfg(test)]
 pub(super) fn prioritize_view_tiles(
     view_state: &ViewState,
     tiles: &[WorldTileCoords],
 ) -> Vec<WorldTileCoords> {
-    let zoom = view_state.zoom().value();
-    let center = normalized_position(view_state, zoom);
-    let fwd = forward_dir(view_state.camera().get_bearing().0);
-    let mut scored: Vec<(f64, WorldTileCoords)> = tiles
-        .iter()
-        .copied()
-        .map(|t| (frustum_weight(t, center, fwd), t))
-        .collect();
-    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
-    scored.into_iter().map(|(_, t)| t).collect()
+    let mut out = Vec::with_capacity(tiles.len());
+    let mut scored = Vec::with_capacity(tiles.len());
+    prioritize_view_tiles_into(view_state, tiles, &mut out, &mut scored);
+    out
 }
 
 /// Appends steep-pitch frustum-center and leading-flank lookahead tiles up to `total_cap`.

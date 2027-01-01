@@ -8,14 +8,14 @@ use crate::coords::WorldTileCoords;
 
 /// Maximum distinct tile attempts admitted per frame during steady-state `wasm32` ingestion.
 #[cfg(target_arch = "wasm32")]
-pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize = 4;
+pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize = 2;
 /// Maximum distinct tile attempts admitted per frame during steady-state native ingestion.
 #[cfg(not(target_arch = "wasm32"))]
 pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize = 8;
 
 /// Maximum approximate payload bytes admitted per frame during steady-state `wasm32` ingestion.
 #[cfg(target_arch = "wasm32")]
-pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = 768 * 1024;
+pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = 512 * 1024;
 /// Maximum approximate payload bytes admitted per frame during steady-state native ingestion.
 #[cfg(not(target_arch = "wasm32"))]
 pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = 4 * 1024 * 1024;

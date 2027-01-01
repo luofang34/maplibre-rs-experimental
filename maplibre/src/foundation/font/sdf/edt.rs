@@ -8,6 +8,9 @@ use super::{SDF_CUTOFF, SDF_RADIUS};
 
 /// Sentinel squared distance for `f32` EDT (`(512 + 6)^2 * 2 = 536_648 << 2^24`, exact).
 const EDT_INF: f32 = 1.0e9;
+#[cfg(target_arch = "wasm32")]
+const SCRATCH_MAX_PIXELS: usize = 48 * 48;
+#[cfg(not(target_arch = "wasm32"))]
 const SCRATCH_MAX_PIXELS: usize = 64 * 64;
 const SCRATCH_MAX_DIM: usize = 128;
 #[cfg(feature = "font-shaping")]

@@ -16,12 +16,10 @@ pub(super) type U16Chunks = Box<[(u32, Range<u32>)]>;
 pub(super) type IndexPlan = (bool, u64, Option<U16Chunks>);
 
 /// Returns `true` when `style_layer` can safely emit multiple `draw_indexed` sub-ranges without
-/// colliding with `sort_runs` (`circle`), 3-pass `fill-extrusion` (`DEPTH`/`COLOR`/`CLEAR`),
-/// or per-feature `pattern_runs`.
+/// colliding with `sort_runs` (`circle`) or per-feature `pattern_runs`.
 #[inline]
 pub(super) fn layer_allows_u16_chunks(style_layer: &StyleLayer) -> bool {
     style_layer.type_ != "circle"
-        && style_layer.type_ != "fill-extrusion"
         && style_layer
             .paint
             .as_ref()
@@ -111,8 +109,8 @@ mod tests {
     }
 
     #[test]
-    fn layer_allows_u16_chunks_excludes_circle_and_fill_extrusion() {
-        assert!(!layer_allows_u16_chunks(&layer("fill-extrusion")));
+    fn layer_allows_u16_chunks_allows_fill_extrusion_and_excludes_circle() {
+        assert!(layer_allows_u16_chunks(&layer("fill-extrusion")));
         assert!(!layer_allows_u16_chunks(&layer("circle")));
         assert!(layer_allows_u16_chunks(&layer("fill")));
         assert!(layer_allows_u16_chunks(&layer("line")));

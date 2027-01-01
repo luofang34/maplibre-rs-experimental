@@ -195,9 +195,10 @@ fn prepack_buffer(
         &parts.vertices,
         &mut packed,
     );
+    packed.shrink_to_fit();
     let shared_key = parts.shared_geometry_key;
     let usable = parts.usable_indices;
-    let raw_indices = parts.indices;
+    let mut raw_indices = parts.indices;
     let usable_len = (usable as usize).min(raw_indices.len());
     let logical_vertex_count = u32::try_from(logical_count).unwrap_or(u32::MAX);
     let can_u16 = logical_count <= 65_536
@@ -214,6 +215,8 @@ fn prepack_buffer(
         }
         (Some(u16s), None)
     } else {
+        raw_indices.truncate(usable_len);
+        raw_indices.shrink_to_fit();
         (None, Some(raw_indices))
     };
     OverAlignedVertexBuffer::from_vecs(Vec::new(), Vec::new(), usable)

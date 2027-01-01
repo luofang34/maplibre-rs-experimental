@@ -377,8 +377,12 @@ pub(super) fn target_coords_vector_digest(
     h.finish()
 }
 
+pub(super) fn quantize_globe_transition(globe_transition: f32) -> u8 {
+    (globe_transition.clamp(0.0, 1.0) * 16.0).round() as u8
+}
+
 pub(super) fn mix_globe_drape_print(base: u64, width_zoom: f64, globe_transition: f32) -> u64 {
-    let t_q = (globe_transition.clamp(0.0, 1.0) * 255.0).round() as u64;
+    let t_q = u64::from(quantize_globe_transition(globe_transition));
     if t_q == 0 {
         return base;
     }

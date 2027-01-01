@@ -9,6 +9,10 @@
 //! tile out of view is dropped. A hard cap on drape textures holds even when the host
 //! reports nothing.
 
+/// Soft ceiling on total `wasm32` GPU geometry buffer pool bytes before retention eviction and
+/// speculative prefetch throttling engage.
+pub(crate) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
+
 /// Available memory below which the frame goes carefully: no new drape textures, spare
 /// textures released, and tiles requested a few at a time.
 pub const LOW_MEMORY_BYTES: u64 = 1 << 30;

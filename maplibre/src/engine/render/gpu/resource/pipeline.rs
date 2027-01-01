@@ -27,9 +27,43 @@ pub enum UniformFeatureBinding {
         /// Uniform color attribute read from the layer metadata buffer.
         attribute: wgpu::VertexAttribute,
     },
+    /// Like [`Self::LayerMetadata`], switching the vertex entry point and appending both fill and
+    /// outline color attributes onto `vertex.buffers[layer_slot]`.
+    LayerMetadataOutlined {
+        /// Existing instance-stepped layer metadata buffer slot.
+        layer_slot: usize,
+        /// Per-vertex feature metadata buffer slot to truncate from the uniform pipeline.
+        feature_slot: usize,
+        /// Vertex shader entry point selecting fill vs outline color from vertex normals.
+        entry_point: &'static str,
+        /// Uniform fill color attribute read from the layer metadata buffer.
+        color_attribute: wgpu::VertexAttribute,
+        /// Uniform outline color attribute read from the layer metadata buffer.
+        outline_attribute: wgpu::VertexAttribute,
+    },
 }
 
 impl UniformFeatureBinding {
+    /// Binding for uniform `fill` pipelines reading fill + outline colors from `ShaderLayerMetadata`.
+    pub fn fill_layer_metadata_outlined() -> Self {
+        use crate::render::shaders::ShaderLayerMetadata;
+        Self::LayerMetadataOutlined {
+            layer_slot: 2,
+            feature_slot: 3,
+            entry_point: "main_uniform",
+            color_attribute: wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(ShaderLayerMetadata, uniform_color) as u64,
+                format: wgpu::VertexFormat::Float32x4,
+                shader_location: 8,
+            },
+            outline_attribute: wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(ShaderLayerMetadata, stroke_color) as u64,
+                format: wgpu::VertexFormat::Float32x4,
+                shader_location: 10,
+            },
+        }
+    }
+
     fn apply(self, vertex: &mut VertexState) {
         match self {
             Self::InstanceSlot(slot) => {
@@ -45,6 +79,20 @@ impl UniformFeatureBinding {
                 vertex.buffers.truncate(feature_slot);
                 if let Some(buf) = vertex.buffers.get_mut(layer_slot) {
                     buf.attributes.push(attribute);
+                }
+            }
+            Self::LayerMetadataOutlined {
+                layer_slot,
+                feature_slot,
+                entry_point,
+                color_attribute,
+                outline_attribute,
+            } => {
+                vertex.entry_point = entry_point;
+                vertex.buffers.truncate(feature_slot);
+                if let Some(buf) = vertex.buffers.get_mut(layer_slot) {
+                    buf.attributes.push(color_attribute);
+                    buf.attributes.push(outline_attribute);
                 }
             }
         }

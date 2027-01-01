@@ -66,7 +66,7 @@ impl<T> Entry<T> {
 /// Released textures kept with their content, newest first, so a tile that leaves the view
 /// and returns, as tiles do when panning back and forth, is not drawn again.
 #[cfg(target_arch = "wasm32")]
-const PARKED_TEXTURES: usize = 4;
+const PARKED_TEXTURES: usize = 8;
 /// Native holds up to 16 parked drape textures (bounded by `HARD_MAX_DRAPE_TEXTURES`).
 #[cfg(not(target_arch = "wasm32"))]
 const PARKED_TEXTURES: usize = 16;
@@ -426,6 +426,16 @@ impl<T, K: Copy + Eq + std::hash::Hash> DrapeCache<T, K> {
             .get(&coords)
             .filter(|entry| entry.has_content)
             .map(|entry| &entry.texture)
+    }
+
+    /// Texture of a view tile whether active or currently parked after leaving the view.
+    pub fn get_including_parked(&self, coords: K) -> Option<&T> {
+        self.get(coords).or_else(|| {
+            self.parked
+                .iter()
+                .find(|(parked, entry)| *parked == coords && entry.has_content)
+                .map(|(_, entry)| &entry.texture)
+        })
     }
 
     /// Whether the key holds a texture, drawn or still to be.

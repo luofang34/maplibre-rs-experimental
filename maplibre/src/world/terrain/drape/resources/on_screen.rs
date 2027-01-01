@@ -156,7 +156,7 @@ impl TerrainResources {
                 self.on_screen_edges
                     .get(&coords)
                     .copied()
-                    .or_else(|| self.drape_edge_px(coords)),
+                    .or_else(|| self.drape_edge_px_including_parked(coords)),
             );
         }
         edges_into(

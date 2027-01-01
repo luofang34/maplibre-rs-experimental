@@ -416,6 +416,13 @@ impl TerrainResources {
             .map(DrapeTexture::extent_px)
     }
 
+    /// Edge resolution of the tile's drape texture, including parked textures retained for return.
+    pub(crate) fn drape_edge_px_including_parked(&self, coords: WorldTileCoords) -> Option<u32> {
+        self.drapes
+            .get_including_parked(self.drape_key(coords))
+            .map(DrapeTexture::extent_px)
+    }
+
     /// Total GPU bytes held by all active, parked, and free mipmapped drape textures.
     pub(super) fn drape_texture_bytes(&self) -> usize {
         self.drapes

@@ -10,7 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::raw_queue::QueuedMessage;
 
-const BOOT_MAX_DRAIN_ATTEMPTS: usize = 4;
+const BOOT_MAX_DRAIN_ATTEMPTS: usize = 2;
 const MAX_VIEWPORT_ONLY_STREAK: u32 = 4;
 
 #[derive(Default)]
@@ -246,9 +246,9 @@ pub(super) struct BatchBudget {
 }
 
 impl BatchBudget {
-    const MAX_RAW_BYTES: usize = 768 * 1024;
+    const MAX_RAW_BYTES: usize = 512 * 1024;
     const MAX_RAW_MESSAGES: usize = 16;
-    const MAX_RAW_ATTEMPTS: usize = 3;
+    const MAX_RAW_ATTEMPTS: usize = 2;
     const MAX_CPU_MICROS: u64 = 1_500;
 
     pub(super) fn admit_boot_attempt(&mut self, id: u64) -> bool {

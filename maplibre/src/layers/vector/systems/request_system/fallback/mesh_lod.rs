@@ -8,11 +8,18 @@ use super::super::velocity::{
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
     io::tile_sources::{outside_source_bounds, TileKind},
-    mesh::style_has_mesh_layers,
-    render::{memory_budget::MemoryBudget, shadow::ShadowCasterTiles, view_state::ViewState},
+    mesh::{style_has_mesh_layers, MeshBufferPool},
+    render::{
+        eventually::{Eventually, Eventually::Initialized},
+        memory_budget::{MemoryBudget, WASM_TOTAL_GPU_BUFFER_SOFT_CAP},
+        shadow::ShadowCasterTiles,
+        view_state::ViewState,
+    },
+    sdf::SymbolBufferPool,
     style::Style,
     tcs::world::World,
     terrain::request_system::{DrapePrefetchRequests, DrapeRequests},
+    vector::VectorBufferPool,
 };
 
 const CRUISE_TILE_SPEED: f64 = 0.10;
@@ -25,6 +32,14 @@ const MAX_FORWARD_CONE_TILES: usize = 6;
 const MAX_DIVE_CHILD_TILES: usize = 4;
 const MAX_CLIMB_PARENT_TILES: usize = 4;
 const MAX_TOTAL_MESH_PREFETCH: usize = 8;
+const WASM_MAX_TOTAL_MESH_PREFETCH: usize = 6;
+/// `wasm32` GPU headroom watermark (`75%` of `WASM_TOTAL_GPU_BUFFER_SOFT_CAP`) above which
+/// speculative prefetch backs off so active view tiles never contend with prefetched slabs.
+pub(super) const WASM_PREFETCH_GPU_HEADROOM_CAP: usize = (WASM_TOTAL_GPU_BUFFER_SOFT_CAP * 3) / 4;
+/// Horizontal speed (tiles/s) above which `wasm32` suppresses speculative prefetch during jumps.
+const WASM_FAST_JUMP_TILE_SPEED: f64 = 6.0;
+/// Zoom rate (levels/s) above which `wasm32` suppresses speculative prefetch during fast zooms.
+const WASM_FAST_JUMP_ZOOM_RATE: f64 = 1.25;
 const MAX_SUPPORTED_ZOOM: u8 = 24;
 
 type TileVec = Vec<WorldTileCoords>;
@@ -67,6 +82,31 @@ fn is_memory_tight(world: &World) -> bool {
         .resources
         .get::<MemoryBudget>()
         .is_some_and(MemoryBudget::is_tight)
+}
+
+fn total_gpu_buffer_bytes(world: &World) -> usize {
+    let vector = match world.resources.get::<Eventually<VectorBufferPool>>() {
+        Some(Initialized(p)) => p.device_buffer_bytes() as usize,
+        _ => 0,
+    };
+    let symbol = match world.resources.get::<Eventually<SymbolBufferPool>>() {
+        Some(Initialized(p)) => p.device_buffer_bytes() as usize,
+        _ => 0,
+    };
+    let mesh = match world.resources.get::<Eventually<MeshBufferPool>>() {
+        Some(Initialized(p)) => p.device_buffer_bytes() as usize,
+        _ => 0,
+    };
+    vector + symbol + mesh
+}
+
+fn is_web_fast_jump(vel: CameraVelocityState, base_z: u8) -> bool {
+    let tile_speed = if base_z <= MAX_SUPPORTED_ZOOM {
+        vel.speed_norm_xy() * f64::from(1_i32 << u32::from(base_z))
+    } else {
+        0.0
+    };
+    tile_speed > WASM_FAST_JUMP_TILE_SPEED || vel.v_zoom.abs() > WASM_FAST_JUMP_ZOOM_RATE
 }
 
 /// Records that speculative prefetch was suppressed for the current frame.
@@ -117,17 +157,38 @@ pub(super) fn plan_with_web(
     (tight_covering, is_web): (bool, bool),
 ) -> (TileVec, TileVec, bool) {
     let zoom_bounds = (level, max_zoom, min_zoom);
-    let mut extra = plan_mesh_velocity_prefetch(style, view_state, world, view_tiles, zoom_bounds);
+    let gpu_bytes = if is_web {
+        total_gpu_buffer_bytes(world)
+    } else {
+        0
+    };
+    let mut extra = plan_mesh_velocity_prefetch_for_platform(
+        style,
+        view_state,
+        world,
+        view_tiles,
+        zoom_bounds,
+        (is_web, gpu_bytes),
+    );
     if style.terrain.is_some() || view_tiles.is_empty() || !is_web || view_state.has_external_view()
     {
         return (extra, Vec::new(), false);
     }
+    let base_z = max_zoom.map_or(level, |m| level.min(m));
+    let suppress_lookahead = gpu_bytes >= WASM_PREFETCH_GPU_HEADROOM_CAP
+        || is_web_fast_jump(velocity::current_velocity(world), base_z);
     let plan = super::web::plan_web_fallbacks(
         style,
         view_state,
         world,
         view_tiles,
-        (level, max_zoom, min_zoom, tight_covering),
+        (
+            level,
+            max_zoom,
+            min_zoom,
+            tight_covering,
+            suppress_lookahead,
+        ),
     );
     if plan.skip_empty && extra.is_empty() {
         return (plan.extra_requests, Vec::new(), true);
@@ -142,19 +203,27 @@ pub(super) fn plan_with_web(
 
 /// Plans velocity-aware HLOD ancestors, forward cone tiles, and dive child tiles on both
 /// native and `wasm32` (including when `style.terrain.is_some()`).
-pub(super) fn plan_mesh_velocity_prefetch(
+pub(super) fn plan_mesh_velocity_prefetch_for_platform(
     style: &Style,
     view_state: &ViewState,
     world: &mut World,
     view_tiles: &[WorldTileCoords],
     (level, max_zoom, min_zoom): (u8, Option<u8>, Option<u8>),
+    (is_web, gpu_bytes): (bool, usize),
 ) -> TileVec {
     let vel = velocity::current_velocity(world);
     let zoom = view_state.zoom().value();
-    let active =
-        style_has_mesh_layers(style) || vel.has_active_3d_velocity(zoom) || vel.reversal_detected;
-    if !active || is_memory_tight(world) {
-        record_suppressed(world, active && is_memory_tight(world));
+    let has_mesh = style_has_mesh_layers(style);
+    let base_z = max_zoom.map_or(level, |m| level.min(m));
+    let active = if is_web {
+        has_mesh || vel.reversal_detected
+    } else {
+        has_mesh || vel.has_active_3d_velocity(zoom) || vel.reversal_detected
+    };
+    let gpu_tight = is_web && gpu_bytes >= WASM_PREFETCH_GPU_HEADROOM_CAP;
+    let fast_jump = is_web && is_web_fast_jump(vel, base_z);
+    if !active || is_memory_tight(world) || gpu_tight || (fast_jump && !vel.reversal_detected) {
+        record_suppressed(world, active && (is_memory_tight(world) || gpu_tight));
         return Vec::new();
     }
     let prev_tiles = last_prefetch_tiles(world);
@@ -178,21 +247,27 @@ pub(super) fn plan_mesh_velocity_prefetch(
             seen.extend(drapes.0.iter().filter_map(|c| c.wrapped().map(|(w, _)| w)));
         }
     }
-    let base_z = max_zoom.map_or(level, |m| level.min(m));
     let center = normalized_position(view_state, zoom);
     let (mut planned, mut stats) =
         plan_from_velocity(style, vel, center, (base_z, max_zoom, min_zoom), &mut seen);
-    let added = super::super::priority::append_canyon_lookahead(
-        style,
-        view_state,
-        vel,
-        (base_z, max_zoom),
-        &mut seen,
-        &mut planned,
-        16,
-    );
-    stats.last_forward_cone_tiles += added;
-    stats.last_prefetch_tiles += added;
+    if is_web {
+        if planned.len() > WASM_MAX_TOTAL_MESH_PREFETCH {
+            planned.truncate(WASM_MAX_TOTAL_MESH_PREFETCH);
+            stats.last_prefetch_tiles = planned.len();
+        }
+    } else {
+        let added = super::super::priority::append_canyon_lookahead(
+            style,
+            view_state,
+            vel,
+            (base_z, max_zoom),
+            &mut seen,
+            &mut planned,
+            16,
+        );
+        stats.last_forward_cone_tiles += added;
+        stats.last_prefetch_tiles += added;
+    }
     world.resources.insert(stats);
     planned
 }

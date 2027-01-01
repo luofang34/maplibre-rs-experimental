@@ -79,6 +79,16 @@ impl FillShader {
         }
     }
 
+    /// Returns the standard 16-byte uniform-color vertex descriptor selecting between
+    /// `ShaderLayerMetadata::uniform_color` (fill) and `stroke_color` (outline) per vertex.
+    pub fn describe_vertex_uniform_for_globe(&self, globe: bool) -> VertexState {
+        let mut state = self.describe_vertex_for_globe(globe);
+        state.entry_point = "main_uniform";
+        state.buffers.truncate(2);
+        state.buffers.push(fill_compact_outlined_layer_layout());
+        state
+    }
+
     /// Returns the compact 4-byte `[i16; 2]` vertex descriptor for uniform-color fills without
     /// per-vertex normals or feature metadata slot 3.
     pub fn describe_vertex_compact(&self, globe: bool) -> VertexState {
@@ -116,18 +126,23 @@ impl FillShader {
         } else {
             ShaderTileMetadata::instance_layout(ShaderTileMetadata::transform_attributes().to_vec())
         };
-        let (entry_point, vertex_layout) = if outlined {
+        let (entry_point, vertex_layout, layer_layout) = if outlined {
             (
                 "main_compact_outlined",
                 fill_compact_outlined_vertex_layout(),
+                fill_compact_outlined_layer_layout(),
             )
         } else {
-            ("main_compact", fill_compact_vertex_layout())
+            (
+                "main_compact",
+                fill_compact_vertex_layout(),
+                fill_compact_layer_layout(),
+            )
         };
         VertexState {
             source,
             entry_point,
-            buffers: vec![vertex_layout, tile_layout, fill_compact_layer_layout()],
+            buffers: vec![vertex_layout, tile_layout, layer_layout],
         }
     }
 
@@ -201,6 +216,30 @@ fn fill_compact_layer_layout() -> VertexBufferLayout {
                 std::mem::offset_of!(super::ShaderLayerMetadata, uniform_color) as u64,
                 wgpu::VertexFormat::Float32x4,
                 8,
+            ),
+        ],
+    }
+}
+
+fn fill_compact_outlined_layer_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<super::ShaderLayerMetadata>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: vec![
+            attribute(
+                2 * wgpu::VertexFormat::Float32.size(),
+                wgpu::VertexFormat::Float32x2,
+                15,
+            ),
+            attribute(
+                std::mem::offset_of!(super::ShaderLayerMetadata, uniform_color) as u64,
+                wgpu::VertexFormat::Float32x4,
+                8,
+            ),
+            attribute(
+                std::mem::offset_of!(super::ShaderLayerMetadata, stroke_color) as u64,
+                wgpu::VertexFormat::Float32x4,
+                10,
             ),
         ],
     }

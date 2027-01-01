@@ -13,12 +13,12 @@ use super::{
 use crate::font::spec::{parse_font_stack_entry, FontStyle};
 
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-const MAX_CACHED_GLYPHS: usize = 1536;
+const MAX_CACHED_GLYPHS: usize = 768;
 #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-const MAX_CACHED_GLYPHS: usize = 1024;
+const MAX_CACHED_GLYPHS: usize = 512;
 const BATCH_CELL_SIZE: usize = 48;
 const BATCH_COLS: usize = 8;
-const BATCH_CHUNK: usize = 64;
+const BATCH_CHUNK: usize = 32;
 
 #[cfg(web_sys_unstable_apis)]
 fn get_image_data(
@@ -77,7 +77,7 @@ impl GlyphCacheState {
     ) {
         for (ch, value) in items {
             if self.total >= MAX_CACHED_GLYPHS {
-                self.fonts.clear();
+                self.fonts = HashMap::default();
                 self.total = 0;
             }
             if !self.fonts.contains_key(css_font) {
@@ -126,7 +126,7 @@ fn ensure_scratch(
         let mut borrow = slot.borrow_mut();
         if borrow.is_none() {
             let init_w = min_w.max(384);
-            let init_h = min_h.max(384);
+            let init_h = min_h.max(192);
             let canvas = OffscreenCanvas::new(init_w, init_h).ok()?;
             let opts = js_sys::Object::new();
             drop(js_sys::Reflect::set(
@@ -166,7 +166,7 @@ struct MeasuredChar {
     advance: u32,
 }
 
-/// Batch-rasterises `(code, ch)` pairs with a single `getImageData` readback per 64-glyph chunk
+/// Batch-rasterises `(code, ch)` pairs with a single `getImageData` readback per 32-glyph chunk
 /// and caches results per worker realm so repeated tiles incur zero Canvas 2D overhead.
 pub(crate) fn rasterize_canvas2d_chars_sdf(
     ideograph_family: Option<&str>,
@@ -186,7 +186,7 @@ pub(crate) fn rasterize_canvas2d_chars_sdf(
         return out;
     }
 
-    let Some((_, ctx)) = ensure_scratch(384, 384) else {
+    let Some((_, ctx)) = ensure_scratch(384, 192) else {
         return out;
     };
     ctx.set_font(&css_font);

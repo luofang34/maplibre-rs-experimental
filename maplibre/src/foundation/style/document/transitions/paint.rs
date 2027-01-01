@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 mod eval;
 mod ramp;
 use eval::eval_prop_info;
-pub(crate) use eval::uniform_color_with_transitions;
+pub(crate) use eval::{uniform_color_with_transitions, uniform_outline_color_with_transitions};
 pub use eval::{PaintDomain, TrackedPaintProp};
 use ramp::ActivePaintRamp;
 

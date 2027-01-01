@@ -34,14 +34,21 @@ pub(in crate::layers::vector::systems::request_system) fn stand_ins(
     targets: impl Iterator<Item = WorldTileCoords>,
 ) -> StandIns {
     let max_zoom = source_max_zoom(style, TileKind::Vector);
-    let mut seen = FxHashSet::default();
+    let mut seen: Option<FxHashSet<WorldTileCoords>> = None;
     let mut found = StandIns::default();
     for coords in targets {
         let Some((coords, _)) = coords.wrapped() else {
             continue;
         };
         let target = clamp_to_max_zoom(coords, max_zoom);
-        if !seen.insert(target) || VectorTilesDone.has_tile(target, world) {
+        if VectorTilesDone.has_tile(target, world) {
+            if let Some(seen) = &mut seen {
+                seen.insert(target);
+            }
+            continue;
+        }
+        let seen = seen.get_or_insert_with(FxHashSet::default);
+        if !seen.insert(target) {
             continue;
         }
         let drawn = cover(&VectorTilesDone, target, world, usize::MAX);

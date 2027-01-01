@@ -172,3 +172,49 @@ async fn gpu_pool_packs_uniform_fill_into_4_byte_compact_vertices_with_zero_feat
     assert!(entry.feature_metadata_buffer_range().is_empty());
     assert!(pool.feature_slabs.is_empty());
 }
+
+#[tokio::test]
+async fn gpu_pool_packs_uniform_outlined_fill_into_8_byte_compact_vertices_with_zero_feature_slab()
+{
+    use crate::{headless::create_headless_renderer, vector::VectorBufferPool};
+
+    let (_, renderer) = create_headless_renderer(32, 32, None)
+        .await
+        .expect("renderer");
+    let mut pool = VectorBufferPool::from_device(&renderer.device)
+        .with_decoupled_feature_metadata()
+        .with_shared_layer_metadata();
+
+    let coords = WorldTileCoords::from((0, 0, 10_u8.into()));
+    let mut verts = vec![ShaderVertex::new([128.0, 256.0], [0.0, 0.0]); 50];
+    verts.extend(vec![ShaderVertex::new([128.0, 256.0], [1.5, -1.5]); 50]);
+    let geom = OverAlignedVertexBuffer::from_iters(verts, [0_u32, 1, 2], 3);
+    let mut fill_layer = style_layer("building");
+    fill_layer.type_ = "fill".into();
+    pool.replace_layer_geometry_layer_uniform_shared_unless(
+        &renderer.queue,
+        coords,
+        UniformLayerUpload {
+            style_layer: std::sync::Arc::new(fill_layer),
+            geometry: &geom,
+            layer_metadata: ShaderLayerMetadata::new(0.0, 1.0, [0.0; 2]),
+            uniform_feature: FillShaderFeatureMetadata::default(),
+            records: 100,
+        },
+        None,
+        |_| false,
+    )
+    .expect("compact outlined fill upload");
+
+    let entry = &pool.index().get_layers(coords).expect("building")[0];
+    assert_eq!(
+        entry.compact_format(),
+        crate::render::shaders::CompactVertexFormat::OutlinedFill
+    );
+    assert_eq!(
+        (entry.vertices_buffer_range().end - entry.vertices_buffer_range().start) as usize,
+        100 * 8
+    );
+    assert!(entry.feature_metadata_buffer_range().is_empty());
+    assert!(pool.feature_slabs.is_empty());
+}

@@ -8,12 +8,15 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     task::{Poll, Waker},
+    time::Duration,
 };
 
-use instant::{Duration, Instant};
 use rustc_hash::FxHashMap as HashMap;
 
-use crate::io::{source_client::SourceFetchError, tile_retry::FAILED_PAUSE};
+use crate::{
+    io::{source_client::SourceFetchError, tile_retry::FAILED_PAUSE},
+    util::clock::MonotonicStamp,
+};
 
 /// Decoded assets are evicted least recently used once they exceed this many bytes.
 pub(crate) const DEFAULT_BUDGET_BYTES: usize = if cfg!(not(target_arch = "wasm32")) {
@@ -152,7 +155,7 @@ enum Slot {
     /// the tasks that waited on its flight and then treated as absent.
     Failed {
         failure: AssetFailure,
-        at: Instant,
+        at: MonotonicStamp,
         flight: u64,
     },
 }
@@ -205,7 +208,7 @@ impl Flight {
                         Entry {
                             slot: Slot::Failed {
                                 failure,
-                                at: Instant::now(),
+                                at: MonotonicStamp::now(),
                                 flight: self.flight,
                             },
                             last_used: tick,
@@ -450,5 +453,36 @@ impl AssetCache {
             }
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn negative_cache_survives_cross_worker_clock_skew() {
+        let cache = AssetCache::with_limits(1024, Duration::from_secs(30));
+        {
+            let mut state = cache.lock();
+            state.entries.insert(
+                "missing".to_owned(),
+                Entry {
+                    slot: Slot::Failed {
+                        failure: AssetFailure::NotFound,
+                        at: MonotonicStamp::from_future_offset_for_test(Duration::from_secs(15)),
+                        flight: 1,
+                    },
+                    last_used: 1,
+                },
+            );
+        }
+        assert!(matches!(
+            cache.claim::<Vec<u8>>("missing"),
+            Claim::Failed(AssetFailure::NotFound)
+        ));
+        let state = cache.lock();
+        let entry = state.entries.get("missing");
+        assert!(entry.is_some_and(|e| !is_stale_failure(&e.slot, Duration::from_secs(30))));
     }
 }

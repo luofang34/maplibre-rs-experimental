@@ -144,6 +144,14 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
     for (name, vertex) in [
         ("fill flat", fill_shader.describe_vertex_for_globe(false)),
         (
+            "fill uniform flat",
+            fill_shader.describe_vertex_uniform_for_globe(false),
+        ),
+        (
+            "fill uniform globe",
+            fill_shader.describe_vertex_uniform_for_globe(true),
+        ),
+        (
             "fill compact flat",
             fill_shader.describe_vertex_compact(false),
         ),

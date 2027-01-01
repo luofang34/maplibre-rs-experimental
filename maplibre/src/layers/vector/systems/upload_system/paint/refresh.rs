@@ -210,7 +210,8 @@ impl PaintRefreshScratch {
             self.slots.record(slot_key, metadata);
         }
         if can_update_opaque {
-            let expected_opaque = metadata.uniform_color[3] >= 1.0;
+            let expected_opaque =
+                metadata.uniform_color[3] >= 1.0 && metadata.stroke_color[3] >= 1.0;
             if changed_vs_prev || entry.is_opaque_color() != expected_opaque {
                 self.opaque_updates
                     .push((coords, entry.style_layer_id, expected_opaque));

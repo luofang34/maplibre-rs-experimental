@@ -140,11 +140,11 @@ impl<E: Environment, T: DemTransferables> System for RequestSystem<E, T> {
             dem.tile_size,
             multi.as_ref(),
         );
-        let has_shadow_casters = world
+        let missing_shadow_casters = world
             .resources
             .get::<crate::render::shadow::ShadowCasterTiles>()
-            .is_some_and(|c| !c.0.is_empty());
-        if !has_shadow_casters
+            .is_some_and(|c| c.0.iter().any(|t| !self.scratch.requested.contains(t)));
+        if !missing_shadow_casters
             && memo_key
                 .as_ref()
                 .is_some_and(|key| self.memo.try_reuse(world, key))

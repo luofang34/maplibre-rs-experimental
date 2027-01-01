@@ -329,7 +329,7 @@ fn build_prep_key(
         specs_gen,
         drape_paint_zoom_bits: crate::tcs::paint_zoom::drape_paint_zoom(drape_zoom).to_bits(),
         drape_width_zoom_bits: crate::tcs::paint_zoom::drape_paint_zoom(width_zoom).to_bits(),
-        globe_transition_q: (globe_transition.clamp(0.0, 1.0) * 255.0).round() as u8,
+        globe_transition_q: spec_cache::quantize_globe_transition(globe_transition),
         clear_color_bits: [
             clear_color.r.to_bits(),
             clear_color.g.to_bits(),

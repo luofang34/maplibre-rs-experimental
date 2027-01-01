@@ -8,6 +8,7 @@ pub use fps_meter::FPSMeter;
 pub use maplibre_coords::SignificantlyDifferent;
 
 pub(crate) mod async_join;
+pub(crate) mod clock;
 pub(crate) mod css_color;
 mod fps_meter;
 #[cfg(not(target_arch = "wasm32"))]

@@ -3,8 +3,11 @@
 use crate::{
     render::{
         eventually::Eventually,
-        resource::{RenderPipeline, TilePipeline},
-        shaders::{self, Shader},
+        resource::{
+            FeaturePipelinePair, FragmentState, RenderPipeline, TilePipeline, TilePipelineOptions,
+            UniformFeatureBinding,
+        },
+        shaders::{self, Shader, ShaderLayerMetadata},
     },
     vector::{CirclePipeline, LinePipeline, VectorPipeline},
 };
@@ -24,12 +27,12 @@ pub(super) struct PipelineSetup<'a> {
 }
 
 impl PipelineSetup<'_> {
-    pub(super) fn layer_color_binding() -> crate::render::resource::UniformFeatureBinding {
-        crate::render::resource::UniformFeatureBinding::LayerMetadata {
+    pub(super) fn layer_color_binding() -> UniformFeatureBinding {
+        UniformFeatureBinding::LayerMetadata {
             layer_slot: 2,
             feature_slot: 3,
             attribute: wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(shaders::ShaderLayerMetadata, uniform_color) as u64,
+                offset: std::mem::offset_of!(ShaderLayerMetadata, uniform_color) as u64,
                 format: wgpu::VertexFormat::Float32x4,
                 shader_location: 8,
             },
@@ -135,23 +138,17 @@ impl PipelineSetup<'_> {
         globe: bool,
         opaque: bool,
         unmasked: bool,
-    ) -> crate::render::resource::FeaturePipelinePair {
+    ) -> FeaturePipelinePair {
         let shader = shaders::FillShader {
             format: self.format,
         };
-        let frag = if unmasked {
-            shader.describe_fragment_clipped(opaque)
-        } else if opaque {
-            shader.describe_fragment_opaque()
-        } else {
-            shader.describe_fragment()
-        };
+        let frag = fill_fragment(&shader, opaque, unmasked);
         let pipeline = TilePipeline::new(
             name.into(),
             self.settings,
             shader.describe_vertex_for_globe(globe),
             frag,
-            crate::render::resource::TilePipelineOptions {
+            TilePipelineOptions {
                 depth_stencil_enabled: true,
                 update_stencil: false,
                 debug_stencil: unmasked,
@@ -165,7 +162,7 @@ impl PipelineSetup<'_> {
             .initialize_pair_with_binding(
                 self.device,
                 &[self.projection],
-                Self::layer_color_binding(),
+                UniformFeatureBinding::fill_layer_metadata_outlined(),
             )
     }
 
@@ -182,19 +179,12 @@ impl PipelineSetup<'_> {
         } else {
             shader.describe_vertex_compact(globe)
         };
-        let frag = if unmasked {
-            shader.describe_fragment_clipped(opaque)
-        } else if opaque {
-            shader.describe_fragment_opaque()
-        } else {
-            shader.describe_fragment()
-        };
         let pipeline = TilePipeline::new(
             name.into(),
             self.settings,
             vertex,
-            frag,
-            crate::render::resource::TilePipelineOptions {
+            fill_fragment(&shader, opaque, unmasked),
+            TilePipelineOptions {
                 depth_stencil_enabled: true,
                 update_stencil: false,
                 debug_stencil: unmasked,
@@ -485,4 +475,14 @@ pub(super) struct VectorPipelineNeeds {
     pub(super) circle: bool,
     pub(super) circle_feature_stroke: bool,
     pub(super) circle_dynamic_radius: bool,
+}
+
+fn fill_fragment(shader: &shaders::FillShader, opaque: bool, unmasked: bool) -> FragmentState {
+    if unmasked {
+        shader.describe_fragment_clipped(opaque)
+    } else if opaque {
+        shader.describe_fragment_opaque()
+    } else {
+        shader.describe_fragment()
+    }
 }

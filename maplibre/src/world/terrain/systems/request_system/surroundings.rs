@@ -1,7 +1,5 @@
 //! Coarse height tiles all around the eye, so that a turn does not uncover flat ground.
 
-use rustc_hash::FxHashMap;
-
 use super::ANCESTOR_ZOOM;
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
@@ -35,23 +33,65 @@ pub(super) fn insert(
     let Some(center) = center(fine, minzoom) else {
         return;
     };
+    let mut ring = [WorldTileCoords::default(); 9];
+    let mut ring_len = 0usize;
+    let mut any_missing = false;
+    for coords in around(center) {
+        if let Some(slot) = ring.get_mut(ring_len) {
+            *slot = coords;
+            ring_len += 1;
+            any_missing |= !has_heights(coords, loaded);
+        }
+    }
+    let Some(ring_slice) = ring.get(..ring_len) else {
+        return;
+    };
+    if !any_missing {
+        wanted.extend_from_slice(ring_slice);
+        return;
+    }
     let place = wanted
         .iter()
         .enumerate()
         .filter(|(_, coords)| !has_heights(**coords, loaded))
         .nth(ASKED_FIRST)
         .map_or(wanted.len(), |(place, _)| place);
-    let mut waiting: FxHashMap<WorldTileCoords, usize> = FxHashMap::default();
+    if place >= wanted.len() {
+        wanted.extend_from_slice(ring_slice);
+        return;
+    }
+    let mut counts = [0_u16; 9];
     for &coords in wanted.iter().skip(place) {
-        if let Some(coarse) = bare_ancestor(coords, loaded) {
-            let count = waiting.entry(coarse).or_default();
+        if let Some(coarse) = bare_ancestor(coords, loaded)
+            && let Some(idx) = ring_slice.iter().position(|&c| c == coarse)
+            && let Some(count) = counts.get_mut(idx)
+        {
             *count = count.saturating_add(1);
         }
     }
-    let (ahead, last): (Vec<_>, Vec<_>) =
-        around(center).partition(|coarse| waiting.get(coarse).is_some_and(|count| *count > 1));
-    wanted.splice(place..place, ahead);
-    wanted.extend(last);
+    let mut ahead = [WorldTileCoords::default(); 9];
+    let mut ahead_len = 0usize;
+    let mut last = [WorldTileCoords::default(); 9];
+    let mut last_len = 0usize;
+    for (idx, &coarse) in ring_slice.iter().enumerate() {
+        if counts.get(idx).copied().unwrap_or(0) > 1 {
+            if let Some(slot) = ahead.get_mut(ahead_len) {
+                *slot = coarse;
+                ahead_len += 1;
+            }
+        } else if let Some(slot) = last.get_mut(last_len) {
+            *slot = coarse;
+            last_len += 1;
+        }
+    }
+    if ahead_len > 0
+        && let Some(ahead_slice) = ahead.get(..ahead_len)
+    {
+        wanted.splice(place..place, ahead_slice.iter().copied());
+    }
+    if let Some(last_slice) = last.get(..last_len) {
+        wanted.extend_from_slice(last_slice);
+    }
 }
 
 /// The coarse tile below the nearest of `fine`, if the view reaches into the surroundings and

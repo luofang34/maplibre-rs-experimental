@@ -3,9 +3,10 @@
 
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
-use instant::Instant;
-
-use crate::io::source_client::{is_remote_http_url, HttpResponse, SourceFetchError};
+use crate::{
+    io::source_client::{is_remote_http_url, HttpResponse, SourceFetchError},
+    util::clock::MonotonicStamp,
+};
 
 /// The first and the longest wait before a server that names no pause is asked again.
 const PAUSES: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(600));
@@ -45,7 +46,7 @@ pub(super) enum Turn {
 /// The servers that said they are overloaded.
 pub(super) struct ServerPauses {
     servers: Mutex<BTreeMap<String, Pause>>,
-    started: Instant,
+    started: MonotonicStamp,
     /// The time that a test sets in place of the clock.
     #[cfg(test)]
     set: Mutex<Option<Duration>>,
@@ -55,7 +56,7 @@ impl Default for ServerPauses {
     fn default() -> Self {
         Self {
             servers: Mutex::default(),
-            started: Instant::now(),
+            started: MonotonicStamp::now(),
             #[cfg(test)]
             set: Mutex::default(),
         }
@@ -95,11 +96,14 @@ impl ServerPauses {
     /// What a request for `server` may do now. After [`Turn::First`] the caller makes a
     /// [`Probe`], so that the next request gets the turn if this one is dropped.
     pub(super) fn turn(&self, server: &str) -> Turn {
-        let now = self.now();
         let mut table = self.table();
+        if table.is_empty() {
+            return Turn::Free;
+        }
         let Some(pause) = table.get_mut(server) else {
             return Turn::Free;
         };
+        let now = self.now();
         let left = pause.until.saturating_sub(now);
         if !left.is_zero() {
             Turn::Wait(left)
@@ -114,15 +118,15 @@ impl ServerPauses {
     /// Takes the server's answer to a request, and returns how long the server is left alone
     /// if the answer says that it is overloaded.
     fn answer(&self, server: &str, first: bool, result: &Answer) -> Option<Duration> {
-        let now = self.now();
-        let mut table = self.table();
         let Some(refusal) = refusal(result) else {
             // The answer to an older request does not say that the server is back by now.
             if first && is_well(result) {
-                table.remove(server);
+                self.table().remove(server);
             }
             return None;
         };
+        let now = self.now();
+        let mut table = self.table();
         let known = table.contains_key(server);
         let pause = table.entry(server.to_owned()).or_default();
         // Requests that were on their way together are refused together, which is one refusal.

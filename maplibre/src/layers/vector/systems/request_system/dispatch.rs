@@ -164,6 +164,35 @@ pub fn depends_on_overscaling(style: &crate::style::Style) -> bool {
     style.layers.iter().any(|layer| layer.paint.is_some())
 }
 
+/// Computes and caches style-wide facts used per frame by `vector_request`.
+pub(super) fn derived_style_facts(
+    style: &crate::style::Style,
+) -> crate::style::revision::DerivedStyleFacts {
+    style.cached_derived_facts(|style| crate::style::revision::DerivedStyleFacts {
+        depends_on_overscaling: depends_on_overscaling(style),
+        elevated_headroom_meters: crate::render::projection::style_elevated_headroom_meters(style),
+        has_visible_symbol_layer: style
+            .layers
+            .iter()
+            .any(|l| !l.is_hidden() && l.type_ == "symbol"),
+        has_zoom_filter: style.layers.iter().any(|layer| {
+            !layer.is_hidden()
+                && crate::style::mutation::from_vector_tiles(layer)
+                && layer.filter.as_ref().is_some_and(json_filter_uses_zoom)
+        }),
+    })
+}
+
+fn json_filter_uses_zoom(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(items) => {
+            matches!(items.as_slice(), [serde_json::Value::String(s)] if s == "zoom")
+                || items.iter().any(json_filter_uses_zoom)
+        }
+        _ => false,
+    }
+}
+
 /// Skips redundant `overscaled_zoom` re-layouts on already-committed `maxzoom` tiles during
 /// rapid wheel/pinch zoom so destination zoom performs one clean re-layout when motion slows.
 pub(super) fn should_defer_overscaled_relayout(

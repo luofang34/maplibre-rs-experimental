@@ -7,7 +7,8 @@ use crate::{
     style::{
         layer::{layer_translate_pixels, LayerPaint, StyleLayer},
         paint_transitions::{
-            uniform_color_with_transitions, PaintTransitionState, TrackedPaintProp,
+            uniform_color_with_transitions, uniform_outline_color_with_transitions,
+            PaintTransitionState, TrackedPaintProp,
         },
     },
 };
@@ -18,6 +19,7 @@ pub(crate) struct EvaluatedLayer {
     pub(crate) visible: bool,
     pub(crate) opacity: f32,
     pub(crate) uniform_color: Option<[f32; 4]>,
+    pub(crate) uniform_outline_color: Option<[f32; 4]>,
     pub(crate) line_width: f32,
     pub(crate) extrusion_opacity: f32,
     pub(crate) extrusion_ao_intensity: f32,
@@ -115,6 +117,9 @@ impl EvaluatedLayer {
         let visible = layer.is_visible_at(zoom);
         let uniform_color = uniform_color_with_transitions(layer, zoom, transitions)
             .map(|c| c.map(|v| finite_or(v, 0.0)));
+        let uniform_outline_color =
+            uniform_outline_color_with_transitions(layer, zoom, transitions)
+                .map(|c| c.map(|v| finite_or(v, 0.0)));
         let has_translate = layer_has_translate(layer.paint.as_ref());
         let translate_px = if has_translate {
             let [tx, ty] = layer_translate_pixels(layer.paint.as_ref(), zoom, bearing);
@@ -149,6 +154,7 @@ impl EvaluatedLayer {
             visible,
             opacity,
             uniform_color,
+            uniform_outline_color,
             line_width,
             extrusion_opacity,
             extrusion_ao_intensity,

@@ -209,3 +209,27 @@ fn a_server_is_its_scheme_host_and_port() {
     assert_eq!(server("file:///x"), None);
     assert_eq!(server("pmtiles://https://a.invalid/x"), None);
 }
+
+#[test]
+fn cross_worker_clock_skew_never_panics_on_empty_or_paused_servers() {
+    let pauses = super::ServerPauses {
+        started: crate::util::clock::MonotonicStamp::from_future_offset_for_test(
+            Duration::from_secs(30),
+        ),
+        ..Default::default()
+    };
+    assert_eq!(pauses.turn("https://a.invalid"), super::Turn::Free);
+    let refused =
+        Err(
+            SourceFetchError::http_response("https://a.invalid/1", 503, Error::other("refused"))
+                .with_retry_after(Some(Duration::from_secs(10))),
+        );
+    assert_eq!(
+        pauses.answer("https://a.invalid", false, &refused),
+        Some(Duration::from_secs(10))
+    );
+    assert_eq!(
+        pauses.turn("https://a.invalid"),
+        super::Turn::Wait(Duration::from_secs(10))
+    );
+}

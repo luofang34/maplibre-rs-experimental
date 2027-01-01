@@ -60,7 +60,10 @@ pub(crate) fn feature_paint_retention(layer: &StyleLayer) -> FeaturePaintRetenti
     }
     #[cfg(not(target_arch = "wasm32"))]
     match layer.paint.as_ref() {
-        Some(LayerPaint::Fill(fill)) if fill.outline_color().is_some() => {
+        Some(LayerPaint::Fill(fill))
+            if fill.outline_color().is_some()
+                && crate::style::layer::uniform_paint::uniform_color(layer, 0.0).is_none() =>
+        {
             FeaturePaintRetention::SlotKinds
         }
         Some(LayerPaint::Line(line)) if line.line_gradient.is_some() => {
