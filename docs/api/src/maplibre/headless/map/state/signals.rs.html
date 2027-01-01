@@ -31,7 +31,7 @@
 <a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// [`Self::redraw_reasons`] evaluated at optional host-supplied monotonic timestamp `now`.
 <a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>redraw_reasons_at(<span class="kw-2">&amp;</span><span class="self">self</span>, now: <span class="prelude-ty">Option</span>&lt;std::time::Duration&gt;) -&gt; RedrawReasons {
 <a href=#33 id=33 data-nosnippet>33</a>        RedrawReasons {
-<a href=#34 id=34 data-nosnippet>34</a>            worker_results: <span class="self">self</span>.kernel.apc().has_arrivals(),
+<a href=#34 id=34 data-nosnippet>34</a>            worker_results: <span class="self">self</span>.kernel.apc().has_pending_arrivals(),
 <a href=#35 id=35 data-nosnippet>35</a>            ..<span class="self">self</span>.map_context.redraw_reasons_at(now)
 <a href=#36 id=36 data-nosnippet>36</a>        }
 <a href=#37 id=37 data-nosnippet>37</a>    }
@@ -54,7 +54,7 @@
 <a href=#54 id=54 data-nosnippet>54</a>
 <a href=#55 id=55 data-nosnippet>55</a>    <span class="doccomment">/// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
 <a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub fn </span>has_ready_work_at(<span class="kw-2">&amp;</span><span class="self">self</span>, now: <span class="prelude-ty">Option</span>&lt;std::time::Duration&gt;) -&gt; bool {
-<a href=#57 id=57 data-nosnippet>57</a>        <span class="self">self</span>.map_context.has_ready_work_at(now) || <span class="self">self</span>.kernel.apc().has_arrivals()
+<a href=#57 id=57 data-nosnippet>57</a>        <span class="self">self</span>.map_context.has_ready_work_at(now) || <span class="self">self</span>.kernel.apc().has_pending_arrivals()
 <a href=#58 id=58 data-nosnippet>58</a>    }
 <a href=#59 id=59 data-nosnippet>59</a>
 <a href=#60 id=60 data-nosnippet>60</a>    <span class="doccomment">/// The statistics of the last frame drawn.
