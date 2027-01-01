@@ -51,7 +51,7 @@ struct LayerFrame<'a> {
     has_icon_text_fit: bool,
     constant_rules: Option<rules::PlacementRules>,
     visibility_policy: Option<&'a crate::sdf::visibility::SymbolVisibility>,
-    shelf_volumes: Option<&'a volume_fit::ShelfVolumeIndex>,
+    volume_filter: Option<&'a dyn super::volume_filter::CollisionVolumeFilter>,
     repeat_distance: f64,
 }
 
@@ -354,8 +354,8 @@ impl LayerFrame<'_> {
                 &self.uniforms,
                 text_shift,
             );
-        let volume_blocked = self.shelf_volumes.is_some_and(|idx| {
-            idx.blocks_any(
+        let volume_blocked = self.volume_filter.is_some_and(|filter| {
+            filter.blocks_candidate(
                 layer,
                 self.style_layer_id,
                 feature,

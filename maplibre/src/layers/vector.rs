@@ -41,8 +41,15 @@ use crate::{
 
 mod assets;
 mod availability;
+pub use assets::translucent_pattern::{
+    AirspaceBarrierProvider, TranslucentBarrierHook, TranslucentBarrierProvider,
+    TranslucentBarrierUniforms,
+};
 pub(crate) use assets::{content, extrusion_elevation, line_dash, pattern, translucent_pattern};
 pub(crate) use availability::{DeepestVectorZoom, VectorTilesDone};
+pub use systems::upload_system::policy::{
+    DefaultVolumetricLayerPolicy, VolumetricLayerPolicy, VolumetricLayerPolicyHook,
+};
 pub mod feature_paint;
 pub use resource::{
     AllocationError, BackingBufferType, BufferPool, IndexEntry, LayerGeometryUpload, RingIndex,
@@ -367,6 +374,21 @@ impl<E: Environment, T: VectorTransferables> Plugin<E> for VectorPlugin<T> {
             crate::render::pass_refs::PassFrameRefs::DOMAIN_VECTOR,
             populate_vector_pass_refs,
         );
+        if !world.resources.exists::<VolumetricLayerPolicyHook>() {
+            world
+                .resources
+                .insert(VolumetricLayerPolicyHook(std::sync::Arc::new(
+                    DefaultVolumetricLayerPolicy,
+                )));
+        }
+        #[cfg(feature = "experimental")]
+        if !world.resources.exists::<TranslucentBarrierHook>() {
+            world
+                .resources
+                .insert(TranslucentBarrierHook(std::sync::Arc::new(
+                    AirspaceBarrierProvider,
+                )));
+        }
         world
             .resources
             .get_or_init_mut::<crate::render::graph::LayerPassHooks>()

@@ -306,3 +306,51 @@ async fn file_urls_support_whole_and_byte_range_reads_without_network() {
         .expect_err("missing file");
     assert!(missing.is_not_found());
 }
+
+struct MockSchemeHandler;
+
+#[cfg_attr(not(feature = "thread-safe-futures"), async_trait(?Send))]
+#[cfg_attr(feature = "thread-safe-futures", async_trait)]
+impl ResourceSchemeHandler for MockSchemeHandler {
+    fn scheme_prefix(&self) -> &str {
+        "mock://"
+    }
+
+    async fn fetch(
+        &self,
+        loader: &SharedLoader,
+        req: &HttpRequest,
+        _status: NetworkStatus,
+    ) -> Result<Option<HttpResponse>, SourceFetchError> {
+        let Some(target) = req.url.strip_prefix("mock://") else {
+            return Ok(None);
+        };
+        let mut bytes = loader
+            .fetch_range(
+                target,
+                ByteRange {
+                    offset: 1,
+                    length: 3,
+                },
+            )
+            .await?;
+        bytes.push(99);
+        Ok(Some(HttpResponse::from_bytes(bytes)))
+    }
+}
+
+#[tokio::test]
+async fn custom_scheme_handler_intercepts_and_delegates_to_loader() {
+    let bytes = Bytes::default();
+    let loader =
+        SharedLoader::with_scheme_handlers(bytes.clone(), vec![Arc::new(MockSchemeHandler)]);
+    let body = loader
+        .fetch("mock://https://a.invalid/asset")
+        .await
+        .expect("custom scheme");
+    assert_eq!(body, vec![1, 2, 3, 99]);
+    assert_eq!(
+        *bytes.asked.lock().expect("asked"),
+        vec!["https://a.invalid/asset".to_owned()]
+    );
+}

@@ -84,7 +84,7 @@ pub(super) struct ActiveEpoch {
     outcomes: HashMap<String, PinnedOutcome>,
     mirrored: VecDeque<MirroredLayerGroup>,
     pending_uploads: VecDeque<PendingMetadataUpload>,
-    shelf_volumes: Option<super::layer_pass::volume_fit::ShelfVolumeIndex>,
+    volume_filter: Option<Box<dyn super::volume_filter::CollisionVolumeFilter>>,
 }
 
 /// Shared frame resources and caches used while stepping a sliced collision epoch.
@@ -118,14 +118,29 @@ impl ActiveEpoch {
         let has_symbols = layers.iter().any(|(_, _, _, in_range)| *in_range);
         let groups = build_epoch_groups(style, layers);
         let gpu_vp = crate::sdf::covering::frame_gpu_view_projection(world, style, view_state);
-        let shelf_volumes = super::layer_pass::volume_fit::ShelfVolumeIndex::build(
-            world,
-            style,
-            view_state,
-            gpu_vp,
-            &projection,
-            &groups,
-        );
+        let volume_groups: Vec<super::volume_filter::CollisionVolumeLayerGroup<'_>> = groups
+            .iter()
+            .map(|g| super::volume_filter::CollisionVolumeLayerGroup {
+                layer_id: g.layer_id,
+                style_layer_id: &g.style_layer_id,
+                style_layer_idx: g.style_layer_idx,
+                coords: &g.coords,
+            })
+            .collect();
+        let volume_filter = world
+            .resources
+            .get::<super::volume_filter::CollisionVolumeFilterHook>()
+            .and_then(|hook| {
+                hook.0
+                    .build_epoch_filter(&super::volume_filter::CollisionVolumeEpochContext {
+                        world,
+                        style,
+                        view_state,
+                        gpu_vp,
+                        projection: &projection,
+                        groups: &volume_groups,
+                    })
+            });
 
         Self {
             style_revision: style.revision(),
@@ -146,7 +161,7 @@ impl ActiveEpoch {
             outcomes: HashMap::default(),
             mirrored: VecDeque::new(),
             pending_uploads: VecDeque::new(),
-            shelf_volumes,
+            volume_filter,
         }
     }
 
@@ -294,7 +309,7 @@ impl ActiveEpoch {
                 perspective_density: group.perspective_density,
                 camera_filter: group.camera_filter.as_ref(),
                 promote_id_key: group.promote_id_key.as_deref(),
-                shelf_volumes: self.shelf_volumes.as_ref(),
+                volume_filter: self.volume_filter.as_deref(),
             },
             SlicePlacementState {
                 boxes: &mut self.boxes,
@@ -476,7 +491,7 @@ impl ActiveEpoch {
             outcomes: HashMap::default(),
             mirrored: VecDeque::new(),
             pending_uploads: pending_uploads.into_iter().collect(),
-            shelf_volumes: None,
+            volume_filter: None,
         }
     }
 }

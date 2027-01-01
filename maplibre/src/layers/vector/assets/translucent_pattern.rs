@@ -1,9 +1,14 @@
 //! Per-layer GPU uniforms and face pattern textures for patterned translucent extrusions.
 
+mod barrier;
 mod uniforms;
 
 use std::hash::{Hash, Hasher};
 
+pub use barrier::{
+    AirspaceBarrierProvider, TranslucentBarrierHook, TranslucentBarrierProvider,
+    TranslucentBarrierUniforms,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 use uniforms::resolved_pattern_name;
 pub(crate) use uniforms::{TranslucentPatternUniforms, TranslucentPatternView};
@@ -93,6 +98,7 @@ struct PatternUpdate<'a> {
     style: &'a Style,
     zoom: f64,
     view: TranslucentPatternView,
+    barrier: TranslucentBarrierUniforms,
 }
 
 fn image_fingerprint(name: &str, image: &StyleImage) -> u64 {
@@ -142,7 +148,7 @@ pub(crate) struct TranslucentPatternResources {
     fallback: Option<CachedTexture>,
     textures: FxHashMap<u64, CachedTexture>,
     entries: FxHashMap<StyleLayerId, LayerEntry>,
-    last_update: Option<(u64, u64, [u32; 4])>,
+    last_update: Option<(u64, u64, [u32; 4], [u32; 12])>,
     bind_group_generation: u64,
 }
 
@@ -266,9 +272,10 @@ impl TranslucentPatternResources {
         let &PatternUpdate {
             device,
             queue,
-            style,
+            style: _,
             zoom,
             view,
+            barrier,
         } = update;
         let floor_name = resolved_pattern_name(paint.fill_extrusion_floor_pattern.as_ref(), zoom);
         let wall_name = resolved_pattern_name(paint.fill_extrusion_wall_pattern.as_ref(), zoom);
@@ -277,7 +284,7 @@ impl TranslucentPatternResources {
         let floor_fp = floor_fp_opt.unwrap_or(0);
         let wall_fp = wall_fp_opt.unwrap_or(0);
         let uniforms =
-            TranslucentPatternUniforms::from_paint(paint, floor_img, wall_img, view, style);
+            TranslucentPatternUniforms::from_paint(paint, floor_img, wall_img, view, barrier);
 
         if let Some(entry) = self.entries.get_mut(&layer_id)
             && entry.floor_fp == floor_fp
@@ -329,8 +336,14 @@ impl TranslucentPatternResources {
         style: &Style,
         zoom: f64,
         view: TranslucentPatternView,
+        barrier: TranslucentBarrierUniforms,
     ) {
-        let key = (style.revision(), zoom.to_bits(), view.cache_key());
+        let key = (
+            style.revision(),
+            zoom.to_bits(),
+            view.cache_key(),
+            barrier.cache_key(),
+        );
         if self.last_update == Some(key) {
             return;
         }
@@ -352,6 +365,7 @@ impl TranslucentPatternResources {
             style,
             zoom,
             view,
+            barrier,
         };
         let mut active_ids = Vec::new();
         let mut active_fps = FxHashSet::default();

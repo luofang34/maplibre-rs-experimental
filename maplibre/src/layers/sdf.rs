@@ -270,6 +270,11 @@ impl<E: Environment, T: SymbolTransferables> Plugin<E> for SdfPlugin<T> {
         resources.insert(Eventually::<SymbolBufferPool>::Uninitialized);
         resources.insert(textures::SymbolTextures::default());
         resources.insert(Eventually::<depth::SymbolDepth>::Uninitialized);
+        if !resources.exists::<collision_system::volume_filter::CollisionVolumeFilterHook>() {
+            resources.insert(collision_system::volume_filter::CollisionVolumeFilterHook(
+                std::sync::Arc::new(collision_system::volume_filter::PolygonVolumeFilterFactory),
+            ));
+        }
         resources.insert(crate::render::graph::SymbolPassHooks {
             try_draw_group: render_commands::try_draw_symbol_group,
             needs_depth_copy: needs_symbol_depth_copy,

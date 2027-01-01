@@ -23,8 +23,10 @@ use crate::io::source_client::{
 };
 
 mod cache;
+mod scheme;
 
 use self::cache::DecodedCache;
+pub use self::scheme::ChartpackSchemeHandler;
 
 const SCHEME: &str = "chartpack://";
 const MIN_USEFUL_TILE_PIXELS: u32 = 128;

@@ -3,9 +3,9 @@
 //! A host injects a loader once; the map thread fetches TileJSON with it and native tile
 //! workers fetch tiles, glyphs and sprites with clones of the same handle. Any
 //! [`HttpClient`] is a loader, so a host can pass its own transport or an in-process fake;
-//! `pmtiles://` URLs are read out of their archive with range requests through it, and native
-//! builds with `sqlite` also serve local SQLite `mbtiles://` archives directly, and with
-//! `chartpack` render `chartpack://` tiles from chart packs read the same way.
+//! `pmtiles://` URLs are read out of their archive with range requests through it, native
+//! builds with `sqlite` also serve local SQLite `mbtiles://` archives directly, and custom URL
+//! schemes register via [`ResourceSchemeHandler`].
 
 use std::{
     collections::HashMap,
@@ -16,15 +16,15 @@ use std::{
 use async_trait::async_trait;
 use futures::channel::oneshot;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-use crate::io::chartpack::{ChartpackReader, ChartpackUrl};
 #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 use crate::io::mbtiles::{MbtilesReader, MbtilesUrl};
 #[cfg(feature = "pmtiles")]
 use crate::io::pmtiles::{PmtilesReader, PmtilesUrl};
 #[cfg(not(target_arch = "wasm32"))]
 mod local_file;
+mod scheme;
 mod server_pause;
+pub use scheme::ResourceSchemeHandler;
 
 use crate::io::source_client::{
     is_remote_http_url, request::decode_data_url, ByteRange, CachePolicy, HttpClient, HttpRequest,
@@ -127,8 +127,7 @@ struct Inner {
     pauses: server_pause::ServerPauses,
     #[cfg(feature = "pmtiles")]
     pmtiles: PmtilesReader,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-    chartpack: ChartpackReader,
+    scheme_handlers: Vec<Arc<dyn ResourceSchemeHandler>>,
     #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
     mbtiles: MbtilesReader,
     #[cfg(not(target_arch = "wasm32"))]
@@ -326,16 +325,23 @@ impl Inner {
 }
 
 impl SharedLoader {
-    /// Shares `loader` with everything that receives a clone.
+    /// Shares `loader` with default built-in scheme handlers registered.
     pub fn new(loader: impl ResourceLoader) -> Self {
+        Self::with_scheme_handlers(loader, scheme::default_scheme_handlers())
+    }
+
+    /// Shares `loader` alongside custom [`ResourceSchemeHandler`] extensions.
+    pub fn with_scheme_handlers(
+        loader: impl ResourceLoader,
+        scheme_handlers: Vec<Arc<dyn ResourceSchemeHandler>>,
+    ) -> Self {
         Self(Arc::new(Inner {
             loader: Box::new(loader),
             in_flight: Mutex::default(),
             pauses: server_pause::ServerPauses::default(),
             #[cfg(feature = "pmtiles")]
             pmtiles: PmtilesReader::default(),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-            chartpack: ChartpackReader::default(),
+            scheme_handlers,
             #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
             mbtiles: MbtilesReader::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -402,28 +408,22 @@ impl HttpClient for SharedLoader {
         }
         // An archive's range requests come back through this loader, so concurrent readers of
         // one archive share them.
-        #[cfg(any(
-            feature = "pmtiles",
-            all(not(target_arch = "wasm32"), feature = "chartpack")
-        ))]
-        if req.range.is_none() {
-            #[cfg(feature = "pmtiles")]
-            if let Some(pmtiles_req) = PmtilesUrl::parse(&req.url) {
-                return self
-                    .0
-                    .pmtiles
-                    .fetch_with_context(self, req, status, pmtiles_req)
-                    .await
-                    .map(HttpResponse::from_bytes);
-            }
-            #[cfg(all(not(target_arch = "wasm32"), feature = "chartpack"))]
-            if let Some(chart_req) = ChartpackUrl::parse(&req.url) {
-                return self
-                    .0
-                    .chartpack
-                    .fetch_with_context(self, req, status, chart_req)
-                    .await
-                    .map(HttpResponse::from_bytes);
+        #[cfg(feature = "pmtiles")]
+        if req.range.is_none()
+            && let Some(pmtiles_req) = PmtilesUrl::parse(&req.url)
+        {
+            return self
+                .0
+                .pmtiles
+                .fetch_with_context(self, req, status, pmtiles_req)
+                .await
+                .map(HttpResponse::from_bytes);
+        }
+        for handler in &self.0.scheme_handlers {
+            if req.url.starts_with(handler.scheme_prefix())
+                && let Some(resp) = handler.fetch(self, req, status).await?
+            {
+                return Ok(resp);
             }
         }
         #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]

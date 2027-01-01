@@ -30,6 +30,7 @@ pub(crate) use temporal::request_memory_trim;
 pub(in crate::layers::sdf) use temporal::upload_diff;
 mod upload_flush;
 use upload_flush::signatures;
+pub mod volume_filter;
 
 #[cfg(test)]
 mod tests;

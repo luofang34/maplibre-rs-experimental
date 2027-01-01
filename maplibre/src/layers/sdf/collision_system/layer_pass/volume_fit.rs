@@ -5,10 +5,9 @@ use std::hash::{Hash, Hasher};
 
 use cgmath::{InnerSpace, Vector3};
 
-use super::super::signatures::EpochGroup;
 use crate::{
     coords::WorldTileCoords,
-    render::{camera::ViewProjection, projection::ShaderProjectionData, view_state::ViewState},
+    render::{projection::ShaderProjectionData, view_state::ViewState},
     sdf::{Feature, SymbolLayerData, SymbolLayersDataComponent},
     style::{
         layer::{LayerPaint, SymbolPaint},
@@ -38,35 +37,60 @@ struct ShelfPrism {
     eye_inside: bool,
 }
 
-/// Precomputed visible airspace shelf prisms shared across all layers inside one collision epoch.
+/// Precomputed visible polygon volume prisms shared across all layers inside one collision epoch.
 #[derive(Clone, Debug)]
-pub(in crate::layers::sdf::collision_system) struct ShelfVolumeIndex {
+pub(in crate::layers::sdf::collision_system) struct PolygonVolumeFilter {
     frame: LocalFrame,
     viewport: [f64; 2],
     is_3d: bool,
     prisms: Vec<ShelfPrism>,
 }
 
-impl ShelfVolumeIndex {
+/// Default [`CollisionVolumeFilterFactory`](super::super::volume_filter::CollisionVolumeFilterFactory)
+/// enforcing `symbol-fit-polygon` containment and cross-volume non-intrusion.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PolygonVolumeFilterFactory;
+
+impl super::super::volume_filter::CollisionVolumeFilterFactory for PolygonVolumeFilterFactory {
+    fn build_epoch_filter(
+        &self,
+        ctx: &super::super::volume_filter::CollisionVolumeEpochContext<'_>,
+    ) -> Option<Box<dyn super::super::volume_filter::CollisionVolumeFilter>> {
+        PolygonVolumeFilter::build(ctx).map(|filter| {
+            Box::new(filter) as Box<dyn super::super::volume_filter::CollisionVolumeFilter>
+        })
+    }
+}
+
+impl super::super::volume_filter::CollisionVolumeFilter for PolygonVolumeFilter {
+    fn blocks_candidate(
+        &self,
+        layer: &SymbolLayerData,
+        layer_id: StyleLayerId,
+        feature: &Feature,
+        paint: &SymbolPaint,
+        ground: (f64, f32),
+        rectangles: &[Option<[f64; 4]>; 2],
+    ) -> bool {
+        self.blocks_any(layer, layer_id, feature, paint, ground, rectangles)
+    }
+}
+
+impl PolygonVolumeFilter {
     /// Builds an index only when at least one active epoch group enables `symbol-fit-polygon`.
     pub(in crate::layers::sdf::collision_system) fn build(
-        world: &World,
-        style: &Style,
-        view_state: &ViewState,
-        gpu_vp: ViewProjection,
-        projection: &ShaderProjectionData,
-        groups: &[EpochGroup],
+        ctx: &super::super::volume_filter::CollisionVolumeEpochContext<'_>,
     ) -> Option<Self> {
-        let any_fit = groups
-            .iter()
-            .any(|g| symbol_paint(style, g.style_layer_idx).is_some_and(SymbolPaint::fit_polygon));
+        let any_fit = ctx.groups.iter().any(|g| {
+            symbol_paint(ctx.style, g.style_layer_idx).is_some_and(SymbolPaint::fit_polygon)
+        });
         if !any_fit {
             return None;
         }
-        let frame = LocalFrame::from_view(view_state, gpu_vp, projection)?;
-        let viewport = [view_state.width(), view_state.height()];
-        let is_3d = view_state.has_external_view()
-            || view_state.camera().get_pitch().0.to_degrees() >= OBLIQUE_PITCH_DEG;
+        let frame = LocalFrame::from_view(ctx.view_state, ctx.gpu_vp, ctx.projection)?;
+        let viewport = [ctx.view_state.width(), ctx.view_state.height()];
+        let is_3d = ctx.view_state.has_external_view()
+            || ctx.view_state.camera().get_pitch().0.to_degrees() >= OBLIQUE_PITCH_DEG;
         let eye = frame
             .screen_ray(
                 viewport[0] * 0.5,
@@ -75,25 +99,25 @@ impl ShelfVolumeIndex {
                 viewport[1],
             )
             .map(|(o, _)| o);
-        let zoom = view_state.style_zoom().value();
+        let zoom = ctx.view_state.style_zoom().value();
         let mut prisms = Vec::new();
-        for group in groups {
+        for group in ctx.groups {
             let Some(paint) =
-                symbol_paint(style, group.style_layer_idx).filter(|p| p.fit_polygon())
+                symbol_paint(ctx.style, group.style_layer_idx).filter(|p| p.fit_polygon())
             else {
                 continue;
             };
-            for &coords in &group.coords {
-                let Some(layer) = symbol_layer(world, coords, &group.style_layer_id) else {
+            for &coords in group.coords {
+                let Some(layer) = symbol_layer(ctx.world, coords, group.style_layer_id) else {
                     continue;
                 };
                 collect_layer_prisms(
-                    world,
+                    ctx.world,
                     layer,
                     group.layer_id,
                     paint,
                     zoom,
-                    (&frame, view_state, projection, eye),
+                    (&frame, ctx.view_state, ctx.projection, eye),
                     &mut prisms,
                 );
             }

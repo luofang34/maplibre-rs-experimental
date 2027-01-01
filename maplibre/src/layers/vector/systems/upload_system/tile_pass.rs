@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use super::{
     bucket::{
-        find_tile_bucket, is_atomic_airspace_or_overlay_layer, upload_bucket, BucketUploadInput,
-        BucketUploadScratch, UploadOutcome,
+        find_tile_bucket, upload_bucket, BucketUploadInput, BucketUploadScratch, UploadOutcome,
     },
     layer_is_dynamic_circle,
     metadata::upload_size,
@@ -34,6 +33,7 @@ pub(super) struct TessellatedUploadPlan<'a> {
     pub paint: VectorPaintFrame,
     pub paint_transitions: Option<&'a PaintTransitionState>,
     pub allow_cpu_release: bool,
+    pub volumetric_policy: &'a dyn super::policy::VolumetricLayerPolicy,
 }
 
 pub(super) struct TessellatedUploadState<'a> {
@@ -97,6 +97,7 @@ pub(crate) fn upload_tessellated_layer(
             paint,
             paint_transitions: None,
             allow_cpu_release,
+            volumetric_policy: &super::policy::DEFAULT_VOLUMETRIC_LAYER_POLICY,
         },
         TessellatedUploadState {
             budget,
@@ -237,7 +238,10 @@ fn upload_tile_buckets(
         let Some(style_layer) = plan.shared_style_layers.get(style_idx) else {
             continue;
         };
-        let keep_atomic = atomic_3d_started && is_atomic_airspace_or_overlay_layer(style_layer);
+        let keep_atomic = atomic_3d_started
+            && plan
+                .volumetric_policy
+                .requires_atomic_tile_upload(style_layer);
         let spec = (coords, style_layer, keep_atomic);
         match process_tile_style_layer(buffer_pool, queue, tiles, plan, spec, pass) {
             LayerStep::Continue => continue,
@@ -259,7 +263,10 @@ fn upload_tile_buckets(
                 release_cpu,
             } => {
                 uploaded |= did_upload;
-                atomic_3d_started |= did_upload && is_atomic_airspace_or_overlay_layer(style_layer);
+                atomic_3d_started |= did_upload
+                    && plan
+                        .volumetric_policy
+                        .requires_atomic_tile_upload(style_layer);
                 let step = (replacement, did_upload, release_cpu);
                 commit_tile_layer_step(
                     tiles,
@@ -275,30 +282,13 @@ fn upload_tile_buckets(
     shared_fallback::flush_safe_cpu_releases(tiles, buffer_pool, coords, &pending_cpu_releases);
     if !tile_incomplete {
         let end_stamp = (plan.style.revision(), buffer_pool.eviction_generation());
-        stamp_completed_tile(tiles, coords, end_stamp, pass);
+        pass.any_stamp_mutated |= super::bucket::stamp_completed_tile(tiles, coords, end_stamp);
     }
     if uploaded {
         pass.state.budget.count_geometry_tile();
     }
     candidates.clear();
     pass.layer_candidates = candidates;
-}
-
-fn stamp_completed_tile(
-    tiles: &mut Tiles,
-    coords: WorldTileCoords,
-    end_stamp: (u64, u64),
-    pass: &mut TilePassScratch<'_, '_>,
-) {
-    if let Some((layers, pending)) =
-        tiles.query_mut::<(&mut VectorLayerBucketComponent, &LayerReplacements)>(coords)
-        && layers.done
-        && pending.vector.is_empty()
-        && layers.uploaded_stamp != Some(end_stamp)
-    {
-        pass.any_stamp_mutated = true;
-        layers.uploaded_stamp = Some(end_stamp);
-    }
 }
 
 fn commit_tile_layer_step(

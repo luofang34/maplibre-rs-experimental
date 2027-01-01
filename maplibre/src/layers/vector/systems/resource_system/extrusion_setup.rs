@@ -395,10 +395,15 @@ pub(super) fn sync_translucent_pattern_resources(
     }
     let pattern_view =
         crate::vector::translucent_pattern::TranslucentPatternView::from_view_state(view_state);
+    let barrier = world
+        .resources
+        .get::<crate::vector::TranslucentBarrierHook>()
+        .map(|hook| hook.0.barrier_uniforms(style))
+        .unwrap_or_default();
     if let Some(pattern_res) = world
         .resources
         .get_mut::<crate::vector::translucent_pattern::TranslucentPatternResources>(
     ) {
-        pattern_res.update(device, queue, style, style_zoom, pattern_view);
+        pattern_res.update(device, queue, style, style_zoom, pattern_view, barrier);
     }
 }

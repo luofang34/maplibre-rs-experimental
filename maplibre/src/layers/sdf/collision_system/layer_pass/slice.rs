@@ -47,8 +47,8 @@ pub(in crate::layers::sdf::collision_system) struct SliceStepContext<'a> {
     pub(in crate::layers::sdf::collision_system) camera_filter:
         Option<&'a crate::style::filter::Filter>,
     pub(in crate::layers::sdf::collision_system) promote_id_key: Option<&'a str>,
-    pub(in crate::layers::sdf::collision_system) shelf_volumes:
-        Option<&'a super::volume_fit::ShelfVolumeIndex>,
+    pub(in crate::layers::sdf::collision_system) volume_filter:
+        Option<&'a dyn super::super::volume_filter::CollisionVolumeFilter>,
 }
 
 /// Mutable placement outputs updated across sliced symbol steps.
@@ -421,7 +421,7 @@ fn build_layer_frame<'a>(ctx: &'a SliceStepContext<'a>) -> LayerFrame<'a> {
             .world
             .resources
             .get::<crate::sdf::visibility::SymbolVisibility>(),
-        shelf_volumes: ctx.shelf_volumes,
+        volume_filter: ctx.volume_filter,
         repeat_distance,
     }
 }

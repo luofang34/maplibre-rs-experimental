@@ -71,19 +71,6 @@ pub(super) struct BucketUploadScratch<'a> {
     pub dyn_points: &'a mut DynPoints,
 }
 
-pub(super) fn is_atomic_airspace_or_overlay_layer(style_layer: &StyleLayer) -> bool {
-    matches!(
-        &style_layer.paint,
-        Some(crate::style::layer::LayerPaint::FillExtrusion(p)) if p.fill_extrusion_translucent == Some(true)
-    ) || matches!(
-        crate::vector::structures::kind(style_layer),
-        Some(
-            crate::vector::structures::StructureKind::ElevatedLine
-                | crate::vector::structures::StructureKind::Overlay
-        )
-    )
-}
-
 pub(super) fn find_tile_bucket<'a>(
     layers: &'a crate::vector::VectorLayerBucketComponent,
     pending: &'a crate::vector::content::LayerReplacements,
@@ -463,4 +450,23 @@ impl<'a> BucketColorEval<'a> {
         }
         cfg
     }
+}
+
+pub(super) fn stamp_completed_tile(
+    tiles: &mut crate::tcs::tiles::Tiles,
+    coords: WorldTileCoords,
+    end_stamp: (u64, u64),
+) -> bool {
+    if let Some((layers, pending)) = tiles.query_mut::<(
+        &mut crate::vector::VectorLayerBucketComponent,
+        &crate::vector::content::LayerReplacements,
+    )>(coords)
+        && layers.done
+        && pending.vector.is_empty()
+        && layers.uploaded_stamp != Some(end_stamp)
+    {
+        layers.uploaded_stamp = Some(end_stamp);
+        return true;
+    }
+    false
 }

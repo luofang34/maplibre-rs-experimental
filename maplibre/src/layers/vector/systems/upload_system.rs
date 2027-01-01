@@ -18,6 +18,7 @@ pub(crate) mod dynamic_points;
 mod frame_state;
 mod metadata;
 pub(crate) mod paint;
+pub(crate) mod policy;
 mod shared_fallback;
 pub(crate) mod sources;
 pub(crate) mod style_refresh;
@@ -134,6 +135,10 @@ pub fn upload_system(
             .resources
             .get_or_init_mut::<crate::style::paint_transitions::PaintTransitionState>();
     }
+    let volumetric_hook = world
+        .resources
+        .get::<policy::VolumetricLayerPolicyHook>()
+        .map(|hook| hook.0.clone());
     let Some((
         Initialized(buffer_pool),
         budget,
@@ -184,6 +189,9 @@ pub fn upload_system(
     let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
         let allow_cpu_release = !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
         let shared_style_layers = shared_layers.sync(style);
+        let volumetric_policy = volumetric_hook
+            .as_deref()
+            .unwrap_or(&policy::DEFAULT_VOLUMETRIC_LAYER_POLICY);
         upload_tessellated_layer_with_uncovered(
             buffer_pool,
             queue,
@@ -200,6 +208,7 @@ pub fn upload_system(
                     .has_active_or_recent()
                     .then_some(paint_transitions),
                 allow_cpu_release,
+                volumetric_policy,
             },
             TessellatedUploadState {
                 budget,
