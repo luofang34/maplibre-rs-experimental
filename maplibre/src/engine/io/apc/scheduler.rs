@@ -86,7 +86,7 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
     }
 
     #[cfg(test)]
-    pub(super) fn batch_open(&self) -> bool {
+    pub(crate) fn batch_open(&self) -> bool {
         self.batch_open.get()
     }
 

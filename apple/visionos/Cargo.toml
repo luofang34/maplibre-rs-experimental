@@ -14,7 +14,7 @@ default = []
 perf-trace = []
 
 [dependencies]
-maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson", "headless", "thread-safe-futures", "experimental", "native-io", "font-shaping", "chartpack"] }
+maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson", "headless", "thread-safe-futures", "experimental", "native-io", "font-shaping", "chartpack", "pmtiles", "svg-sprites"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # The Metal interop goes through wgpu's own `wgpu::hal`, so its version always matches.
 wgpu = { version = "30.0.1", features = ["metal"] }

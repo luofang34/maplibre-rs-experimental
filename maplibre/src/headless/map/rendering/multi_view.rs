@@ -451,6 +451,8 @@ impl HeadlessMap {
     }
 }
 
+#[cfg(test)]
+mod apc_budget_tests;
 #[cfg(all(test, feature = "experimental"))]
 mod drape_resize_tests;
 #[cfg(all(test, feature = "experimental"))]

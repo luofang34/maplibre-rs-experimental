@@ -67,7 +67,10 @@ impl HeadlessMap {
     /// An eye without a colour target draws into the map's own texture, which then holds
     /// the last such eye.
     pub fn run_xr_frame(&mut self, frame: XrFrame) -> Result<(), XrFrameError> {
+        use crate::io::apc::AsyncProcedureCall as _;
         let views = self.validate_views(&frame)?;
+        self.map_context
+            .mark_busy_if_needed(self.kernel.apc().has_arrivals());
         self.map_context
             .view_state
             .set_opaque_environment(frame.opaque_environment);
@@ -116,20 +119,24 @@ impl HeadlessMap {
             // the eye's texture behind for the next one.
             resources.render_target.take();
             if let Err(source) = result {
-                self.map_context.world.resources.remove::<EyePassCount>();
-                self.map_context.world.resources.insert(EyeInFrame {
-                    index: 0,
-                    frame: frame_number,
-                });
+                self.finish_xr_eye_state(frame_number);
                 return Err(XrFrameError::Eye { index, source });
             }
         }
+        self.finish_xr_eye_state(frame_number);
+        self.map_context.sync_frame_events(
+            self.kernel.apc().image_providers(),
+            self.kernel.apc().has_pending_arrivals(),
+        );
+        Ok(())
+    }
+
+    fn finish_xr_eye_state(&mut self, frame_number: u64) {
         self.map_context.world.resources.remove::<EyePassCount>();
         self.map_context.world.resources.insert(EyeInFrame {
             index: 0,
             frame: frame_number,
         });
-        Ok(())
     }
 
     fn validate_views(

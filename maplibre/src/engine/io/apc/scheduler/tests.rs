@@ -165,3 +165,59 @@ fn cancelled_call_completion_does_not_trigger_idle_wake() {
 fn tracked_empty_call_completion_triggers_idle_wake() {
     assert_eq!(run_dispatch_case(true, false, true), 1);
 }
+
+#[cfg(all(feature = "native-io", not(target_arch = "wasm32")))]
+#[test]
+fn deferred_post_boot_replies_stay_closed_until_has_arrivals_resets_frame() -> Result<(), String> {
+    use super::*;
+    use crate::{
+        environment::OffscreenKernelConfig,
+        io::{apc::budget::DEFAULT_MAX_ATTEMPTS_PER_FRAME, scheduler::NopScheduler},
+        platform::ReqwestOffscreenKernelEnvironment,
+    };
+
+    let apc = SchedulerAsyncProcedureCall::<ReqwestOffscreenKernelEnvironment, _>::new(
+        NopScheduler,
+        OffscreenKernelConfig::default(),
+    );
+    apc.set_boot_unthrottled(false);
+
+    let total = DEFAULT_MAX_ATTEMPTS_PER_FRAME + 3;
+    for attempt in 1..=(total as u64) {
+        apc.channel
+            .0
+            .send(Message::new(&0_u32, Box::new(attempt)).with_attempt(attempt))
+            .map_err(|err| err.to_string())?;
+    }
+
+    let first_batch: Vec<u64> = apc
+        .receive(|_| true)
+        .filter_map(|msg| msg.into_transferable::<u64>().ok().map(|b| *b))
+        .collect();
+    assert_eq!(first_batch.len(), DEFAULT_MAX_ATTEMPTS_PER_FRAME);
+    assert!(
+        !apc.batch_open(),
+        "deferring excess post-boot replies closes batch_open for the rest of the frame"
+    );
+    assert!(apc.has_pending_arrivals());
+    assert!(
+        !apc.batch_open(),
+        "has_pending_arrivals must remain read-only and preserve batch_open"
+    );
+
+    let stalled_without_reset = apc.receive(|_| true).count();
+    assert_eq!(
+        stalled_without_reset, 0,
+        "without frame-start has_arrivals reset, deferred replies remain closed"
+    );
+
+    assert!(apc.has_arrivals());
+    assert!(apc.batch_open());
+    let second_batch: Vec<u64> = apc
+        .receive(|_| true)
+        .filter_map(|msg| msg.into_transferable::<u64>().ok().map(|b| *b))
+        .collect();
+    assert_eq!(second_batch.len(), 3);
+    assert!(!apc.has_pending_arrivals());
+    Ok(())
+}

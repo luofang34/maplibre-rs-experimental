@@ -72,6 +72,7 @@ impl HeadlessMap {
     /// Renders all active slots in `frame` over one shared `World`, retaining tiles and drapes
     /// for both active and skipped registered slots.
     pub fn run_multi_view_frame(&mut self, frame: MultiViewFrame) -> Result<(), MultiViewError> {
+        use crate::io::apc::AsyncProcedureCall as _;
         self.map_context
             .world
             .resources
@@ -82,6 +83,8 @@ impl HeadlessMap {
         }
 
         let active = self.collect_active_slots(&frame)?;
+        self.map_context
+            .mark_busy_if_needed(self.kernel.apc().has_arrivals());
         let mut registry = std::mem::take(
             self.map_context
                 .world
@@ -111,6 +114,12 @@ impl HeadlessMap {
             frame: frame_number,
         });
         self.map_context.world.resources.insert(registry);
+        if result.is_ok() {
+            self.map_context.sync_frame_events(
+                self.kernel.apc().image_providers(),
+                self.kernel.apc().has_pending_arrivals(),
+            );
+        }
         result
     }
 

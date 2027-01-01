@@ -48,6 +48,8 @@ impl HeadlessMap {
         if has_dem {
             crate::terrain::bump_dem_arrival_epoch(&mut context.world);
         }
+        use crate::io::apc::AsyncProcedureCall as _;
+        let _ = self.kernel.apc().has_arrivals();
         if let Err(error) = crate::map::runtime::frame::run_frame(&mut self.schedule, context) {
             tracing::warn!(?error, "terrain index warm-up frame failed");
         }
