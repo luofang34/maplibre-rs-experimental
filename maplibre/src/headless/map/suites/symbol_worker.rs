@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use super::super::HeadlessMap;
 use crate::{
-    headless::create_headless_renderer_with_loader,
+    headless::{create_headless_renderer_with_loader, environment::HeadlessEnvironment},
     io::{
         resource_loader::SharedLoader,
         source_client::{HttpClient, SourceFetchError},
     },
     map::RenderPlugin,
+    plugin::Plugin,
     render::frame_signals::ResourceReady,
     sdf::SdfPlugin,
     style::Style,
@@ -235,6 +236,16 @@ impl SymbolMap {
 
     /// A map fetching from `server` into a target of `size` device pixels.
     pub(super) async fn serving_sized(style: Style, server: AssetServer, size: [u32; 2]) -> Self {
+        Self::with_plugins(style, server, size, Vec::new()).await
+    }
+
+    /// The same with `more` plugins after the usual ones.
+    async fn with_plugins(
+        style: Style,
+        server: AssetServer,
+        size: [u32; 2],
+        more: Vec<Box<dyn Plugin<HeadlessEnvironment>>>,
+    ) -> Self {
         let (kernel, renderer) = create_headless_renderer_with_loader(
             size[0],
             size[1],
@@ -243,24 +254,20 @@ impl SymbolMap {
         )
         .await
         .expect("renderer");
-        let map = HeadlessMap::new(
-            style,
-            renderer,
-            kernel,
-            vec![
-                Box::new(RenderPlugin),
-                Box::new(crate::raster::RasterPlugin::<
-                    crate::raster::DefaultRasterTransferables,
-                >::default()),
-                Box::new(crate::background::BackgroundPlugin),
-                Box::new(crate::map::TerrainPlugin::<
-                    crate::terrain::DefaultDemTransferables,
-                >::default()),
-                Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
-                Box::new(SdfPlugin::<DefaultVectorTransferables>::default()),
-            ],
-        )
-        .expect("map");
+        let mut plugins: Vec<Box<dyn Plugin<HeadlessEnvironment>>> = vec![
+            Box::new(RenderPlugin),
+            Box::new(crate::raster::RasterPlugin::<
+                crate::raster::DefaultRasterTransferables,
+            >::default()),
+            Box::new(crate::background::BackgroundPlugin),
+            Box::new(crate::map::TerrainPlugin::<
+                crate::terrain::DefaultDemTransferables,
+            >::default()),
+            Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+            Box::new(SdfPlugin::<DefaultVectorTransferables>::default()),
+        ];
+        plugins.extend(more);
+        let map = HeadlessMap::new(style, renderer, kernel, plugins).expect("map");
         Self {
             map,
             server,
@@ -284,22 +291,7 @@ impl SymbolMap {
                 settled = true;
                 break;
             }
-            for _ in 0..250 {
-                let reasons = self.map.redraw_reasons();
-                if reasons.worker_results
-                    || self.map.map_context.next_retry_delay() == Some(std::time::Duration::ZERO)
-                    || crate::io::tile_backpressure::has_ready_deferred_requests(
-                        &self.map.map_context.world,
-                    )
-                    || !(reasons.loading || reasons.awaiting_images)
-                {
-                    break;
-                }
-                crate::headless::map::test_async::yield_to_workers(
-                    std::time::Duration::from_millis(2),
-                )
-                .await;
-            }
+            self.wait_for_workers().await;
         }
         assert!(
             settled,
@@ -309,6 +301,25 @@ impl SymbolMap {
             self.server.requested()
         );
         self.read()
+    }
+
+    /// Waits, for half a second at most, until a worker has something for the next frame. A frame
+    /// takes no time here, so frames alone leave a worker behind on a busy machine.
+    pub(super) async fn wait_for_workers(&self) {
+        for _ in 0..250 {
+            let reasons = self.map.redraw_reasons();
+            if reasons.worker_results
+                || self.map.map_context.next_retry_delay() == Some(std::time::Duration::ZERO)
+                || crate::io::tile_backpressure::has_ready_deferred_requests(
+                    &self.map.map_context.world,
+                )
+                || !(reasons.loading || reasons.awaiting_images)
+            {
+                break;
+            }
+            crate::headless::map::test_async::yield_to_workers(std::time::Duration::from_millis(2))
+                .await;
+        }
     }
 
     /// Draws one frame 16 ms after the last, lets the workers run, and returns what became

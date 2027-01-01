@@ -14,7 +14,8 @@ use crate::{
             snapshot_lod_history, CurrentViewSlot, DrapeView, EyeInFrame, MultiViewExtractCovering,
             SlotResidencyFloor,
         },
-        frame_input::{FrameInput, ViewSource},
+        frame_input::FrameInput,
+        frame_signals::FollowUp,
         view_state::ViewState,
     },
     schedule::{RenderStageLabel, StageLabel},
@@ -71,6 +72,7 @@ impl HeadlessMap {
     /// Renders all active slots in `frame` over one shared `World`, retaining tiles and drapes
     /// for both active and skipped registered slots.
     pub fn run_multi_view_frame(&mut self, frame: MultiViewFrame) -> Result<(), MultiViewError> {
+        use crate::io::apc::AsyncProcedureCall as _;
         self.map_context
             .world
             .resources
@@ -81,6 +83,8 @@ impl HeadlessMap {
         }
 
         let active = self.collect_active_slots(&frame)?;
+        self.map_context
+            .mark_busy_if_needed(self.kernel.apc().has_arrivals());
         let mut registry = std::mem::take(
             self.map_context
                 .world
@@ -110,6 +114,12 @@ impl HeadlessMap {
             frame: frame_number,
         });
         self.map_context.world.resources.insert(registry);
+        if result.is_ok() {
+            self.map_context.sync_frame_events(
+                self.kernel.apc().image_providers(),
+                self.kernel.apc().has_pending_arrivals(),
+            );
+        }
         result
     }
 
@@ -142,10 +152,10 @@ impl HeadlessMap {
                 .get_or_init_mut::<FrameInput>();
             input.timestamp = frame.timestamp;
             if let SlotView::External(ext) = first_entry.view {
-                input.view = ViewSource::External(ext);
+                input.view = Some(ext);
                 input.request_overscan = frame.request_overscan;
             } else {
-                input.view = ViewSource::MapView;
+                input.view = None;
             }
         }
         crate::map::runtime::frame::run_stages_only(
@@ -256,7 +266,7 @@ impl HeadlessMap {
         registry: &mut MultiViewRegistry,
         frame_number: u64,
         floor: &mut SlotResidencyFloor,
-    ) -> Result<bool, MultiViewError> {
+    ) -> Result<FollowUp, MultiViewError> {
         self.map_context.view_state = slot_view.clone();
         self.prepare_slot_resources(entry, registry, frame_number);
         self.map_context.world.resources.insert(floor.clone());
@@ -292,7 +302,7 @@ impl HeadlessMap {
             slot: Some(entry.slot),
             source,
         })?;
-        let dirty = crate::render::frame_signals::is_dirty(&self.map_context.world);
+        let follow_up = FollowUp::of(&self.map_context.world);
         if matches!(entry.policy, CoveringPolicy::Independent) {
             if let Some(slot_state) = registry.slots.get_mut(&entry.slot) {
                 record_slot_post_render(
@@ -304,7 +314,7 @@ impl HeadlessMap {
                 );
             }
         }
-        Ok(dirty)
+        Ok(follow_up)
     }
 
     fn execute_multi_view(
@@ -316,7 +326,7 @@ impl HeadlessMap {
     ) -> Result<(), MultiViewError> {
         let (saved_view_state, mut floor) =
             self.begin_multi_view_frame(frame, active, registry, frame_number)?;
-        let mut dirty_across_slots = false;
+        let mut follow_up = FollowUp::default();
         let mut frame_stats = None;
         for (entry, slot_view) in active {
             let slot_res =
@@ -326,7 +336,7 @@ impl HeadlessMap {
                 frame_stats.as_ref(),
             ));
             match slot_res {
-                Ok(dirty) => dirty_across_slots |= dirty,
+                Ok(of_slot) => follow_up = follow_up.and(of_slot),
                 Err(err) => {
                     self.map_context.view_state = saved_view_state;
                     return Err(err);
@@ -355,9 +365,11 @@ impl HeadlessMap {
                 .resources
                 .get_or_init_mut::<crate::schedule::system::timings::FrameTimings>();
             drop(timings.finish_frame());
-            if dirty_across_slots {
-                crate::render::frame_signals::mark_dirty(&mut self.map_context.world);
-            }
+            follow_up.leave(&mut self.map_context.world);
+            crate::render::frame_signals::remember_own_camera(
+                &mut self.map_context.world,
+                &self.map_context.view_state,
+            );
         }
         Ok(())
     }

@@ -1,59 +1,37 @@
 use rustc_hash::FxHashSet;
 
-use super::{has_active_ancestor, has_active_descendant, phase_cache::admit_overlay_line};
+use super::atomic_cover::{
+    admit_overlay_line, allows_shared_overscale, within_shared_overscale, UnmaskedCover,
+};
 use crate::coords::{WorldTileCoords, ZoomLevel};
 
 #[test]
-fn ancestor_without_matching_3d_layer_never_blanks_descendant_airspace() {
-    let overview = WorldTileCoords {
-        x: 0,
-        y: 0,
-        z: ZoomLevel::new(0),
-    };
-    let parent_z8 = WorldTileCoords {
-        x: 75,
-        y: 96,
-        z: ZoomLevel::new(8),
-    };
-    let child_z10 = WorldTileCoords {
-        x: 300,
-        y: 384,
-        z: ZoomLevel::new(10),
-    };
-    let mut active = FxHashSet::default();
-    // Overview 0/0/0 only holds layer 1 (e.g. coastline/ice), NOT layer 9 (3D airspace).
-    active.insert((0, overview, 1));
-    assert!(!has_active_ancestor(&active, 0, child_z10, 9));
-
-    // When parent z8 actively draws the same 3D layer 9, child z10 yields to avoid double alpha.
-    active.insert((0, parent_z8, 9));
-    assert!(has_active_ancestor(&active, 0, child_z10, 9));
-}
-
-#[test]
-fn descendant_suppresses_coarse_ancestor_only_for_matching_layer() {
-    let overview = WorldTileCoords {
-        x: 0,
-        y: 0,
-        z: ZoomLevel::new(0),
-    };
-    let fine_z10 = WorldTileCoords {
-        x: 169,
-        y: 390,
-        z: ZoomLevel::new(10),
-    };
-    let mut active = FxHashSet::default();
-    // Fine z10 for another layer (e.g. index 2) must not suppress overview for layer index 7.
-    active.insert((0, fine_z10, 2));
-    assert!(!has_active_descendant(&active, 0, overview, 7));
-
-    // Once fine z10 draws for the same layer index 7, overview yields to the finer tile.
-    active.insert((0, fine_z10, 7));
-    assert!(has_active_descendant(&active, 0, overview, 7));
-
-    // And the overview itself must never suppress the fine child.
-    active.insert((0, overview, 7));
-    assert!(!has_active_descendant(&active, 0, fine_z10, 7));
+fn incoming_detail_keeps_one_complete_volume_and_rim_across_tilt() {
+    let root = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
+    let distant = WorldTileCoords::from((17, 27, ZoomLevel::new(6)));
+    let parent = WorldTileCoords::from((71, 108, ZoomLevel::new(8)));
+    let child = WorldTileCoords::from((142, 216, ZoomLevel::new(9)));
+    let neighbour = WorldTileCoords::from((70, 108, ZoomLevel::new(8)));
+    let mut cover = UnmaskedCover::default();
+    for layer in [7, 9] {
+        for tile in [root, parent, child, distant, neighbour, child] {
+            cover.add((0, tile, layer));
+        }
+        assert!(!cover.draws((0, root, layer)));
+        assert!(!cover.draws((0, distant, layer)));
+        assert!(cover.draws((0, parent, layer)));
+        assert!(!cover.draws((0, child, layer)));
+        assert!(cover.draws((0, neighbour, layer)));
+        cover.add((1, root, layer));
+        assert!(cover.draws((1, root, layer)));
+    }
+    cover.add((0, root, 3));
+    assert!(cover.draws((0, root, 3)));
+    cover.clear();
+    cover.add((0, child, 7));
+    cover.add((0, root, 7));
+    assert!(cover.draws((0, child, 7)));
+    assert!(!cover.draws((0, root, 7)));
 }
 
 #[test]
@@ -77,4 +55,60 @@ fn overlay_line_keeps_distinct_within_subquadrants_of_same_coarse_tile() {
     assert!(admit_overlay_line(&mut queued, 0, coarse, Some(quad_a), 4));
     assert!(admit_overlay_line(&mut queued, 0, coarse, Some(quad_b), 4));
     assert!(!admit_overlay_line(&mut queued, 0, coarse, Some(quad_a), 4));
+}
+
+#[test]
+fn target_aware_overscale_guard_rejects_coarse_root_and_allows_clamped_maxzoom() {
+    assert!(!within_shared_overscale(0, 9));
+    assert!(!within_shared_overscale(4, 9));
+    assert!(!within_shared_overscale(6, 9));
+    assert!(within_shared_overscale(7, 9));
+    assert!(within_shared_overscale(8, 9));
+    assert!(within_shared_overscale(9, 9));
+    // Past the source's last zoom 10 a target counts as one of zoom 10.
+    assert!(allows_shared_overscale(10, 13, Some(10)));
+    assert!(allows_shared_overscale(8, 13, Some(10)));
+    assert!(!allows_shared_overscale(0, 13, Some(10)));
+    assert!(allows_shared_overscale(10, 14, None));
+    assert!(allows_shared_overscale(10, 14, Some(10)));
+    assert!(!allows_shared_overscale(8, 14, Some(12)));
+}
+
+#[test]
+fn atomic_sibling_wait_holds_partial_quadrant_until_non_failed_sibling_lands() {
+    use super::atomic_cover::{collect_incomplete_from_iter, AtomicSiblingWait};
+    use crate::{tcs::world::World, vector::VectorLayerBucketComponent};
+
+    let mut world = World::default();
+    let root = WorldTileCoords::from((0, 0, ZoomLevel::new(0)));
+    let target_a = WorldTileCoords::from((142, 216, ZoomLevel::new(9)));
+    let target_b = WorldTileCoords::from((143, 216, ZoomLevel::new(9)));
+    let parent = target_a.get_parent().expect("parent");
+    assert_eq!(target_b.get_parent(), Some(parent));
+
+    let entries = vec![(target_a, vec![(0, target_a)]), (target_b, vec![(0, root)])];
+    let incomplete = collect_incomplete_from_iter(&world.tiles, Some(12), entries.clone());
+    assert!(incomplete.contains(&(0, parent)));
+    let mut wait = AtomicSiblingWait::default();
+    wait.set_for_test(Some(12), incomplete);
+    assert!(
+        wait.waits_on_sibling(Some(12), 0, target_a, target_a),
+        "partial quadrant should wait while non-failed sibling only has z=0 fallback"
+    );
+    assert!(
+        !wait.waits_on_sibling(Some(12), 0, target_a, parent),
+        "ancestor stand-in covering the parent cleanly is not blocked by sibling wait"
+    );
+
+    // Once sibling fails permanently, do not starve the ready quadrant.
+    let mut tile = world.tiles.spawn_mut(target_b).expect("spawn");
+    tile.insert(VectorLayerBucketComponent {
+        done: true,
+        failed: true,
+        ..Default::default()
+    });
+    let after_fail = collect_incomplete_from_iter(&world.tiles, Some(12), entries);
+    assert!(!after_fail.contains(&(0, parent)));
+    wait.set_for_test(Some(12), after_fail);
+    assert!(!wait.waits_on_sibling(Some(12), 0, target_a, target_a));
 }

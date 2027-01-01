@@ -25,10 +25,16 @@ pub(super) fn select_extrusion_pipeline<'a>(
     let uniform = entry.is_uniform_feature_metadata();
     if compact {
         match pass_kind {
-            extrusion_pass::DEPTH => mode.compact_depth.as_ref(),
-            extrusion_pass::COLOR => mode.compact_color.as_ref(),
-            extrusion_pass::TRANSLUCENT_BACK => mode.compact_translucent_back.as_ref(),
-            extrusion_pass::TRANSLUCENT_FRONT => mode.compact_translucent_front.as_ref(),
+            extrusion_pass::DEPTH => mode.compact_depth.as_ref().map(|p| p.select(uniform)),
+            extrusion_pass::COLOR => mode.compact_color.as_ref().map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_BACK => mode
+                .compact_translucent_back
+                .as_ref()
+                .map(|p| p.select(uniform)),
+            extrusion_pass::TRANSLUCENT_FRONT => mode
+                .compact_translucent_front
+                .as_ref()
+                .map(|p| p.select(uniform)),
             _ => None,
         }
     } else {
@@ -60,6 +66,75 @@ pub(super) fn is_extrusion_kind(kind: LayerDrawKind) -> bool {
     )
 }
 
+fn pass_kind_for(kind: LayerDrawKind) -> Option<u8> {
+    match kind {
+        LayerDrawKind::ExtrusionDepth => Some(extrusion_pass::DEPTH),
+        LayerDrawKind::ExtrusionColor => Some(extrusion_pass::COLOR),
+        LayerDrawKind::ExtrusionElevationColor => Some(extrusion_pass::ELEVATION),
+        LayerDrawKind::ExtrusionPatternColor => Some(extrusion_pass::PATTERN),
+        LayerDrawKind::ExtrusionTranslucentBack => Some(extrusion_pass::TRANSLUCENT_BACK),
+        LayerDrawKind::ExtrusionTranslucentFront => Some(extrusion_pass::TRANSLUCENT_FRONT),
+        _ => None,
+    }
+}
+
+fn bind_group_1<'w>(
+    pass_kind: u8,
+    layer: crate::style::StyleLayerId,
+    patterns: Option<&'w crate::vector::pattern::PatternResources>,
+    elevations: Option<&'w crate::vector::extrusion_elevation::ExtrusionElevationResources>,
+    pass: &mut TrackedRenderPass<'w>,
+) -> bool {
+    match pass_kind {
+        extrusion_pass::PATTERN => {
+            let Some(patterns) = patterns else {
+                return false;
+            };
+            match patterns.binding(layer) {
+                Some(binding) => pass.set_bind_group(1, binding, &[]),
+                None if patterns.is_per_feature(layer) => {}
+                None => return false,
+            }
+        }
+        extrusion_pass::ELEVATION => {
+            let Some(binding) = elevations.and_then(|res| res.binding(layer)) else {
+                return false;
+            };
+            pass.set_bind_group(1, binding, &[]);
+        }
+        _ => {}
+    }
+    true
+}
+
+#[inline]
+fn needs_feature_slot(_pass_kind: u8, is_uniform: bool, _is_compact: bool) -> bool {
+    !is_uniform
+}
+
+fn bind_shadow_groups<'w>(
+    pass_kind: u8,
+    world: &'w World,
+    pass: &mut TrackedRenderPass<'w>,
+) -> bool {
+    if !matches!(pass_kind, extrusion_pass::COLOR | extrusion_pass::PATTERN) {
+        return true;
+    }
+    let shadow = pass
+        .as_ref()
+        .as_ref()
+        .and_then(PassFrameRefs::shadow_resources)
+        .or_else(|| crate::render::pass_refs::initialized(world));
+    let Some(shadow) = shadow else {
+        return false;
+    };
+    if pass_kind == extrusion_pass::COLOR {
+        pass.set_bind_group(1, shadow.empty_bind_group(), &[]);
+    }
+    pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
+    true
+}
+
 pub(super) fn draw_extrusion_subchunk<'w>(
     res: &VectorGroupResources<'w>,
     pipeline: &'w crate::vector::ExtrusionPipeline,
@@ -75,39 +150,19 @@ pub(super) fn draw_extrusion_subchunk<'w>(
     let Some(first) = sub.first() else {
         return;
     };
-    let kind = forced_kind.unwrap_or(first.draw_kind);
-    let pass_kind = match kind {
-        LayerDrawKind::ExtrusionDepth => extrusion_pass::DEPTH,
-        LayerDrawKind::ExtrusionColor => extrusion_pass::COLOR,
-        LayerDrawKind::ExtrusionElevationColor => extrusion_pass::ELEVATION,
-        LayerDrawKind::ExtrusionPatternColor => extrusion_pass::PATTERN,
-        LayerDrawKind::ExtrusionTranslucentBack => extrusion_pass::TRANSLUCENT_BACK,
-        LayerDrawKind::ExtrusionTranslucentFront => extrusion_pass::TRANSLUCENT_FRONT,
-        _ => {
-            for item in sub {
-                item.draw_function.draw(pass, res.world, item);
-                state.reset();
-            }
-            return;
+    let Some(pass_kind) = pass_kind_for(forced_kind.unwrap_or(first.draw_kind)) else {
+        for item in sub {
+            item.draw_function.draw(pass, res.world, item);
+            state.reset();
         }
+        return;
     };
-    let is_pattern = pass_kind == extrusion_pass::PATTERN;
-    let is_elevation = pass_kind == extrusion_pass::ELEVATION;
-    if is_pattern {
-        let Some(patterns) = patterns else {
-            return;
-        };
-        match patterns.binding(first.style_layer) {
-            Some(binding) => pass.set_bind_group(1, binding, &[]),
-            None if patterns.is_per_feature(first.style_layer) => {}
-            None => return,
-        }
-    } else if is_elevation {
-        let Some(binding) = elevations.and_then(|res| res.binding(first.style_layer)) else {
-            return;
-        };
-        pass.set_bind_group(1, binding, &[]);
+    if !bind_group_1(pass_kind, first.style_layer, patterns, elevations, pass)
+        || !bind_shadow_groups(pass_kind, res.world, pass)
+    {
+        return;
     }
+    let is_pattern = pass_kind == extrusion_pass::PATTERN;
     for item in sub {
         let Some(mode) =
             pipeline.for_globe(res.projection_resources.is_globe_active(item.projection))
@@ -120,10 +175,14 @@ pub(super) fn draw_extrusion_subchunk<'w>(
         let Some(selected) = select_extrusion_pipeline(mode, pass_kind, entry) else {
             continue;
         };
-        let has_feature_slot = is_pattern || is_elevation || !entry.is_compact_extrusion();
-        let feature_slot = has_feature_slot.then_some(3);
+        let feature_slot = needs_feature_slot(
+            pass_kind,
+            entry.is_uniform_feature_metadata(),
+            entry.is_compact_extrusion(),
+        )
+        .then_some(3);
         state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, (feature_slot, is_pattern));
+        state.draw_entry(res, item, entry, pass, (feature_slot, is_pattern));
     }
 }
 
@@ -156,6 +215,9 @@ impl<const PASS: u8> RenderCommand<LayerItem> for SetExtrusionPipeline<PASS> {
         let Some(selected) = select_extrusion_pipeline(mode, PASS, entry) else {
             return RenderCommandResult::Failure;
         };
+        if !bind_shadow_groups(PASS, world, pass) {
+            return RenderCommandResult::Failure;
+        }
         pass.set_pipeline(selected);
         pass.set_bind_group(
             0,
@@ -184,5 +246,21 @@ impl RenderCommand<LayerItem> for DrawExtrusionStencilClear {
         pass.set_pipeline(clear_mark);
         pass.draw(0..3, 0..1);
         RenderCommandResult::Success
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extrusion_pass, needs_feature_slot};
+
+    #[test]
+    fn uniform_extrusions_skip_feature_slot_in_depth_and_color_passes() {
+        assert!(!needs_feature_slot(extrusion_pass::DEPTH, true, false));
+        assert!(!needs_feature_slot(extrusion_pass::DEPTH, true, true));
+        assert!(!needs_feature_slot(extrusion_pass::COLOR, true, false));
+        assert!(needs_feature_slot(extrusion_pass::DEPTH, false, false));
+        assert!(needs_feature_slot(extrusion_pass::COLOR, false, false));
+        assert!(needs_feature_slot(extrusion_pass::PATTERN, false, true));
+        assert!(needs_feature_slot(extrusion_pass::ELEVATION, false, true));
     }
 }

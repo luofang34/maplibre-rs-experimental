@@ -213,3 +213,23 @@ pub(crate) fn uniform_color_with_transitions(
     let override_opacity = transitions.and_then(|t| t.get(layer.layer_id(), prop));
     crate::style::layer::uniform_paint::uniform_color_with_opacity(layer, zoom, override_opacity)
 }
+
+/// Evaluates the uniform RGBA outline color for a `fill` layer at `zoom`, applying active
+/// `fill-opacity` transitions when present.
+pub(crate) fn uniform_outline_color_with_transitions(
+    layer: &StyleLayer,
+    zoom: f64,
+    transitions: Option<&super::PaintTransitionState>,
+) -> Option<[f32; 4]> {
+    let override_opacity = match layer.paint.as_ref() {
+        Some(LayerPaint::Fill(_)) => {
+            transitions.and_then(|t| t.get(layer.layer_id(), TrackedPaintProp::FillOpacity))
+        }
+        _ => None,
+    };
+    crate::style::layer::uniform_paint::uniform_outline_color_with_opacity(
+        layer,
+        zoom,
+        override_opacity,
+    )
+}

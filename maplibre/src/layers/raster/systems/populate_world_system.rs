@@ -8,7 +8,7 @@ use crate::{
     environment::Environment,
     io::{
         apc::{apply_worker_messages, AsyncProcedureCall, Message, MessageError},
-        tile_retry::{self, RequestKind, TileRequestOutcome},
+        tile_retry::{self, RequestKind, TileRequestReport},
     },
     kernel::Kernel,
     raster::{
@@ -64,6 +64,7 @@ impl<E: Environment, T: RasterTransferables> System for PopulateWorldSystem<E, T
             return Ok(());
         }
         let circumference = view_state.body().circumference_meters();
+        sync_apc_reply_priority(self.kernel.apc(), world);
         let messages = self.kernel.apc().receive(|message| {
             message.has_tag(RequestKind::Raster.message_tag())
                 || message.has_tag(T::LayerRaster::message_tag())
@@ -78,6 +79,35 @@ impl<E: Environment, T: RasterTransferables> System for PopulateWorldSystem<E, T
         .then_some(style_rev);
 
         Ok(())
+    }
+}
+
+fn sync_apc_reply_priority<K: crate::environment::OffscreenKernel>(
+    apc: &impl AsyncProcedureCall<K>,
+    world: &World,
+) {
+    if !cfg!(test) && !cfg!(target_arch = "wasm32") {
+        let post_boot = world
+            .resources
+            .get::<crate::render::memory_budget::FrameUploads>()
+            .is_some_and(crate::render::memory_budget::FrameUploads::is_post_boot);
+        if post_boot {
+            apc.set_boot_unthrottled(false);
+        }
+    }
+    if let Some(crate::render::eventually::Eventually::Initialized(pattern)) =
+        world.resources.get::<crate::render::eventually::Eventually<
+            crate::render::tile_view_pattern::WgpuTileViewPattern,
+        >>()
+    {
+        apc.set_viewport_priority(pattern.topology_generation(), &|visible| {
+            for tile in pattern.iter() {
+                visible.insert(tile.coords());
+                tile.render(|shape| {
+                    visible.insert(shape.coords());
+                });
+            }
+        });
     }
 }
 
@@ -171,7 +201,7 @@ pub(crate) fn apply_raster_message_with_style<T: RasterTransferables>(
     message: Message,
 ) -> Result<(), MessageError> {
     if message.has_tag(RequestKind::Raster.message_tag()) {
-        tile_retry::completed(world, *message.into_transferable::<TileRequestOutcome>()?);
+        tile_retry::completed(world, *message.into_transferable::<TileRequestReport>()?);
         return Ok(());
     }
     let attempt = message.attempt();
@@ -213,12 +243,13 @@ pub(crate) fn apply_raster_message_with_style<T: RasterTransferables>(
         return Ok(());
     };
     let had_result = component.has_source_result(&source);
+    let has_image = matches!(layer, RasterLayerData::Available(_));
     let data_changed = component.record(layer);
     if data_changed {
         if let Some(Eventually::Initialized(raster)) =
             world.resources.get_mut::<Eventually<RasterResources>>()
         {
-            raster.tile_data_changed(&source, coords);
+            raster.tile_data_changed(&source, coords, has_image);
         }
     }
     if data_changed || !had_result {

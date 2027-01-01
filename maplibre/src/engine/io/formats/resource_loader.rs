@@ -4,7 +4,7 @@
 //! workers fetch tiles, glyphs and sprites with clones of the same handle. Any
 //! [`HttpClient`] is a loader, so a host can pass its own transport or an in-process fake;
 //! `pmtiles://` URLs are read out of their archive with range requests through it, and native
-//! builds with `native-io` also serve local SQLite `mbtiles://` archives directly.
+//! builds with `sqlite` also serve local SQLite `mbtiles://` archives directly.
 
 use std::{
     collections::HashMap,
@@ -15,17 +15,17 @@ use std::{
 use async_trait::async_trait;
 use futures::channel::oneshot;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 use crate::io::mbtiles::{MbtilesReader, MbtilesUrl};
+#[cfg(feature = "pmtiles")]
+use crate::io::pmtiles::{PmtilesReader, PmtilesUrl};
 #[cfg(not(target_arch = "wasm32"))]
 mod local_file;
+mod server_pause;
 
-use crate::io::{
-    pmtiles::{PmtilesReader, PmtilesUrl},
-    source_client::{
-        is_remote_http_url, request::decode_data_url, ByteRange, CachePolicy, HttpClient,
-        HttpRequest, HttpResponse, NetworkStatus, RangeOutOfBounds, ResourceKind, SourceFetchError,
-    },
+use crate::io::source_client::{
+    is_remote_http_url, request::decode_data_url, ByteRange, CachePolicy, HttpClient, HttpRequest,
+    HttpResponse, NetworkStatus, RangeOutOfBounds, ResourceKind, SourceFetchError,
 };
 
 /// Fetches whole resources and byte ranges of them.
@@ -69,6 +69,10 @@ pub trait ResourceLoader: Send + Sync + 'static {
             self.load_request_with_status(req, status).await?,
         ))
     }
+
+    /// Drops the answer to `req` from whatever this loader keeps; see
+    /// [`HttpClient::forget_response`].
+    async fn forget(&self, _req: &HttpRequest) {}
 }
 
 #[cfg_attr(not(feature = "thread-safe-futures"), async_trait(?Send))]
@@ -101,6 +105,10 @@ impl<T: HttpClient> ResourceLoader for T {
     ) -> Result<HttpResponse, SourceFetchError> {
         self.fetch_response_with_status(req, status).await
     }
+
+    async fn forget(&self, req: &HttpRequest) {
+        self.forget_response(req).await;
+    }
 }
 
 /// A loader shared by the map thread and its workers; clones share one loader.
@@ -113,11 +121,13 @@ pub struct SharedLoader(Arc<Inner>);
 struct Inner {
     loader: Box<dyn ResourceLoader>,
     in_flight: Mutex<HashMap<Key, Vec<oneshot::Sender<Outcome>>>>,
+    pauses: server_pause::ServerPauses,
+    #[cfg(feature = "pmtiles")]
     pmtiles: PmtilesReader,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
     mbtiles: MbtilesReader,
     #[cfg(not(target_arch = "wasm32"))]
-    local_files: Mutex<HashMap<std::path::PathBuf, (Arc<std::fs::File>, u64)>>,
+    local_files: Mutex<local_file::LocalFileCache>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -151,6 +161,7 @@ struct Failure {
     offline: bool,
     retryable: bool,
     http_status: Option<u16>,
+    retry_after: Option<std::time::Duration>,
     range_out_of_bounds: bool,
 }
 
@@ -168,6 +179,7 @@ impl Outcome {
                 offline: error.is_offline(),
                 retryable: error.is_retryable(),
                 http_status: error.http_status(),
+                retry_after: error.retry_after(),
                 range_out_of_bounds: error.is_range_out_of_bounds(),
             })),
         }
@@ -183,11 +195,13 @@ impl Outcome {
             Self::Failed(failure) if failure.not_found => Err(SourceFetchError::not_found(url)),
             Self::Failed(failure) if failure.offline => Err(SourceFetchError::offline(url)),
             Self::Failed(failure) if failure.http_status.is_some() => {
+                let retry_after = failure.retry_after;
                 Err(SourceFetchError::http_response(
                     url,
                     failure.http_status.unwrap_or(500),
                     SharedFailure(failure),
-                ))
+                )
+                .with_retry_after(retry_after))
             }
             Self::Failed(failure) if failure.range_out_of_bounds => {
                 Err(SourceFetchError(Box::new(RangeOutOfBounds {
@@ -198,7 +212,9 @@ impl Outcome {
                 })))
             }
             Self::Failed(failure) if failure.retryable => {
-                Err(SourceFetchError::temporary(SharedFailure(failure)))
+                let retry_after = failure.retry_after;
+                Err(SourceFetchError::temporary(SharedFailure(failure))
+                    .with_retry_after(retry_after))
             }
             Self::Failed(failure) => Err(SourceFetchError(Box::new(SharedFailure(failure)))),
         }
@@ -295,7 +311,7 @@ impl Inner {
                         leader.finish(Outcome::new(&result));
                         return result;
                     }
-                    let result = self.loader.load_response_with_status(req, status).await;
+                    let result = self.load_from_server(req, status).await;
                     leader.finish(Outcome::new(&result));
                     return result;
                 }
@@ -310,15 +326,24 @@ impl SharedLoader {
         Self(Arc::new(Inner {
             loader: Box::new(loader),
             in_flight: Mutex::default(),
+            pauses: server_pause::ServerPauses::default(),
+            #[cfg(feature = "pmtiles")]
             pmtiles: PmtilesReader::default(),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
             mbtiles: MbtilesReader::default(),
             #[cfg(not(target_arch = "wasm32"))]
             local_files: Mutex::default(),
         }))
     }
 
+    /// Sets the time that the pauses of overloaded servers are measured in.
+    #[cfg(test)]
+    pub(crate) fn set_pause_time(&self, now: std::time::Duration) {
+        self.0.pauses.set_time(now);
+    }
+
     /// Drops cached PMTiles metadata for `archive` so the next request re-reads its header and root.
+    #[cfg(feature = "pmtiles")]
     pub fn invalidate_pmtiles(&self, archive: &str) {
         self.0.pmtiles.invalidate(archive);
     }
@@ -370,6 +395,7 @@ impl HttpClient for SharedLoader {
         }
         // An archive's range requests come back through this loader, so concurrent readers of
         // one archive share them.
+        #[cfg(feature = "pmtiles")]
         if req.range.is_none() {
             if let Some(pmtiles_req) = PmtilesUrl::parse(&req.url) {
                 return self
@@ -380,7 +406,7 @@ impl HttpClient for SharedLoader {
                     .map(HttpResponse::from_bytes);
             }
         }
-        #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+        #[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
         if let Some(mbtiles_req) = MbtilesUrl::parse(&req.url) {
             return self
                 .0
@@ -390,6 +416,10 @@ impl HttpClient for SharedLoader {
                 .map(HttpResponse::from_bytes);
         }
         self.0.load_response(req, status).await
+    }
+
+    async fn forget_response(&self, req: &HttpRequest) {
+        self.0.loader.forget(req).await;
     }
 }
 

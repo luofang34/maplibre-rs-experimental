@@ -413,11 +413,17 @@ impl HeadlessMap {
 }
 
 #[cfg(test)]
+mod apc_budget_tests;
+#[cfg(test)]
+mod drape_resize_tests;
+#[cfg(test)]
 mod frame_stats_tests;
 #[cfg(test)]
 mod hud_tests;
 #[cfg(test)]
 mod pending_drapes_tests;
+#[cfg(test)]
+mod rest_tests;
 #[cfg(test)]
 mod shared_assets_tests;
 #[cfg(test)]

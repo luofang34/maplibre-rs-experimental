@@ -16,29 +16,49 @@ authors.workspace = true
 workspace = true
 
 [features]
-default = ["native-io", "raster", "geojson", "mlt", "font-shaping", "webgpu"]
+default = [
+    "native-io",
+    "sqlite",
+    "raster",
+    "geojson",
+    "mlt",
+    "pmtiles",
+    "locale",
+    "font-shaping",
+    "svg-sprites",
+    "webgpu",
+]
 # Enables the default native Tokio task scheduler and Reqwest HTTP transport.
 # Disable (`default-features = false`) to embed `maplibre` in pure-Rust apps with a custom runtime/loader.
 native-io = [
     "dep:tokio",
     "dep:tokio-util",
-    "dep:env_logger",
     "dep:reqwest",
     "dep:http-cache-reqwest",
     "dep:reqwest-middleware",
-    "dep:rusqlite",
 ]
+# Enables bundled SQLite storage for `mbtiles://` archives and `SqliteOfflineStore` on native targets.
+sqlite = ["dep:rusqlite"]
 webgpu = ["wgpu/webgpu", "wgpu/wgsl"]
 web-webgl = ["wgpu/webgl", "wgpu/wgsl"]
 # Enable tracing using tracy on desktop/mobile and the chrome profiler on web
 trace = ["tracing-subscriber", "tracing-tracy", "wgpu/trace"]
 thread-safe-futures = ["dep:flate2"]
-embed-static-tiles = ["maplibre-build-tools/sqlite"]
+embed-static-tiles = ["dep:include_dir", "maplibre-build-tools/sqlite"]
 headless = ["png"]
-raster = []
+raster = ["dep:moxcms"]
 geojson = []
 # Reads MapLibre Tile (MLT) vector tiles.
 mlt = ["dep:mlt-core"]
+# Serves `pmtiles://` archives over byte-range requests through `SharedLoader` and `PmtilesClient`.
+pmtiles = []
+# Enables ICU4X collation and decimal/currency formatting on native targets (`wasm32` uses `Intl.*`).
+locale = [
+    "dep:icu_collator",
+    "dep:icu_decimal",
+    "dep:icu_locale_core",
+    "dep:fixed_decimal",
+]
 # Full in-process OpenType GSUB/GPOS complex text shaping (`harfrust`), outline SDF rasterization
 # (`skrifa` + `ab_glyph_rasterizer`), and WOFF2 Brotli decompression. On `wasm32` without this
 # feature, local CJK/fallback SDF glyphs are rasterized zero-download via browser `OffscreenCanvas`.
@@ -51,12 +71,13 @@ font-shaping = [
     "dep:brotli-decompressor",
     "dep:fontdb",
 ]
+# Rasterizes inline SVG icons and SDF sprites via `ab_glyph_rasterizer` and the shared EDT converter.
+svg-sprites = ["dep:ab_glyph_rasterizer"]
 
 
-[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos", target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
 tokio = { workspace = true, optional = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, optional = true }
-env_logger = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 http-cache-reqwest = { workspace = true, optional = true }
 reqwest-middleware = { workspace = true, optional = true }
@@ -68,11 +89,11 @@ flate2.workspace = true
 fontdb = { workspace = true, optional = true }
 image = { workspace = true, features = ["jpeg", "webp", "png", "gif"] }
 tile-grid.workspace = true
-moxcms = "0.9.1"
-fixed_decimal = { version = "0.7", features = ["ryu"] }
-icu_collator = "2.4"
-icu_decimal = { version = "2.4", features = ["alloc", "ryu"] }
-icu_locale_core = "2.4"
+moxcms = { version = "0.9.1", optional = true }
+fixed_decimal = { version = "0.7", features = ["ryu"], optional = true }
+icu_collator = { version = "2.4", optional = true }
+icu_decimal = { version = "2.4", features = ["alloc", "ryu"], optional = true }
+icu_locale_core = { version = "2.4", optional = true }
 wgpu.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -87,6 +108,7 @@ web-sys = { workspace = true, features = [
     "AbortController", "AbortSignal",
     "Blob", "Cache", "CacheStorage", "ImageBitmap", "Request", "RequestCache", "RequestInit",
     "Response", "ResponseInit", "Headers", "Window", "WorkerGlobalScope", "WorkerLocation",
+    "ReadableStream", "ReadableStreamDefaultReader",
     "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "TextMetrics", "ImageData",
 ] }
 
@@ -111,7 +133,6 @@ geo-types.workspace = true
 rstar.workspace = true
 geozero.workspace = true
 mlt-core = { workspace = true, optional = true }
-unicode-normalization.workspace = true
 
 # Rendering
 lyon.workspace = true
@@ -128,7 +149,7 @@ bytemuck_derive.workspace = true
 thiserror.workspace = true
 
 # Static tiles inclusion
-include_dir.workspace = true
+include_dir = { workspace = true, optional = true }
 
 # JSON
 serde.workspace = true
@@ -178,6 +199,11 @@ path = "tests/headless/headless_symbol_render.rs"
 required-features = ["headless"]
 
 [[test]]
+name = "failed_tiles"
+path = "tests/headless/failed_tiles.rs"
+required-features = ["headless", "thread-safe-futures"]
+
+[[test]]
 name = "globe_polar_atmosphere"
 path = "tests/headless/globe_polar_atmosphere.rs"
 required-features = ["headless"]
@@ -198,6 +224,11 @@ path = "tests/headless/web_host_gpu_render.rs"
 required-features = ["headless", "raster"]
 
 [[test]]
+name = "deferred_uploads"
+path = "tests/headless/deferred_uploads.rs"
+required-features = ["headless", "raster", "thread-safe-futures"]
+
+[[test]]
 name = "empty_tile_test"
 path = "tests/headless/empty_tile_test.rs"
 required-features = ["headless", "raster", "thread-safe-futures"]
@@ -216,6 +247,11 @@ required-features = ["headless", "raster", "thread-safe-futures"]
 name = "gpu_resource_lifecycle"
 path = "tests/headless/gpu_resource_lifecycle.rs"
 required-features = ["headless", "raster", "thread-safe-futures"]
+
+[[test]]
+name = "vector_past_last_zoom"
+path = "tests/headless/vector_past_last_zoom.rs"
+required-features = ["headless", "geojson", "thread-safe-futures"]
 
 [[test]]
 name = "line_dasharray_zoom"

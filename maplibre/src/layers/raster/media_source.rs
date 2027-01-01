@@ -118,7 +118,7 @@ fn sync_media_source_entry(
         if let Some(Eventually::Initialized(raster)) =
             world.resources.get_mut::<Eventually<RasterResources>>()
         {
-            raster.tile_data_changed(&source_id, coords);
+            raster.tile_data_changed(&source_id, coords, true);
         }
         state.tiles.insert(key, generation);
         crate::raster::bump_raster_arrival_epoch(world);

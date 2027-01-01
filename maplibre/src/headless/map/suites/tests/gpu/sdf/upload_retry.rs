@@ -1,4 +1,5 @@
-//! Upload failures preserve the committed symbol geometry, atlas and placement features.
+//! Upload failures preserve the committed symbol geometry, atlas and placement features, and a
+//! refreshed tile keeps no atlas that none of its layers has.
 #![cfg_attr(test, allow(clippy::expect_used))]
 use std::{rc::Rc, sync::Arc};
 
@@ -55,6 +56,8 @@ async fn context() -> MapContext {
         serde_json::from_value(serde_json::json!({"version":8,"sources":{},"layers":[{
             "id":"label","type":"symbol","source-layer":"places", "layout":{"text-field":"X"},
             "paint":{"text-halo-width":["interpolate",["linear"],["zoom"],0,0,4,2]}
+        },{
+            "id":"upright","type":"symbol","source-layer":"places", "layout":{"text-field":"X"}
         }]}))
         .expect("style");
     let mut context = MapContext {
@@ -266,5 +269,75 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
         .ok_or("missing pending symbol replacements")?
         .symbols
         .is_empty());
+    Ok(())
+}
+
+/// The labels of [`layer`], in the second layer of the style.
+fn upright(count: usize, atlas: Arc<SymbolAtlas>) -> SymbolLayerData {
+    SymbolLayerData {
+        style_layer_id: "upright".into(),
+        ..layer(count, atlas, "upright")
+    }
+}
+
+/// What a worker sends for a layer that has no labels in the tile.
+fn without_labels() -> SymbolLayerData {
+    SymbolLayerData {
+        atlas: None,
+        buffer: OverAlignedVertexBuffer::from_iters(std::iter::empty(), std::iter::empty(), 0),
+        features: Vec::new(),
+        ..layer(0, atlas(0), "")
+    }
+}
+
+fn atlas_count(context: &MapContext) -> Result<usize, &'static str> {
+    Ok(context
+        .world
+        .resources
+        .get::<SymbolTextures>()
+        .ok_or("missing textures")?
+        .atlas_count())
+}
+
+#[tokio::test]
+async fn labels_that_move_to_another_layer_leave_no_atlas_behind() -> Result<(), &'static str> {
+    let mut context = context().await;
+    replacements::accept_symbols(&mut context.world, layer(4, atlas(80), "moves"));
+    upload(&mut context, 0.0)?;
+    assert_eq!(atlas_count(&context)?, 1);
+    replacements::accept_symbols(&mut context.world, without_labels());
+    replacements::accept_symbols(&mut context.world, upright(4, atlas(200)));
+    upload(&mut context, 0.0)?;
+    assert!(
+        binding(&context).is_err(),
+        "a layer without labels is not bound"
+    );
+    assert_eq!(
+        atlas_count(&context)?,
+        1,
+        "the atlas of the labels before is gone"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_atlas_stays_for_a_layer_that_is_not_drawn_yet() -> Result<(), &'static str> {
+    let mut context = context().await;
+    let old = atlas(80);
+    replacements::accept_symbols(&mut context.world, layer(4, old.clone(), "drawn"));
+    // More than the pool holds, so it waits.
+    replacements::accept_symbols(&mut context.world, upright(260, old));
+    upload(&mut context, 0.0)?;
+    let new = atlas(200);
+    replacements::accept_symbols(&mut context.world, layer(4, new.clone(), "drawn"));
+    upload(&mut context, 0.0)?;
+    assert_eq!(
+        atlas_count(&context)?,
+        2,
+        "its pixels are uploaded only once"
+    );
+    replacements::accept_symbols(&mut context.world, upright(4, new));
+    upload(&mut context, 0.0)?;
+    assert_eq!(atlas_count(&context)?, 1, "no layer has the old atlas");
     Ok(())
 }

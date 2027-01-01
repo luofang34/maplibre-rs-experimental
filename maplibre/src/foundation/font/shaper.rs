@@ -8,15 +8,18 @@
 use std::ops::Range;
 
 #[cfg(feature = "font-shaping")]
-use harfrust::{
-    Buffer, BufferFlags, Direction, Feature, Font as HbFont, ShapeOptions, ShaperFont, Tag,
-};
+use harfrust::Font as HbFont;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "font-shaping")]
 use unicode_bidi::BidiInfo;
 
 #[cfg(feature = "font-shaping")]
-use super::sdf::SDF_EM_SIZE;
+mod scratch;
+#[cfg(feature = "font-shaping")]
+use scratch::{
+    is_cluster_continuation, shape_slice_into, with_shaping_scratch, BufferSlot, ShapingScratch,
+    SliceSpec,
+};
 
 /// Atlas lookup key for either a nominal Unicode scalar or an OpenType glyph index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,9 +35,65 @@ pub enum GlyphKey {
     },
 }
 
+/// Stack-allocated UTF-8 atlas key (`"{face_id}:{glyph_id}"`) avoiding per-glyph heap allocation.
+#[derive(Clone, Copy, Debug)]
+pub struct FaceGlyphKeyBuf {
+    buf: [u8; 32],
+    start: u8,
+}
+
+impl FaceGlyphKeyBuf {
+    /// Formats `(face_id, glyph_id)` into a stack buffer with zero heap allocation.
+    pub fn new(face_id: u64, glyph_id: u32) -> Self {
+        let mut buf = [0u8; 32];
+        let mut pos = buf.len();
+        write_u64_ascii(u64::from(glyph_id), &mut buf, &mut pos);
+        if let Some(colon) = pos.checked_sub(1) {
+            if let Some(slot) = buf.get_mut(colon) {
+                *slot = b':';
+                pos = colon;
+            }
+        }
+        write_u64_ascii(face_id, &mut buf, &mut pos);
+        Self {
+            buf,
+            start: pos as u8,
+        }
+    }
+
+    /// Borrowed UTF-8 view matching [`face_glyph_atlas_key`].
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        let bytes = self.buf.get(usize::from(self.start)..).unwrap_or(&[]);
+        std::str::from_utf8(bytes).unwrap_or("")
+    }
+}
+
+fn write_u64_ascii(mut value: u64, buf: &mut [u8; 32], end: &mut usize) {
+    if value == 0 {
+        if let Some(pos) = end.checked_sub(1) {
+            if let Some(slot) = buf.get_mut(pos) {
+                *slot = b'0';
+                *end = pos;
+            }
+        }
+        return;
+    }
+    while value > 0 {
+        let Some(pos) = end.checked_sub(1) else {
+            break;
+        };
+        if let Some(slot) = buf.get_mut(pos) {
+            *slot = b'0' + (value % 10) as u8;
+            *end = pos;
+        }
+        value /= 10;
+    }
+}
+
 /// Formats `(face_id, glyph_id)` as a deterministic string key for JSON-compatible atlas maps.
 pub fn face_glyph_atlas_key(face_id: u64, glyph_id: u32) -> String {
-    format!("{face_id}:{glyph_id}")
+    FaceGlyphKeyBuf::new(face_id, glyph_id).as_str().to_owned()
 }
 
 /// One positioned glyph emitted by OpenType shaping, scaled to MapLibre's `24.0` px em box.
@@ -64,6 +123,12 @@ impl ShapedGlyph {
     pub fn atlas_key(&self) -> String {
         face_glyph_atlas_key(self.face_id, self.glyph_id)
     }
+
+    /// Zero-allocation stack-formatted key matching [`Self::atlas_key`].
+    #[inline]
+    pub fn atlas_key_buf(&self) -> FaceGlyphKeyBuf {
+        FaceGlyphKeyBuf::new(self.face_id, self.glyph_id)
+    }
 }
 
 /// Shapes a single unidirectional slice `full_text[byte_range]` with `font` via `harfrust`.
@@ -79,63 +144,23 @@ pub fn shape_slice_with_font(
     cluster_base: usize,
     rtl: bool,
 ) -> Vec<ShapedGlyph> {
-    let Some(slice) = full_text.get(byte_range.clone()) else {
-        return Vec::new();
+    let mut out = Vec::new();
+    let spec = SliceSpec {
+        face_id,
+        font,
+        full_text,
+        byte_range,
+        cluster_base,
+        rtl,
     };
-    if slice.is_empty() {
-        return Vec::new();
-    }
-
-    let shaper = ShaperFont::new(font);
-    let upem = f32::from(font.units_per_em().max(1));
-    let scale = SDF_EM_SIZE / upem;
-
-    let mut buffer = Buffer::new();
-    buffer.set_flags(BufferFlags::BEGINNING_OF_TEXT | BufferFlags::END_OF_TEXT);
-    if let Some(pre) = full_text.get(..byte_range.start) {
-        buffer.set_pre_context(pre);
-    }
-    if let Some(post) = full_text.get(byte_range.end..) {
-        buffer.set_post_context(post);
-    }
-    for (rel_idx, ch) in slice.char_indices() {
-        if is_bidi_isolate_or_override(ch) {
-            continue;
-        }
-        let cluster = (cluster_base + byte_range.start + rel_idx) as u32;
-        buffer.push(u32::from(ch), cluster);
-    }
-    if buffer.glyph_infos().is_empty() {
-        return Vec::new();
-    }
-
-    buffer.set_direction(if rtl {
-        Direction::RightToLeft
-    } else {
-        Direction::LeftToRight
+    with_shaping_scratch(|scratch| {
+        let mut slot = BufferSlot {
+            buffer: &mut scratch.buffer,
+            oversized: &mut scratch.buffer_oversized,
+        };
+        shape_slice_into(&spec, false, &mut slot, &mut out);
     });
-    buffer.guess_segment_properties();
-
-    if harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).is_err() {
-        return Vec::new();
-    }
-
-    let infos = buffer.glyph_infos();
-    let positions = buffer.glyph_positions();
-    infos
-        .iter()
-        .zip(positions.iter())
-        .map(|(info, pos)| ShapedGlyph {
-            face_id,
-            glyph_id: info.glyph_id,
-            cluster: info.cluster,
-            x_advance: pos.x_advance as f32 * scale,
-            y_advance: pos.y_advance as f32 * scale,
-            x_offset: pos.x_offset as f32 * scale,
-            y_offset: pos.y_offset as f32 * scale,
-            rtl,
-        })
-        .collect()
+    out
 }
 
 /// Shapes a vertical top-to-bottom run with OpenType `vert` and `vrt2` features enabled.
@@ -147,76 +172,23 @@ pub fn shape_slice_with_font_vertical(
     byte_range: Range<usize>,
     cluster_base: usize,
 ) -> Vec<ShapedGlyph> {
-    let Some(slice) = full_text.get(byte_range.clone()) else {
-        return Vec::new();
+    let mut out = Vec::new();
+    let spec = SliceSpec {
+        face_id,
+        font,
+        full_text,
+        byte_range,
+        cluster_base,
+        rtl: false,
     };
-    if slice.is_empty() {
-        return Vec::new();
-    }
-
-    let shaper = ShaperFont::new(font);
-    let upem = f32::from(font.units_per_em().max(1));
-    let scale = SDF_EM_SIZE / upem;
-
-    let mut buffer = Buffer::new();
-    buffer.set_flags(BufferFlags::BEGINNING_OF_TEXT | BufferFlags::END_OF_TEXT);
-    if let Some(pre) = full_text.get(..byte_range.start) {
-        buffer.set_pre_context(pre);
-    }
-    if let Some(post) = full_text.get(byte_range.end..) {
-        buffer.set_post_context(post);
-    }
-    for (rel_idx, ch) in slice.char_indices() {
-        if is_bidi_isolate_or_override(ch) {
-            continue;
-        }
-        let cluster = (cluster_base + byte_range.start + rel_idx) as u32;
-        buffer.push(u32::from(ch), cluster);
-    }
-    if buffer.glyph_infos().is_empty() {
-        return Vec::new();
-    }
-
-    buffer.set_direction(Direction::TopToBottom);
-    buffer.guess_segment_properties();
-
-    let features = [
-        Feature::new(Tag::new(b"vert"), 1, ..),
-        Feature::new(Tag::new(b"vrt2"), 1, ..),
-    ];
-    if harfrust::shape(
-        &shaper,
-        &mut buffer,
-        ShapeOptions::new().features(&features),
-    )
-    .is_err()
-    {
-        return Vec::new();
-    }
-
-    let infos = buffer.glyph_infos();
-    let positions = buffer.glyph_positions();
-    infos
-        .iter()
-        .zip(positions.iter())
-        .map(|(info, pos)| {
-            let y_advance = if pos.y_advance == 0 {
-                -SDF_EM_SIZE
-            } else {
-                pos.y_advance as f32 * scale
-            };
-            ShapedGlyph {
-                face_id,
-                glyph_id: info.glyph_id,
-                cluster: info.cluster,
-                x_advance: pos.x_advance as f32 * scale,
-                y_advance,
-                x_offset: pos.x_offset as f32 * scale,
-                y_offset: pos.y_offset as f32 * scale,
-                rtl: false,
-            }
-        })
-        .collect()
+    with_shaping_scratch(|scratch| {
+        let mut slot = BufferSlot {
+            buffer: &mut scratch.buffer,
+            oversized: &mut scratch.buffer_oversized,
+        };
+        shape_slice_into(&spec, true, &mut slot, &mut out);
+    });
+    out
 }
 
 /// Shapes `text` vertically (`Direction::TopToBottom` with `vert`/`vrt2`) across newline-separated
@@ -229,43 +201,38 @@ where
     if text.is_empty() {
         return None;
     }
-    let mut output = Vec::new();
-    let mut para_start = 0usize;
-    for raw_para in text.split('\n') {
-        let para_len = raw_para.len();
-        if !raw_para.is_empty() {
-            let mut face_runs: Vec<(u64, HbFont, Range<usize>)> = Vec::new();
-            for (rel_idx, ch) in raw_para.char_indices() {
-                if is_bidi_isolate_or_override(ch) {
-                    continue;
+    with_shaping_scratch(|scratch| {
+        let mut output = Vec::new();
+        let mut para_start = 0usize;
+        for raw_para in text.split('\n') {
+            let para_len = raw_para.len();
+            if !raw_para.is_empty() {
+                split_by_face_into(
+                    raw_para,
+                    0..para_len,
+                    &mut resolve_face,
+                    &mut scratch.face_runs,
+                )?;
+                let mut slot = BufferSlot {
+                    buffer: &mut scratch.buffer,
+                    oversized: &mut scratch.buffer_oversized,
+                };
+                for (sub_range, face_id, font) in &scratch.face_runs {
+                    let spec = SliceSpec {
+                        face_id: *face_id,
+                        font,
+                        full_text: raw_para,
+                        byte_range: sub_range.clone(),
+                        cluster_base: para_start,
+                        rtl: false,
+                    };
+                    shape_slice_into(&spec, true, &mut slot, &mut output);
                 }
-                let char_end = rel_idx + ch.len_utf8();
-                if is_cluster_continuation(ch) {
-                    if let Some((_, _, last_range)) = face_runs.last_mut() {
-                        if last_range.end == rel_idx {
-                            last_range.end = char_end;
-                            continue;
-                        }
-                    }
-                }
-                let (face_id, font) = resolve_face(ch)?;
-                if let Some((last_id, _, last_range)) = face_runs.last_mut() {
-                    if *last_id == face_id && last_range.end == rel_idx {
-                        last_range.end = char_end;
-                        continue;
-                    }
-                }
-                face_runs.push((face_id, font, rel_idx..char_end));
             }
-            for (face_id, font, sub_range) in face_runs {
-                let shaped =
-                    shape_slice_with_font_vertical(&font, face_id, raw_para, sub_range, para_start);
-                output.extend(shaped);
-            }
+            para_start += para_len + 1;
         }
-        para_start += para_len + 1;
-    }
-    (!output.is_empty()).then_some(output)
+        (!output.is_empty()).then_some(output)
+    })
 }
 
 /// Shapes `text` across newline-separated paragraphs, BiDi visual runs, and per-character font
@@ -282,17 +249,23 @@ where
         return None;
     }
 
-    let mut all_glyphs = Vec::new();
-    let mut byte_cursor = 0usize;
-    for line in text.split('\n') {
-        if !line.is_empty() {
-            let line_glyphs = shape_single_line(line, byte_cursor, &mut resolve_face)?;
-            all_glyphs.extend(line_glyphs);
+    with_shaping_scratch(|scratch| {
+        let mut all_glyphs = Vec::new();
+        let mut byte_cursor = 0usize;
+        for line in text.split('\n') {
+            if !line.is_empty() {
+                shape_single_line(
+                    line,
+                    byte_cursor,
+                    &mut resolve_face,
+                    scratch,
+                    &mut all_glyphs,
+                )?;
+            }
+            byte_cursor += line.len() + 1;
         }
-        byte_cursor += line.len() + 1;
-    }
-
-    (!all_glyphs.is_empty()).then_some(all_glyphs)
+        (!all_glyphs.is_empty()).then_some(all_glyphs)
+    })
 }
 
 #[cfg(feature = "font-shaping")]
@@ -300,62 +273,97 @@ fn shape_single_line<F>(
     line: &str,
     cluster_base: usize,
     resolve_face: &mut F,
-) -> Option<Vec<ShapedGlyph>>
+    scratch: &mut ShapingScratch,
+    out: &mut Vec<ShapedGlyph>,
+) -> Option<()>
 where
     F: FnMut(char) -> Option<(u64, HbFont)>,
 {
-    let bidi = BidiInfo::new(line, None);
-    let mut line_glyphs = Vec::new();
+    if line.is_ascii() {
+        return shape_run(
+            line,
+            0..line.len(),
+            false,
+            cluster_base,
+            resolve_face,
+            scratch,
+            out,
+        );
+    }
 
+    let bidi = BidiInfo::new(line, None);
     for para in &bidi.paragraphs {
         let (levels, visual_runs) = bidi.visual_runs(para, para.range.clone());
         for run in visual_runs {
             let rtl = levels.get(run.start).is_some_and(|lvl| lvl.is_rtl());
-            let sub_runs = split_by_face(line, run, resolve_face)?;
-            let ordered: Box<dyn Iterator<Item = (Range<usize>, u64, HbFont)>> = if rtl {
-                Box::new(sub_runs.into_iter().rev())
-            } else {
-                Box::new(sub_runs.into_iter())
-            };
-            for (sub_range, face_id, font) in ordered {
-                line_glyphs.extend(shape_slice_with_font(
-                    face_id,
-                    &font,
-                    line,
-                    sub_range,
-                    cluster_base,
-                    rtl,
-                ));
-            }
+            shape_run(line, run, rtl, cluster_base, resolve_face, scratch, out)?;
         }
     }
+    Some(())
+}
 
-    Some(line_glyphs)
+#[cfg(feature = "font-shaping")]
+fn shape_run<F>(
+    line: &str,
+    run: Range<usize>,
+    rtl: bool,
+    cluster_base: usize,
+    resolve_face: &mut F,
+    scratch: &mut ShapingScratch,
+    out: &mut Vec<ShapedGlyph>,
+) -> Option<()>
+where
+    F: FnMut(char) -> Option<(u64, HbFont)>,
+{
+    split_by_face_into(line, run, resolve_face, &mut scratch.face_runs)?;
+    let run_count = scratch.face_runs.len();
+    let mut slot = BufferSlot {
+        buffer: &mut scratch.buffer,
+        oversized: &mut scratch.buffer_oversized,
+    };
+    for step in 0..run_count {
+        let idx = if rtl { run_count - 1 - step } else { step };
+        let Some((sub_range, face_id, font)) = scratch.face_runs.get(idx) else {
+            continue;
+        };
+        let spec = SliceSpec {
+            face_id: *face_id,
+            font,
+            full_text: line,
+            byte_range: sub_range.clone(),
+            cluster_base,
+            rtl,
+        };
+        shape_slice_into(&spec, false, &mut slot, out);
+    }
+    Some(())
 }
 
 /// Partitions `line[run]` into contiguous `(byte_range, face_id, HbFont)` spans while keeping
 /// combining marks, joiners (`ZWJ`/`ZWNJ`), and variation selectors attached to the preceding
 /// base character's font face so grapheme clusters never split mid-syllable.
 #[cfg(feature = "font-shaping")]
-fn split_by_face<F>(
+fn split_by_face_into<F>(
     line: &str,
     run: Range<usize>,
     resolve_face: &mut F,
-) -> Option<Vec<(Range<usize>, u64, HbFont)>>
+    spans: &mut Vec<(Range<usize>, u64, HbFont)>,
+) -> Option<()>
 where
     F: FnMut(char) -> Option<(u64, HbFont)>,
 {
+    spans.clear();
     let slice = line.get(run.clone())?;
-    let mut spans: Vec<(Range<usize>, u64, HbFont)> = Vec::new();
-
     for (rel_idx, ch) in slice.char_indices() {
         let start = run.start + rel_idx;
         let end = start + ch.len_utf8();
 
         if is_cluster_continuation(ch) || is_bidi_isolate_or_override(ch) {
             if let Some((last_range, _, _)) = spans.last_mut() {
-                last_range.end = end;
-                continue;
+                if last_range.end == start {
+                    last_range.end = end;
+                    continue;
+                }
             }
             if is_bidi_isolate_or_override(ch) {
                 continue;
@@ -370,118 +378,37 @@ where
             _ => spans.push((start..end, face_id, font)),
         }
     }
-
-    Some(spans)
+    Some(())
 }
 
 #[cfg(feature = "font-shaping")]
-const CLUSTER_CONTINUATION_RANGES: &[(u32, u32)] = &[
-    // Combining Diacritical Marks & Extended/Supplement/Symbols
-    (0x0300, 0x036F),
-    (0x0483, 0x0489),
-    // Hebrew & Arabic harakat / tashkeel / Quranic marks
-    (0x0591, 0x05BD),
-    (0x05BF, 0x05BF),
-    (0x05C1, 0x05C2),
-    (0x05C4, 0x05C5),
-    (0x05C7, 0x05C7),
-    (0x0610, 0x061A),
-    (0x064B, 0x065F),
-    (0x0670, 0x0670),
-    (0x06D6, 0x06ED),
-    (0x08D3, 0x08FF),
-    // Indic vowel signs, virama/halant, nukta, chandrabindu, visarga, Vedic marks (Devanagari..Sinhala)
-    (0x0900, 0x0903),
-    (0x093A, 0x094F),
-    (0x0951, 0x0957),
-    (0x0962, 0x0963),
-    (0x0981, 0x0983),
-    (0x09BC, 0x09BC),
-    (0x09BE, 0x09CD),
-    (0x09D7, 0x09D7),
-    (0x09E2, 0x09E3),
-    (0x0A01, 0x0A03),
-    (0x0A3C, 0x0A3C),
-    (0x0A3E, 0x0A4D),
-    (0x0A51, 0x0A51),
-    (0x0A70, 0x0A71),
-    (0x0A75, 0x0A75),
-    (0x0A81, 0x0A83),
-    (0x0ABC, 0x0ABC),
-    (0x0ABE, 0x0ACD),
-    (0x0AE2, 0x0AE3),
-    (0x0B01, 0x0B03),
-    (0x0B3C, 0x0B3C),
-    (0x0B3E, 0x0B57),
-    (0x0B62, 0x0B63),
-    (0x0B82, 0x0B82),
-    (0x0BBE, 0x0BCD),
-    (0x0BD7, 0x0BD7),
-    (0x0C00, 0x0C04),
-    (0x0C3C, 0x0C56),
-    (0x0C62, 0x0C63),
-    (0x0C81, 0x0C83),
-    (0x0CBC, 0x0CBC),
-    (0x0CBE, 0x0CCD),
-    (0x0CD5, 0x0CD6),
-    (0x0CE2, 0x0CE3),
-    (0x0D00, 0x0D03),
-    (0x0D3B, 0x0D4D),
-    (0x0D57, 0x0D57),
-    (0x0D62, 0x0D63),
-    (0x0D81, 0x0D83),
-    (0x0DCA, 0x0DDF),
-    (0x0DF2, 0x0DF3),
-    // Thai, Lao, Tibetan, Myanmar, Khmer vowel signs & tone/killer marks
-    (0x0E31, 0x0E31),
-    (0x0E34, 0x0E3A),
-    (0x0E47, 0x0E4E),
-    (0x0EB1, 0x0EB1),
-    (0x0EB4, 0x0EBC),
-    (0x0EC8, 0x0ECD),
-    (0x0F18, 0x0F19),
-    (0x0F35, 0x0F35),
-    (0x0F37, 0x0F37),
-    (0x0F39, 0x0F39),
-    (0x0F3E, 0x0F3F),
-    (0x0F71, 0x0F84),
-    (0x0F86, 0x0F87),
-    (0x0F8D, 0x0FBC),
-    (0x102B, 0x103E),
-    (0x1056, 0x1059),
-    (0x105E, 0x1060),
-    (0x1062, 0x1064),
-    (0x1067, 0x106D),
-    (0x1071, 0x1074),
-    (0x1082, 0x108D),
-    (0x108F, 0x108F),
-    (0x109A, 0x109D),
-    (0x17B4, 0x17D3),
-    (0x17DD, 0x17DD),
-    (0x1CD0, 0x1DFF),
-    // ZWNJ & ZWJ
-    (0x200C, 0x200D),
-    // Combining Diacritical Marks for Symbols & Variation Selectors
-    (0x20D0, 0x20FF),
-    (0xFE00, 0xFE0F),
-    (0xFE20, 0xFE2F),
-    (0xE0100, 0xE01EF),
-];
-
-/// Returns `true` for Unicode combining marks, joiners, and variation selectors that must stay in
-/// the same shaping run as their preceding base character.
-#[cfg(feature = "font-shaping")]
-fn is_cluster_continuation(ch: char) -> bool {
-    let cp = u32::from(ch);
-    CLUSTER_CONTINUATION_RANGES
-        .iter()
-        .any(|&(lo, hi)| cp >= lo && cp <= hi)
-}
-
-#[cfg(feature = "font-shaping")]
-fn is_bidi_isolate_or_override(ch: char) -> bool {
+pub(super) fn is_bidi_isolate_or_override(ch: char) -> bool {
     matches!(
         ch,
         '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn face_glyph_key_buf_matches_heap_format() {
+        for (face_id, glyph_id) in [(0, 0), (1, 42), (u64::MAX, u32::MAX), (123_456_789, 9876)] {
+            let expected = format!("{face_id}:{glyph_id}");
+            assert_eq!(FaceGlyphKeyBuf::new(face_id, glyph_id).as_str(), expected);
+            assert_eq!(face_glyph_atlas_key(face_id, glyph_id), expected);
+        }
+    }
+
+    #[cfg(feature = "font-shaping")]
+    #[test]
+    fn cluster_continuation_fast_rejects_below_0300() {
+        assert!(!is_cluster_continuation('a'));
+        assert!(!is_cluster_continuation(' '));
+        assert!(!is_cluster_continuation('\u{02FF}'));
+        assert!(is_cluster_continuation('\u{0300}'));
+        assert!(is_cluster_continuation('\u{200D}'));
+    }
 }

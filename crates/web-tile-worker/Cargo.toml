@@ -17,6 +17,12 @@ workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["mlt", "pmtiles", "svg-sprites"]
+mlt = ["web/mlt"]
+pmtiles = ["web/pmtiles"]
+svg-sprites = ["web/svg-sprites"]
+
 [dependencies]
 js-sys.workspace = true
 wasm-bindgen.workspace = true

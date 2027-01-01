@@ -5,3 +5,4 @@ mod fixtures;
 mod live;
 mod query;
 mod render;
+mod streaming_hlod;

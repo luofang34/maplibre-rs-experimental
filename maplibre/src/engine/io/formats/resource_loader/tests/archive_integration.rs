@@ -1,9 +1,15 @@
+#[cfg(feature = "pmtiles")]
+use crate::io::pmtiles::tests::{archive, tiles, ArchiveServer, ARCHIVE};
+#[cfg(any(
+    feature = "pmtiles",
+    all(not(target_arch = "wasm32"), feature = "sqlite")
+))]
+use crate::io::source_client::SourceClient;
 use crate::io::{
-    pmtiles::tests::{archive, tiles, ArchiveServer, ARCHIVE},
     resource_loader::SharedLoader,
     source_client::{
         ByteRange, HttpClient, HttpRequest, HttpSourceClient, NetworkState, NetworkStatus,
-        ResourceKind, SourceClient, SourceFetchError,
+        ResourceKind, SourceFetchError,
     },
 };
 
@@ -85,6 +91,7 @@ async fn data_urls_and_local_files_succeed_while_network_state_is_offline() {
     assert!(remote_err.is_retryable());
 }
 
+#[cfg(feature = "pmtiles")]
 #[tokio::test]
 async fn a_shared_loader_reads_archives_too() {
     let server = ArchiveServer::new(archive(&tiles(), true));
@@ -98,7 +105,7 @@ async fn a_shared_loader_reads_archives_too() {
     );
 }
 
-#[cfg(feature = "headless")]
+#[cfg(all(feature = "headless", feature = "pmtiles"))]
 fn road_tile() -> Vec<u8> {
     use geozero::mvt::Message as _;
     geozero::mvt::Tile {
@@ -117,7 +124,7 @@ fn road_tile() -> Vec<u8> {
     .encode_to_vec()
 }
 
-#[cfg(feature = "headless")]
+#[cfg(all(feature = "headless", feature = "pmtiles"))]
 #[tokio::test]
 async fn a_map_draws_vector_tiles_out_of_an_archive() {
     use crate::{
@@ -196,6 +203,7 @@ async fn a_map_draws_vector_tiles_out_of_an_archive() {
     );
 }
 
+#[cfg(feature = "pmtiles")]
 #[tokio::test]
 async fn a_source_naming_an_archive_resolves_to_its_tiles() {
     use crate::style::{source::Source, Style};
@@ -218,7 +226,7 @@ async fn a_source_naming_an_archive_resolves_to_its_tiles() {
     }
 }
 
-#[cfg(feature = "native-io")]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 #[tokio::test]
 async fn mbtiles_resolves_through_shared_loader_and_works_while_offline() {
     use rusqlite::params;

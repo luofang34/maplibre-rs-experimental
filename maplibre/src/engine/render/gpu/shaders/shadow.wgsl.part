@@ -1,0 +1,147 @@
+// Shared 2-cascade shadow atlas bindings and PCF sampling with clamped RPDB.
+// All bindings use fragment visibility so depth-only pipelines stay untouched.
+
+struct ShadowUniforms {
+    cascade_vp: array<mat4x4<f32>, 2>,
+    atlas_rects: array<vec4<f32>, 2>,
+    cascade_splits: vec4<f32>,
+    params: vec4<f32>,
+    sun_dir: vec4<f32>,
+    shadow_origin_merc: vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> shadow: ShadowUniforms;
+@group(2) @binding(1) var shadow_atlas: texture_depth_2d;
+@group(2) @binding(2) var shadow_sampler: sampler_comparison;
+
+fn shadow_world_pos_m(
+    tile_merc: vec4<f32>,
+    tile_local_xy: vec2<f32>,
+    elev_m: f32,
+) -> vec3<f32> {
+    let d_merc = (tile_merc.xy - shadow.shadow_origin_merc.xy) + tile_local_xy * tile_merc.zw;
+    return vec3<f32>(d_merc * shadow.shadow_origin_merc.z, elev_m);
+}
+
+fn shadow_compute_dz_duv(uvz_dx: vec3<f32>, uvz_dy: vec3<f32>) -> vec2<f32> {
+    let det = uvz_dx.x * uvz_dy.y - uvz_dx.y * uvz_dy.x;
+    if abs(det) <= 1e-10 {
+        return vec2<f32>(0.0);
+    }
+    let inv_det = 1.0 / det;
+    return vec2<f32>(
+        (uvz_dy.y * uvz_dx.z - uvz_dx.y * uvz_dy.z) * inv_det,
+        (uvz_dx.x * uvz_dy.z - uvz_dy.x * uvz_dx.z) * inv_det,
+    );
+}
+
+fn shadow_tap(
+    uvz: vec3<f32>,
+    dz_duv: vec2<f32>,
+    offset: vec2<f32>,
+    uv_bounds: vec4<f32>,
+    slope_bias: f32,
+) -> f32 {
+    let tap_uv = clamp(uvz.xy + offset, uv_bounds.xy, uv_bounds.zw);
+    let rpdb_max = shadow.params.z;
+    let plane_bias = clamp(dot(tap_uv - uvz.xy, dz_duv), -rpdb_max, rpdb_max);
+    let cmp_z = clamp(uvz.z - slope_bias + plane_bias, 0.0, 1.0);
+    return textureSampleCompareLevel(shadow_atlas, shadow_sampler, tap_uv, cmp_z);
+}
+
+fn sample_cascade_pcf(
+    uvz: vec3<f32>,
+    uvz_dx: vec3<f32>,
+    uvz_dy: vec3<f32>,
+    rect: vec4<f32>,
+    slope_bias: f32,
+) -> f32 {
+    let texel = shadow.params.xy;
+    let radius = shadow.params.w;
+    let step = texel * radius;
+    let uv_bounds = vec4<f32>(rect.xy + 0.5 * texel, rect.zw - 0.5 * texel);
+    let dz_duv = shadow_compute_dz_duv(uvz_dx, uvz_dy);
+    var sum = 0.0;
+    sum += shadow_tap(uvz, dz_duv, vec2<f32>(-0.375, -0.125) * step, uv_bounds, slope_bias);
+    sum += shadow_tap(uvz, dz_duv, vec2<f32>(0.125, -0.375) * step, uv_bounds, slope_bias);
+    sum += shadow_tap(uvz, dz_duv, vec2<f32>(0.375, 0.125) * step, uv_bounds, slope_bias);
+    sum += shadow_tap(uvz, dz_duv, vec2<f32>(-0.125, 0.375) * step, uv_bounds, slope_bias);
+    return sum * 0.25;
+}
+
+fn shadow_slope_bias(surface_normal: vec3<f32>) -> f32 {
+    let n_len_sq = dot(surface_normal, surface_normal);
+    let n = select(
+        vec3<f32>(0.0, 0.0, 1.0),
+        surface_normal * inverseSqrt(max(n_len_sq, 1e-8)),
+        n_len_sq > 1e-8,
+    );
+    let sun_len_sq = dot(shadow.sun_dir.xyz, shadow.sun_dir.xyz);
+    let sun_n = select(
+        vec3<f32>(0.0, 0.0, 1.0),
+        shadow.sun_dir.xyz * inverseSqrt(max(sun_len_sq, 1e-8)),
+        sun_len_sq > 1e-8,
+    );
+    let ndotl = max(dot(n, sun_n), 0.0);
+    let rpdb_max = shadow.params.z;
+    return rpdb_max * (0.12 + 0.35 * (1.0 - ndotl));
+}
+
+fn sample_shadow_visibility(
+    world_pos_m: vec3<f32>,
+    surface_normal: vec3<f32>,
+    eye_depth: f32,
+) -> f32 {
+    let wp = vec4<f32>(world_pos_m, 1.0);
+    let clip0 = shadow.cascade_vp[0] * wp;
+    let ndc0 = clip0.xyz / max(abs(clip0.w), 1e-6);
+    let local0 = vec2<f32>(ndc0.x * 0.5 + 0.5, 0.5 - ndc0.y * 0.5);
+    let rect0 = shadow.atlas_rects[0];
+    let uvz0 = vec3<f32>(mix(rect0.xy, rect0.zw, local0), ndc0.z);
+    let uvz0_dx = dpdx(uvz0);
+    let uvz0_dy = dpdy(uvz0);
+
+    let clip1 = shadow.cascade_vp[1] * wp;
+    let ndc1 = clip1.xyz / max(abs(clip1.w), 1e-6);
+    let local1 = vec2<f32>(ndc1.x * 0.5 + 0.5, 0.5 - ndc1.y * 0.5);
+    let rect1 = shadow.atlas_rects[1];
+    let uvz1 = vec3<f32>(mix(rect1.xy, rect1.zw, local1), ndc1.z);
+    let uvz1_dx = dpdx(uvz1);
+    let uvz1_dy = dpdy(uvz1);
+
+    let dist_m = max(length(world_pos_m.xy), select(0.0, 0.0, eye_depth >= 0.0));
+    let c0_far = shadow.cascade_splits.x;
+    let c1_far = shadow.cascade_splits.y;
+    let band = max(shadow.cascade_splits.z, 1.0);
+    if shadow.cascade_splits.w <= 0.001 || dist_m > c1_far {
+        return 1.0;
+    }
+
+    let slope_bias = shadow_slope_bias(surface_normal);
+    let in0 = all(local0 >= vec2<f32>(0.0))
+        && all(local0 <= vec2<f32>(1.0))
+        && uvz0.z >= 0.0
+        && uvz0.z <= 1.0;
+    let in1 = all(local1 >= vec2<f32>(0.0))
+        && all(local1 <= vec2<f32>(1.0))
+        && uvz1.z >= 0.0
+        && uvz1.z <= 1.0;
+
+    if dist_m <= c0_far && in0 {
+        let vis0 = sample_cascade_pcf(uvz0, uvz0_dx, uvz0_dy, rect0, slope_bias);
+        if dist_m > c0_far - band && in1 {
+            let vis1 = sample_cascade_pcf(uvz1, uvz1_dx, uvz1_dy, rect1, slope_bias);
+            return mix(vis0, vis1, smoothstep(c0_far - band, c0_far, dist_m));
+        }
+        return vis0;
+    }
+    if in1 {
+        let vis1 = sample_cascade_pcf(uvz1, uvz1_dx, uvz1_dy, rect1, slope_bias);
+        return mix(vis1, 1.0, smoothstep(c1_far - band, c1_far, dist_m));
+    }
+    return 1.0;
+}
+
+fn apply_shadow_factor(visibility: f32) -> f32 {
+    return mix(1.0 - shadow.cascade_splits.w, 1.0, visibility);
+}

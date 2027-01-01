@@ -81,10 +81,35 @@ impl MeshPipeline {
 pub struct MeshFeatureSpan {
     /// Exact `(x, y)` bounding-box midpoint on the canonical 4096 tile grid.
     pub bbox_center: [f32; 2],
+    /// 3D `(min, max)` AABB in tile-local XY (`0..=4096`) and elevation metres (grounded for `Ground`).
+    pub bounds_3d: ([f32; 3], [f32; 3]),
+    /// DEM ground offset in metres currently applied to `bounds_3d` Z bounds.
+    pub ground_offset_m: f32,
     /// Vertex slice `[start, end)` owned by this feature inside the bucket's vertex buffer.
     pub vertex_range: Range<u32>,
     /// Index slice `[start, end)` owned by this feature inside the bucket's index buffer.
     pub index_range: Range<u32>,
+}
+
+/// Contiguous index run grouping nearby Morton-sorted features under one tight 3D AABB.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshCluster {
+    /// Tight `(min, max)` 3D AABB covering all features in `index_range` (tile-local XY + Z metres).
+    pub bounds_3d: ([f32; 3], [f32; 3]),
+    /// Contiguous slice `[start, end)` inside the bucket's index buffer.
+    pub index_range: Range<u32>,
+}
+
+/// Sentinel 3D bounding box used for empty mesh layers without geometry.
+pub const EMPTY_BOUNDS_3D: ([f32; 3], [f32; 3]) = ([0.0; 3], [0.0; 3]);
+
+/// Returns the component-wise union of two `(min, max)` 3D bounding boxes.
+#[inline]
+pub fn union_bounds_3d(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> ([f32; 3], [f32; 3]) {
+    (
+        [a.0[0].min(b.0[0]), a.0[1].min(b.0[1]), a.0[2].min(b.0[2])],
+        [a.1[0].max(b.1[0]), a.1[1].max(b.1[1]), a.1[2].max(b.1[2])],
+    )
 }
 
 /// Worker-produced 3D landmark mesh bucket for one tile and style layer.
@@ -104,6 +129,10 @@ pub struct AvailableMeshLayerBucket {
     pub vertex_colors: Vec<FillShaderFeatureMetadata>,
     /// Per-feature spans used for `Ground` DEM offsets and unclipped ancestor quadrant culling.
     pub features: Vec<MeshFeatureSpan>,
+    /// Morton-ordered contiguous cluster spans used for 3D AABB frustum culling.
+    pub clusters: Vec<MeshCluster>,
+    /// Tight tile-wide 3D `(min, max)` AABB covering all clusters in this bucket.
+    pub tile_bounds_3d: ([f32; 3], [f32; 3]),
     /// Whether CPU geometry has already been released after an `Absolute` GPU upload.
     pub cpu_released: bool,
 }
@@ -143,6 +172,11 @@ impl AvailableMeshLayerBucket {
                     .capacity()
                     .saturating_mul(size_of::<MeshFeatureSpan>()),
             )
+            .saturating_add(
+                self.clusters
+                    .capacity()
+                    .saturating_mul(size_of::<MeshCluster>()),
+            )
             .saturating_add(self.source_layer.capacity())
             .saturating_add(self.style_layer_id.capacity())
     }
@@ -155,6 +189,8 @@ pub struct MeshLayerBucketComponent {
     pub layers: Vec<AvailableMeshLayerBucket>,
     /// Newly arrived replacement buckets staged until their GPU pool update commits.
     pub pending_replacements: Vec<AvailableMeshLayerBucket>,
+    /// Style layer IDs confirmed empty for this tile so empty HLOD children retire parents cleanly.
+    pub known_empty_layers: rustc_hash::FxHashSet<String>,
     /// Cached `(style.revision(), pool.eviction_generation())` when every layer uploaded cleanly.
     pub uploaded_stamp: Option<(u64, u64)>,
     /// Last DEM arrival epoch applied to `MeshHeightMode::Ground` buckets on this tile.
@@ -164,8 +200,23 @@ pub struct MeshLayerBucketComponent {
 }
 
 impl MeshLayerBucketComponent {
+    /// Records `style_layer_id` as confirmed empty when no drawable bucket is stored for it.
+    pub fn record_empty_layer(&mut self, style_layer_id: &str) {
+        let has_live = self
+            .layers
+            .iter()
+            .chain(&self.pending_replacements)
+            .any(|layer| {
+                layer.style_layer_id == style_layer_id && layer.buffer.has_drawable_geometry()
+            });
+        if !has_live {
+            self.known_empty_layers.insert(style_layer_id.to_owned());
+        }
+    }
+
     /// Stages an incoming worker bucket, keeping any already-committed bucket intact until upload.
     pub fn ingest_bucket(&mut self, bucket: AvailableMeshLayerBucket) {
+        let is_drawable = bucket.buffer.has_drawable_geometry();
         let already_present = self
             .layers
             .iter()
@@ -175,6 +226,9 @@ impl MeshLayerBucketComponent {
                 .iter()
                 .any(|layer| layer.style_layer_id == bucket.style_layer_id);
         if already_present {
+            if is_drawable {
+                self.known_empty_layers.remove(&bucket.style_layer_id);
+            }
             if let Some(slot) = self
                 .pending_replacements
                 .iter_mut()
@@ -184,8 +238,11 @@ impl MeshLayerBucketComponent {
             } else {
                 self.pending_replacements.push(bucket);
             }
-        } else {
+        } else if is_drawable {
+            self.known_empty_layers.remove(&bucket.style_layer_id);
             self.layers.push(bucket);
+        } else {
+            self.known_empty_layers.insert(bucket.style_layer_id);
         }
         self.uploaded_stamp = None;
         self.evicted_after_release = false;
@@ -196,8 +253,10 @@ impl MeshLayerBucketComponent {
         if !bucket.buffer.has_drawable_geometry() {
             self.layers
                 .retain(|layer| layer.style_layer_id != bucket.style_layer_id);
+            self.known_empty_layers.insert(bucket.style_layer_id);
             return;
         }
+        self.known_empty_layers.remove(&bucket.style_layer_id);
         if let Some(slot) = self
             .layers
             .iter_mut()

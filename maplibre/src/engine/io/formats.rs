@@ -1,8 +1,9 @@
 //! Tile container formats, static tile bundles, resource loaders, and MVT/MLT codecs.
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 pub mod mbtiles;
 pub mod offline;
+#[cfg(feature = "pmtiles")]
 pub mod pmtiles;
 pub mod raw_rgba;
 pub mod resource_loader;

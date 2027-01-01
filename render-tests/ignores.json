@@ -10,9 +10,9 @@
   },
   "ignores": {
     "background-color/colorSpace-hcl": "HCL color-space interpolation curve on `background-color` differs from the GL JS reference",
-    "canvas/default": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
-    "canvas/power-of-two": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
-    "canvas/update": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
+    "canvas/default": "Canvas source (`type: \"canvas\"`) is not implemented",
+    "canvas/power-of-two": "Canvas source (`type: \"canvas\"`) is not implemented",
+    "canvas/update": "Canvas source (`type: \"canvas\"`) is not implemented",
     "circle-radius/antimeridian": "Circle wrap-around across the antimeridian clips differently from GL JS",
     "custom-layer-js/depth": "Style-level JS `addCustomLayer` operation is not supported; custom passes use Rust `Plugin` / host GPU hooks",
     "custom-layer-js/null-island": "Style-level JS `addCustomLayer` operation is not supported; custom passes use Rust `Plugin` / host GPU hooks",
@@ -53,9 +53,9 @@
     "real-world/norway": "External `local://styles/norway.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
     "real-world/sanfrancisco": "External `local://styles/sanfrancisco.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
     "real-world/uruguay": "External `local://styles/uruguay.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
-    "regressions/mapbox-gl-js#7302": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
+    "regressions/mapbox-gl-js#7302": "Canvas source (`type: \"canvas\"`) is not implemented",
     "regressions/mapbox-gl-js#7708": "Style-level JS `addCustomLayer` operation is not supported",
-    "runtime-styling/set-style-glyphs": "Whole-style `glyphs` URL replacement (`setStyle`) relayout differs from GL JS (GAPS.md)",
+    "runtime-styling/set-style-glyphs": "Whole-style `glyphs` URL replacement (`setStyle`) relayout differs from GL JS",
     "satellite-v9/z0": "Remote `mapbox://mapbox.satellite` TileJSON source is not vendored offline",
     "terrain/fog-sky-blend-globe": "GL JS terrain `fog` / `sky` horizon blend differs from `maplibre-rs` physical atmosphere",
     "terrain/heatmap": "Heatmap kernel screen-space projection over 3D terrain differs from GL JS",
@@ -66,6 +66,6 @@
     "text-field/formatted-vertical-align": "Inline image `vertical-align` baseline offset in `format` sections differs from GL JS",
     "text-field/formatted-vertical-align-line": "Line-placed inline image `vertical-align` offset in `format` sections differs from GL JS",
     "text-font/chinese": "External `local://glyphs/NotoCJK/{range}.pbf` CJK ranges above `0-255` are not vendored in `render-tests/src/assets/glyphs/NotoCJK/`",
-    "video/default": "Video source (`type: \"video\"`) is not implemented (GAPS.md)"
+    "video/default": "Video source (`type: \"video\"`) is not implemented"
   }
 }

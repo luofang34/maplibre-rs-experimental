@@ -19,6 +19,7 @@ struct RedrawSnapshot {
     awaiting_images: bool,
     camera_moved: bool,
     worker_results: bool,
+    uploads_deferred: bool,
 }
 
 #[derive(Serialize)]
@@ -102,35 +103,14 @@ impl MapController {
     /// the watcher so zero per-frame work runs.
     #[wasm_bindgen(js_name = setArenaCameraListener)]
     pub fn set_arena_camera_listener(&self, callback: Option<js_sys::Function>) {
-        self.watchers.camera.borrow_mut().take();
-        let Some(callback) = callback else {
-            return;
-        };
-
-        let mut last_rev: Option<u64> = None;
-        let reply = with_controller_handle!(&self.handle, |handle| {
-            handle.until(move |map| {
-                let Ok(context) = map.context() else {
-                    return None;
-                };
-                let rev = context.camera_revision();
-                if last_rev != Some(rev) {
-                    last_rev = Some(rev);
-                    if let Ok(value) = write_js(&CameraState::of(context)) {
-                        drop(callback.call1(&JsValue::NULL, &value));
-                    }
-                }
-                None
-            })
-        });
-        *self.watchers.camera.borrow_mut() = Some(reply);
+        self.set_camera_listener(callback);
     }
 
     /// Subscribes to per-frame `FrameStats`, stage timings, GPU pass duration and WASM memory
     /// updates; passing `null`/`undefined` detaches the watcher immediately.
     #[wasm_bindgen(js_name = setArenaTelemetryListener)]
     pub fn set_arena_telemetry_listener(&self, callback: Option<js_sys::Function>) {
-        self.watchers.telemetry.borrow_mut().take();
+        self.telemetry_watcher.borrow_mut().take();
         let Some(callback) = callback else {
             return;
         };
@@ -148,8 +128,7 @@ impl MapController {
                         map.apc(),
                     );
                     let reasons = context.redraw_reasons();
-                    let loaded = !reasons.loading
-                        && !reasons.awaiting_images
+                    let loaded = !reasons.awaits_tiles()
                         && !reasons.camera_moved
                         && !has_arrivals
                         && !context.has_scheduled_retries();
@@ -189,6 +168,7 @@ impl MapController {
                             awaiting_images: reasons.awaiting_images,
                             camera_moved: reasons.camera_moved,
                             worker_results: reasons.worker_results || has_arrivals,
+                            uploads_deferred: reasons.uploads_deferred,
                         },
                         stages: stats
                             .stages
@@ -206,7 +186,7 @@ impl MapController {
                 None
             })
         });
-        *self.watchers.telemetry.borrow_mut() = Some(reply);
+        *self.telemetry_watcher.borrow_mut() = Some(reply);
     }
 
     /// Resolves with the camera state once all initial tiles/glyphs/sprites have loaded and at
@@ -223,8 +203,7 @@ impl MapController {
                 let stats = context.last_frame_stats();
                 let reasons = context.redraw_reasons();
                 if stats.frame > 0
-                    && !reasons.loading
-                    && !reasons.awaiting_images
+                    && !reasons.awaits_tiles()
                     && !reasons.camera_moved
                     && !has_arrivals
                     && !context.has_scheduled_retries()

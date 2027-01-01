@@ -6,7 +6,9 @@ pub(crate) mod extract;
 mod value_ref;
 
 pub use encode::js_number;
-pub(crate) use encode::{encode_json_str_list, json_value_to_string, write_json_bytes};
+#[cfg(feature = "pmtiles")]
+pub(crate) use encode::write_json_bytes;
+pub(crate) use encode::{encode_json_str_list, json_value_to_string};
 use serde_json::{Map, Value};
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use value_ref::{from_json_slice, from_json_str, from_json_value};

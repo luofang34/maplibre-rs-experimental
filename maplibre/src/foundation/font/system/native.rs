@@ -54,8 +54,6 @@ impl FontSystem {
             native.db.load_system_fonts();
             #[cfg(target_os = "macos")]
             load_macos_mobile_asset_fonts(&mut native.db);
-            #[cfg(target_os = "visionos")]
-            native.db.load_fonts_dir("/System/Library/Fonts");
             #[cfg(target_os = "android")]
             native.db.load_fonts_dir("/system/fonts");
             native.tier = 3;

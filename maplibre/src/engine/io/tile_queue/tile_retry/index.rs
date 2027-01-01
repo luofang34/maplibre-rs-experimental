@@ -4,18 +4,18 @@ use std::{collections::HashSet, time::Duration};
 
 use rustc_hash::FxHashSet;
 
-use super::{observed_now, RequestKind, TileRequestRetries};
+use super::{observed_now, state::RetryState, RequestKind, TileRequestRetries};
 use crate::{coords::WorldTileCoords, tcs::world::World};
 
 /// Tracks only tiles with an in-flight attempt or an active retry deadline per [`RequestKind`],
 /// avoiding full-store scans across settled cached tiles on every frame.
 #[derive(Default)]
 pub(super) struct RetryIndex {
-    /// Tiles whose retry state is pending for each [`RequestKind::index`].
+    /// Tiles whose retry state is pending for each [`RequestKind`].
     pending: [FxHashSet<WorldTileCoords>; 3],
-    /// Tiles whose retry state has a deadline for each [`RequestKind::index`].
+    /// Tiles whose retry state has a deadline for each [`RequestKind`].
     scheduled: [FxHashSet<WorldTileCoords>; 3],
-    /// Last wanted set recorded by [`want`] for each [`RequestKind::index`].
+    /// Last wanted set recorded by [`want`] for each [`RequestKind`].
     last_wanted: [Option<FxHashSet<WorldTileCoords>>; 3],
     active_scratch: Vec<WorldTileCoords>,
     missing_scratch: Vec<WorldTileCoords>,
@@ -30,7 +30,7 @@ struct WantedRequests([Option<FxHashSet<WorldTileCoords>>; 3]);
 #[derive(Default)]
 struct CancelledAttempts(Vec<u64>);
 
-fn slot<T>(arr: &[T; 3], kind: RequestKind) -> &T {
+pub(super) fn slot<T>(arr: &[T; 3], kind: RequestKind) -> &T {
     let [raster, dem, vector] = arr;
     match kind {
         RequestKind::Raster => raster,
@@ -39,7 +39,7 @@ fn slot<T>(arr: &[T; 3], kind: RequestKind) -> &T {
     }
 }
 
-fn slot_mut<T>(arr: &mut [T; 3], kind: RequestKind) -> &mut T {
+pub(super) fn slot_mut<T>(arr: &mut [T; 3], kind: RequestKind) -> &mut T {
     let [raster, dem, vector] = arr;
     match kind {
         RequestKind::Raster => raster,
@@ -120,6 +120,10 @@ fn has_pending_tile(world: &World, index: &RetryIndex) -> bool {
 }
 
 fn has_due_scheduled_tile(world: &World, index: &RetryIndex, now: Duration) -> bool {
+    any_scheduled(world, index, |state| state.retry_due(now))
+}
+
+fn any_scheduled(world: &World, index: &RetryIndex, is: impl Fn(&RetryState) -> bool) -> bool {
     REQUEST_KINDS
         .into_iter()
         .zip(&index.scheduled)
@@ -128,9 +132,18 @@ fn has_due_scheduled_tile(world: &World, index: &RetryIndex, now: Duration) -> b
                 world
                     .tiles
                     .query::<&TileRequestRetries>(coords)
-                    .is_some_and(|retries| retries.slot(kind).retry_due(now))
+                    .is_some_and(|retries| is(retries.slot(kind)))
             })
         })
+}
+
+/// Whether a tile in view waits for a retry that is likely to bring it, which one that failed
+/// for good does not.
+pub(crate) fn awaits_retry(world: &World) -> bool {
+    world
+        .resources
+        .get::<RetryIndex>()
+        .is_some_and(|index| any_scheduled(world, index, RetryState::awaits_visible_retry))
 }
 
 pub(super) fn needs_frame_indexed(world: &World, now: Option<Duration>) -> bool {
@@ -144,6 +157,34 @@ pub(super) fn needs_frame_indexed(world: &World, now: Option<Duration>) -> bool 
         return false;
     }
     has_due_scheduled_tile(world, index, super::observed_now_at(world, now))
+}
+
+/// The tiles of `hidden` whose retry of `kind` is due, coarse to fine.
+///
+/// A view left out of a frame keeps its tiles, and with them the wish for frames that request
+/// what is due. A frame that did not request it would be followed by another without end.
+pub(crate) fn due_in_hidden_views(
+    world: &World,
+    kind: RequestKind,
+    hidden: &FxHashSet<WorldTileCoords>,
+) -> Vec<WorldTileCoords> {
+    let Some(index) = world.resources.get::<RetryIndex>() else {
+        return Vec::new();
+    };
+    let now = observed_now(world);
+    let mut due: Vec<WorldTileCoords> = slot(&index.scheduled, kind)
+        .iter()
+        .copied()
+        .filter(|coords| hidden.contains(coords))
+        .filter(|&coords| {
+            world
+                .tiles
+                .query::<&TileRequestRetries>(coords)
+                .is_some_and(|retries| retries.slot(kind).retry_due(now))
+        })
+        .collect();
+    due.sort_unstable_by_key(|coords| (coords.z, coords.x, coords.y));
+    due
 }
 
 pub(super) fn kind_has_due_retry_indexed(world: &World, kind: RequestKind) -> bool {

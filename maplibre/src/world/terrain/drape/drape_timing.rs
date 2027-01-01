@@ -93,7 +93,15 @@ impl DrapeTimerSlot {
         queue: &crate::render::upload_queue::UploadQueue,
     ) -> Option<(Duration, u32)> {
         if self.timer.is_some() {
-            self.take(device, queue.get_timestamp_period())
+            let (gpu_spent, drapes) = self.take(device, queue.get_timestamp_period())?;
+            let effective = match self.take_cpu_raw() {
+                Some((cpu_spent, cpu_drapes)) if cpu_drapes > 0 => {
+                    let per_drape = (gpu_spent / drapes).max(cpu_spent / cpu_drapes);
+                    per_drape.saturating_mul(drapes)
+                }
+                _ => gpu_spent,
+            };
+            Some((effective, drapes))
         } else {
             self.take_cpu_fallback()
         }
@@ -101,7 +109,7 @@ impl DrapeTimerSlot {
 
     pub(crate) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(timer) = self.timer.as_ref() {
-            timer.resolve(encoder);
+            timer.resolve_for_frame(encoder);
         }
     }
 
@@ -111,16 +119,20 @@ impl DrapeTimerSlot {
         }
     }
 
-    /// Wall-clock CPU fallback estimate `(spent, drapes)` for devices without GPU timestamps,
-    /// floored by `ASSUMED_DRAPE_COST * drapes` and scaled `2x` to account for GPU/IPC execution.
-    pub(crate) fn take_cpu_fallback(&self) -> Option<(Duration, u32)> {
+    fn take_cpu_raw(&self) -> Option<(Duration, u32)> {
         let drapes = self.cpu_drapes.swap(0, Ordering::AcqRel);
         let encode_ns = self.encode_cpu_ns.swap(0, Ordering::AcqRel);
         let pass_ns = self.pass_cpu_ns.swap(0, Ordering::AcqRel);
-        if drapes == 0 {
-            return None;
-        }
-        let cpu_total = Duration::from_nanos(encode_ns.saturating_add(pass_ns));
+        (drapes > 0).then_some((
+            Duration::from_nanos(encode_ns.saturating_add(pass_ns)),
+            drapes,
+        ))
+    }
+
+    /// Wall-clock CPU fallback estimate `(spent, drapes)` for devices without GPU timestamps,
+    /// floored by `ASSUMED_DRAPE_COST * drapes` and scaled `2x` to account for GPU/IPC execution.
+    pub(crate) fn take_cpu_fallback(&self) -> Option<(Duration, u32)> {
+        let (cpu_total, drapes) = self.take_cpu_raw()?;
         let floor = ASSUMED_DRAPE_COST.saturating_mul(drapes);
         Some((cpu_total.saturating_mul(2).max(floor), drapes))
     }

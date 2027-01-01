@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod camera_handler;
+mod deceleration;
 mod elastic;
 mod events;
 mod handlers;
@@ -27,6 +28,7 @@ mod pinch_handler;
 mod update;
 mod zoom_handler;
 
+pub use deceleration::{BearingDeceleration, PanDeceleration, ZoomDeceleration};
 pub use elastic::{
     apply_north_detent, elastic_clamp, normalize_angle_deg, rubber_band, spring_step,
     CameraElasticConfig, CameraElasticState,

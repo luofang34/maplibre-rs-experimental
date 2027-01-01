@@ -135,6 +135,24 @@ fn unresolvable_sources_fall_back_to_the_default_group() {
 }
 
 #[test]
+fn the_sources_of_a_tile_have_names_unless_a_layer_draws_the_default_one() {
+    let mut style = style();
+    let names = |style: &Style, kind| super::source_names(style, kind);
+    assert_eq!(names(&style, TileKind::Vector), None);
+    assert_eq!(
+        names(&style, TileKind::Raster),
+        Some(vec!["photo".to_owned()])
+    );
+    style
+        .layers
+        .retain(|layer| !["legacy", "catalogued"].contains(&layer.id.as_str()));
+    assert_eq!(
+        names(&style, TileKind::Vector),
+        Some(["detail", "shapes", "world"].map(str::to_owned).to_vec())
+    );
+}
+
+#[test]
 fn geojson_layers_form_a_group_reading_the_geojson_layer_and_background_is_left_out() {
     let groups = source_layer_groups(&style(), TileKind::Vector);
 
@@ -343,5 +361,29 @@ fn tiles_beyond_a_sources_bounds_are_outside_them() {
     assert!(
         tile_in_bounds(tile(0, 0, 0), bounds),
         "the world tile meets any bounds"
+    );
+}
+
+#[test]
+fn selective_worker_groups_keep_resolved_source_and_default_layer_names() {
+    let style = style();
+    let groups = super::matching_groups(&style, TileKind::Vector, |layer, source| {
+        matches!(source, Some("world" | "shapes") | None) && layer.id != "land"
+    });
+    let names: Vec<_> = groups.iter().map(|g| g.source_name.as_deref()).collect();
+    assert_eq!(names, [None, Some("shapes"), Some("world")]);
+    let layers: Vec<_> = groups
+        .iter()
+        .flat_map(|group| &group.layers)
+        .map(|layer| (layer.id.as_str(), layer.source_layer.as_deref()))
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            ("legacy", Some("water")),
+            ("catalogued", Some("x")),
+            ("geo", Some("_geojson")),
+            ("borders", Some("countries"))
+        ]
     );
 }

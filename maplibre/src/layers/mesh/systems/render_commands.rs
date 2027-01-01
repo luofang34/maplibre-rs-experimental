@@ -1,5 +1,8 @@
 //! Render pass commands and batched layer-group drawing for 3D landmark meshes.
 
+use std::ops::Range;
+
+use super::resource_system::{IndirectDrawBuffer, LayerBroadcastKey, MeshIndirectBatch};
 use crate::{
     mesh::{MeshBufferPool, MeshModePipelines, MeshPipeline},
     render::{
@@ -9,7 +12,7 @@ use crate::{
         render_phase::{
             LayerDrawKind, LayerItem, ProjectionBinding, RenderCommand, RenderCommandResult,
         },
-        resource::SlabBindCache,
+        resource::{buffer_pool::IndexEntry, SlabBindCache},
         tile_view_pattern::WgpuTileViewPattern,
         tracked_pass::TrackedRenderPass,
     },
@@ -44,13 +47,28 @@ struct MeshGroupResources<'w> {
     pool: &'w MeshBufferPool,
     tile_view_pattern: &'w WgpuTileViewPattern,
     pipeline: &'w MeshPipeline,
+    indirect: Option<&'w IndirectDrawBuffer>,
     whole: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum TvpBindState {
+    Whole,
+    Slice(Range<wgpu::BufferAddress>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum MetaBindState {
+    Broadcast(LayerBroadcastKey),
+    PoolSlice(usize, Range<wgpu::BufferAddress>),
 }
 
 #[derive(Default)]
 struct MeshGroupState {
     last_pipeline: Option<*const wgpu::RenderPipeline>,
     last_proj: Option<ProjectionBinding>,
+    last_tvp: Option<TvpBindState>,
+    last_meta: Option<MetaBindState>,
     stencil_zero_set: bool,
     slabs: SlabBindCache,
 }
@@ -79,6 +97,62 @@ impl MeshGroupState {
             self.last_proj = Some(proj);
         }
     }
+
+    fn bind_tvp_whole<'w>(
+        &mut self,
+        pass: &mut TrackedRenderPass<'w>,
+        tvp: &'w WgpuTileViewPattern,
+    ) {
+        if self.last_tvp != Some(TvpBindState::Whole) {
+            pass.set_vertex_buffer(1, tvp.buffer().slice(..));
+            self.last_tvp = Some(TvpBindState::Whole);
+        }
+    }
+
+    fn bind_tvp_slice<'w>(
+        &mut self,
+        pass: &mut TrackedRenderPass<'w>,
+        tvp: &'w WgpuTileViewPattern,
+        range: Range<wgpu::BufferAddress>,
+    ) {
+        if !matches!(&self.last_tvp, Some(TvpBindState::Slice(prev)) if *prev == range) {
+            pass.set_vertex_buffer(1, tvp.buffer().slice(range.clone()));
+            self.last_tvp = Some(TvpBindState::Slice(range));
+        }
+    }
+
+    fn bind_meta_pool<'w>(
+        &mut self,
+        pass: &mut TrackedRenderPass<'w>,
+        pool: &'w MeshBufferPool,
+        entry: &IndexEntry,
+    ) {
+        let buf = pool.metadata_for(entry);
+        let addr = std::ptr::from_ref(buf) as usize;
+        let range = entry.layer_metadata_buffer_range();
+        let state = MetaBindState::PoolSlice(addr, range.clone());
+        if self.last_meta.as_ref() != Some(&state) {
+            pass.set_vertex_buffer(2, buf.slice(range));
+            self.last_meta = Some(state);
+        }
+    }
+
+    fn bind_meta_broadcast<'w>(
+        &mut self,
+        pass: &mut TrackedRenderPass<'w>,
+        indirect: &'w IndirectDrawBuffer,
+        key: LayerBroadcastKey,
+    ) -> bool {
+        let Some(buf) = indirect.broadcast_buffer(key) else {
+            return false;
+        };
+        let state = MetaBindState::Broadcast(key);
+        if self.last_meta.as_ref() != Some(&state) {
+            pass.set_vertex_buffer(2, buf.slice(..));
+            self.last_meta = Some(state);
+        }
+        true
+    }
 }
 
 /// Batches a contiguous 3D mesh layer group (opaque single-pass or depth -> color -> clear).
@@ -104,16 +178,25 @@ pub(crate) fn try_draw_mesh_group<'w>(
         pool,
         tile_view_pattern,
         pipeline,
+        indirect: world.resources.get::<IndirectDrawBuffer>(),
         whole: pass.base_vertex(world),
     };
     let mut state = MeshGroupState::default();
+    let mut batch_cursor = 0_usize;
     for sub in group.chunk_by(|a, b| a.draw_kind == b.draw_kind) {
         let Some(first) = sub.first() else {
             continue;
         };
         match first.draw_kind {
             LayerDrawKind::MeshOpaque | LayerDrawKind::MeshDepth | LayerDrawKind::MeshColor => {
-                draw_mesh_subchunk(&res, sub, first.draw_kind, &mut state, pass);
+                draw_mesh_subchunk(
+                    &res,
+                    sub,
+                    first.draw_kind,
+                    &mut batch_cursor,
+                    &mut state,
+                    pass,
+                );
             }
             _ => {
                 for item in sub {
@@ -126,10 +209,120 @@ pub(crate) fn try_draw_mesh_group<'w>(
     true
 }
 
+fn try_dispatch_indirect_batch<'w>(
+    res: &MeshGroupResources<'w>,
+    sub: &[LayerItem],
+    kind: LayerDrawKind,
+    batch: &MeshIndirectBatch,
+    state: &mut MeshGroupState,
+    pass: &mut TrackedRenderPass<'w>,
+) -> bool {
+    let Some(indirect) = res.indirect else {
+        return false;
+    };
+    if !res.whole || sub.len() < batch.item_count || batch.item_count < 2 {
+        return false;
+    }
+    let Some(items) = sub.get(..batch.item_count) else {
+        return false;
+    };
+    let Some(first) = items.first() else {
+        return false;
+    };
+    let globe = res.projection.is_globe_active(first.projection);
+    let Some(selected) = res
+        .pipeline
+        .for_globe(globe)
+        .and_then(|mode| select_pipeline(mode, kind))
+    else {
+        return false;
+    };
+    let Some(first_entry) =
+        res.pool
+            .as_ref()
+            .resolve_entry(first.tile.coords, first.style_layer, first.entry_slot)
+    else {
+        return false;
+    };
+    if !batch_entries_compatible(res.pool, items, first, first_entry, batch) {
+        return false;
+    }
+    state.bind_pipeline_and_proj(pass, selected, first.projection, res.projection);
+    let _ = res
+        .pool
+        .bind_layer_cached(pass, first_entry, (Some(3), true), &mut state.slabs);
+    if let Some(key) = batch.broadcast_key {
+        if !state.bind_meta_broadcast(pass, indirect, key) {
+            return false;
+        }
+        state.bind_tvp_whole(pass, res.tile_view_pattern);
+    } else {
+        let Some(tvp_range) = first.source_shape.buffer_range() else {
+            return false;
+        };
+        state.bind_tvp_slice(pass, res.tile_view_pattern, tvp_range);
+        state.bind_meta_pool(pass, res.pool, first_entry);
+    }
+    pass.multi_draw_indexed_indirect(&indirect.buffer, batch.indirect_offset, batch.args_count);
+    true
+}
+
+fn batch_entries_compatible(
+    pool: &MeshBufferPool,
+    items: &[LayerItem],
+    first: &LayerItem,
+    first_entry: &IndexEntry,
+    batch: &MeshIndirectBatch,
+) -> bool {
+    let whole_ok = |e: &IndexEntry| {
+        !e.is_uniform_feature_metadata()
+            && !e.is_dual_feature_metadata()
+            && !e.feature_metadata_buffer_range().is_empty()
+    };
+    if !whole_ok(first_entry) {
+        return false;
+    }
+    let v_ref = pool.vertices_for(first_entry);
+    let i_ref = pool.indices_for(first_entry);
+    let m_ref = pool.metadata_for(first_entry);
+    let m_off = first_entry.layer_metadata_buffer_range().start;
+    let i_u16 = first_entry.is_u16_indices();
+    let first_inst = first.source_shape.instance_index();
+    for item in items {
+        if item.style_layer != batch.style_layer
+            || item.draw_kind != batch.draw_kind
+            || item.projection != first.projection
+        {
+            return false;
+        }
+        let Some(entry) =
+            pool.as_ref()
+                .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)
+        else {
+            return false;
+        };
+        if !whole_ok(entry)
+            || !std::ptr::eq(pool.vertices_for(entry), v_ref)
+            || !std::ptr::eq(pool.indices_for(entry), i_ref)
+            || !std::ptr::eq(pool.metadata_for(entry), m_ref)
+            || entry.layer_metadata_buffer_range().start != m_off
+            || entry.is_u16_indices() != i_u16
+            || entry.indices_range().is_empty()
+        {
+            return false;
+        }
+        if batch.broadcast_key.is_none() && item.source_shape.instance_index() != first_inst {
+            return false;
+        }
+    }
+    true
+}
+
 fn draw_mesh_subchunk<'w>(
     res: &MeshGroupResources<'w>,
     sub: &[LayerItem],
     kind: LayerDrawKind,
+    batch_cursor: &mut usize,
     state: &mut MeshGroupState,
     pass: &mut TrackedRenderPass<'w>,
 ) {
@@ -137,46 +330,82 @@ fn draw_mesh_subchunk<'w>(
         pass.set_stencil_reference(0);
         state.stencil_zero_set = true;
     }
-    for item in sub {
-        let globe = res.projection.is_globe_active(item.projection);
-        let Some(mode) = res.pipeline.for_globe(globe) else {
-            continue;
+    if matches!(kind, LayerDrawKind::MeshOpaque | LayerDrawKind::MeshColor) {
+        let shadow = pass
+            .as_ref()
+            .as_ref()
+            .and_then(PassFrameRefs::shadow_resources)
+            .or_else(|| crate::render::pass_refs::initialized(res.world));
+        let Some(shadow) = shadow else {
+            return;
         };
-        let Some(selected) = select_pipeline(mode, kind) else {
-            continue;
-        };
-        let Some(entry) =
-            res.pool
-                .as_ref()
-                .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)
-        else {
-            continue;
-        };
-        let usable = entry.indices_range().len() as u32;
-        if usable == 0 {
+        pass.set_bind_group(1, shadow.empty_bind_group(), &[]);
+        pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
+    }
+    let mut i = 0_usize;
+    while let Some(item) = sub.get(i) {
+        if let Some(indirect) = res.indirect
+            && let Some(pos) = indirect
+                .batches
+                .get(*batch_cursor..)
+                .and_then(|s| {
+                    s.iter()
+                        .position(|b| b.style_layer == item.style_layer && b.draw_kind == kind)
+                })
+                .map(|rel| *batch_cursor + rel)
+            && let Some(batch) = indirect.batches.get(pos)
+            && let Some(tail) = sub.get(i..)
+            && try_dispatch_indirect_batch(res, tail, kind, batch, state, pass)
+        {
+            *batch_cursor = pos + 1;
+            i += batch.item_count;
             continue;
         }
-        let Some(tvp_range) = item.source_shape.buffer_range() else {
-            continue;
-        };
-        state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection);
-        let (first, base_vertex) =
-            res.pool
-                .bind_layer_cached(pass, entry, (Some(3), res.whole), &mut state.slabs);
-        pass.set_vertex_buffer(1, res.tile_view_pattern.buffer().slice(tvp_range));
-        pass.set_vertex_buffer(
-            2,
-            res.pool
-                .metadata_for(entry)
-                .slice(entry.layer_metadata_buffer_range()),
-        );
-        let (start, end) = match item.run {
-            Some(run) if run.end != u32::MAX => (run.start.min(usable), run.end.min(usable)),
-            _ => (0, usable),
-        };
-        if start < end {
-            pass.draw_indexed(first + start..first + end, base_vertex, 0..1);
-        }
+        draw_single_mesh_item(res, item, kind, state, pass);
+        i += 1;
+    }
+}
+
+fn draw_single_mesh_item<'w>(
+    res: &MeshGroupResources<'w>,
+    item: &LayerItem,
+    kind: LayerDrawKind,
+    state: &mut MeshGroupState,
+    pass: &mut TrackedRenderPass<'w>,
+) {
+    let globe = res.projection.is_globe_active(item.projection);
+    let Some(mode) = res.pipeline.for_globe(globe) else {
+        return;
+    };
+    let Some(selected) = select_pipeline(mode, kind) else {
+        return;
+    };
+    let Some(entry) =
+        res.pool
+            .as_ref()
+            .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)
+    else {
+        return;
+    };
+    let usable = entry.indices_range().len() as u32;
+    if usable == 0 {
+        return;
+    }
+    let Some(tvp_range) = item.source_shape.buffer_range() else {
+        return;
+    };
+    state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection);
+    let (first, base_vertex) =
+        res.pool
+            .bind_layer_cached(pass, entry, (Some(3), res.whole), &mut state.slabs);
+    state.bind_tvp_slice(pass, res.tile_view_pattern, tvp_range);
+    state.bind_meta_pool(pass, res.pool, entry);
+    let (start, end) = match item.run {
+        Some(run) if run.end != u32::MAX => (run.start.min(usable), run.end.min(usable)),
+        _ => (0, usable),
+    };
+    if start < end {
+        pass.draw_indexed(first + start..first + end, base_vertex, 0..1);
     }
 }
 

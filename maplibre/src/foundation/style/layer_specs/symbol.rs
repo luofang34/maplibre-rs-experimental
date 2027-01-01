@@ -1,20 +1,16 @@
 //! Evaluated symbol layout and paint shared by glyph preparation and rendering.
 
-use std::{
-    any::{Any, TypeId},
-    sync::Mutex,
-};
-
-use rustc_hash::FxHashMap as HashMap;
-
 use crate::style::{
-    expression::FeatureProperties,
+    expression::{EvaluationContext, FeatureProperties},
     property::{
         CompiledProperty, FormattedText, ImageName, PropertyValue, StyleProperty, TextField,
     },
 };
 
+mod compiled;
 mod shaping;
+
+pub use compiled::CompiledProperties;
 
 /// Symbol layout enumerations whose value may follow the zoom but not the feature, per the
 /// style specification's `"expression": {"parameters": ["zoom"]}`.
@@ -33,61 +29,10 @@ pub const ZOOM_ONLY_ENUMS: &[&str] = &[
 /// view's zoom, so unlike [`ZOOM_ONLY_ENUMS`] a tile's layout does not settle them.
 pub const ZOOM_ONLY_PAINT_ENUMS: &[&str] = &["text-translate-anchor", "icon-translate-anchor"];
 
-struct CompiledEntry {
-    kind: TypeId,
-    source: serde_json::Value,
-    property: Box<dyn Any + Send + Sync>,
-}
-
-/// Thread-safe cache of pre-compiled properties keyed by name and type.
-#[derive(Default)]
-pub struct CompiledProperties(Mutex<HashMap<String, Vec<CompiledEntry>>>);
-
-impl Clone for CompiledProperties {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl std::fmt::Debug for CompiledProperties {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("CompiledProperties")
-    }
-}
-
-impl CompiledProperties {
-    /// Returns the compiled property `name` if already compiled and `source` matches,
-    /// or compiles and stores it in the cache.
-    pub fn get<T>(&self, name: &str, source: &serde_json::Value) -> Option<CompiledProperty<T>>
-    where
-        T: PropertyValue + Send + Sync + 'static,
-    {
-        let kind = TypeId::of::<T>();
-        let mut guard = crate::util::sync::lock_unpoisoned(&self.0);
-        if let Some(entries) = guard.get_mut(name) {
-            if let Some(entry) = entries.iter().find(|e| e.kind == kind) {
-                if entry.source == *source {
-                    if let Some(property) = entry.property.downcast_ref::<CompiledProperty<T>>() {
-                        return Some(property.clone());
-                    }
-                }
-            }
-            entries.retain(|e| e.kind != kind);
-        }
-        let property = CompiledProperty::<T>::parse(source)?;
-        let entry = CompiledEntry {
-            kind,
-            source: source.clone(),
-            property: Box::new(property.clone()),
-        };
-        guard.entry(name.to_owned()).or_default().push(entry);
-        Some(property)
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum SymbolEval {
     Feature,
+    FeatureElevation,
     Zoom,
 }
 
@@ -124,7 +69,6 @@ const FEATURE_NUMBER_PROPERTIES: &[&str] = &[
     "text-rotate",
     "icon-rotate",
     "text-radial-offset",
-    "symbol-height-offset",
     "text-height-offset",
     "icon-height-offset",
 ];
@@ -136,6 +80,7 @@ pub(crate) fn property(name: &str) -> Option<SymbolPropertySpec> {
         return Some(S::Number(Feature));
     }
     Some(match name {
+        "symbol-height-offset" => S::Number(SymbolEval::FeatureElevation),
         "text-color" | "text-halo-color" | "icon-color" | "icon-halo-color" => S::Color,
         "text-padding" | "icon-padding" | "symbol-spacing" | "text-max-angle" => S::Number(Zoom),
         "text-field" | "text-anchor" | "icon-anchor" | "text-justify" => S::Text,
@@ -254,8 +199,16 @@ impl SymbolPaint {
         zoom: f64,
         fallback: f32,
     ) -> f32 {
+        self.number_in(
+            name,
+            &EvaluationContext::for_feature(zoom, properties),
+            fallback,
+        )
+    }
+
+    fn number_in(&self, name: &str, context: &EvaluationContext<'_>, fallback: f32) -> f32 {
         self.compiled_property::<f32>(name)
-            .and_then(|prop| prop.evaluate_for(properties, zoom))
+            .and_then(|prop| prop.evaluate_in(context))
             .filter(|value| value.is_finite())
             .unwrap_or(fallback)
     }
@@ -358,8 +311,21 @@ impl SymbolPaint {
 
     /// Evaluates the shared point-symbol height, accepting component offsets as a fallback.
     pub fn height_offset(&self, component: &str, properties: &FeatureProperties, zoom: f64) -> f32 {
+        self.height_offset_at_elevation(component, properties, zoom, 0.0)
+    }
+
+    /// Evaluates a height using the ground in metres below the anchor for `["elevation"]`.
+    pub(crate) fn height_offset_at_elevation(
+        &self,
+        component: &str,
+        properties: &FeatureProperties,
+        zoom: f64,
+        terrain: f32,
+    ) -> f32 {
         let name = shaping::height_offset_property_key(self.uses_shared_height(), component);
-        self.number(&name, properties, zoom, 0.0)
+        let mut context = EvaluationContext::for_feature(zoom, properties);
+        context.elevation = f64::from(terrain);
+        self.number_in(&name, &context, 0.0)
     }
 
     /// Whether a symbol's height includes the terrain elevation below its anchor.

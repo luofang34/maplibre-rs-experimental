@@ -14,7 +14,13 @@ pub(super) fn plan_web_fallbacks(
     view_state: &ViewState,
     world: &mut World,
     view_tiles: &[WorldTileCoords],
-    (level, max_zoom, min_zoom, tight_covering): (u8, Option<u8>, Option<u8>, bool),
+    (level, max_zoom, min_zoom, tight_covering, suppress_lookahead): (
+        u8,
+        Option<u8>,
+        Option<u8>,
+        bool,
+        bool,
+    ),
 ) -> WebFallbackPlan {
     let mut extra_requests = Vec::new();
     let mut handoff_parents = Vec::new();
@@ -55,7 +61,7 @@ pub(super) fn plan_web_fallbacks(
             &mut extra_requests,
         );
     }
-    if let Some(ahead) = ahead_view {
+    if !suppress_lookahead && let Some(ahead) = ahead_view {
         collect_pan_lookahead(
             style,
             &ahead,

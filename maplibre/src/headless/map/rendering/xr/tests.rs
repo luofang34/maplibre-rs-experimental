@@ -10,7 +10,7 @@ use crate::{
     map::RenderPlugin,
     render::{
         camera::EyeFrustum,
-        view_state::ExternalAnchor,
+        view_state::{ExternalAnchor, SymbolUp},
         xr::{EyeTarget, ScenePlacement, XrEye, XrFrame},
     },
     style::Style,
@@ -147,6 +147,7 @@ fn each_eye_draws_into_its_own_targets() {
                     altitude_meters: 0.0,
                 },
                 world_from_scene: Matrix4::identity(),
+                symbol_up: SymbolUp::Ground,
             },
             eyes: (0..2_u32)
                 .map(|index| XrEye {
@@ -289,6 +290,7 @@ fn both_eyes_of_a_frame_draw_the_same_tiles_over_terrain() {
                         altitude_meters: 0.0,
                     },
                     world_from_scene: Matrix4::identity(),
+                    symbol_up: SymbolUp::Ground,
                 },
                 eyes: (0..2_u32)
                     .map(|index| XrEye {
@@ -337,3 +339,136 @@ fn both_eyes_of_a_frame_draw_the_same_tiles_over_terrain() {
 }
 
 mod flights;
+
+fn stereo_xr_frame(step: u64) -> XrFrame {
+    XrFrame {
+        opaque_environment: false,
+        timestamp: Duration::from_millis((step + 1) * 16),
+        placement: ScenePlacement {
+            anchor: ExternalAnchor {
+                position: LatLon::new(47.0, 11.0),
+                altitude_meters: 0.0,
+            },
+            world_from_scene: Matrix4::identity(),
+            symbol_up: SymbolUp::Ground,
+        },
+        eyes: (0..2_u32)
+            .map(|index| XrEye {
+                world_from_eye: Matrix4::from_translation(Vector3::new(
+                    f64::from(index) * 0.064,
+                    0.0,
+                    3000.0,
+                )),
+                frustum: EyeFrustum::symmetric(Rad(1.0), 1.0, 0.1, 100_000.0),
+                target: EyeTarget {
+                    color: None,
+                    depth: None,
+                },
+            })
+            .collect(),
+        request_overscan: 1.0,
+        prefetch: None,
+    }
+}
+
+fn stage_xr_vector_completions(
+    map: &mut HeadlessMap,
+    count: usize,
+) -> Result<Vec<crate::coords::WorldTileCoords>, String> {
+    use crate::{
+        coords::{WorldTileCoords, ZoomLevel},
+        io::{
+            apc::IntoMessage,
+            tile_retry::{self, RequestKind},
+        },
+        vector::{
+            transferables::{DefaultTileTessellated, TileTessellated as _},
+            VectorLayerBucketComponent,
+        },
+    };
+
+    let mut coords_list = Vec::with_capacity(count);
+    for idx in 0..count {
+        let coords = WorldTileCoords::from((idx as i32, 0, ZoomLevel::new(5)));
+        let attempt = tile_retry::next_attempt(map.world_mut());
+        let Some(mut tile) = map.world_mut().tiles.spawn_mut(coords) else {
+            return Err(format!("invalid tile coords {coords}"));
+        };
+        tile.insert(VectorLayerBucketComponent::default());
+        tile_retry::started(map.world_mut(), coords, RequestKind::Vector, attempt, None);
+        let msg =
+            IntoMessage::into(DefaultTileTessellated::build_from(coords)).with_attempt(attempt);
+        map.kernel
+            .apc()
+            .channel
+            .0
+            .send(msg)
+            .map_err(|err| err.to_string())?;
+        coords_list.push(coords);
+    }
+    Ok(coords_list)
+}
+
+#[test]
+fn run_xr_frame_resumes_deferred_post_boot_apc_replies() -> Result<(), String> {
+    use crate::{
+        headless::create_headless_renderer_with_settings,
+        io::apc::{budget::DEFAULT_MAX_ATTEMPTS_PER_FRAME, AsyncProcedureCall as _},
+        render::settings::{BufferPoolSizes, Msaa, RendererSettings},
+        vector::{DefaultVectorTransferables, VectorLayerBucketComponent, VectorPlugin},
+    };
+
+    crate::headless::map::test_async::run_async(async {
+        let settings = RendererSettings {
+            msaa: Msaa { samples: 1 },
+            buffer_pools: BufferPoolSizes::EMPTY,
+            symbol_pools: BufferPoolSizes::EMPTY,
+            ..RendererSettings::default()
+        };
+        let (kernel, renderer) = create_headless_renderer_with_settings(SIZE, SIZE, None, settings)
+            .await
+            .map_err(|err| err.to_string())?;
+        let mut map = HeadlessMap::new(
+            Style::empty(),
+            renderer,
+            kernel,
+            vec![
+                Box::new(RenderPlugin),
+                Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+            ],
+        )
+        .map_err(|err| err.to_string())?;
+
+        // Explicitly enable post-boot APC throttling regardless of `cfg!(test)`.
+        map.kernel.apc().set_boot_unthrottled(false);
+        let total = DEFAULT_MAX_ATTEMPTS_PER_FRAME * 2 + 3;
+        let coords_list = stage_xr_vector_completions(&mut map, total)?;
+        let done_count = |m: &HeadlessMap| {
+            coords_list
+                .iter()
+                .filter(|&&c| {
+                    m.world()
+                        .tiles
+                        .query::<&VectorLayerBucketComponent>(c)
+                        .is_some_and(|b| b.done)
+                })
+                .count()
+        };
+
+        map.run_xr_frame(stereo_xr_frame(0))
+            .map_err(|err| err.to_string())?;
+        assert_eq!(done_count(&map), DEFAULT_MAX_ATTEMPTS_PER_FRAME);
+        assert!(!map.kernel.apc().batch_open());
+
+        map.run_xr_frame(stereo_xr_frame(1))
+            .map_err(|err| err.to_string())?;
+        assert_eq!(done_count(&map), DEFAULT_MAX_ATTEMPTS_PER_FRAME * 2);
+        assert!(!map.kernel.apc().batch_open());
+
+        map.run_xr_frame(stereo_xr_frame(2))
+            .map_err(|err| err.to_string())?;
+        assert_eq!(done_count(&map), total);
+        assert!(!map.kernel.apc().has_pending_arrivals());
+        Ok(())
+    })
+}

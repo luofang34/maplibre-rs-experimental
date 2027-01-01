@@ -54,6 +54,15 @@ export interface MapFeature {
     text?: string
 }
 
+/** Configuration for 2-cascade directional terrain, extrusion, and mesh shadows. */
+export interface ShadowConfig {
+    enabled?: boolean
+    strength?: number
+    resolution?: number
+    maxDistanceM?: number
+    ambientFloor?: number
+}
+
 /** Feature-level changes to an inline GeoJSON source, as GL JS `GeoJSONSourceDiff`. */
 export interface GeoJsonSourceDiff {
     removeAll?: boolean
@@ -89,8 +98,51 @@ export interface ArenaFrameTelemetry {
         awaitingImages: boolean
         cameraMoved: boolean
         workerResults: boolean
+        uploadsDeferred: boolean
     }
     stages: Array<{ name: string; ms: number }>
+}
+
+/** Straight-alpha RGBA pixels for [`MapLibreMap.addImage`]. */
+export interface StyleImageInput {
+    width: number
+    height: number
+    data: Uint8Array | Uint8ClampedArray
+}
+
+/** Optional display scale and SDF flag for runtime style images. */
+export interface StyleImageOptions {
+    pixelRatio?: number
+    sdf?: boolean
+}
+
+/** Emitted once per style session when a visible layer references a missing image. */
+export interface MapStyleImageMissingEvent {
+    type: "styleimagemissing"
+    id: string
+}
+
+interface SpriteControllerExt {
+    addImage?: (
+        id: string,
+        width: number,
+        height: number,
+        data: Uint8Array,
+        pixelRatio?: number,
+        sdf?: boolean,
+    ) => Promise<void>
+    removeImage?: (id: string) => Promise<void>
+    hasImage?: (id: string) => Promise<boolean>
+    listImages?: () => Promise<string[]>
+    invalidateProvidedImages?: (namespace: string) => Promise<number>
+    registerSvgImage?: (
+        id: string,
+        svg: string,
+        size: number,
+        pixelRatio?: number,
+        sdf?: boolean,
+    ) => Promise<void>
+    setStyleImageMissingListener?: (callback: ((id: string) => void) | null) => void
 }
 
 interface ArenaControllerExt {
@@ -98,6 +150,12 @@ interface ArenaControllerExt {
     setArenaTelemetryListener?: (callback: ((telemetry: ArenaFrameTelemetry) => void) | null) => void
     waitArenaLoaded?: () => Promise<CameraState>
     waitArenaIdle?: () => Promise<CameraState>
+}
+
+interface RenderingControllerExt {
+    setShadowsEnabled?: (enabled: boolean) => Promise<void>
+    setShadowConfig?: (config: ShadowConfig) => Promise<void>
+    reduceMemoryUse?: () => Promise<void>
 }
 
 /** A pointer event on the map. */
@@ -109,11 +167,71 @@ export interface MapMouseEvent {
 }
 
 export type MapMouseEventType = "click" | "mousemove"
+export type MapCameraEventType = "move"
+export type MapStyleImageMissingEventType = "styleimagemissing"
 
-type Listener = (event: MapMouseEvent) => void
+type MouseListener = (event: MapMouseEvent) => void
+type CameraListener = (camera: CameraState) => void
+type StyleImageMissingListener = (event: MapStyleImageMissingEvent) => void
 
 /** How far, in CSS pixels, a press may move and still be a click, as GL JS `clickTolerance`. */
 const CLICK_TOLERANCE = 3
+
+/** Maximum dimension in pixels accepted for runtime style images. */
+const MAX_IMAGE_DIM = 4096
+
+function validateImageOptions(options?: StyleImageOptions): { pixelRatio: number; sdf: boolean } {
+    const pixelRatio = options?.pixelRatio ?? 1
+    if (typeof pixelRatio !== "number" || !Number.isFinite(pixelRatio) || pixelRatio <= 0) {
+        throw new RangeError("pixelRatio must be a positive finite number")
+    }
+    const sdf = options?.sdf ?? false
+    if (typeof sdf !== "boolean") {
+        throw new TypeError("sdf must be a boolean")
+    }
+    return {pixelRatio, sdf}
+}
+
+function validateShadowConfig(config: ShadowConfig): ShadowConfig {
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+        throw new TypeError("shadow config must be an object")
+    }
+    const raw = config as Record<string, unknown>
+    const normalized: ShadowConfig = {}
+    if (raw.enabled !== undefined && raw.enabled !== null) {
+        if (typeof raw.enabled !== "boolean") {
+            throw new TypeError("shadow config enabled must be a boolean")
+        }
+        normalized.enabled = raw.enabled
+    }
+    if (raw.strength !== undefined && raw.strength !== null) {
+        if (typeof raw.strength !== "number" || !Number.isFinite(raw.strength) || raw.strength < 0 || raw.strength > 1) {
+            throw new RangeError("shadow config strength must be a finite number in [0, 1]")
+        }
+        normalized.strength = raw.strength
+    }
+    if (raw.resolution !== undefined && raw.resolution !== null) {
+        if (typeof raw.resolution !== "number" || !Number.isInteger(raw.resolution) || raw.resolution < 0 || raw.resolution > 0xffff_ffff) {
+            throw new RangeError("shadow config resolution must be a non-negative 32-bit integer")
+        }
+        normalized.resolution = raw.resolution
+    }
+    const maxDistance = raw.maxDistanceM ?? raw.max_distance_m
+    if (maxDistance !== undefined && maxDistance !== null) {
+        if (typeof maxDistance !== "number" || !Number.isFinite(maxDistance) || maxDistance <= 0) {
+            throw new RangeError("shadow config maxDistanceM must be a positive finite number")
+        }
+        normalized.maxDistanceM = maxDistance
+    }
+    const ambientFloor = raw.ambientFloor ?? raw.ambient_floor
+    if (ambientFloor !== undefined && ambientFloor !== null) {
+        if (typeof ambientFloor !== "number" || !Number.isFinite(ambientFloor) || ambientFloor < 0 || ambientFloor > 1) {
+            throw new RangeError("shadow config ambientFloor must be a finite number in [0, 1]")
+        }
+        normalized.ambientFloor = ambientFloor
+    }
+    return normalized
+}
 
 /**
  * A running map. Methods carry GL JS's names and argument shapes; each queues a command the
@@ -121,11 +239,17 @@ const CLICK_TOLERANCE = 3
  * rejecting with the reason a command was refused.
  */
 export class MapLibreMap {
-    private readonly listeners = new Map<MapMouseEventType, Set<Listener>>()
+    private readonly controller: MapController
+    readonly canvas: HTMLCanvasElement
+    private readonly mouseListeners = new Map<MapMouseEventType, Set<MouseListener>>()
+    private readonly moveListeners = new Set<CameraListener>()
+    private readonly missingImageListeners = new Set<StyleImageMissingListener>()
     private pressed: { x: number, y: number, id: number } | null = null
     private readonly removeDomListeners: () => void
 
-    constructor(private readonly controller: MapController, readonly canvas: HTMLCanvasElement) {
+    constructor(controller: MapController, canvas: HTMLCanvasElement) {
+        this.controller = controller
+        this.canvas = canvas
         const onPointerDown = (event: PointerEvent) => {
             if (event.isPrimary && event.button === 0) {
                 this.pressed = {x: event.clientX, y: event.clientY, id: event.pointerId}
@@ -157,24 +281,72 @@ export class MapLibreMap {
     }
 
     /** Calls `listener` for each `type` event, as GL JS `on`. */
-    on(type: MapMouseEventType, listener: Listener): this {
-        let listeners = this.listeners.get(type)
+    on(type: MapMouseEventType, listener: MouseListener): this
+    on(type: MapCameraEventType, listener: CameraListener): this
+    on(type: MapStyleImageMissingEventType, listener: StyleImageMissingListener): this
+    on(
+        type: MapMouseEventType | MapCameraEventType | MapStyleImageMissingEventType,
+        listener: MouseListener | CameraListener | StyleImageMissingListener,
+    ): this {
+        if (type === "move") {
+            const wasEmpty = this.moveListeners.size === 0
+            this.moveListeners.add(listener as CameraListener)
+            if (wasEmpty) {
+                this.controller.setCameraListener(camera => {
+                    for (const cb of [...this.moveListeners]) cb(camera)
+                })
+            }
+            return this
+        }
+        if (type === "styleimagemissing") {
+            const wasEmpty = this.missingImageListeners.size === 0
+            this.missingImageListeners.add(listener as StyleImageMissingListener)
+            if (wasEmpty) {
+                (this.controller as unknown as SpriteControllerExt).setStyleImageMissingListener?.(id => {
+                    for (const cb of [...this.missingImageListeners]) {
+                        cb({type: "styleimagemissing", id})
+                    }
+                })
+            }
+            return this
+        }
+        let listeners = this.mouseListeners.get(type)
         if (!listeners) {
             listeners = new Set()
-            this.listeners.set(type, listeners)
+            this.mouseListeners.set(type, listeners)
         }
-        listeners.add(listener)
+        listeners.add(listener as MouseListener)
         return this
     }
 
     /** Stops calling `listener`, as GL JS `off`. */
-    off(type: MapMouseEventType, listener: Listener): this {
-        this.listeners.get(type)?.delete(listener)
+    off(type: MapMouseEventType, listener: MouseListener): this
+    off(type: MapCameraEventType, listener: CameraListener): this
+    off(type: MapStyleImageMissingEventType, listener: StyleImageMissingListener): this
+    off(
+        type: MapMouseEventType | MapCameraEventType | MapStyleImageMissingEventType,
+        listener: MouseListener | CameraListener | StyleImageMissingListener,
+    ): this {
+        if (type === "move") {
+            this.moveListeners.delete(listener as CameraListener)
+            if (this.moveListeners.size === 0) {
+                this.controller.setCameraListener(null)
+            }
+            return this
+        }
+        if (type === "styleimagemissing") {
+            this.missingImageListeners.delete(listener as StyleImageMissingListener)
+            if (this.missingImageListeners.size === 0) {
+                (this.controller as unknown as SpriteControllerExt).setStyleImageMissingListener?.(null)
+            }
+            return this
+        }
+        this.mouseListeners.get(type)?.delete(listener as MouseListener)
         return this
     }
 
     private fire(type: MapMouseEventType, originalEvent: PointerEvent) {
-        const listeners = this.listeners.get(type)
+        const listeners = this.mouseListeners.get(type)
         if (!listeners || listeners.size === 0) return
         const rect = this.canvas.getBoundingClientRect()
         const point: PointLike = [originalEvent.clientX - rect.left, originalEvent.clientY - rect.top]
@@ -255,6 +427,162 @@ export class MapLibreMap {
         return this.controller.queryRenderedFeatures(geometry, options)
     }
 
+    /** Adds or replaces a runtime straight-alpha RGBA image, as GL JS `addImage`. */
+    addImage(id: string, image: StyleImageInput, options?: StyleImageOptions): Promise<void> {
+        if (typeof id !== "string" || id.length === 0) {
+            return Promise.reject(new TypeError("image id must be a non-empty string"))
+        }
+        if (
+            !image
+            || !Number.isInteger(image.width)
+            || !Number.isInteger(image.height)
+            || image.width < 1
+            || image.height < 1
+            || image.width > MAX_IMAGE_DIM
+            || image.height > MAX_IMAGE_DIM
+        ) {
+            return Promise.reject(new RangeError("image dimensions must be integers in 1..=4096"))
+        }
+        const raw = image.data
+        if (!(raw instanceof Uint8Array || raw instanceof Uint8ClampedArray)) {
+            return Promise.reject(new TypeError("image data must be a Uint8Array or Uint8ClampedArray"))
+        }
+        const expectedBytes = image.width * image.height * 4
+        if (raw.byteLength !== expectedBytes) {
+            return Promise.reject(
+                new RangeError(`image data byteLength ${raw.byteLength} does not match ${expectedBytes}`),
+            )
+        }
+        let parsed: { pixelRatio: number; sdf: boolean }
+        try {
+            parsed = validateImageOptions(options)
+        } catch (err) {
+            return Promise.reject(err)
+        }
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.addImage !== "function") {
+            return Promise.reject(new Error("addImage is not supported by this controller"))
+        }
+        const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+        return ext.addImage(id, image.width, image.height, bytes, parsed.pixelRatio, parsed.sdf)
+    }
+
+    /** Removes a runtime style image so future requests emit `styleimagemissing` again. */
+    removeImage(id: string): Promise<void> {
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.removeImage !== "function") {
+            return Promise.reject(new Error("removeImage is not supported by this controller"))
+        }
+        return ext.removeImage(id)
+    }
+
+    /** Returns whether a runtime style image with `id` is currently registered. */
+    hasImage(id: string): Promise<boolean> {
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.hasImage !== "function") {
+            return Promise.reject(new Error("hasImage is not supported by this controller"))
+        }
+        return ext.hasImage(id)
+    }
+
+    /** Lists all currently registered runtime style image identifiers in sorted order. */
+    listImages(): Promise<string[]> {
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.listImages !== "function") {
+            return Promise.reject(new Error("listImages is not supported by this controller"))
+        }
+        return ext.listImages()
+    }
+
+    /** Clears cached provided images for `namespace` and returns how many tiles were re-requested. */
+    invalidateProvidedImages(namespace: string): Promise<number> {
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.invalidateProvidedImages !== "function") {
+            return Promise.reject(new Error("invalidateProvidedImages is not supported by this controller"))
+        }
+        return ext.invalidateProvidedImages(namespace)
+    }
+
+    /** Rasterizes an SVG string and registers it as a runtime style image (requires `svg-sprites`). */
+    registerSvgImage(id: string, svg: string, size: number, options?: StyleImageOptions): Promise<void> {
+        if (typeof id !== "string" || id.length === 0) {
+            return Promise.reject(new TypeError("image id must be a non-empty string"))
+        }
+        if (typeof svg !== "string" || svg.length === 0) {
+            return Promise.reject(new TypeError("svg must be a non-empty string"))
+        }
+        if (!Number.isInteger(size) || size < 1 || size > MAX_IMAGE_DIM) {
+            return Promise.reject(new RangeError("svg size must be an integer in 1..=4096"))
+        }
+        let parsed: { pixelRatio: number; sdf: boolean }
+        try {
+            parsed = validateImageOptions(options)
+        } catch (err) {
+            return Promise.reject(err)
+        }
+        const ext = this.controller as unknown as SpriteControllerExt
+        if (typeof ext.registerSvgImage !== "function") {
+            return Promise.reject(new Error("registerSvgImage requires the svg-sprites feature"))
+        }
+        return ext.registerSvgImage(id, svg, size, parsed.pixelRatio, parsed.sdf)
+    }
+
+    /** Enables or disables 2-cascade directional shadows while preserving other shadow settings. */
+    setShadowsEnabled(enabled: boolean): Promise<void> {
+        if (typeof enabled !== "boolean") {
+            return Promise.reject(new TypeError("enabled must be a boolean"))
+        }
+        const ext = this.controller as unknown as RenderingControllerExt
+        if (typeof ext.setShadowsEnabled !== "function") {
+            return Promise.reject(new Error("setShadowsEnabled is not supported by this controller"))
+        }
+        return ext.setShadowsEnabled(enabled)
+    }
+
+    /** Replaces the 2-cascade directional shadow configuration for subsequent frames. */
+    setShadowConfig(config: ShadowConfig): Promise<void> {
+        let normalized: ShadowConfig
+        try {
+            normalized = validateShadowConfig(config)
+        } catch (err) {
+            return Promise.reject(err)
+        }
+        const ext = this.controller as unknown as RenderingControllerExt
+        if (typeof ext.setShadowConfig !== "function") {
+            return Promise.reject(new Error("setShadowConfig is not supported by this controller"))
+        }
+        return ext.setShadowConfig(normalized)
+    }
+
+    /** Evicts off-screen cached tiles and releases spare GPU and CPU caches. */
+    reduceMemoryUse(): Promise<void> {
+        const ext = this.controller as unknown as RenderingControllerExt
+        if (typeof ext.reduceMemoryUse !== "function") {
+            return Promise.reject(new Error("reduceMemoryUse is not supported by this controller"))
+        }
+        return ext.reduceMemoryUse()
+    }
+
+    /** Projects `[lng, lat]` or `{lng, lat}` into CSS pixels, or `null` behind the camera or horizon. */
+    project(lngLat: LngLatLike): Promise<PointLike | null> {
+        return this.controller.project(lngLat)
+    }
+
+    /** Batch-projects packed `[lng0, lat0, ...]` coordinates into `[x0, y0, ...]` (`NaN` when hidden). */
+    projectPoints(lngLats: Float64Array): Promise<Float64Array> {
+        return this.controller.projectPoints(lngLats)
+    }
+
+    /** Unprojects CSS pixels `[x, y]` onto the ground surface, or `null` when pointing into sky. */
+    unproject(point: PointLike): Promise<[number, number] | null> {
+        return this.controller.unproject(point)
+    }
+
+    /** Shows or hides the built-in GPU navigation HUD buttons when the host renders its own UI. */
+    setHudVisible(visible: boolean): void {
+        (this.controller as unknown as { setHudVisible?: (v: boolean) => void }).setHudVisible?.(visible)
+    }
+
     /** Subscribes to post-frame camera updates (no-op unless built with `--arena-telemetry`). */
     setArenaCameraListener(listener: ((camera: CameraState) => void) | null): void {
         if (ARENA_TELEMETRY) {
@@ -290,7 +618,15 @@ export class MapLibreMap {
     /** Tears down the running map event loop, workers, and GPU resources, as GL JS `remove`. */
     remove(): void {
         this.removeDomListeners()
-        this.listeners.clear()
+        this.mouseListeners.clear()
+        if (this.moveListeners.size > 0) {
+            this.moveListeners.clear()
+            this.controller.setCameraListener(null)
+        }
+        if (this.missingImageListeners.size > 0) {
+            this.missingImageListeners.clear()
+            ;(this.controller as unknown as SpriteControllerExt).setStyleImageMissingListener?.(null)
+        }
         this.controller.remove()
     }
 

@@ -7,7 +7,7 @@
 use geo_types::{LineString, Polygon, Rect};
 
 use super::{ExactGeometry, FeatureMeta, IndexedGeometry};
-use crate::coords::clip::{line_within, ring_within};
+use crate::coords::clip::{line_within_into, ring_within_into, LineClipScratch};
 
 fn scale_coord(
     coord: geo_types::Coord<f64>,
@@ -32,18 +32,20 @@ fn rescale_aabb(
 }
 
 fn clip_polygon_rings(polygon: &Polygon<f64>, area: Rect<f64>) -> Option<Polygon<f64>> {
-    let cut = |ring: &LineString<f64>| ring_within(&ring.0, area);
-    let exterior = cut(polygon.exterior());
+    let mut scratch = Vec::new();
+    let mut exterior = Vec::new();
+    ring_within_into(&polygon.exterior().0, area, &mut scratch, &mut exterior);
     if exterior.len() < 4 {
         return None;
     }
-    let holes = polygon
-        .interiors()
-        .iter()
-        .map(cut)
-        .filter(|ring| ring.len() >= 4)
-        .map(LineString::new)
-        .collect();
+    let mut holes = Vec::with_capacity(polygon.interiors().len());
+    let mut hole_buf = Vec::new();
+    for hole in polygon.interiors() {
+        ring_within_into(&hole.0, area, &mut scratch, &mut hole_buf);
+        if hole_buf.len() >= 4 {
+            holes.push(LineString::new(std::mem::take(&mut hole_buf)));
+        }
+    }
     Some(Polygon::new(LineString::new(exterior), holes))
 }
 
@@ -92,10 +94,16 @@ impl IndexedGeometry<f64> {
                 .flatten()
                 .into_iter()
                 .collect(),
-            ExactGeometry::LineString(line) => line_within(line.0, area)
-                .into_iter()
-                .filter_map(|run| Self::from_linestring(LineString::new(run), meta.clone()))
-                .collect(),
+            ExactGeometry::LineString(line) => {
+                let mut scratch = LineClipScratch::default();
+                line_within_into(&line.0, area, &mut scratch);
+                scratch
+                    .runs()
+                    .filter_map(|run| {
+                        Self::from_linestring(LineString::new(run.to_vec()), meta.clone())
+                    })
+                    .collect()
+            }
             ExactGeometry::Mesh(mesh) => {
                 let (lo, hi) = (self.bounds.lower(), self.bounds.upper());
                 let (amin, amax) = (area.min(), area.max());

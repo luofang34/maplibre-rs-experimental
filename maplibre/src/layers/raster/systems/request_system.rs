@@ -25,6 +25,9 @@ use crate::{
     style::Style,
 };
 
+/// The request family whose requests this system makes.
+const KIND: RequestKind = RequestKind::Raster;
+
 pub struct RequestSystem<E: Environment, T: RasterTransferables> {
     kernel: Rc<Kernel<E>>,
     memo: memo::RasterRequestMemo,
@@ -145,8 +148,10 @@ fn pending_sources_for_coord<'a>(
     target_sources
         .iter()
         .filter(|source| {
-            !source_ready_at(world, source, coords)
-                || (retry_due && tile_retry::source_pending_refresh(world, coords, source.name()))
+            !tile_retry::holds(world, coords, KIND, source.name())
+                && (!source_ready_at(world, source, coords)
+                    || (retry_due
+                        && tile_retry::source_pending_refresh(world, coords, KIND, source.name())))
         })
         .collect()
 }
@@ -173,6 +178,9 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
             world,
             style.cached_has_media_sources(),
         );
+        if let Some(multi) = multi {
+            memo::want_due_in_hidden_views(&mut acc, multi, all_sources, style, world);
+        }
         let mut deferred = false;
         let mut frame_style = FrameStyle::new(style);
         let wanted = std::mem::take(&mut acc.wanted);
@@ -180,8 +188,8 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
             if !requested.insert(coords) {
                 continue;
             }
-            let retry_due = tile_retry::due(world, coords, RequestKind::Raster);
-            if tile_retry::waiting(world, coords, RequestKind::Raster) && !retry_due {
+            let retry_due = tile_retry::due(world, coords, KIND);
+            if tile_retry::holds_whole_tile(world, coords, KIND) && !retry_due {
                 continue;
             }
             let target_sources = acc
@@ -192,8 +200,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 pending_sources_for_coord(world, coords, target_sources, retry_due);
             if pending_sources.is_empty() {
                 if retry_due {
-                    drop(tile_retry::take_refresh_sources(world, coords));
-                    tile_retry::clear_due(world, coords, RequestKind::Raster);
+                    tile_retry::clear_due(world, coords, KIND);
                 }
                 continue;
             }
@@ -202,9 +209,6 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
                 continue;
             }
             budget -= 1;
-            let _ = retry_due
-                .then(|| tile_retry::take_refresh_sources(world, coords))
-                .flatten();
             let only_sources = (pending_sources.len() != all_sources.len())
                 .then(|| {
                     pending_sources
@@ -216,7 +220,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
             if let Err(error) = self.request(coords, only_sources.clone(), &mut frame_style, world)
             {
                 tracing::warn!(%error, "tile request rejected; it is requested again after a backoff");
-                tile_retry::rejected(world, coords, RequestKind::Raster, only_sources.as_deref());
+                tile_retry::rejected(world, coords, KIND, only_sources.as_deref());
             }
         }
         acc.wanted = wanted;
@@ -225,7 +229,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
         if let Some(multi) = multi {
             requested.extend(multi.skipped_wanted_raster.iter().copied());
         }
-        tile_retry::want(world, RequestKind::Raster, &requested);
+        tile_retry::want(world, KIND, &requested);
         self.requested_scratch = requested;
     }
     fn request(
@@ -244,7 +248,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
             return Err(SystemError::InvalidTile { coords });
         };
         let mut input = Input::new(coords, style.worker_snapshot(), attempt);
-        input.only_sources = only_sources;
+        input.only_sources = only_sources.clone();
         self.kernel
             .apc()
             .call_tagged(
@@ -260,7 +264,7 @@ impl<E: Environment, T: RasterTransferables> RequestSystem<E, T> {
         if !exists {
             tile.insert(RasterLayersDataComponent::default());
         }
-        tile_retry::started(world, coords, RequestKind::Raster, attempt, None);
+        tile_retry::started(world, coords, KIND, attempt, only_sources.as_deref());
         tracing::debug!(%coords, "raster tile request accepted");
         Ok(())
     }

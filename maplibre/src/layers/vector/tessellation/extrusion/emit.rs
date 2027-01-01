@@ -64,6 +64,15 @@ where
     Ok((earcut_used, false))
 }
 
+#[inline]
+pub(super) fn is_flat_extrusion(heights: ExtrusionHeights) -> bool {
+    heights.base_datum == heights.height_datum
+        && heights.base_min_agl.is_none()
+        && heights.height_min_agl.is_none()
+        && (heights.height - heights.base).abs() <= 1e-4
+        && (heights.height_next - heights.base_next).abs() <= 1e-4
+}
+
 pub(super) fn extrude_walls<I>(
     active_rings: &[Vec<[f32; 2]>],
     heights: ExtrusionHeights,
@@ -71,8 +80,10 @@ pub(super) fn extrude_walls<I>(
 ) where
     I: From<VertexId> + std::ops::Add + MaxIndex + Copy + Into<u32>,
 {
-    let subdivide_agl_wall = heights.base_datum == ElevationDatum::VertexAgl
-        || heights.height_datum == ElevationDatum::VertexAgl;
+    if is_flat_extrusion(heights) {
+        return;
+    }
+    let subdivide_agl_wall = heights.follows_terrain();
     for (index, ring) in active_rings.iter().enumerate() {
         let area = signed_area(ring);
         if area == 0.0 {
@@ -210,5 +221,60 @@ fn append_floor_from_roof<I>(
         };
         // Roof triangles wind +Up (`cross_xy < 0`); swapping `i1` and `i2` winds the floor -Up.
         buffer.indices.extend([remap(i0), remap(i2), remap(i1)]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_ring() -> Vec<Vec<[f32; 2]>> {
+        vec![vec![
+            [10.0, 10.0],
+            [110.0, 10.0],
+            [110.0, 110.0],
+            [10.0, 110.0],
+        ]]
+    }
+
+    #[test]
+    fn flat_buildings_skip_wall_quads() {
+        let rings = test_ring();
+        let mut zero_buf = VertexBuffers::<ShaderVertex, u32>::new();
+        extrude_walls(&rings, ExtrusionHeights::constant(0.0, 0.0), &mut zero_buf);
+        assert!(zero_buf.vertices.is_empty());
+        assert!(zero_buf.indices.is_empty());
+
+        let mut elevated_flat_buf = VertexBuffers::<ShaderVertex, u32>::new();
+        extrude_walls(
+            &rings,
+            ExtrusionHeights::constant(25.0, 25.0 + 5e-5),
+            &mut elevated_flat_buf,
+        );
+        assert!(elevated_flat_buf.vertices.is_empty());
+        assert!(elevated_flat_buf.indices.is_empty());
+    }
+
+    #[test]
+    fn ramped_datum_mismatch_and_min_agl_keep_wall_quads() {
+        let rings = test_ring();
+        let mut ramp = ExtrusionHeights::constant(10.0, 10.0);
+        ramp.height_next = 20.0;
+        let mut ramp_buf = VertexBuffers::<ShaderVertex, u32>::new();
+        extrude_walls(&rings, ramp, &mut ramp_buf);
+        assert_eq!(ramp_buf.vertices.len(), 16);
+        assert_eq!(ramp_buf.indices.len(), 24);
+
+        let mut datum_mismatch = ExtrusionHeights::constant(10.0, 10.0);
+        datum_mismatch.base_datum = ElevationDatum::Msl;
+        let mut datum_buf = VertexBuffers::<ShaderVertex, u32>::new();
+        extrude_walls(&rings, datum_mismatch, &mut datum_buf);
+        assert_eq!(datum_buf.vertices.len(), 16);
+
+        let mut min_agl = ExtrusionHeights::constant(10.0, 10.0);
+        min_agl.height_min_agl = Some(5.0);
+        let mut agl_buf = VertexBuffers::<ShaderVertex, u32>::new();
+        extrude_walls(&rings, min_agl, &mut agl_buf);
+        assert_eq!(agl_buf.vertices.len(), 16);
     }
 }

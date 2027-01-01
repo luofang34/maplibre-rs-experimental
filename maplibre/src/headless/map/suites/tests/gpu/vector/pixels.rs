@@ -9,7 +9,7 @@ use crate::{
     map::RenderPlugin,
     render::{
         camera::EyeFrustum,
-        view_state::ExternalAnchor,
+        view_state::{ExternalAnchor, SymbolUp},
         xr::{EyeTarget, ScenePlacement, XrEye, XrFrame},
     },
     style::Style,
@@ -45,6 +45,20 @@ fn render_at(map: &mut HeadlessMap, camera: Matrix4<f64>) {
 }
 
 fn render_at_anchor(map: &mut HeadlessMap, camera: Matrix4<f64>, anchor: LatLon) {
+    render_frustum(
+        map,
+        camera,
+        anchor,
+        EyeFrustum::symmetric(Rad(1.0), 1.0, 0.05, 1e9),
+    );
+}
+
+fn render_frustum(
+    map: &mut HeadlessMap,
+    camera: Matrix4<f64>,
+    anchor: LatLon,
+    frustum: EyeFrustum,
+) {
     for timestamp in [0, 16, 32] {
         map.run_xr_frame(XrFrame {
             opaque_environment: true,
@@ -55,10 +69,11 @@ fn render_at_anchor(map: &mut HeadlessMap, camera: Matrix4<f64>, anchor: LatLon)
                     altitude_meters: 0.0,
                 },
                 world_from_scene: Matrix4::identity(),
+                symbol_up: SymbolUp::Ground,
             },
             eyes: vec![XrEye {
                 world_from_eye: camera,
-                frustum: EyeFrustum::symmetric(Rad(1.0), 1.0, 0.05, 1e9),
+                frustum,
                 target: EyeTarget::default(),
             }],
             request_overscan: 1.0,

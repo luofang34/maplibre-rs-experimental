@@ -31,6 +31,8 @@ impl StyleImageProvider for Shields {
                     sdf: false,
                 },
                 anchor: Some([2.0, 4.0]),
+                sdf: false,
+                stretch: None,
             }))
         })
     }

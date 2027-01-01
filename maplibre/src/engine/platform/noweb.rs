@@ -7,11 +7,13 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+#[cfg(feature = "sqlite")]
+use crate::io::mbtiles::MbtilesClient;
+#[cfg(feature = "pmtiles")]
+use crate::io::pmtiles::PmtilesClient;
 use crate::{
     environment::{OffscreenKernel, OffscreenKernelConfig},
     io::{
-        mbtiles::MbtilesClient,
-        pmtiles::PmtilesClient,
         resource_loader::SharedLoader,
         source_client::{HttpSourceClient, SourceClient},
     },
@@ -22,12 +24,28 @@ pub mod http_client;
 pub mod scheduler;
 pub mod trace;
 
-/// Default native HTTP transport stack supporting `mbtiles://`, `pmtiles://`, and HTTP(S).
+/// Default native HTTP transport stack supporting HTTP(S) plus enabled `mbtiles://` and
+/// `pmtiles://` protocol adapters.
+#[cfg(all(feature = "sqlite", feature = "pmtiles"))]
 pub type NativeHttpClient = MbtilesClient<PmtilesClient<ReqwestHttpClient>>;
+/// Default native HTTP transport stack supporting `mbtiles://` and HTTP(S).
+#[cfg(all(feature = "sqlite", not(feature = "pmtiles")))]
+pub type NativeHttpClient = MbtilesClient<ReqwestHttpClient>;
+/// Default native HTTP transport stack supporting `pmtiles://` and HTTP(S).
+#[cfg(all(not(feature = "sqlite"), feature = "pmtiles"))]
+pub type NativeHttpClient = PmtilesClient<ReqwestHttpClient>;
+/// Default native HTTP transport stack backed directly by `ReqwestHttpClient`.
+#[cfg(all(not(feature = "sqlite"), not(feature = "pmtiles")))]
+pub type NativeHttpClient = ReqwestHttpClient;
 
 /// Constructs a [`NativeHttpClient`] with optional disk cache directory `cache_path`.
 pub fn native_http_client<P: Into<std::path::PathBuf>>(cache_path: Option<P>) -> NativeHttpClient {
-    MbtilesClient::new(PmtilesClient::new(ReqwestHttpClient::new(cache_path)))
+    let client = ReqwestHttpClient::new(cache_path);
+    #[cfg(feature = "pmtiles")]
+    let client = PmtilesClient::new(client);
+    #[cfg(feature = "sqlite")]
+    let client = MbtilesClient::new(client);
+    client
 }
 
 /// Creates an I/O- and timer-enabled Tokio runtime and blocks until `future` completes.

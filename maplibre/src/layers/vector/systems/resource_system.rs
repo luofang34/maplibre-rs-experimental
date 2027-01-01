@@ -47,7 +47,9 @@ pub fn resource_system(
         .resources
         .get::<crate::terrain::TerrainFrame>()
         .is_some_and(|frame| frame.active);
-    let uses_globe = style.uses_globe_at(style_zoom);
+    // A low external eye looking up can have a far gaze center. Pipelines must
+    // match the view projection even when eye-local styling is above the globe cutoff.
+    let uses_globe = style.uses_globe_at(view_state.zoom().value());
     let terrain_needed = style.terrain.is_some() || terrain_active;
     let flags = collect_prepared_flags(world, style, style_zoom, uses_globe, terrain_active);
     let extrusion_needs = resolve_extrusion_needs(
@@ -146,7 +148,9 @@ pub fn resource_system(
         },
     )?;
     if flags.needs_extrusion_elevation {
-        sync_extrusion_elevation_resources(world, device, queue, style, style_zoom);
+        extrusion_setup::sync_extrusion_elevation_resources(
+            world, device, queue, style, style_zoom,
+        );
     }
     if flags.update_patterns {
         if let Some(patterns) = world
@@ -186,35 +190,6 @@ fn sample_vector_bundle_generations(
     }
 }
 
-fn sync_extrusion_elevation_resources(
-    world: &mut crate::tcs::world::World,
-    device: &wgpu::Device,
-    queue: &crate::render::upload_queue::UploadQueue,
-    style: &crate::style::Style,
-    style_zoom: f64,
-) {
-    if world
-        .resources
-        .get::<crate::vector::extrusion_elevation::ExtrusionElevationResources>()
-        .is_none()
-    {
-        let layout = crate::render::resource::create_bind_group_layout_cached(
-            device,
-            Some("fill_extrusion_elevation_layout"),
-            &crate::vector::extrusion_elevation::layout_entries(),
-        );
-        world
-            .resources
-            .insert(crate::vector::extrusion_elevation::ExtrusionElevationResources::new(layout));
-    }
-    if let Some(elevation_res) = world
-        .resources
-        .get_mut::<crate::vector::extrusion_elevation::ExtrusionElevationResources>(
-    ) {
-        elevation_res.update(device, queue, style, style_zoom);
-    }
-}
-
 struct PipelineSetupContext<'a> {
     device: &'a wgpu::Device,
     surface: &'a crate::render::resource::Surface,
@@ -223,6 +198,29 @@ struct PipelineSetupContext<'a> {
     need_base: bool,
     checks: PipelineNeedsCheck,
     dashes_layout: Option<&'a wgpu::BindGroupLayout>,
+}
+
+fn build_pipeline_setup<'a>(
+    ctx: &PipelineSetupContext<'a>,
+    projection: &'a wgpu::BindGroupLayout,
+) -> PipelineSetup<'a> {
+    PipelineSetup {
+        device: ctx.device,
+        settings: *ctx.settings,
+        format: ctx.surface.surface_format(),
+        multisampling: ctx.surface.is_multisampling_supported(ctx.settings.msaa),
+        projection,
+        pattern: crate::render::resource::create_bind_group_layout_cached(
+            ctx.device,
+            Some("pattern layout"),
+            &crate::vector::pattern::layout_entries(),
+        ),
+        extrusion_elevation: crate::render::resource::create_bind_group_layout_cached(
+            ctx.device,
+            Some("fill_extrusion_elevation_layout"),
+            &crate::vector::extrusion_elevation::layout_entries(),
+        ),
+    }
 }
 
 fn apply_pipeline_setup(
@@ -264,23 +262,7 @@ fn apply_pipeline_setup(
         return Ok(());
     }
 
-    let setup = PipelineSetup {
-        device: ctx.device,
-        settings: *ctx.settings,
-        format: ctx.surface.surface_format(),
-        multisampling: ctx.surface.is_multisampling_supported(ctx.settings.msaa),
-        projection: projection_resources.as_ref(),
-        pattern: crate::render::resource::create_bind_group_layout_cached(
-            ctx.device,
-            Some("pattern layout"),
-            &crate::vector::pattern::layout_entries(),
-        ),
-        extrusion_elevation: crate::render::resource::create_bind_group_layout_cached(
-            ctx.device,
-            Some("fill_extrusion_elevation_layout"),
-            &crate::vector::extrusion_elevation::layout_entries(),
-        ),
-    };
+    let setup = build_pipeline_setup(&ctx, projection_resources.as_ref());
     if ctx.need_base || ctx.checks.need_circle_pipeline {
         setup.initialize(
             vector_pipeline,
@@ -437,7 +419,7 @@ fn inspect_extrusion_bucket(
             *needs_compact = true;
             if terrain_needed
                 || prepared.needs_extrusion_elevation
-                || !bucket.feature_colors.is_empty()
+                || prepared.needs_extrusion_pattern
             {
                 *needs_standard = true;
             }
@@ -448,7 +430,6 @@ fn inspect_extrusion_bucket(
         if !terrain_needed
             && !prepared.needs_extrusion_pattern
             && !prepared.needs_extrusion_elevation
-            && bucket.feature_colors.is_empty()
             && crate::render::shaders::can_encode_compact_extrusion(&bucket.buffer.vertices)
         {
             *needs_compact = true;

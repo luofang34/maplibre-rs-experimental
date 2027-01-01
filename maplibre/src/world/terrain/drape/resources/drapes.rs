@@ -5,10 +5,10 @@
 //! content in it; with one texture between them each would find the other's content changed
 //! and draw it again every frame, and what a view shows would depend on which other views
 //! share its frame. The lookups by tile answer for the view chosen with
-//! [`TerrainResources::show_drapes_of`], and the spare textures are common to all.
+//! [`TerrainResources::sync_frame_drape_mode`], and the spare textures are common to all.
 use rustc_hash::FxHashSet as HashSet;
 
-use super::TerrainResources;
+use super::{DrapeTier, TerrainResources};
 use crate::{
     coords::WorldTileCoords,
     render::{eye_covering::ViewSlotId, resource::Texture},
@@ -43,7 +43,7 @@ impl DrapeTexture {
     }
 
     #[inline]
-    fn extent_px(&self) -> u32 {
+    pub(super) fn extent_px(&self) -> u32 {
         self.texture.extent().width
     }
 
@@ -67,7 +67,7 @@ fn drape_mip_levels(size: u32) -> u32 {
     }
 }
 
-fn create_drape_texture(
+pub(super) fn create_drape_texture(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     size: u32,
@@ -137,21 +137,12 @@ impl TerrainResources {
     #[cfg(feature = "headless")]
     pub(crate) fn release_drapes_of(&mut self, view: Option<ViewSlotId>) {
         self.drapes.retain(|(owner, _)| *owner != view);
+        self.discard_oversized_spares();
         self.drape_retain_state.remove(&view);
     }
 
     fn drape_key(&self, coords: WorldTileCoords) -> DrapeKey {
         (self.drape_view, coords)
-    }
-
-    fn tier_drape_size(
-        &self,
-        rank: usize,
-        prefetch: bool,
-        tight_memory: bool,
-        steep_pitch: bool,
-    ) -> u32 {
-        tier_drape_size_for(self.drape_size, rank, (prefetch, tight_memory, steep_pitch))
     }
 
     /// Gives a view tile a drape texture at full `self.drape_size` and reports what it holds.
@@ -166,6 +157,7 @@ impl TerrainResources {
     }
 
     /// Gives a view tile a distance-LOD tiered drape texture according to its nearest-first `rank`.
+    /// A tile whose drape has another resolution keeps it and reports [`DrapeState::Resize`].
     pub fn acquire_drape_ranked(
         &mut self,
         device: &wgpu::Device,
@@ -204,7 +196,7 @@ impl TerrainResources {
         )
     }
 
-    /// Distance-, pressure-, and pitch-aware variant of [`acquire_drape_ranked`].
+    /// Distance-, pressure-, and pitch-aware variant of [`acquire_drape_ranked`](Self::acquire_drape_ranked).
     pub(crate) fn acquire_drape_ranked_for_view(
         &mut self,
         device: &wgpu::Device,
@@ -215,13 +207,22 @@ impl TerrainResources {
         (tight_memory, steep_pitch): (bool, bool),
     ) -> DrapeState {
         let format = self.color_format;
-        let size = self.tier_drape_size(rank, false, tight_memory, steep_pitch);
+        let largest = self.most_edge_px(coords);
+        let size = self.tier_edge_px(
+            coords,
+            DrapeTier {
+                rank,
+                prefetch: false,
+                tight_memory,
+                steep_pitch,
+            },
+        );
         let key = self.drape_key(coords);
         self.drapes.acquire_matching(
             key,
             fingerprint,
             may_create,
-            |drape| drape.extent_px() >= size,
+            |drape| (size..=largest).contains(&drape.extent_px()),
             |drape| drape.extent_px() == size,
             || create_drape_texture(device, format, size),
         )
@@ -248,13 +249,22 @@ impl TerrainResources {
         tight_memory: bool,
     ) -> DrapeState {
         let format = self.color_format;
-        let size = self.tier_drape_size(usize::MAX, true, tight_memory, false);
+        let largest = self.drape_size;
+        let size = self.tier_edge_px(
+            coords,
+            DrapeTier {
+                rank: usize::MAX,
+                prefetch: true,
+                tight_memory,
+                steep_pitch: false,
+            },
+        );
         let key = self.drape_key(coords);
         self.drapes.acquire_ahead_matching(
             key,
             fingerprint,
             may_create,
-            |drape| drape.extent_px() >= size,
+            |drape| drape.extent_px() <= largest,
             |drape| drape.extent_px() == size,
             || create_drape_texture(device, format, size),
         )
@@ -265,14 +275,12 @@ impl TerrainResources {
     pub(crate) fn holds_matching_drape(
         &self,
         coords: WorldTileCoords,
-        rank: usize,
         fingerprint: u64,
-        (prefetch, tight_memory, steep_pitch): (bool, bool, bool),
+        tier: DrapeTier,
     ) -> bool {
-        let size = self.tier_drape_size(rank, prefetch, tight_memory, steep_pitch);
         self.drapes
             .matches(self.drape_key(coords), fingerprint, |drape| {
-                drape.extent_px() >= size
+                self.edge_fits(coords, drape.extent_px(), tier)
             })
     }
 
@@ -380,6 +388,7 @@ impl TerrainResources {
         let view = self.drape_view;
         self.drapes
             .retain(|(owner, coords)| *owner != view || keep.contains(coords));
+        self.discard_oversized_spares();
     }
 
     /// Whether a view has drawn the tile's drape, in use or parked after it left the view.
@@ -404,6 +413,13 @@ impl TerrainResources {
     pub fn drape_edge_px(&self, coords: WorldTileCoords) -> Option<u32> {
         self.drapes
             .get(self.drape_key(coords))
+            .map(DrapeTexture::extent_px)
+    }
+
+    /// Edge resolution of the tile's drape texture, including parked textures retained for return.
+    pub(crate) fn drape_edge_px_including_parked(&self, coords: WorldTileCoords) -> Option<u32> {
+        self.drapes
+            .get_including_parked(self.drape_key(coords))
             .map(DrapeTexture::extent_px)
     }
 

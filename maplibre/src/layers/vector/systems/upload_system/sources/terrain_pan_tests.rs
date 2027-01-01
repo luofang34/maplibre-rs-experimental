@@ -88,7 +88,7 @@ fn terrain_drape_test_style() -> Style {
                 }
             },
             "layers": [{
-                "id": "airspace-volumes",
+                "id": "extruded-volumes",
                 "type": "fill-extrusion",
                 "paint": { "fill-extrusion-color": "#1d4ed8" }
             }]
@@ -196,7 +196,7 @@ async fn settle_for(map: &mut HeadlessMap, max_frames: usize) {
     }
 }
 
-fn pan_test_airspace() -> serde_json::Value {
+fn pan_test_volumes() -> serde_json::Value {
     json!({
         "type": "FeatureCollection",
         "features": [
@@ -247,15 +247,15 @@ fn build_pan_test_style() -> Style {
                 "tileSize": 512,
                 "maxzoom": 11
             },
-            "airspace_geo": { "type": "geojson", "maxzoom": 10, "data": pan_test_airspace() },
+            "volumes_geo": { "type": "geojson", "maxzoom": 10, "data": pan_test_volumes() },
             "aero_nav_points": { "type": "geojson", "maxzoom": 12, "buffer": 128, "data": kewr_pts }
         },
         "layers": [
             { "id": "bg", "type": "background", "paint": { "background-color": "#050a14" } },
             {
-                "id": "airspace-volumes",
+                "id": "extruded-volumes",
                 "type": "fill-extrusion",
-                "source": "airspace_geo",
+                "source": "volumes_geo",
                 "paint": {
                     "fill-extrusion-color": "#1d4ed8",
                     "fill-extrusion-base": ["get", "lower_m"],
@@ -316,12 +316,12 @@ fn assert_atlanta_uploaded(map: &HeadlessMap) {
         vpool.as_ref().get_layers(*coords).is_some_and(|entries| {
             entries
                 .iter()
-                .any(|e| e.style_layer_id.as_str() == "airspace-volumes")
+                .any(|e| e.style_layer_id.as_str() == "extruded-volumes")
         })
     });
     assert!(
         extrusion_uploaded,
-        "airspace-volumes fill-extrusion must upload to VectorBufferPool (required={required:?})"
+        "extruded-volumes fill-extrusion must upload to VectorBufferPool (required={required:?})"
     );
 
     let Eventually::Initialized(spool) = map

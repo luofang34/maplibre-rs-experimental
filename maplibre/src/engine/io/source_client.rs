@@ -12,6 +12,7 @@ pub(crate) mod image_providers;
 pub(crate) mod limiter;
 pub mod network;
 pub mod request;
+mod retry_after;
 pub(crate) mod tile_cache;
 
 use self::request::{decode_data_url, TransformSlot};
@@ -91,6 +92,12 @@ pub trait HttpClient: Clone + Sync + Send + 'static {
             self.fetch_request_with_status(req, status).await?,
         ))
     }
+
+    /// Drops the answer to `req` from whatever this transport keeps answers in, because its
+    /// body turned out to be unusable: the next request asks the server again.
+    ///
+    /// A transport that keeps nothing has nothing to do; one that wraps another passes it on.
+    async fn forget_response(&self, _req: &HttpRequest) {}
 }
 
 /// Resolves tile URL templates, applies [`RequestTransform`] hooks, enforces [`NetworkState`],
@@ -127,6 +134,8 @@ pub struct HttpResponseError {
     pub url: String,
     /// HTTP response status code.
     pub status: u16,
+    /// How long the server asked to be left alone, if it did.
+    pub retry_after: Option<std::time::Duration>,
     /// Original platform response error.
     #[source]
     pub source: Box<dyn std::error::Error>,
@@ -134,12 +143,19 @@ pub struct HttpResponseError {
 
 #[derive(Error, Debug)]
 #[error("temporary source transport failure")]
-struct TemporarySourceError(#[source] Box<dyn std::error::Error>);
+struct TemporarySourceError {
+    #[source]
+    source: Box<dyn std::error::Error>,
+    retry_after: Option<std::time::Duration>,
+}
 
 impl SourceFetchError {
     /// Marks a transport failure as retryable while preserving its original cause.
     pub fn temporary(source: impl std::error::Error + 'static) -> Self {
-        Self(Box::new(TemporarySourceError(Box::new(source))))
+        Self(Box::new(TemporarySourceError {
+            source: Box::new(source),
+            retry_after: None,
+        }))
     }
 
     /// Records an HTTP status and its platform error for retry classification.
@@ -147,6 +163,7 @@ impl SourceFetchError {
         Self(Box::new(HttpResponseError {
             url: url.to_owned(),
             status,
+            retry_after: None,
             source: Box::new(source),
         }))
     }
@@ -171,9 +188,7 @@ impl SourceFetchError {
             || self
                 .0
                 .downcast_ref::<HttpResponseError>()
-                .is_some_and(|error| {
-                    error.status == 408 || error.status == 429 || (500..600).contains(&error.status)
-                })
+                .is_some_and(|error| matches!(error.status, 408 | 425 | 429 | 500..=599))
     }
 
     /// The error for a URL the server answered with 404.
@@ -436,13 +451,16 @@ where
         coords: &WorldTileCoords,
         source_type: &SourceType,
     ) -> Result<Vec<u8>, SourceFetchError> {
-        let url = source_type
-            .format(coords)
+        let req = tile_request(coords, source_type)
             .ok_or_else(|| SourceFetchError(Box::new(InvalidTileCoords { coords: *coords })))?;
-        tracing::debug!(%coords, %url, volatile = source_type.is_volatile(), "fetching tile");
-        let req = HttpRequest::new(url, ResourceKind::Tile)
-            .with_cache_policy(CachePolicy::from_volatile(source_type.is_volatile()));
+        tracing::debug!(%coords, url = %req.url, policy = ?req.cache_policy, "fetching tile");
         self.fetch_request(req).await
+    }
+
+    /// Drops the stored answer to `req`; see [`HttpClient::forget_response`].
+    pub(crate) async fn forget_response(&self, req: HttpRequest) {
+        let req = self.apply_transform(req);
+        self.inner_client.forget_response(&req).await;
     }
 
     /// Fetches an arbitrary URL through the inner client, inferring [`ResourceKind`] from the URL.
@@ -461,6 +479,12 @@ where
             .with_cache_policy(CachePolicy::from_volatile(volatile));
         self.fetch_request(req).await
     }
+}
+
+fn tile_request(coords: &WorldTileCoords, source_type: &SourceType) -> Option<HttpRequest> {
+    let policy = CachePolicy::from_volatile(source_type.is_volatile());
+    let url = source_type.format(coords)?;
+    Some(HttpRequest::new(url, ResourceKind::Tile).with_cache_policy(policy))
 }
 
 #[cfg(test)]

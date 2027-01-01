@@ -14,10 +14,12 @@ use thiserror::Error;
 use crate::{coords::WorldTileCoords, define_label, io::scheduler::ScheduleError, style::Style};
 
 mod attempt;
+pub mod budget;
 mod kernel;
 mod reply;
 mod scheduler;
 pub(crate) use attempt::AttemptContext;
+pub use budget::ReplyIngestionBudget;
 pub use kernel::{OffscreenKernel, OffscreenKernelConfig};
 pub(crate) use reply::run_cpu_bound_replying;
 pub use scheduler::{SchedulerAsyncProcedureCall, SchedulerContext};
@@ -221,54 +223,19 @@ impl Input {
 
     /// Parses a serialized worker [`Input`] from UTF-8 JSON bytes without `serde::Deserialize` bloat.
     pub fn from_json_slice(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        use crate::util::json::extract;
         let map = kernel::parse_json_object(bytes, "input")?;
         Ok(Self {
-            coords: parse_tile_coords(&map)?,
+            coords: extract::json_req_coords(&map, "coords")?,
             style: Arc::new(Style::empty()),
-            attempt: parse_input_attempt(&map)?,
-            overscaled_zoom: parse_overscaled_zoom(&map)?,
-            pixel_ratio: parse_pixel_ratio(&map)?,
-            only_sources: parse_only_sources(&map)?,
-            refetch: parse_refetch(&map)?,
+            attempt: extract::json_opt_u64(&map, "attempt")?
+                .ok_or_else(|| extract::missing_field_err("attempt"))?,
+            overscaled_zoom: extract::json_opt_u8(&map, "overscaled_zoom")?.unwrap_or(0),
+            pixel_ratio: extract::json_f64_or(&map, "pixel_ratio", 1.0)? as f32,
+            only_sources: extract::json_opt_string_vec(&map, "only_sources")?,
+            refetch: extract::json_bool_or(&map, "refetch", false)?,
         })
     }
-}
-
-fn parse_input_attempt(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<u64, serde_json::Error> {
-    crate::util::json::extract::json_opt_u64(map, "attempt")?
-        .ok_or_else(|| crate::util::json::extract::missing_field_err("attempt"))
-}
-
-fn parse_tile_coords(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<WorldTileCoords, serde_json::Error> {
-    crate::util::json::extract::json_req_coords(map, "coords")
-}
-
-fn parse_overscaled_zoom(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<u8, serde_json::Error> {
-    Ok(crate::util::json::extract::json_opt_u8(map, "overscaled_zoom")?.unwrap_or(0))
-}
-
-fn parse_pixel_ratio(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<f32, serde_json::Error> {
-    Ok(crate::util::json::extract::json_f64_or(map, "pixel_ratio", 1.0)? as f32)
-}
-
-fn parse_only_sources(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<Option<Vec<String>>, serde_json::Error> {
-    crate::util::json::extract::json_opt_string_vec(map, "only_sources")
-}
-
-fn parse_refetch(
-    map: &serde_json::Map<String, serde_json::Value>,
-) -> Result<bool, serde_json::Error> {
-    crate::util::json::extract::json_bool_or(map, "refetch", false)
 }
 
 /// A worker result could not be delivered to its caller.
@@ -472,6 +439,15 @@ pub trait AsyncProcedureCall<K: OffscreenKernel>: 'static {
 
     /// Controls whether `receive` lifts steady-state per-frame batch caps during initial load.
     fn set_boot_unthrottled(&self, _unthrottled: bool) {}
+
+    /// Updates visible tile coordinates used to prioritize queued worker replies before ingestion.
+    /// Implementations may skip calling `fill` when `generation` matches their last update.
+    fn set_viewport_priority(
+        &self,
+        _generation: u64,
+        _fill: &dyn Fn(&mut rustc_hash::FxHashSet<WorldTileCoords>),
+    ) {
+    }
 }
 
 /// Applies valid results in the entire drained batch before reporting its first type error.

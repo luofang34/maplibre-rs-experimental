@@ -67,13 +67,14 @@ async fn dem_recovers_from_server_failure_without_camera_motion() {
     recovers(Kind::Dem).await;
 }
 
-async fn terminal(kind: Kind, response: Response) {
+async fn missing(kind: Kind) {
     let mut test = Fixture::new(kind, false).await;
-    test.source.set(response);
+    test.source.set(Response::Status(404));
     test.frame(0);
     test.receive().await;
     assert!(!test.loaded());
     assert_eq!(request_budget(&test.context.world), MAX_TILES_IN_FLIGHT);
+    assert_eq!(test.context.next_retry_delay(), None);
     test.source.set(Response::Image);
     for time in [1000, 30000, 60000] {
         test.frame(time);
@@ -82,28 +83,66 @@ async fn terminal(kind: Kind, response: Response) {
     assert_eq!(
         test.source.requests(),
         1,
-        "terminal failures stay negatively cached"
+        "a tile that does not exist is not asked for again"
     );
 }
 #[tokio::test]
 async fn raster_missing_tiles_are_negatively_cached() {
-    terminal(Kind::Raster, Response::Status(404)).await;
+    missing(Kind::Raster).await;
 }
 #[tokio::test]
 async fn dem_missing_tiles_are_negatively_cached() {
-    terminal(Kind::Dem, Response::Status(404)).await;
+    missing(Kind::Dem).await;
+}
+
+async fn failed_for_good(kind: Kind, response: Response) {
+    let mut test = Fixture::new(kind, false).await;
+    test.source.set(response);
+    test.frame(0);
+    test.receive().await;
+    assert!(!test.loaded());
+    assert_eq!(request_budget(&test.context.world), MAX_TILES_IN_FLIGHT);
+    assert!(
+        !test.context.has_scheduled_retries(),
+        "nothing says that the tile will ever come"
+    );
+    test.frame(29999);
+    test.receive().await;
+    assert_eq!(
+        test.source.requests(),
+        1,
+        "not asked again before the pause ends"
+    );
+    test.frame(30000);
+    test.receive().await;
+    assert_eq!(test.source.requests(), 2);
+    assert!(!test.loaded());
+    test.source.set(Response::Image);
+    test.frame(89999);
+    test.receive().await;
+    assert_eq!(
+        test.source.requests(),
+        2,
+        "the second pause is twice the first"
+    );
+    test.frame(90000);
+    test.receive().await;
+    assert_eq!(test.source.requests(), 3);
+    assert!(test.loaded(), "a source that recovers reaches the map");
+    assert_eq!(test.context.next_retry_delay(), None);
 }
 #[tokio::test]
-async fn raster_invalid_images_are_negatively_cached() {
-    terminal(Kind::Raster, Response::Corrupt).await;
+async fn raster_invalid_images_are_asked_for_again_after_a_pause() {
+    failed_for_good(Kind::Raster, Response::Corrupt).await;
 }
 #[tokio::test]
-async fn dem_invalid_images_are_negatively_cached() {
-    terminal(Kind::Dem, Response::Corrupt).await;
+async fn dem_invalid_images_are_asked_for_again_after_a_pause() {
+    failed_for_good(Kind::Dem, Response::Corrupt).await;
 }
 #[tokio::test]
 async fn authorization_failures_do_not_retry_as_network_failures() {
-    terminal(Kind::Raster, Response::Status(403)).await;
+    failed_for_good(Kind::Raster, Response::Status(403)).await;
+    failed_for_good(Kind::Dem, Response::Status(403)).await;
 }
 
 #[tokio::test]
@@ -117,11 +156,16 @@ async fn raster_partial_source_success_retains_pixels_and_backs_off() {
         assert!(test.loaded(), "healthy source stays visible during retries");
         let requests = test.source.requests();
         assert_eq!(
-            requests,
-            previous_requests + 2,
-            "both source requests run at each retry deadline"
+            test.source.requests_for("/unstable/"),
+            previous_requests + 1,
+            "the source that failed is asked at each retry deadline"
         );
-        previous_requests = requests;
+        assert_eq!(
+            test.source.requests_for("/healthy/"),
+            1,
+            "the source that answered is not asked again"
+        );
+        previous_requests = test.source.requests_for("/unstable/");
         test.frame(time + delay - 1);
         test.receive().await;
         assert_eq!(
@@ -292,6 +336,31 @@ async fn partial_raster_result_keeps_request_capacity_until_final_reply() {
     test.source.set(Response::Image);
     test.frame(1000);
     test.receive().await;
-    assert_eq!(test.source.requests(), 4);
+    assert_eq!(test.source.requests_for("/unstable/"), 2);
+    assert_eq!(
+        test.source.requests_for("/healthy/"),
+        1,
+        "the source that answered is not asked again"
+    );
     assert!(test.loaded());
+}
+
+/// Whatever changes about a tile, a source that is unavailable waits out its pause.
+#[tokio::test]
+async fn a_tile_that_is_requested_anew_does_not_ask_an_unavailable_source() {
+    use crate::io::tile_retry::{refresh, RequestKind};
+    for (kind, requests) in [
+        (Kind::Raster, RequestKind::Raster),
+        (Kind::Dem, RequestKind::Dem),
+        (Kind::Vector, RequestKind::Vector),
+    ] {
+        let mut test = Fixture::new(kind, false).await;
+        test.source.set(Response::Status(503));
+        for (time, asked) in [(0, 1), (500, 1), (999, 1), (1000, 2)] {
+            refresh(&mut test.context.world, requests);
+            test.frame(time);
+            test.receive().await;
+            assert_eq!(test.source.requests(), asked, "at {time} ms");
+        }
+    }
 }

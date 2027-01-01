@@ -9,6 +9,10 @@
 //! tile out of view is dropped. A hard cap on drape textures holds even when the host
 //! reports nothing.
 
+/// Soft ceiling on total `wasm32` GPU geometry buffer pool bytes before retention eviction and
+/// speculative prefetch throttling engage.
+pub(crate) const WASM_TOTAL_GPU_BUFFER_SOFT_CAP: usize = 38 << 20;
+
 /// Available memory below which the frame goes carefully: no new drape textures, spare
 /// textures released, and tiles requested a few at a time.
 pub const LOW_MEMORY_BYTES: u64 = 1 << 30;
@@ -259,17 +263,12 @@ impl FrameUploads {
     }
 
     /// Whether a large imagery texture (`>= 1.5 MB`) was already uploaded and mipmapped during
-    /// this moving native frame, signaling secondary upload systems to defer non-critical work.
+    /// this moving frame, signaling secondary upload systems to defer non-critical work.
     pub(crate) fn heavy_moving_image_uploaded(&self) -> bool {
-        !cfg!(test)
-            && !self.pacing_disabled
-            && cfg!(not(target_arch = "wasm32"))
-            && self.moving
-            && self.image_bytes >= 1_500_000
+        !cfg!(test) && !self.pacing_disabled && self.moving && self.image_bytes >= 1_500_000
     }
 
     /// Whether the camera has moved at least once since startup.
-    #[cfg(test)]
     pub(crate) fn is_post_boot(&self) -> bool {
         self.post_boot
     }

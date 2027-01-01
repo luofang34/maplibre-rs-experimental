@@ -182,9 +182,7 @@ pub fn upload_system(
     }
     let spatial_deferred = spatial.deferred;
     let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
-        let allow_cpu_release = (style.terrain.is_none() || cfg!(target_arch = "wasm32"))
-            && !retain_loaded_tiles
-            && settings.buffer_pools.vertices >= 1_000_000;
+        let allow_cpu_release = !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
         let shared_style_layers = shared_layers.sync(style);
         upload_tessellated_layer_with_uncovered(
             buffer_pool,
@@ -196,6 +194,7 @@ pub fn upload_system(
                 source_tiles: &upload_sources.source_tiles,
                 uncovered_sources: &upload_sources.uncovered,
                 spatial: &spatial.all,
+                deferred_spatial: &spatial.deferred_geometry,
                 paint: paint_frame,
                 paint_transitions: paint_transitions
                     .has_active_or_recent()
@@ -230,7 +229,9 @@ pub fn upload_system(
         queue,
         &upload_sources.active_painted_tiles,
     );
-    if deferred || paint_settle_pending || spatial_deferred {
+    if deferred || spatial_deferred {
+        crate::render::frame_signals::defer_uploads(world);
+    } else if paint_settle_pending {
         crate::render::frame_signals::keep_animating(world);
     }
     super::request_system::reconcile_upload_permits(

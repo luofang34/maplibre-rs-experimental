@@ -23,8 +23,8 @@ use crate::{
         },
         geometry_index::{LazyMvtIndex, TileIndex},
         source_client::{HttpClient, SourceClient},
-        tile_retry::{RequestDisposition, RequestKind, TileRequestOutcome},
-        tile_sources::{source_layer_groups, SourceLayerGroup, TileKind},
+        tile_retry::{Failures, RequestDisposition, RequestKind, SourceEnding},
+        tile_sources::{matching_groups, SourceLayerGroup, TileKind},
     },
     sdf::assets::{
         fetch_symbol_asset_inputs, pack_symbol_assets, symbol_requests_from_tile,
@@ -63,20 +63,19 @@ async fn run_vector_apc<K: OffscreenKernel, T: VectorTransferables, C: Context +
     } = input;
     let context = AttemptContext::new(context, attempt);
     let client = kernel.source_client();
-    let only_source_names = only_sources.clone();
     let only_sources: Option<HashSet<String>> =
         only_sources.map(|sources| sources.into_iter().collect());
     let group_list = collect_worker_groups(&style, coords, overscaled_zoom, only_sources.as_ref());
     let mut groups = group_list.into_iter().peekable();
     let mut failed = false;
-    let mut retry = false;
+    let mut failures = Failures::default();
     let mut images =
-        provided::TileImages::new(coords, Some(attempt), pixel_ratio, only_source_names);
+        provided::TileImages::new(coords, Some(attempt), pixel_ratio, only_sources.is_some());
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let mut shared_permit: Option<super::limiter::SharedTilePermit> = None;
     let mut state = GroupRunState {
         failed: &mut failed,
-        retry: &mut retry,
+        failures: &mut failures,
         images: &mut images,
         #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
         shared_permit: &mut shared_permit,
@@ -106,7 +105,7 @@ async fn run_vector_apc<K: OffscreenKernel, T: VectorTransferables, C: Context +
         &context,
         coords,
         Some(attempt),
-        (failed, retry),
+        (failed, failures),
         #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
         shared_permit,
     )?;
@@ -123,43 +122,42 @@ fn collect_worker_groups(
     overscaled_zoom: u8,
     only_sources: Option<&HashSet<String>>,
 ) -> Vec<SourceLayerGroup> {
-    // A request for a change to some sources' data leaves the tile's other sources as the
-    // tile shows them.
-    let has_terrain = style.terrain.is_some();
-    let mut group_list: Vec<_> = source_layer_groups(style, TileKind::Vector)
-        .into_iter()
-        .filter_map(|mut group| {
-            let included = only_sources.is_none_or(|only| {
-                group
-                    .source_name
-                    .as_ref()
-                    .is_some_and(|name| only.contains(name))
-            });
-            if !included {
-                return None;
-            }
-            group.layers.retain(|layer| {
-                crate::style::layer::classify::needed_for_tile_with_layers(
-                    layer,
-                    &style.layers,
-                    has_terrain,
-                    coords,
-                    overscaled_zoom,
-                )
-            });
-            (!group.layers.is_empty()).then_some(group)
-        })
-        .collect();
+    // Avoid cloning expression trees for unrelated sources and zoom levels.
+    let mut group_list = matching_groups(style, TileKind::Vector, |layer, key| {
+        only_sources.is_none_or(|only| key.is_some_and(|name| only.contains(name)))
+            && crate::style::layer::classify::needed_for_tile_with_layers(
+                layer,
+                &style.layers,
+                style.terrain.is_some(),
+                coords,
+                overscaled_zoom,
+            )
+    });
     prioritize_remote_sources(&mut group_list);
     group_list
 }
 
 struct GroupRunState<'a> {
     failed: &'a mut bool,
-    retry: &'a mut bool,
+    failures: &'a mut Failures,
     images: &'a mut provided::TileImages,
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     shared_permit: &'a mut Option<super::limiter::SharedTilePermit>,
+}
+
+impl GroupRunState<'_> {
+    /// Notes that a source of the tile brought nothing to draw.
+    fn note_failure(&mut self, ending: SourceEnding, target: &GroupRunTarget<'_>) {
+        *self.failed = true;
+        // Data the style itself holds stays as it is until the style changes.
+        let ending = if target.group.source.is_inline() {
+            RequestDisposition::Complete.into()
+        } else {
+            ending
+        };
+        self.failures
+            .add(target.group.source_name.as_deref(), ending, false);
+    }
 }
 
 struct GroupRunTarget<'a> {
@@ -170,6 +168,14 @@ struct GroupRunTarget<'a> {
     overscaled_zoom: u8,
     pixel_ratio: f32,
     last_source: bool,
+}
+
+impl GroupRunTarget<'_> {
+    /// Drops the stored body the tile was made from, which could not be decoded.
+    async fn forget_body<H: HttpClient>(&self, client: &SourceClient<H>) {
+        let fetched = self.group.source_tile(self.coords);
+        client.forget_tile(&fetched, &self.group.source).await;
+    }
 }
 
 async fn run_single_group<T: VectorTransferables, C: Context + Clone + Send, H: HttpClient>(
@@ -209,13 +215,23 @@ async fn run_single_group<T: VectorTransferables, C: Context + Clone + Send, H: 
     {
         Ok(symbols) => state.images.add(symbols),
         Err(ProcessVectorError::SendError(source)) => return Err(ProcedureError::Send(source)),
-        Err(error @ ProcessVectorError::SymbolAssets(_)) => {
-            tracing::warn!(coords = %target.coords, source = ?target.group.source_name, error = %error, "symbol assets unavailable");
-            *state.retry = true;
+        Err(ProcessVectorError::SymbolAssets(error)) => {
+            tracing::warn!(coords = %target.coords, source = ?target.group.source_name, %error, "symbol assets unavailable");
+            state.failures.add(
+                target.group.source_name.as_deref(),
+                SourceEnding {
+                    disposition: RequestDisposition::Retry,
+                    retry_after: error.retry_after,
+                },
+                true,
+            );
         }
         Err(error @ (ProcessVectorError::Decoding { .. } | ProcessVectorError::CpuWork(_))) => {
             tracing::warn!(coords = %target.coords, source = ?target.group.source_name, %error, "invalid vector tile");
-            *state.failed = true;
+            if matches!(error, ProcessVectorError::Decoding { .. }) {
+                target.forget_body(client).await;
+            }
+            state.note_failure(RequestDisposition::Failed.into(), &target);
             source_failed::<T, _>(target.coords, &target.group.layers, &context)
                 .map_err(ProcedureError::Send)?;
         }
@@ -250,8 +266,7 @@ async fn fetch_and_decode_group_tile<
         }
         Err(error) => {
             tracing::warn!(coords = %target.coords, source = ?target.group.source_name, error = %error.describe(), "vector tile unavailable");
-            *state.failed = true;
-            *state.retry |= error.is_retryable();
+            state.note_failure(SourceEnding::from(&error), target);
             source_failed::<T, _>(target.coords, &target.group.layers, &context)
                 .map_err(ProcedureError::Send)?;
             return Ok(None);
@@ -267,23 +282,24 @@ async fn fetch_and_decode_group_tile<
         .source_name
         .as_deref()
         .and_then(|name| target.style.source_promote_id(name));
-    match decode_group_tile(
+    let ending = match decode_group_tile(
         client,
         raw_tile,
         target.coords,
         &target.group.layers,
         promote_id,
     ) {
-        Ok(tile) => Ok(Some((tile, heavy_slot))),
+        Ok(tile) => return Ok(Some((tile, heavy_slot))),
         Err(error) => {
             tracing::warn!(coords = %target.coords, source = ?target.group.source_name, error = %error.describe(), "vector tile unavailable");
-            *state.failed = true;
-            *state.retry |= error.is_retryable();
-            source_failed::<T, _>(target.coords, &target.group.layers, &context)
-                .map_err(ProcedureError::Send)?;
-            Ok(None)
+            SourceEnding::from(&error)
         }
-    }
+    };
+    target.forget_body(client).await;
+    state.note_failure(ending, target);
+    source_failed::<T, _>(target.coords, &target.group.layers, &context)
+        .map_err(ProcedureError::Send)?;
+    Ok(None)
 }
 
 /// How one source of a tile is processed.
@@ -364,7 +380,7 @@ fn finish<T: VectorTransferables, C: Context>(
     context: &C,
     coords: WorldTileCoords,
     attempt: Option<u64>,
-    (failed, retry): (bool, bool),
+    (failed, failures): (bool, Failures),
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))] permit: Option<
         super::limiter::SharedTilePermit,
     >,
@@ -373,7 +389,7 @@ fn finish<T: VectorTransferables, C: Context>(
     // but it built no symbols.
     let completion = if failed {
         T::TileTessellated::build_failed(coords, false)
-    } else if retry {
+    } else if failures.disposition() == RequestDisposition::Retry {
         T::TileTessellated::build_symbols_unavailable(coords)
     } else {
         T::TileTessellated::build_from(coords)
@@ -381,16 +397,7 @@ fn finish<T: VectorTransferables, C: Context>(
     context
         .send_back(completion)
         .map_err(ProcedureError::Send)?;
-    let outcome = IntoMessage::into(TileRequestOutcome {
-        coords,
-        kind: RequestKind::Vector,
-        attempt,
-        disposition: if retry {
-            RequestDisposition::Retry
-        } else {
-            RequestDisposition::Complete
-        },
-    });
+    let outcome = IntoMessage::into(failures.into_report(coords, RequestKind::Vector, attempt));
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let outcome = match permit {
         Some(permit) => outcome.with_shared_permit(permit),

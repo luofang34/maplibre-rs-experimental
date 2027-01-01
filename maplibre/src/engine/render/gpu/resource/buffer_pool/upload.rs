@@ -1,4 +1,14 @@
 use super::{prepacked::element_index, *};
+use crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat;
+
+pub(super) fn extrusion_allows_compact(style_layer: &StyleLayer) -> bool {
+    style_layer.type_ == "fill-extrusion"
+        && !matches!(
+            style_layer.paint.as_ref(),
+            Some(crate::style::layer::LayerPaint::FillExtrusion(ext))
+                if ext.fill_extrusion_pattern.is_some() || ext.uses_elevation_color()
+        )
+}
 
 /// Layer geometry and per-feature metadata payload for pool allocation or replacement.
 pub struct LayerGeometryUpload<'a, TM, FM, V: Pod, I: Pod> {
@@ -15,9 +25,10 @@ pub struct LayerGeometryUpload<'a, TM, FM, V: Pod, I: Pod> {
 struct PreparedGeometryPlan<'a> {
     strides: ElementStrides,
     vertices: u64,
+    compact_format: CompactVertexFormat,
     prepacked_verts: Option<(
         &'a [crate::render::resource::vertex_buffer::gpu_vertex::GpuShaderVertex],
-        crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat,
+        CompactVertexFormat,
     )>,
     dual_fm: bool,
     req: SlabRequest,
@@ -90,16 +101,32 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     ) -> Result<PreparedGeometryPlan<'a>, AllocationError> {
         let prepacked_info = Self::prepacked_info(geometry);
         let prepacked_verts = prepacked_info.map(|(v, _, cmp)| (v, cmp));
+        let prepacked_compact =
+            prepacked_info.map_or(CompactVertexFormat::Standard, |(_, _, fmt)| fmt);
         let strides = ElementStrides::of::<V::Gpu, I, TM, FM>();
         let vertices = prepacked_info.map_or(geometry.vertices.len(), |(_, len, _)| len) as u64;
         let dual_fm = self.decoupled_feature_metadata && vertices > 0 && records == 2 * vertices;
         if records > vertices && !dual_fm {
             return Err(AllocationError::FeatureMetadata { vertices, records });
         }
+        let compact_format = if self.decoupled_feature_metadata
+            && strides.vertex == 16
+            && extrusion_allows_compact(style_layer)
+            && (prepacked_compact.is_extrusion()
+                || (prepacked_verts.is_none()
+                    && V::can_encode_compact_extrusion(&style_layer.type_, &geometry.vertices)))
+        {
+            CompactVertexFormat::Extrusion
+        } else {
+            CompactVertexFormat::Standard
+        };
+        let slab_vertex_words = compact_format.word_count(vertices as usize) as u64;
         let fm_kind = if strides.feature_metadata == 0
             || (self.decoupled_feature_metadata && records == 0)
         {
             FmStorageKind::None
+        } else if compact_format.is_compact() {
+            FmStorageKind::Standalone
         } else if !self.decoupled_feature_metadata || (!dual_fm && self.page_factory.is_some()) {
             FmStorageKind::Paired
         } else {
@@ -109,7 +136,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         let (index_u16, index_bytes, u16_chunk_ranges) =
             self.plan_geometry_index_upload(geometry, vertices, strides, allow_chunks);
         let req = SlabRequest {
-            vertex_bytes: vertices * strides.vertex,
+            vertex_bytes: slab_vertex_words * strides.vertex,
             vertex_elem_align: V::vertex_element_alignment(&style_layer.type_),
             index_bytes,
             index_u16,
@@ -122,6 +149,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         Ok(PreparedGeometryPlan {
             strides,
             vertices,
+            compact_format,
             prepacked_verts,
             dual_fm,
             req,
@@ -138,10 +166,15 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         alloc: SlabAllocation,
     ) -> Result<(IndexEntry, u64), AllocationError> {
         let idx_stride = plan.strides.active_index_stride(alloc.index_u16);
+        let first_vert_stride = if plan.compact_format.is_compact() {
+            plan.compact_format.stride_bytes() as u64
+        } else {
+            plan.strides.vertex
+        };
         let first_vertex = alloc
             .vertices
             .start
-            .checked_div(plan.strides.vertex)
+            .checked_div(first_vert_stride)
             .unwrap_or(0);
         let first_index = alloc.indices.start.checked_div(idx_stride).unwrap_or(0);
         let (first_vertex, first_index) =
@@ -168,7 +201,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             feature_page: alloc.feature_page,
             index_u16: alloc.index_u16,
             fm_kind: alloc.fm_kind,
-            shared_vertex_family: V::encoding_family(&upload.style_layer.type_),
+            shared_vertex_family: if plan.compact_format.is_extrusion() {
+                4
+            } else {
+                V::encoding_family(&upload.style_layer.type_)
+            },
             coords,
             style_layer_id: upload.style_layer.layer_id(),
             style_layer: std::sync::Arc::clone(&upload.style_layer),
@@ -185,8 +222,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             shared_geometry_key: None,
             evaluated_zoom: None,
             u16_chunks: plan.u16_chunk_ranges.clone(),
-            compact_format:
-                crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat::Standard,
+            compact_format: plan.compact_format,
             opaque_color: false,
         };
         Ok((entry, allocation_id))
@@ -280,5 +316,88 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             self.reclaim_empty_pages_with_queue(keep_spare, Some(queue));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        coords::ZoomLevel,
+        render::shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata, ShaderVertex},
+    };
+
+    struct NoopQueue;
+
+    impl Queue<()> for NoopQueue {
+        fn write_buffer(&self, _buffer: &(), _offset: wgpu::BufferAddress, _data: &[u8]) {}
+    }
+
+    #[test]
+    fn per_feature_fill_extrusion_uses_12b_compact_layout_saving_40_pct_vram() {
+        let mut pool: BufferPool<
+            NoopQueue,
+            (),
+            ShaderVertex,
+            u32,
+            ShaderLayerMetadata,
+            FillShaderFeatureMetadata,
+        > = BufferPool::new(
+            BackingBufferDescriptor::new((), 64 * 1024),
+            BackingBufferDescriptor::new((), 64 * 1024),
+            BackingBufferDescriptor::new((), 4 * 1024),
+            BackingBufferDescriptor::new((), 32 * 1024),
+        )
+        .with_decoupled_feature_metadata();
+
+        let style_layer: StyleLayer = serde_json::from_value(serde_json::json!({
+            "id": "buildings-3d",
+            "type": "fill-extrusion",
+            "source": "city",
+            "source-layer": "building",
+            "paint": {
+                "fill-extrusion-color": ["get", "color"],
+                "fill-extrusion-height": ["get", "height"]
+            }
+        }))
+        .expect("valid fill-extrusion layer");
+
+        let count = 64_usize;
+        let vertices: Vec<ShaderVertex> = (0..count)
+            .map(|i| ShaderVertex {
+                position: [100.0 + i as f32, 200.0],
+                normal: [1.0, 0.0],
+                distance: 10.0,
+                edge_distance: 0.0,
+                elevation: 45.0,
+                corner_code: 32_768.0,
+            })
+            .collect();
+        let indices: Vec<u32> = (0..count as u32).collect();
+        let geom = OverAlignedVertexBuffer::from_vecs(vertices, indices, count as u32);
+        let fms = vec![FillShaderFeatureMetadata::default(); count];
+        let coords = WorldTileCoords::from((10, 20, ZoomLevel::new(15)));
+
+        pool.allocate_layer_geometry(
+            &NoopQueue,
+            coords,
+            style_layer,
+            &geom,
+            ShaderLayerMetadata::new(0.0, 0.0, [0.0, 0.0]),
+            &fms,
+        )
+        .expect("upload succeeds");
+
+        let entries = pool.as_ref().get_layers(coords).expect("layer present");
+        let entry = entries.front().expect("one entry");
+        assert_eq!(entry.compact_format, CompactVertexFormat::Extrusion);
+        assert_eq!(entry.fm_kind, FmStorageKind::Standalone);
+        let vertex_bytes = entry.buffer_vertices.end - entry.buffer_vertices.start;
+        let fm_bytes = entry.buffer_feature_metadata.end - entry.buffer_feature_metadata.start;
+        assert_eq!(vertex_bytes, (count * 8) as u64);
+        assert_eq!(fm_bytes, (count * 4) as u64);
+        // 12B/vertex (8B compact vertex + 4B feature metadata) vs 20B/vertex standard (-40%).
+        assert_eq!(vertex_bytes + fm_bytes, (count * 12) as u64);
     }
 }

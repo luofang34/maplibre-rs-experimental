@@ -8,18 +8,29 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     task::{Poll, Waker},
+    time::Duration,
 };
 
-use instant::{Duration, Instant};
 use rustc_hash::FxHashMap as HashMap;
 
-use crate::io::source_client::SourceFetchError;
+use crate::{
+    io::{source_client::SourceFetchError, tile_retry::FAILED_PAUSE},
+    util::clock::MonotonicStamp,
+};
 
 /// Decoded assets are evicted least recently used once they exceed this many bytes.
-pub(crate) const DEFAULT_BUDGET_BYTES: usize = 1024 * 1024;
+pub(crate) const DEFAULT_BUDGET_BYTES: usize = if cfg!(not(target_arch = "wasm32")) {
+    // Multiple inline navigation sources share this LRU with glyphs. A budget
+    // smaller than their combined indexes rebuilds spatial trees for each tile.
+    16 * 1024 * 1024
+} else {
+    1024 * 1024
+};
 
-/// A missing or undecodable asset is not requested again for this long.
-const NEGATIVE_TTL: Duration = Duration::from_secs(30);
+/// A missing or undecodable asset is not requested again for this long. Ends before the first
+/// time that a tile that failed for good is asked for again, so every such request reaches the
+/// source.
+const NEGATIVE_TTL: Duration = FAILED_PAUSE.saturating_sub(Duration::from_secs(5));
 
 /// Why an asset could not be loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +38,12 @@ pub enum AssetFailure {
     /// The server has no such asset; the tile renders without it.
     NotFound,
     /// A transport failure or server error that a later attempt can recover from.
-    Retryable(String),
+    Retryable {
+        /// What went wrong.
+        reason: String,
+        /// How long the server asked to be left alone, if it did.
+        retry_after: Option<Duration>,
+    },
     /// A response that cannot be used, such as a malformed glyph range or sprite image.
     Terminal(String),
 }
@@ -37,15 +53,26 @@ impl AssetFailure {
         if error.is_not_found() {
             Self::NotFound
         } else if error.is_retryable() {
-            Self::Retryable(error.describe())
+            Self::Retryable {
+                reason: error.describe(),
+                retry_after: error.retry_after(),
+            }
         } else {
             Self::Terminal(error.describe())
         }
     }
 
+    /// A failure that a later attempt can recover from, without a server that asked for a pause.
+    pub(crate) fn retryable(reason: impl Into<String>) -> Self {
+        Self::Retryable {
+            reason: reason.into(),
+            retry_after: None,
+        }
+    }
+
     /// Whether a later attempt can succeed.
     pub fn is_retryable(&self) -> bool {
-        matches!(self, Self::Retryable(_))
+        matches!(self, Self::Retryable { .. })
     }
 }
 
@@ -128,7 +155,7 @@ enum Slot {
     /// the tasks that waited on its flight and then treated as absent.
     Failed {
         failure: AssetFailure,
-        at: Instant,
+        at: MonotonicStamp,
         flight: u64,
     },
 }
@@ -181,7 +208,7 @@ impl Flight {
                         Entry {
                             slot: Slot::Failed {
                                 failure,
-                                at: Instant::now(),
+                                at: MonotonicStamp::now(),
                                 flight: self.flight,
                             },
                             last_used: tick,
@@ -426,5 +453,36 @@ impl AssetCache {
             }
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn negative_cache_survives_cross_worker_clock_skew() {
+        let cache = AssetCache::with_limits(1024, Duration::from_secs(30));
+        {
+            let mut state = cache.lock();
+            state.entries.insert(
+                "missing".to_owned(),
+                Entry {
+                    slot: Slot::Failed {
+                        failure: AssetFailure::NotFound,
+                        at: MonotonicStamp::from_future_offset_for_test(Duration::from_secs(15)),
+                        flight: 1,
+                    },
+                    last_used: 1,
+                },
+            );
+        }
+        assert!(matches!(
+            cache.claim::<Vec<u8>>("missing"),
+            Claim::Failed(AssetFailure::NotFound)
+        ));
+        let state = cache.lock();
+        let entry = state.entries.get("missing");
+        assert!(entry.is_some_and(|e| !is_stale_failure(&e.slot, Duration::from_secs(30))));
     }
 }

@@ -94,6 +94,36 @@ impl HeadlessMap {
         diff
     }
 
+    /// Resolves any TileJSON or `pmtiles://` source `url` fields inside `style` using this map's
+    /// source client without blocking.
+    pub async fn resolve_style_sources(&self, style: &mut Style) {
+        crate::io::tile_json::resolve_tile_json_sources(style, self.kernel.source_client()).await;
+    }
+
+    /// Resolves TileJSON or `pmtiles://` source `url` fields inside `style` synchronously using
+    /// the currently entered Tokio runtime handle.
+    ///
+    /// Intended strictly for dedicated OS threads with an entered Tokio runtime (such as
+    /// [`crate::headless::HeadlessRuntimeThread`]); never call from inside an async Tokio worker
+    /// task.
+    #[cfg(all(feature = "native-io", not(target_arch = "wasm32")))]
+    pub fn resolve_style_sources_blocking(&self, style: &mut Style) {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.block_on(self.resolve_style_sources(style));
+        }
+    }
+
+    /// Updates only the root `projection` specification of the current style via
+    /// [`Self::set_style`].
+    pub fn set_projection(
+        &mut self,
+        projection: Option<crate::projection::ProjectionSpecification>,
+    ) -> crate::style::diff::StyleReplacementDiff {
+        let mut next = self.map_context.style.clone();
+        next.projection = projection;
+        self.set_style(next)
+    }
+
     /// Pushes a straight-alpha RGBA8 frame (`width * height * 4` bytes) and optional updated
     /// `[longitude, latitude]` corner coordinates onto a `"video"` source.
     pub fn set_video_source_frame(

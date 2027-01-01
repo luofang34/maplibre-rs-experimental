@@ -93,37 +93,67 @@ fn set_axis_coord(point: &mut [f32; 2], axis: usize, value: f32) {
     }
 }
 
-/// `ring` cut to the square from `low` to `high` on both axes, one edge of the square at a time.
-fn clip_ring(ring: &Ring, (low, high): (f32, f32)) -> Ring {
-    let mut clipped = ring.clone();
-    for axis in 0..2 {
-        for keep_above in [true, false] {
-            let bound = if keep_above { low } else { high };
-            let inside = |point: &[f32; 2]| {
-                if keep_above {
-                    axis_coord(point, axis) >= bound
-                } else {
-                    axis_coord(point, axis) <= bound
-                }
-            };
-            let mut next = Ring::new();
-            for (a, b) in clipped.iter().zip(clipped.iter().cycle().skip(1)) {
-                if inside(a) {
-                    next.push(*a);
-                }
-                if inside(a) != inside(b) {
-                    let va = axis_coord(a, axis);
-                    let vb = axis_coord(b, axis);
-                    let t = (bound - va) / (vb - va);
-                    let mut crossing = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-                    set_axis_coord(&mut crossing, axis, bound);
-                    next.push(crossing);
-                }
-            }
-            clipped = next;
+fn clip_edge(src: &Ring, dst: &mut Ring, axis: usize, keep_above: bool, bound: f32) {
+    dst.clear();
+    if src.is_empty() {
+        return;
+    }
+    let inside = |point: &[f32; 2]| {
+        if keep_above {
+            axis_coord(point, axis) >= bound
+        } else {
+            axis_coord(point, axis) <= bound
+        }
+    };
+    let next_points = src.iter().skip(1).chain(src.first());
+    for (a, b) in src.iter().zip(next_points) {
+        let a_in = inside(a);
+        if a_in {
+            dst.push(*a);
+        }
+        if a_in != inside(b) {
+            let va = axis_coord(a, axis);
+            let vb = axis_coord(b, axis);
+            let t = (bound - va) / (vb - va);
+            let mut crossing = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+            set_axis_coord(&mut crossing, axis, bound);
+            dst.push(crossing);
         }
     }
-    clipped
+}
+
+/// Clips `ring` to `[low, high]` on both axes via ping-pong scratch buffers; output lands in `scratch_a`.
+fn clip_ring_into(
+    ring: &Ring,
+    (low, high): (f32, f32),
+    scratch_a: &mut Ring,
+    scratch_b: &mut Ring,
+) {
+    scratch_a.clear();
+    if ring.is_empty() {
+        return;
+    }
+    if ring
+        .iter()
+        .all(|p| p[0] >= low && p[0] <= high && p[1] >= low && p[1] <= high)
+    {
+        scratch_a.extend_from_slice(ring);
+        return;
+    }
+    clip_edge(ring, scratch_b, 0, true, low);
+    if scratch_b.is_empty() {
+        return;
+    }
+    clip_edge(scratch_b, scratch_a, 0, false, high);
+    if scratch_a.is_empty() {
+        return;
+    }
+    clip_edge(scratch_a, scratch_b, 1, true, low);
+    if scratch_b.is_empty() {
+        scratch_a.clear();
+        return;
+    }
+    clip_edge(scratch_b, scratch_a, 1, false, high);
 }
 
 /// `path` with each ring clipped to `buffer` tile units past the tile and wound the way a
@@ -131,12 +161,16 @@ fn clip_ring(ring: &Ring, (low, high): (f32, f32)) -> Ring {
 /// a ring left with no area is dropped. The wall distance of a pattern runs along that winding.
 pub(in crate::layers::vector::tessellation) fn clipped(path: &Path, buffer: f32) -> Path {
     let bounds = (-buffer, EXTENT as f32 + buffer);
-    let rings: Vec<Ring> = rings(path)
-        .iter()
-        .map(|ring| clip_ring(ring, bounds))
-        .filter(|ring| ring.len() >= 3 && signed_area(ring) != 0.0)
-        .collect();
-    build_wound_rings(&rings)
+    let mut scratch_a = Ring::new();
+    let mut scratch_b = Ring::new();
+    let mut out = Vec::new();
+    for ring in rings(path) {
+        clip_ring_into(&ring, bounds, &mut scratch_a, &mut scratch_b);
+        if scratch_a.len() >= 3 && signed_area(&scratch_a) != 0.0 {
+            out.push(scratch_a.clone());
+        }
+    }
+    build_wound_rings(&out)
 }
 
 /// Normalizes ring winding without clipping so outer walls and hole walls wind consistently for
@@ -171,4 +205,67 @@ fn build_wound_rings(rings: &[Ring]) -> Path {
         builder.end(true);
     }
     builder.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ref_clip_ring(ring: &Ring, (low, high): (f32, f32)) -> Ring {
+        let mut clipped = ring.clone();
+        for axis in 0..2 {
+            for keep_above in [true, false] {
+                let bound = if keep_above { low } else { high };
+                let inside = |point: &[f32; 2]| {
+                    if keep_above {
+                        axis_coord(point, axis) >= bound
+                    } else {
+                        axis_coord(point, axis) <= bound
+                    }
+                };
+                let mut next = Ring::new();
+                for (a, b) in clipped.iter().zip(clipped.iter().cycle().skip(1)) {
+                    if inside(a) {
+                        next.push(*a);
+                    }
+                    if inside(a) != inside(b) {
+                        let (va, vb) = (axis_coord(a, axis), axis_coord(b, axis));
+                        let t = (bound - va) / (vb - va);
+                        let mut crossing = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+                        set_axis_coord(&mut crossing, axis, bound);
+                        next.push(crossing);
+                    }
+                }
+                clipped = next;
+            }
+        }
+        clipped
+    }
+
+    #[test]
+    fn ping_pong_clip_ring_matches_reference() {
+        let bounds = (-64.0, EXTENT as f32 + 64.0);
+        let samples = [
+            vec![[10.0, 10.0], [100.0, 10.0], [100.0, 100.0], [10.0, 100.0]],
+            vec![
+                [-200.0, -200.0],
+                [5000.0, -200.0],
+                [5000.0, 5000.0],
+                [-200.0, 5000.0],
+            ],
+            vec![
+                [-100.0, 500.0],
+                [200.0, 500.0],
+                [200.0, 900.0],
+                [-100.0, 900.0],
+            ],
+            vec![[-500.0, -500.0], [-200.0, -500.0], [-200.0, -200.0]],
+        ];
+        let mut scratch_a = Ring::new();
+        let mut scratch_b = Ring::new();
+        for ring in &samples {
+            clip_ring_into(ring, bounds, &mut scratch_a, &mut scratch_b);
+            assert_eq!(scratch_a, ref_clip_ring(ring, bounds));
+        }
+    }
 }

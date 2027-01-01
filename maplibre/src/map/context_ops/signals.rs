@@ -3,18 +3,24 @@ use std::time::Duration;
 use crate::{
     context::MapContext,
     render::frame_signals::{
-        camera_of, eye_index, signals, FrameSignals, FrameStats, RedrawReasons, ResourceReady,
+        own_camera_moved, signals, FrameSignals, FrameStats, RedrawReasons, ResourceReady,
     },
 };
 
 impl MapContext {
-    /// Whether a failed tile request waits to be retried. Its deadline is noticed by a frame,
-    /// so a host that draws only on demand wakes when [`Self::next_retry_delay`] elapses.
+    /// Whether a tile request that failed temporarily waits to be retried. Its deadline is
+    /// noticed by a frame, so a host that draws only on demand wakes when
+    /// [`Self::next_retry_delay`] elapses.
+    ///
+    /// A tile that failed for good, because its source refuses the request or sends what is no
+    /// tile, is not counted: nothing says that it will ever come.
     pub fn has_scheduled_retries(&self) -> bool {
-        crate::io::tile_retry::next_retry_delay(&self.world).is_some()
+        crate::io::tile_retry::awaits_retry(&self.world)
     }
 
-    /// Shortest wait until a scheduled tile retry is due, or `None` when none waits.
+    /// Shortest wait until a failed tile is requested again, or `None` when none waits. Tiles
+    /// that failed for good count too. They are asked for again after 30 seconds, and after a
+    /// longer pause each time that they fail once more, up to 5 minutes.
     pub fn next_retry_delay(&self) -> Option<Duration> {
         self.next_retry_delay_at(None)
     }
@@ -56,10 +62,9 @@ impl MapContext {
             loading: crate::io::tile_retry::needs_frame_at(&self.world, now)
                 || crate::io::tile_backpressure::has_unrequested_visible_tiles(&self.world),
             awaiting_images: crate::sdf::provided::awaiting(&self.world),
-            camera_moved: signals.is_some_and(|signals| {
-                signals.cameras.get(eye_index(&self.world)) != Some(&camera_of(&self.view_state))
-            }),
+            camera_moved: own_camera_moved(&self.world, &self.view_state),
             worker_results: false,
+            uploads_deferred: signals.is_some_and(|signals| signals.uploads_deferred),
         }
     }
 
@@ -82,7 +87,7 @@ impl MapContext {
             || retry_due
             || deferred_ready
             || self.has_pending_drapes()
-            || signals.cameras.get(eye_index(&self.world)) != Some(&camera_of(&self.view_state))
+            || own_camera_moved(&self.world, &self.view_state)
     }
 
     /// Changes whenever a frame draws the camera somewhere other than the frame before, from a

@@ -325,7 +325,9 @@ pub fn upload_system(
         last_needs_refetch: needs_refetch,
         quad_scratch,
     });
-    if deferred || needs_atlas_settle {
+    if deferred {
+        crate::render::frame_signals::defer_uploads(world);
+    } else if needs_atlas_settle {
         crate::render::frame_signals::keep_animating(world);
     }
     if needs_refetch {
@@ -342,8 +344,9 @@ fn prepare_atlas(
     layer: &SymbolLayerData,
     style: &StyleLayer,
     zoom: f32,
-) {
+) -> usize {
     if let (Some(LayerPaint::Symbol(paint)), Some(atlas)) = (&style.paint, &layer.atlas) {
+        let pending = layer_upload::atlas_upload_bytes(atlas);
         textures.prepare(
             gpu,
             (layer.coords, style.layer_id()),
@@ -351,7 +354,9 @@ fn prepare_atlas(
             paint,
             f64::from(zoom),
         );
+        return pending;
     }
+    0
 }
 
 /// The tessellated data of a style layer that is not in the pool yet. Style layers sharing a

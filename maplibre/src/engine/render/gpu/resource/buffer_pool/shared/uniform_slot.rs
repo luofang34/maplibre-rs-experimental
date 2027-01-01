@@ -66,7 +66,7 @@ fn select_compact_format<V: PoolVertex>(
     if !eligible {
         return CompactVertexFormat::Standard;
     }
-    if style_layer.type_ == "fill-extrusion"
+    if super::super::upload::extrusion_allows_compact(style_layer)
         && (source.prepacked_compact.is_extrusion()
             || (source.prepacked_verts.is_none()
                 && V::can_encode_compact_extrusion(&style_layer.type_, source.source_vertices)))

@@ -17,12 +17,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::{
     context::MapContext,
     coords::WorldTileCoords,
-    io::{
-        tile_backpressure::is_settled,
-        tile_sources::{source_max_zoom, TileKind},
-    },
+    io::tile_sources::{source_max_zoom, TileKind},
     render::{
-        memory_budget::{MemoryBudget, MemoryPressure},
+        memory_budget::MemoryBudget,
         tile_view_pattern::DEFAULT_TILE_SIZE,
         view_state::{ViewState, ViewStatePadding},
     },
@@ -34,12 +31,16 @@ use crate::{
 mod ancestors;
 mod bytes_cache;
 mod drawn;
+mod evict;
 mod gpu;
 mod policy;
+pub(crate) mod reclaim;
 mod summary;
 
 pub(crate) use ancestors::finish_tiles_in_use;
 pub(crate) use drawn::drawn_tiles;
+#[cfg(test)]
+use evict::drop_cancelled;
 
 /// Smallest cache, so a tiny viewport still keeps some history for panning back.
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -80,6 +81,8 @@ pub struct TileRetention {
     before_upload: Option<BeforeUploadState>,
     moving_skip_streak: u8,
     last_evict_tiles_len: usize,
+    settled_frames: u16,
+    settle_trimmed: bool,
 }
 
 use crate::render::RetainLoadedTiles;
@@ -89,7 +92,7 @@ fn run_eviction(
     style: &Style,
     view_state: &ViewState,
     queue: Option<&crate::render::upload_queue::UploadQueue>,
-    (cancel_unwanted, include_drawn, tight_tile_requests): (bool, bool, bool),
+    (cancel_unwanted, include_drawn, tight_tile_requests, amortize): (bool, bool, bool, bool),
     extra_in_use: &[WorldTileCoords],
 ) -> (FxHashSet<WorldTileCoords>, usize) {
     let floor = world
@@ -130,20 +133,35 @@ fn run_eviction(
         (single, drawn)
     };
     in_use.extend(extra_in_use.iter().copied());
-    let dropped_cancelled = cancel_unwanted && drop_cancelled(world, &in_use, queue);
-    let evicted = evict_stale_tiles(world, &in_use, drawn);
+    if let Some(c) = world
+        .resources
+        .get::<crate::render::shadow::ShadowCasterTiles>()
+    {
+        in_use.extend(c.0.iter().copied());
+    }
+    if cancel_unwanted {
+        evict::drop_cancelled(world, &in_use, queue);
+    }
+    let max_evict = policy::eviction_batch_limit(world, amortize);
+    let (evicted, has_more) = evict::evict_beyond_with_limit(
+        world,
+        &in_use,
+        effective_cache_budget(world, drawn),
+        max_evict,
+    );
     if !evicted.is_empty() {
         tracing::debug!(count = evicted.len(), "evicted tiles that left the view");
         ancestors::bump_arrival_epochs(world);
         gpu::drop_gpu_data_with_queue(world, &evicted, queue);
     }
-    if dropped_cancelled || !evicted.is_empty() {
-        gpu::retain_symbol_textures(world, style);
-    }
     gpu::reclaim_pool_pages(world, queue);
     let post_len = world.tiles.len();
     let retention = world.resources.get_or_init_mut::<TileRetention>();
-    retention.moving_skip_streak = 0;
+    retention.moving_skip_streak = if has_more {
+        policy::MOVING_EVICT_SKIP_LIMIT
+    } else {
+        0
+    };
     retention.last_evict_tiles_len = post_len;
     (in_use, drawn)
 }
@@ -163,7 +181,7 @@ pub(crate) fn evict_before_upload(
         style,
         view_state,
         Some(queue),
-        (false, true, tight_tile_requests),
+        (false, true, tight_tile_requests, false),
         extra_in_use,
     );
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
@@ -208,13 +226,13 @@ pub fn retention_system(
                 && prev.drawn_set == drawn_tiles(world)
         });
     let (in_use, drawn) = if let Some(prev) = reused {
-        let dropped_gpu = drop_cancelled(world, &prev.in_use, Some(&renderer.queue));
+        let dropped_gpu = evict::drop_cancelled(world, &prev.in_use, Some(&renderer.queue));
         if dropped_gpu {
             gpu::reclaim_pool_pages(world, Some(&renderer.queue));
-            gpu::retain_symbol_textures(world, style);
         }
         (prev.in_use, prev.drawn)
     } else if policy::should_skip_moving_eviction(world, tiles_len) {
+        reclaim::reset_settle_streak(world);
         return Ok(());
     } else {
         run_eviction(
@@ -222,10 +240,11 @@ pub fn retention_system(
             style,
             view_state,
             Some(&renderer.queue),
-            (true, true, renderer.settings.tight_tile_requests),
+            (true, true, renderer.settings.tight_tile_requests, true),
             &[],
         )
     };
+    reclaim::tick_settle_trim(world, Some(&renderer.queue));
     if view_state.has_external_view() {
         summary::summarize_residency(world, drawn, in_use.len(), view_state.eye_settled());
         #[cfg(not(target_arch = "wasm32"))]
@@ -338,15 +357,17 @@ fn effective_cache_budget(world: &World, view_tiles: usize) -> CacheBudget {
             bytes: usize::MAX,
         };
     }
-    let pressure = world
+    let memory = world
         .resources
         .get::<MemoryBudget>()
-        .map_or(MemoryPressure::Comfortable, MemoryBudget::pressure);
-    policy::cache_budget_for_platform(pressure, view_tiles, cfg!(target_arch = "wasm32"))
+        .copied()
+        .unwrap_or_default();
+    policy::view_cache_budget(world, memory, view_tiles)
 }
 
 /// Removes the least recently used settled tiles beyond the cache budget and returns them;
 /// the tile budget follows `view_tiles`, the tiles the frame draws.
+#[cfg(test)]
 pub(crate) fn evict_stale_tiles<S: BuildHasher>(
     world: &mut World,
     in_use: &HashSet<WorldTileCoords, S>,
@@ -362,127 +383,7 @@ pub(crate) fn evict_beyond<S: BuildHasher>(
     in_use: &HashSet<WorldTileCoords, S>,
     budget: CacheBudget,
 ) -> Vec<WorldTileCoords> {
-    let World { resources, tiles } = world;
-    let mut candidates: Vec<(u64, WorldTileCoords, usize)> = {
-        let retention = resources.get_or_init_mut::<TileRetention>();
-        retention.frame = retention.frame.wrapping_add(1);
-        let frame = retention.frame;
-        for coords in in_use {
-            retention.last_used.insert(*coords, frame);
-        }
-        retention.bytes_cache.prune_if_oversized(tiles);
-        bytes_cache::prune_last_used(&mut retention.last_used, tiles, in_use);
-        tiles
-            .coords()
-            .filter(|coords| !in_use.contains(coords) && is_settled(tiles, *coords))
-            .map(|coords| {
-                (
-                    retention.last_used.get(&coords).copied().unwrap_or(0),
-                    coords,
-                    retention.bytes_cache.get_or_compute(tiles, coords),
-                )
-            })
-            .collect()
-    };
-
-    let (vector_pool, symbol_pool, mesh_pool) = policy::gpu_pools(resources);
-    if vector_pool.is_some() || symbol_pool.is_some() || mesh_pool.is_some() {
-        for (_, coords, bytes) in &mut candidates {
-            let gpu_bytes = vector_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords))
-                + symbol_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords))
-                + mesh_pool.map_or(0, |p| p.as_ref().tile_gpu_bytes(*coords));
-            *bytes = bytes.saturating_add(gpu_bytes);
-        }
-    }
-    let mut kept = candidates.len();
-    let mut kept_bytes: usize = candidates.iter().map(|(_, _, bytes)| bytes).sum();
-    let bytes_limit = policy::effective_bytes_budget(
-        budget.bytes,
-        kept_bytes,
-        vector_pool,
-        symbol_pool,
-        mesh_pool,
-    );
-    if kept <= budget.tiles && kept_bytes <= bytes_limit {
-        return Vec::new();
-    }
-    candidates.sort_by_key(|&(used, coords, _)| {
-        (policy::is_adjacent_zoom_relative(coords, in_use), used)
-    });
-    let mut evicted = Vec::new();
-    for (_, coords, bytes) in candidates {
-        if kept <= budget.tiles && kept_bytes <= bytes_limit {
-            break;
-        }
-        kept -= 1;
-        kept_bytes -= bytes;
-        evicted.push(coords);
-    }
-    if !evicted.is_empty() {
-        let retention = resources.get_or_init_mut::<TileRetention>();
-        for coords in &evicted {
-            tiles.remove(*coords);
-            retention.last_used.remove(coords);
-            retention.bytes_cache.remove(coords);
-        }
-    }
-    evicted
-}
-
-/// Drops the tiles whose requests no one wants any more, preserving tiles that already hold
-/// committed geometry as fallback/cache stand-ins while clearing only their pending refresh.
-fn drop_cancelled<S: BuildHasher>(
-    world: &mut World,
-    in_use: &HashSet<WorldTileCoords, S>,
-    queue: Option<&crate::render::upload_queue::UploadQueue>,
-) -> bool {
-    let spared_parents = policy::gentle_handoff_in_flight_parents(world, in_use);
-    let cancelled_kinds = if spared_parents.is_empty() {
-        crate::io::tile_retry::cancel_unwanted_with_kinds(world, in_use)
-    } else {
-        let mut protected: FxHashSet<WorldTileCoords> = in_use.iter().copied().collect();
-        protected.extend(spared_parents);
-        crate::io::tile_retry::cancel_unwanted_with_kinds(world, &protected)
-    };
-    if cancelled_kinds.is_empty() {
-        return false;
-    }
-    let mut cancelled = Vec::new();
-    for &(coords, _) in &cancelled_kinds {
-        if !cancelled.contains(&coords) {
-            cancelled.push(coords);
-        }
-    }
-    tracing::debug!(
-        count = cancelled.len(),
-        "cancelled requests for tiles out of view"
-    );
-    let (kept, to_drop): (Vec<_>, Vec<_>) = cancelled
-        .into_iter()
-        .partition(|&coords| crate::vector::content::has_committed_resident_layers(world, coords));
-    for coords in kept {
-        crate::vector::content::discard_pending_refresh(world, coords);
-        for &(c, kind) in &cancelled_kinds {
-            if c == coords {
-                crate::io::tile_retry::reschedule_cancelled_kept(world, coords, kind);
-            }
-        }
-    }
-    if to_drop.is_empty() {
-        ancestors::bump_arrival_epochs(world);
-        return false;
-    }
-    let retention = world.resources.get_or_init_mut::<TileRetention>();
-    for coords in &to_drop {
-        retention.last_used.remove(coords);
-        retention.bytes_cache.remove(coords);
-    }
-    for coords in &to_drop {
-        world.tiles.remove(*coords);
-    }
-    ancestors::bump_arrival_epochs(world);
-    gpu::drop_gpu_data_with_queue(world, &to_drop, queue);
-    true
+    evict::evict_beyond_with_limit(world, in_use, budget, None).0
 }
 
 #[cfg(test)]

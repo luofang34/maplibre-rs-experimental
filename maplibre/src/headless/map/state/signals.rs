@@ -31,12 +31,13 @@ impl HeadlessMap {
     /// [`Self::redraw_reasons`] evaluated at optional host-supplied monotonic timestamp `now`.
     pub fn redraw_reasons_at(&self, now: Option<std::time::Duration>) -> RedrawReasons {
         RedrawReasons {
-            worker_results: self.kernel.apc().has_arrivals(),
+            worker_results: self.kernel.apc().has_pending_arrivals(),
             ..self.map_context.redraw_reasons_at(now)
         }
     }
 
-    /// Whether any failed tile request has a scheduled backoff retry waiting.
+    /// Whether a tile request that failed temporarily waits to be retried; see
+    /// [`crate::context::MapContext::has_scheduled_retries`].
     pub fn has_scheduled_retries(&self) -> bool {
         self.map_context.has_scheduled_retries()
     }
@@ -53,7 +54,7 @@ impl HeadlessMap {
 
     /// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
     pub fn has_ready_work_at(&self, now: Option<std::time::Duration>) -> bool {
-        self.map_context.has_ready_work_at(now) || self.kernel.apc().has_arrivals()
+        self.map_context.has_ready_work_at(now) || self.kernel.apc().has_pending_arrivals()
     }
 
     /// The statistics of the last frame drawn.

@@ -31,14 +31,16 @@ pub fn select_bundled(terrain: bool, globe: bool) -> BundledStyle {
     }
 }
 
-/// Returns `true` when `style` enables 3D terrain or extrudes 3D volumes, warranting an 85°
-/// default pitch ceiling in interactive navigation.
+/// Returns `true` when `style` enables 3D terrain, extruded volumes, or landmark meshes,
+/// warranting an 85° default pitch ceiling in interactive navigation.
 pub fn style_uses_3d_elevation(style: &Style) -> bool {
     style.terrain.is_some()
-        || style
-            .layers
-            .iter()
-            .any(|layer| matches!(layer.paint, Some(LayerPaint::FillExtrusion(_))))
+        || style.layers.iter().any(|layer| {
+            matches!(
+                layer.paint,
+                Some(LayerPaint::FillExtrusion(_) | LayerPaint::Mesh(_))
+            )
+        })
 }
 
 pub fn load_style(

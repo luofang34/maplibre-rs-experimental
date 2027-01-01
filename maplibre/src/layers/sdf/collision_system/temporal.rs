@@ -55,6 +55,9 @@ impl FadeRamp {
     }
 }
 
+pub(crate) use state::request_memory_trim;
+pub(super) use state::take_trim;
+
 pub(in crate::layers::sdf::collision_system) struct PlacementHistory {
     states: FxHashMap<StyleLayerId, FxHashMap<u64, Vec<State>>>,
     now: Duration,
@@ -64,6 +67,7 @@ pub(in crate::layers::sdf::collision_system) struct PlacementHistory {
     fade_until_ms: f32,
     fade_duration_ms: f32,
     frame: u64,
+    needs_settle_prune: bool,
     /// Where the repeats of labels along lines were placed on screen.
     repeats: repeat_spacing::RepeatSpacing,
 }
@@ -79,6 +83,7 @@ impl Default for PlacementHistory {
             fade_until_ms: 0.0,
             fade_duration_ms: DEFAULT_FADE_DURATION_MS,
             frame: 0,
+            needs_settle_prune: false,
             repeats: repeat_spacing::RepeatSpacing::default(),
         }
     }
@@ -250,6 +255,7 @@ impl PlacementHistory {
         let touched = self.active_frame_touched_at;
         self.active_frame_touched_at = now;
         self.frame = self.frame.wrapping_add(1);
+        self.needs_settle_prune = true;
         self.repeats.begin();
         let retention = Duration::from_secs(1).max(fade_duration);
         self.states.retain(|_, layer_states| {
@@ -261,6 +267,53 @@ impl PlacementHistory {
             });
             !layer_states.is_empty()
         });
+    }
+
+    pub(in crate::layers::sdf::collision_system) fn prune_offscreen(
+        &mut self,
+        keep_tiles: &rustc_hash::FxHashSet<WorldTileCoords>,
+        clear_repeats: bool,
+    ) {
+        self.retain_states(|state, now_ms, fade_ms| {
+            keep_tiles.contains(&state.claimed_by()) && !state.is_settled_hidden(now_ms, fade_ms)
+        });
+        if clear_repeats {
+            self.repeats = repeat_spacing::RepeatSpacing::default();
+        }
+        self.needs_settle_prune = false;
+    }
+
+    pub(in crate::layers::sdf::collision_system) fn prune_if_settled(&mut self) -> bool {
+        if !self.needs_settle_prune || self.is_fading() {
+            return false;
+        }
+        self.needs_settle_prune = false;
+        self.retain_states(|state, now_ms, fade_ms| !state.is_settled_hidden(now_ms, fade_ms));
+        true
+    }
+
+    fn retain_states(&mut self, mut keep: impl FnMut(&State, f32, f32) -> bool) {
+        let now_ms = self.clock_ms;
+        let fade_ms = self.fade_duration_ms;
+        let before = self.states.len();
+        self.states.retain(|_, layer_states| {
+            let inner_before = layer_states.len();
+            layer_states.retain(|_, states| {
+                let vec_before = states.len();
+                states.retain(|state| keep(state, now_ms, fade_ms));
+                if states.len() < vec_before {
+                    states.shrink_to_fit();
+                }
+                !states.is_empty()
+            });
+            if layer_states.len() < inner_before {
+                layer_states.shrink_to_fit();
+            }
+            !layer_states.is_empty()
+        });
+        if self.states.len() < before {
+            self.states.shrink_to_fit();
+        }
     }
 
     pub(in crate::layers::sdf::collision_system) fn was_visible(

@@ -196,4 +196,33 @@ where
         }
         ready
     }
+
+    /// Evicts off-screen cached tiles and releases spare GPU and CPU caches when initialized.
+    pub fn reduce_memory_use(&mut self) {
+        if let CurrentMapContext::Ready(context) = &mut self.map_context {
+            context.reduce_memory_use();
+        }
+    }
+
+    /// Enables or disables 2-cascade directional shadows once the renderer is ready.
+    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+        if let CurrentMapContext::Ready(context) = &mut self.map_context {
+            context.set_shadows_enabled(enabled);
+        }
+    }
+
+    /// Replaces the 2-cascade directional shadow configuration once the renderer is ready.
+    pub fn set_shadow_config(&mut self, config: crate::render::shadow::ShadowConfig) {
+        if let CurrentMapContext::Ready(context) = &mut self.map_context {
+            context.set_shadow_config(config);
+        }
+    }
+
+    /// Returns whether the shadow depth atlas pass executed on the most recent frame.
+    pub fn shadow_pass_executed_last_frame(&self) -> bool {
+        match &self.map_context {
+            CurrentMapContext::Ready(context) => context.shadow_pass_executed_last_frame(),
+            CurrentMapContext::Pending(_) => false,
+        }
+    }
 }

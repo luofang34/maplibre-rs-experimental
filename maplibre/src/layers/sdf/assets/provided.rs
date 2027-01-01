@@ -259,12 +259,12 @@ pub(crate) fn restarted(
     world: &mut World,
     coords: WorldTileCoords,
     pixel_ratio: f32,
-    only_sources: Option<&[String]>,
+    (only_sources, whole): (Option<&[String]>, bool),
 ) -> Option<u64> {
-    if only_sources.is_none() {
+    if whole {
         if let Some(density) = world.tiles.query_mut::<&mut TileSpriteDensity>(coords) {
             density.retina = pixel_ratio > 1.0;
-            density.has_icons = false;
+            density.has_icons &= only_sources.is_some();
         } else if let Some(mut tile) = world.tiles.spawn_mut(coords) {
             tile.insert(TileSpriteDensity {
                 retina: pixel_ratio > 1.0,
@@ -287,6 +287,10 @@ pub(crate) fn restarted(
 }
 
 /// Stops the waiting workers of tiles no longer wanted, returning their attempts.
+///
+/// A worker says that it waits before it finishes the tile's request, and what a stopped worker
+/// sent is dropped. A tile whose request is in flight therefore keeps its worker until the
+/// request has finished; stopped earlier, the request would stay in flight for ever.
 pub(crate) fn release_unwanted<S: std::hash::BuildHasher>(
     world: &mut World,
     wanted: &HashSet<WorldTileCoords, S>,
@@ -296,6 +300,7 @@ pub(crate) fn release_unwanted<S: std::hash::BuildHasher>(
         .pyramid_of::<TileProvidedImages>()
         .coords_coarse_to_fine()
         .filter(|coords| !wanted.contains(coords))
+        .filter(|&coords| !tile_retry::is_pending(world, coords, RequestKind::Vector))
         .collect();
     let mut released = Vec::new();
     let mut interrupted = Vec::new();

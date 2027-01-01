@@ -4,12 +4,12 @@ mod enumerate;
 pub mod manager;
 mod memory;
 pub mod region;
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 pub mod sqlite;
 pub mod store;
 pub mod transport;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 pub use self::sqlite::SqliteOfflineStore;
 pub use self::{
     enumerate::{

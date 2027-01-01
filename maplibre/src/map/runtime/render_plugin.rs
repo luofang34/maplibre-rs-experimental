@@ -44,6 +44,40 @@ use crate::{
 #[derive(Default)]
 pub struct RenderPlugin;
 
+fn init_render_resources(world: &mut World) {
+    crate::render::pass_refs::PassRefPopulators::register(
+        world,
+        crate::render::pass_refs::PassFrameRefs::DOMAIN_SHADOW,
+        crate::render::shadow::ShadowResources::populate_pass_refs,
+    );
+    let resources = &mut world.resources;
+    resources.init::<RenderPhase<LayerItem>>();
+    resources.init::<RenderStats>();
+    resources.init::<RenderPhase<TileMaskItem>>();
+    resources.init::<RenderPhase<TranslucentItem>>();
+    resources.insert(TileBytesEstimator(tile_bytes));
+    resources.insert(TileEvictor(evict_before_upload));
+    resources.insert(Eventually::<WgpuTileViewPattern>::Uninitialized);
+    resources.insert(Eventually::<ProjectionGpuResources>::Uninitialized);
+    resources.init::<GlobeTileMeshCache>();
+    resources.init::<ViewTileSources>();
+    resources.insert(Eventually::<MaskPipeline>::Uninitialized);
+    resources.insert(Eventually::<DepthCopyPipeline>::Uninitialized);
+    resources.init::<crate::render::layer_composite::LayerCompositeResources>();
+    resources.init::<crate::render::render_bundle::MainPassBundleCache>();
+    resources.init::<FrameGround>();
+    resources.init::<crate::render::shadow::ShadowConfig>();
+    resources.init::<crate::render::shadow::ShadowCasterTiles>();
+    resources.init::<crate::render::shadow::ShadowFrameState>();
+    resources.insert(Eventually::<crate::render::shadow::ShadowResources>::Uninitialized);
+    resources
+        .get_or_init_mut::<BeforeSubmitHooks>()
+        .register(gpu_timer::resolve_before_submit);
+    resources
+        .get_or_init_mut::<AfterSubmitCallbacks>()
+        .register(gpu_timer::map_after_submit);
+}
+
 impl<E: Environment> Plugin<E> for RenderPlugin {
     fn build(
         &self,
@@ -52,34 +86,8 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
         world: &mut World,
         renderer: &mut Renderer,
     ) -> Result<(), crate::plugin::PluginError> {
-        let resources = &mut world.resources;
-
         add_draw_passes(&mut renderer.render_graph)?;
-
-        // render graph dependency
-        resources.init::<RenderPhase<LayerItem>>();
-        resources.init::<RenderStats>();
-        resources.init::<RenderPhase<TileMaskItem>>();
-        resources.init::<RenderPhase<TranslucentItem>>();
-        resources.insert(TileBytesEstimator(tile_bytes));
-        resources.insert(TileEvictor(evict_before_upload));
-        // tile_view_pattern:
-        resources.insert(Eventually::<WgpuTileViewPattern>::Uninitialized);
-        resources.insert(Eventually::<ProjectionGpuResources>::Uninitialized);
-        resources.init::<GlobeTileMeshCache>();
-        resources.init::<ViewTileSources>();
-        // masks
-        resources.insert(Eventually::<MaskPipeline>::Uninitialized);
-        resources.insert(Eventually::<DepthCopyPipeline>::Uninitialized);
-        resources.init::<crate::render::layer_composite::LayerCompositeResources>();
-        resources.init::<crate::render::render_bundle::MainPassBundleCache>();
-        resources.init::<FrameGround>();
-        resources
-            .get_or_init_mut::<BeforeSubmitHooks>()
-            .register(gpu_timer::resolve_before_submit);
-        resources
-            .get_or_init_mut::<AfterSubmitCallbacks>()
-            .register(gpu_timer::map_after_submit);
+        init_render_resources(world);
 
         // The frame input comes first: the request systems the plugins add to Request must
         // already see the frame's view. `frame_input_system` is registered as early so hosts may
@@ -107,7 +115,9 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
         )?;
         schedule.add_stage(
             RenderStageLabel::PhaseSort,
-            SystemStage::default().with_system(sort_phase_system),
+            SystemStage::default()
+                .with_system(sort_phase_system)
+                .with_system(crate::render::shadow::shadow_prepare_system),
         )?;
         schedule.add_stage(
             RenderStageLabel::Render,
@@ -154,8 +164,12 @@ impl<E: Environment> crate::schedule::system::System for StopCancelledSystem<E> 
     }
 }
 
-/// Adds the main, scene, translucent and depth-copy passes in that order.
+/// Adds the shadow, main, scene, translucent and depth-copy passes in that order.
 fn add_draw_passes(graph: &mut RenderGraph) -> Result<(), RenderGraphError> {
+    graph.add_node(
+        crate::render::shadow::SHADOW_PASS,
+        crate::render::shadow::ShadowPassNode,
+    )?;
     graph.add_node(draw_graph::node::MAIN_PASS, MainPassNode::new())?;
     graph.add_node(draw_graph::node::SCENE_3D_PASS, EmptyNode)?;
     graph.add_node(
@@ -163,6 +177,10 @@ fn add_draw_passes(graph: &mut RenderGraph) -> Result<(), RenderGraphError> {
         TranslucentPassNode::new(),
     )?;
     graph.add_node(draw_graph::node::DEPTH_COPY, DepthCopyNode)?;
+    graph.add_node_edge(
+        crate::render::shadow::SHADOW_PASS,
+        draw_graph::node::MAIN_PASS,
+    )?;
     graph.add_node_edge(draw_graph::node::MAIN_PASS, draw_graph::node::SCENE_3D_PASS)?;
     graph.add_node_edge(
         draw_graph::node::SCENE_3D_PASS,

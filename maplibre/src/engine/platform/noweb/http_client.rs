@@ -2,12 +2,13 @@
 
 mod cache;
 mod classify;
+mod connections;
 
 use std::{
     future::Future,
     path::PathBuf,
     pin::Pin,
-    sync::{Arc, LazyLock, OnceLock, RwLock},
+    sync::{Arc, OnceLock, RwLock},
 };
 
 use async_trait::async_trait;
@@ -16,24 +17,21 @@ use http_cache_reqwest::{
 };
 use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
-    Client, StatusCode,
+    StatusCode,
 };
 use reqwest_middleware::ClientWithMiddleware;
 
 pub use self::cache::HttpCacheFrontend;
 #[cfg(test)]
 use self::cache::MemoryTileCacheState;
-use self::cache::{SharedCacheFrontend, MEMORY_CACHE_CAP_BYTES};
+use self::{
+    cache::{SharedCacheFrontend, MEMORY_CACHE_CAP_BYTES},
+    connections::Connections,
+};
 use crate::io::source_client::{
     cache_control_forbids_store, is_remote_http_url, ByteRange, CachePolicy, HttpClient,
     HttpRequest, HttpResponse, NetworkStatus, ResourceKind, SourceFetchError,
 };
-
-const USER_AGENT: &str = concat!(
-    "maplibre-rs/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/maplibre/maplibre-rs)"
-);
 
 #[derive(Debug, thiserror::Error)]
 #[error("invalid HTTP request header `{name}`: {reason}")]
@@ -124,33 +122,13 @@ impl InProcessRoutes {
     }
 }
 
-static SHARED_DIRECT_CLIENT: LazyLock<Client> = LazyLock::new(|| {
-    // Public tile servers such as OpenStreetMap reject requests without a User-Agent.
-    match Client::builder().user_agent(USER_AGENT).build() {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::warn!(%error, "cannot build the HTTP client with a user agent");
-            Client::new()
-        }
-    }
-});
-
-static SHARED_RANGE_CLIENT: LazyLock<Client> = LazyLock::new(|| {
-    // Byte-range requests (e.g. PMTiles archives) must read exact uncompressed byte offsets
-    // (`Accept-Encoding: identity` with automatic gunzip disabled) and bypass `http-cache`.
-    match Client::builder().user_agent(USER_AGENT).no_gzip().build() {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::warn!(%error, "cannot build the range HTTP client with no_gzip");
-            Client::new()
-        }
-    }
-});
-
 /// Cloneable HTTP transport that fetches complete bodies and preserves HTTP or network causes.
 /// A configured cache directory enables the HTTP cache middleware; clones share the client.
+/// A request fails, and can be retried, when connecting takes longer than 10 s or the server
+/// sends nothing for 30 s. A slow answer that keeps coming is read to its end.
 #[derive(Clone)]
 pub struct ReqwestHttpClient {
+    connections: Connections,
     cache_manager: Option<CACacheManager>,
     client: Arc<OnceLock<ClientWithMiddleware>>,
     offline_cache_client: Arc<OnceLock<ClientWithMiddleware>>,
@@ -200,6 +178,7 @@ impl ReqwestHttpClient {
     ) -> Self {
         let cache_manager = cache_path.map(|path| CACacheManager::new(path, false));
         Self {
+            connections: Connections::shared(),
             cache_manager,
             client: Arc::new(OnceLock::new()),
             offline_cache_client: Arc::new(OnceLock::new()),
@@ -210,7 +189,8 @@ impl ReqwestHttpClient {
 
     fn cached_client(&self) -> &ClientWithMiddleware {
         self.client.get_or_init(|| {
-            let mut builder = reqwest_middleware::ClientBuilder::new(SHARED_DIRECT_CLIENT.clone());
+            let mut builder =
+                reqwest_middleware::ClientBuilder::new(self.connections.direct.clone());
             if let Some(manager) = self.cache_manager.clone() {
                 builder = builder.with(Cache(HttpCache {
                     mode: CacheMode::ForceCache,
@@ -225,7 +205,7 @@ impl ReqwestHttpClient {
     fn offline_client(&self) -> Option<&ClientWithMiddleware> {
         let manager = self.cache_manager.as_ref()?;
         Some(self.offline_cache_client.get_or_init(|| {
-            reqwest_middleware::ClientBuilder::new(SHARED_DIRECT_CLIENT.clone())
+            reqwest_middleware::ClientBuilder::new(self.connections.direct.clone())
                 .with(Cache(HttpCache {
                     mode: CacheMode::OnlyIfCached,
                     manager: manager.clone(),
@@ -245,11 +225,7 @@ impl ReqwestHttpClient {
             Some(frontend) => frontend.acquire_io_permit().await,
             None => None,
         };
-        let normalized = reqwest::Url::parse(url)
-            .map(|parsed| parsed.to_string())
-            .unwrap_or_else(|_| url.to_owned());
-        let disk_key = format!("GET:{normalized}");
-        let Ok(Some((cached, _))) = manager.get(&disk_key).await else {
+        let Ok(Some((cached, _))) = manager.get(&cache::disk_key(url)).await else {
             return None;
         };
         if cached.status == StatusCode::NOT_FOUND.as_u16() {
@@ -277,7 +253,9 @@ impl ReqwestHttpClient {
     ) -> Result<Result<reqwest::Response, Vec<u8>>, SourceFetchError> {
         let send_result: Result<reqwest::Response, reqwest_middleware::Error> =
             match (range, volatile) {
-                (Some(range), _) => SHARED_RANGE_CLIENT
+                (Some(range), _) => self
+                    .connections
+                    .range
                     .get(url)
                     .headers(header_map)
                     .header(reqwest::header::RANGE, range.header())
@@ -287,7 +265,8 @@ impl ReqwestHttpClient {
                     .map_err(Into::into),
                 (None, true) => {
                     // Volatile sources bypass `CACacheManager` and `SharedCacheFrontend` completely.
-                    SHARED_DIRECT_CLIENT
+                    self.connections
+                        .direct
                         .get(url)
                         .headers(header_map)
                         .send()
@@ -410,6 +389,7 @@ impl ReqwestHttpClient {
             return Err(SourceFetchError::not_found(url));
         }
         let status = response.status().as_u16();
+        let retry_after = classify::retry_after(response.headers());
         match response.error_for_status() {
             Ok(response) => {
                 if response.status() == StatusCode::NOT_MODIFIED {
@@ -443,7 +423,10 @@ impl ReqwestHttpClient {
                     no_store,
                 })
             }
-            Err(error) => Err(SourceFetchError::http_response(url, status, error)),
+            Err(error) => {
+                Err(SourceFetchError::http_response(url, status, error)
+                    .with_retry_after(retry_after))
+            }
         }
     }
 }
@@ -485,6 +468,10 @@ impl HttpClient for ReqwestHttpClient {
         status: NetworkStatus,
     ) -> Result<HttpResponse, SourceFetchError> {
         self.execute(req, status).await
+    }
+
+    async fn forget_response(&self, req: &HttpRequest) {
+        self.drop_stored(req).await;
     }
 }
 

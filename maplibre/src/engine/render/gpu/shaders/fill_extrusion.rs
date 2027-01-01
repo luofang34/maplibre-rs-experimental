@@ -43,10 +43,16 @@ impl Shader for StencilClearShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-            )),
+            source: concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
+                ))
+            ),
             entry_point: "depth_flat",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -138,10 +144,8 @@ fn extrusion_fragment_entry(pass: ExtrusionPass, globe: bool) -> &'static str {
                 "depth_flat"
             }
         }
-        ExtrusionPass::Color
-        | ExtrusionPass::ElevationColor
-        | ExtrusionPass::TranslucentBack
-        | ExtrusionPass::TranslucentFront => {
+        ExtrusionPass::TranslucentBack | ExtrusionPass::TranslucentFront => "translucent_main",
+        ExtrusionPass::Color | ExtrusionPass::ElevationColor => {
             if globe {
                 "main"
             } else {
@@ -203,16 +207,21 @@ impl FillExtrusionShader {
 
     /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
-        let source = if self.pass == ExtrusionPass::ElevationColor {
-            include_str!(concat!(
+        let source = match self.pass {
+            ExtrusionPass::ElevationColor => include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.fragment.wgsl"
-            ))
-        } else {
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-            ))
+            )),
+            _ => concat!(
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
+                )),
+                include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
+                ))
+            ),
         };
         FragmentState {
             source,
@@ -302,7 +311,8 @@ impl Shader for FillExtrusionCompactShader {
             buffers: vec![
                 extrusion_compact_vertex_layout(),
                 ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(true),
+                extrusion_layer_layout(false),
+                extrusion_feature_layout(),
             ],
         }
     }

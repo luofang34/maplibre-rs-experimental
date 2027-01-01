@@ -1,9 +1,10 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 use super::{
-    dem_request_budget, has_ready_deferred_requests, request_budget, set_raster_deferred,
-    tiles_in_flight, vector_request_budget, MAX_TILES_IN_FLIGHT,
+    dem_request_budget, request_budget, tiles_in_flight, vector_request_budget, MAX_TILES_IN_FLIGHT,
 };
+#[cfg(feature = "raster")]
+use super::{has_ready_deferred_requests, set_raster_deferred};
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
     io::tile_retry::{
@@ -78,8 +79,11 @@ fn few_tiles_are_requested_while_memory_is_low_or_critical() {
         available_bytes: Some(CRITICAL_MEMORY_BYTES - 1),
     });
     assert_eq!(request_budget(&world), TILES_IN_FLIGHT_WHEN_CRITICAL);
-    set_raster_deferred(&mut world, true);
-    assert!(has_ready_deferred_requests(&world));
+    #[cfg(feature = "raster")]
+    {
+        set_raster_deferred(&mut world, true);
+        assert!(has_ready_deferred_requests(&world));
+    }
     world.resources.insert(MemoryBudget {
         available_bytes: Some(LOW_MEMORY_BYTES),
     });
@@ -135,6 +139,7 @@ fn vector_budget_reserves_headroom_when_raster_or_dem_is_present() {
     assert!(shared > 0 && shared < MAX_TILES_IN_FLIGHT);
 }
 
+#[cfg(feature = "raster")]
 #[test]
 fn deferred_raster_receives_freed_slot_when_vector_and_dem_hold_in_flight() {
     let mut world = World::default();
@@ -158,6 +163,7 @@ fn deferred_raster_receives_freed_slot_when_vector_and_dem_hold_in_flight() {
     assert_eq!(dem_request_budget(&world, true), 0);
 }
 
+#[cfg(feature = "raster")]
 #[test]
 fn critical_memory_does_not_starve_deferred_raster() {
     let mut world = World::default();

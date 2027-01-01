@@ -66,17 +66,13 @@ impl StyleImageProvider for AeroImageProvider {
             }
             let ratio = request.pixel_ratio.max(1.0);
             let side = (16.0 * ratio).round() as u32;
-            let data = vec![255; (side * side * 4) as usize];
-            Ok(ImageResolution::Image(ProvidedImage {
-                image: StyleImage {
-                    width: side,
-                    height: side,
-                    data,
-                    pixel_ratio: ratio,
-                    sdf: false,
-                },
-                anchor: None,
-            }))
+            Ok(ImageResolution::Image(ProvidedImage::rgba(StyleImage {
+                width: side,
+                height: side,
+                data: vec![255; (side * side * 4) as usize],
+                pixel_ratio: ratio,
+                sdf: false,
+            })))
         })
     }
 }
@@ -145,21 +141,21 @@ fn nationwide_airports_json(icon_id: &str) -> serde_json::Value {
     json!({ "type": "FeatureCollection", "features": features })
 }
 
-fn overview_test_style(with_airspace: bool, points: serde_json::Value) -> Style {
+fn overview_test_style(with_volumes: bool, points: serde_json::Value) -> Style {
     let mut layers = vec![
         json!({ "id": "bg", "type": "background", "paint": { "background-color": "#060e1c" } }),
         json!({
-            "id": "vfr-sectional-drape",
+            "id": "basemap-raster-drape",
             "type": "raster",
-            "source": "vfr_sectional",
+            "source": "basemap_raster",
             "paint": { "raster-opacity": 1.0, "raster-fade-duration": 0, "raster-resampling": "linear" }
         }),
     ];
-    if with_airspace {
+    if with_volumes {
         layers.push(json!({
-            "id": "airspace-volumes-vfr-tier1",
+            "id": "translucent-volumes-tier1",
             "type": "fill-extrusion",
-            "source": "airspace",
+            "source": "volumes",
             "minzoom": 5.0,
             "paint": {
                 "fill-extrusion-translucent": true,
@@ -213,9 +209,9 @@ fn overview_test_style(with_airspace: bool, points: serde_json::Value) -> Style 
                 "tileSize": 512,
                 "maxzoom": 11
             },
-            "vfr_sectional": {
+            "basemap_raster": {
                 "type": "raster",
-                "tiles": ["https://vfr.invalid/{z}/{x}/{y}.png"],
+                "tiles": ["https://raster.invalid/{z}/{x}/{y}.png"],
                 "tileSize": 128,
                 "minzoom": 0,
                 "maxzoom": 12,
@@ -234,7 +230,7 @@ fn overview_test_style(with_airspace: bool, points: serde_json::Value) -> Style 
                     }]
                 }
             },
-            "airspace": {
+            "volumes": {
                 "type": "geojson",
                 "maxzoom": 10,
                 "data": {
@@ -431,21 +427,16 @@ fn assert_overview_healthy(label: &str, m: &OverviewMetrics) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pitched_conus_overview_crisp_drapes_and_all_tiles_with_and_without_airspace() {
-    for with_airspace in [true, false] {
+async fn pitched_conus_overview_crisp_drapes_and_all_tiles_with_and_without_volumes() {
+    for with_volumes in [true, false] {
         for zoom in [4.85, 5.15, 5.5] {
-            let style = overview_test_style(
-                with_airspace,
-                nationwide_airports_json("aero:apt_ov_b_f_lh"),
-            );
+            let style =
+                overview_test_style(with_volumes, nationwide_airports_json("aero:apt_ov_b_f_lh"));
             let mut map = create_overview_map(style.clone()).await;
             let pose = globe_pose_at(&map, 37.5, -85.5, zoom, 52.0, 348.0);
             map.restore_globe_pose(pose).expect("pose");
             settle_overview(&mut map, 300).await;
-            let label = format!(
-                "{}_z{zoom:.2}",
-                if with_airspace { "air" } else { "no_air" }
-            );
+            let label = format!("{}_z{zoom:.2}", if with_volumes { "vol" } else { "no_vol" });
             let metrics = collect_metrics(&mut map, &style);
             assert_overview_healthy(&label, &metrics);
         }
@@ -454,7 +445,7 @@ async fn pitched_conus_overview_crisp_drapes_and_all_tiles_with_and_without_airs
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn zoom_out_to_conus_overview_with_prepared_geojson_covers_all_tiles() {
-    for (with_airspace, start_lat, start_lon) in
+    for (with_volumes, start_lat, start_lon) in
         [(false, 33.6407, -84.4277), (true, 40.6895, -74.1745)]
     {
         let local_pts = json!({
@@ -473,7 +464,7 @@ async fn zoom_out_to_conus_overview_with_prepared_geojson_covers_all_tiles() {
                 "geometry": { "type": "Point", "coordinates": [start_lon, start_lat] }
             }]
         });
-        let style = overview_test_style(with_airspace, local_pts);
+        let style = overview_test_style(with_volumes, local_pts);
         let mut map = create_overview_map(style.clone()).await;
         let start_pose = globe_pose_at(&map, start_lat, start_lon, 10.0, 55.0, 0.0);
         map.restore_globe_pose(start_pose).expect("start pose");
@@ -492,7 +483,7 @@ async fn zoom_out_to_conus_overview_with_prepared_geojson_covers_all_tiles() {
             .expect("apply");
         settle_overview(&mut map, 300).await;
 
-        let label = format!("zoom_out_air={with_airspace}");
+        let label = format!("zoom_out_vol={with_volumes}");
         let metrics = collect_metrics(&mut map, &style);
         assert_overview_healthy(&label, &metrics);
     }

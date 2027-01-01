@@ -5,7 +5,7 @@ use crate::{
     projection::ProjectionType,
     render::{
         eye_covering,
-        frame_input::{apply_frame_input, FrameInput, ViewSource},
+        frame_input::{apply_frame_input, FrameInput},
         frame_signals, frame_trace,
         memory_budget::FrameUploads,
         resolved_view::ResolvedFrameView,
@@ -111,15 +111,39 @@ pub fn frame_input_system(
         tracing::error!(%error, "host view rejected; preserving the last valid view");
     }
     if !reuses_content {
-        let moving = !input.timestamp.is_zero()
-            && matches!(input.view, ViewSource::MapView)
-            && frame_signals::camera_moved(world, view_state);
+        let moved = if input.view.is_some() {
+            external_camera_moved(world, view_state)
+        } else {
+            frame_signals::camera_moved(world, view_state)
+        };
+        let moving = !input.timestamp.is_zero() && moved;
         world
             .resources
             .get_or_init_mut::<FrameUploads>()
             .begin_frame(moving);
     }
     Ok(())
+}
+
+const EXTERNAL_CAMERA_EPSILON: f64 = 1e-6;
+
+fn camera_snapshot_moved(drawn: &[f64; 24], current: &[f64; 24]) -> bool {
+    drawn.iter().zip(current.iter()).any(|(&a, &b)| {
+        let scale = 1.0_f64.max(a.abs()).max(b.abs());
+        (a - b).abs() > EXTERNAL_CAMERA_EPSILON * scale
+    })
+}
+
+fn external_camera_moved(
+    world: &crate::tcs::world::World,
+    view_state: &crate::render::view_state::ViewState,
+) -> bool {
+    let current = frame_signals::camera_of(view_state);
+    world
+        .resources
+        .get::<frame_signals::FrameSignals>()
+        .and_then(|signals| signals.cameras.get(frame_signals::eye_index(world)))
+        .is_some_and(|drawn| camera_snapshot_moved(drawn, &current))
 }
 
 /// Publishes or refreshes [`ResolvedFrameView`] in `world.resources` when camera or projection
@@ -148,4 +172,25 @@ pub fn resolve_frame_view_system(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::camera_snapshot_moved;
+
+    #[test]
+    fn external_camera_motion_ignores_tiny_jitter_and_detects_real_deltas() {
+        let baseline = [1.0_f64; 24];
+        let mut jitter = baseline;
+        if let Some(slot) = jitter.first_mut() {
+            *slot += 1e-9;
+        }
+        assert!(!camera_snapshot_moved(&baseline, &jitter));
+
+        let mut moved = baseline;
+        if let Some(slot) = moved.get_mut(12) {
+            *slot += 1e-3;
+        }
+        assert!(camera_snapshot_moved(&baseline, &moved));
+    }
 }

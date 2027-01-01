@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use super::{
-    metadata::{
-        feature_metadata_into, metadata_for_layer_with_transitions, pattern_runs, sort_runs,
-    },
+    metadata::{feature_metadata_into, metadata_for_layer_with_evaluated, pattern_runs, sort_runs},
     DynPoints, VectorPaintFrame,
 };
 use crate::{
@@ -16,8 +14,7 @@ use crate::{
         ShaderVertex,
     },
     style::{
-        layer::StyleLayer,
-        paint_transitions::{uniform_color_with_transitions, PaintTransitionState},
+        evaluated::EvaluatedLayer, layer::StyleLayer, paint_transitions::PaintTransitionState,
         Style,
     },
     vector::{
@@ -74,21 +71,57 @@ pub(super) struct BucketUploadScratch<'a> {
     pub dyn_points: &'a mut DynPoints,
 }
 
+pub(super) fn is_atomic_3d_or_overlay_layer(style_layer: &StyleLayer) -> bool {
+    matches!(
+        &style_layer.paint,
+        Some(crate::style::layer::LayerPaint::FillExtrusion(p)) if p.fill_extrusion_translucent == Some(true)
+    ) || matches!(
+        crate::vector::structures::kind(style_layer),
+        Some(
+            crate::vector::structures::StructureKind::ElevatedLine
+                | crate::vector::structures::StructureKind::Overlay
+        )
+    )
+}
+
+pub(super) fn find_tile_bucket<'a>(
+    layers: &'a crate::vector::VectorLayerBucketComponent,
+    pending: &'a crate::vector::content::LayerReplacements,
+    style_layer_id: &str,
+) -> Option<(Option<usize>, &'a AvailableVectorLayerBucket)> {
+    let replacement = pending
+        .vector
+        .iter()
+        .position(|layer| layer.style_layer_id == style_layer_id);
+    let bucket = replacement
+        .and_then(|index| pending.vector.get(index))
+        .or_else(|| {
+            layers.layers.iter().find_map(|layer| match layer {
+                crate::vector::VectorLayerBucket::AvailableLayer(layer)
+                    if layer.style_layer_id == style_layer_id =>
+                {
+                    Some(layer)
+                }
+                _ => None,
+            })
+        })?;
+    Some((replacement, bucket))
+}
+
 pub(super) fn upload_bucket(
     buffer_pool: &mut VectorBufferPool,
     queue: &UploadQueue,
     input: BucketUploadInput<'_>,
     scratch: BucketUploadScratch<'_>,
 ) -> UploadOutcome {
-    let zoom = input.paint.zoom;
+    let evaluated = EvaluatedLayer::evaluate(
+        input.style_layer,
+        f64::from(input.paint.zoom),
+        f64::from(input.paint.bearing),
+        input.paint_transitions,
+    );
     let uniform = (!input.is_dynamic_circle)
-        .then(|| {
-            uniform_color_with_transitions(
-                input.style_layer,
-                f64::from(zoom),
-                input.paint_transitions,
-            )
-        })
+        .then_some(evaluated.uniform_color)
         .flatten();
     let (evaluated_colors, dynamic_seq) = prepare_feature_metadata(
         &input,
@@ -104,11 +137,11 @@ pub(super) fn upload_bucket(
         .iter()
         .find(|(tile, id, _)| *tile == input.bucket.coords && *id == input.style_layer.id)
         .map_or(&input.bucket.buffer, |(_, _, spatial)| spatial.as_ref());
-    let layer_metadata = metadata_for_layer_with_transitions(
+    let layer_metadata = metadata_for_layer_with_evaluated(
         input.style_layer,
         input.bucket.coords,
         input.paint,
-        input.paint_transitions,
+        &evaluated,
     );
     let BucketRuns { runs, sort_runs } =
         compute_bucket_runs(&input, active_colors, &buffer.indices);
@@ -335,7 +368,7 @@ fn finalize_uploaded_bucket(
             Some(crate::style::layer::LayerPaint::Fill(f)) if f.fill_pattern.is_some()
         )
         && if let Some(color) = uniform {
-            color[3] >= 1.0
+            color[3] >= 1.0 && layer_metadata.stroke_color[3] >= 1.0
         } else {
             !feature_metadata.is_empty() && feature_metadata.iter().all(|fm| fm.color[3] == 255)
         };
@@ -366,4 +399,68 @@ fn finalize_uploaded_bucket(
     #[cfg(not(feature = "geojson"))]
     let _ = (dyn_points, dynamic_seq);
     UploadOutcome::Uploaded(slot.map(|slot| (slot, layer_metadata)))
+}
+
+pub(super) struct BucketColorEval<'a> {
+    pub(super) opacity: Option<crate::style::layer::StyleProperty<f32>>,
+    pub(super) fallback_color: [f32; 4],
+    pub(super) style_property:
+        Option<&'a crate::style::layer::StyleProperty<csscolorparser::Color>>,
+    pub(super) outline_property: Option<crate::style::layer::StyleProperty<csscolorparser::Color>>,
+    pub(super) pattern_property:
+        Option<crate::style::layer::StyleProperty<crate::style::layer::PatternName>>,
+    pub(super) line_gradient: bool,
+    pub(super) premultiply_extrusion_rgb: bool,
+    pub(super) circle_stroke_color:
+        Option<&'a crate::style::layer::StyleProperty<csscolorparser::Color>>,
+}
+
+impl<'a> BucketColorEval<'a> {
+    pub(super) fn from_paint(paint: &'a crate::style::layer::LayerPaint) -> Self {
+        use crate::style::layer::LayerPaint;
+        let mut cfg = Self {
+            opacity: paint.opacity(),
+            fallback_color: [0.0, 0.0, 0.0, 1.0],
+            style_property: None,
+            outline_property: None,
+            pattern_property: None,
+            line_gradient: false,
+            premultiply_extrusion_rgb: false,
+            circle_stroke_color: None,
+        };
+        match paint {
+            LayerPaint::Fill(fill) if fill.fill_pattern.is_some() => {
+                cfg.fallback_color = [1.0; 4];
+                cfg.pattern_property = crate::vector::pattern::per_feature_pattern(paint);
+            }
+            LayerPaint::Fill(fill) => {
+                cfg.style_property = fill.fill_color.as_ref();
+                cfg.outline_property = fill.outline_color();
+            }
+            LayerPaint::FillExtrusion(ext) if ext.fill_extrusion_pattern.is_some() => {
+                cfg.fallback_color = [1.0; 4];
+                cfg.pattern_property = crate::vector::pattern::per_feature_pattern(paint);
+            }
+            LayerPaint::FillExtrusion(ext) if ext.uses_elevation_color() => {
+                cfg.fallback_color = [1.0; 4];
+            }
+            LayerPaint::FillExtrusion(ext) => {
+                cfg.style_property = ext.fill_extrusion_color.as_ref();
+                cfg.premultiply_extrusion_rgb =
+                    ext.fill_extrusion_translucent != Some(true) && ext.has_per_feature_opacity();
+            }
+            LayerPaint::Circle(circle) => {
+                cfg.style_property = circle.circle_color.as_ref();
+                cfg.circle_stroke_color = circle.stroke_color_per_feature();
+            }
+            LayerPaint::Line(line) => {
+                cfg.pattern_property = crate::vector::pattern::per_feature_pattern(paint);
+                cfg.style_property = line.line_color.as_ref();
+                cfg.line_gradient = line.line_gradient.is_some();
+            }
+            LayerPaint::Background(bg) => cfg.style_property = bg.background_color.as_ref(),
+            _ => {}
+        }
+        cfg
+    }
 }

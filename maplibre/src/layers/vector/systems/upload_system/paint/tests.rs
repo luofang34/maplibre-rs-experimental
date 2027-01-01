@@ -247,13 +247,14 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
     };
     let mut pool = VectorBufferPool::from_device_with_sizes(&renderer.device, sizes)
         .with_shared_layer_metadata();
-    // Models OpenFreeMap bright's `building-top` layer: `fill-outline-color` forces per-feature
-    // metadata while `fill-opacity` is < 1.0 and `fill-translate` triggers `meta_dirty`.
+    // Models both OpenFreeMap bright's uniform `building-top` (`fill-outline-color` + zoom opacity)
+    // and a data-driven translucent fill layer whose tiles keep independent `opaque_color` flags.
     let style: Style = serde_json::from_str(
-        r##"{"version":8,"sources":{},"layers":[{"id":"building-top","type":"fill","paint":{"fill-color":"#f2eae2","fill-opacity":["interpolate",["linear"],["zoom"],13,0,16,1],"fill-outline-color":"#dfdbd7","fill-translate":["interpolate",["linear"],["zoom"],14,["literal",[0,0]],16,["literal",[-2,-2]]]}}]}"##,
+        r##"{"version":8,"sources":{},"layers":[{"id":"building-top","type":"fill","paint":{"fill-color":"#f2eae2","fill-opacity":["interpolate",["linear"],["zoom"],13,0,16,1],"fill-outline-color":"#dfdbd7","fill-translate":["interpolate",["linear"],["zoom"],14,["literal",[0,0]],16,["literal",[-2,-2]]]}},{"id":"building-data","type":"fill","paint":{"fill-color":["case",["==",["get","kind"],"a"],"#f2eae2","#cccccc"],"fill-opacity":["interpolate",["linear"],["zoom"],13,0,16,1]}}]}"##,
     )
     .expect("style");
     let style_layer = Arc::new(style.layers[0].clone());
+    let data_layer = Arc::new(style.layers[1].clone());
     let tile_a = WorldTileCoords::from((0, 0, ZoomLevel::new(14)));
     let tile_b = WorldTileCoords::from((1, 0, ZoomLevel::new(14)));
     let make_bucket = |coords| AvailableVectorLayerBucket {
@@ -372,10 +373,49 @@ async fn translucent_outlined_fill_stays_blended_across_tile_and_zoom_refresh() 
 
     // 3. Non-uniform per-tile `set_layer_opaque_color_by_id` must not overwrite sibling tiles
     // that happen to share the `(layer_page, style_layer_id, tile_z)` metadata slot.
-    pool.set_layer_opaque_color(tile_a, "building-top", true);
-    assert!(pool.index().get_layers(tile_a).expect("tile A")[0].is_opaque_color());
+    for coords in [tile_a, tile_b] {
+        let mut bucket = make_bucket(coords);
+        bucket.style_layer_id = "building-data".into();
+        let _ = upload_bucket(
+            &mut pool,
+            &renderer.queue,
+            crate::vector::upload_system::bucket::BucketUploadInput {
+                style_layer: &data_layer,
+                bucket: &bucket,
+                fallback_vertices: None,
+                paint_entries: None,
+                #[cfg(feature = "geojson")]
+                overscaled_zoom: 0,
+                is_dynamic_circle: false,
+                spatial: &[],
+                paint: frame_14_6,
+                paint_transitions: None,
+                protected: &empty_set,
+            },
+            crate::vector::upload_system::bucket::BucketUploadScratch {
+                feature_metadata: &mut fm_scratch,
+                dyn_points: &mut dyn_points,
+            },
+        );
+    }
+    pool.set_layer_opaque_color(tile_a, "building-data", true);
+    let data_a = pool
+        .index()
+        .get_layers(tile_a)
+        .expect("tile A")
+        .iter()
+        .find(|e| e.style_layer.id == "building-data")
+        .expect("data A");
+    let data_b = pool
+        .index()
+        .get_layers(tile_b)
+        .expect("tile B")
+        .iter()
+        .find(|e| e.style_layer.id == "building-data")
+        .expect("data B");
+    assert!(data_a.is_opaque_color());
     assert!(
-        !pool.index().get_layers(tile_b).expect("tile B")[0].is_opaque_color(),
+        !data_b.is_opaque_color(),
         "non-uniform sibling tile must retain its independent opaque_color flag"
     );
 }

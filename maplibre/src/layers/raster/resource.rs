@@ -1,5 +1,6 @@
 //! Coordinate-keyed texture bindings shared by raster and DEM-shaded draws.
 
+mod outdated;
 mod paint;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -35,6 +36,8 @@ pub struct RasterResources {
     pipeline: wgpu::RenderPipeline,
     pub(super) bound_textures:
         HashMap<RasterSourceId, TilePyramid<(wgpu::BindGroup, u64, Option<Texture>)>>,
+    /// Tiles whose bound texture shows older data than the CPU holds.
+    outdated: HashMap<RasterSourceId, HashSet<WorldTileCoords>>,
     layer_sources: HashMap<String, RasterSourceId>,
     /// Sources backed by 2-texel bordered `raster-dem` elevation textures.
     dem_sources: HashSet<RasterSourceId>,
@@ -74,6 +77,7 @@ impl RasterResources {
             msaa,
             pipeline,
             bound_textures: Default::default(),
+            outdated: Default::default(),
             layer_sources: Default::default(),
             dem_sources: Default::default(),
             dem_bindings: Default::default(),
@@ -164,6 +168,15 @@ impl RasterResources {
             .map(|(_, revision, _)| *revision)
     }
 
+    /// Edge in pixels of a layer's imagery tile, once its texture is uploaded.
+    pub(crate) fn texture_edge_px(&self, layer: &str, coords: WorldTileCoords) -> Option<u32> {
+        self.bound_textures
+            .get(self.layer_sources.get(layer)?)?
+            .get(coords)
+            .and_then(|(_, _, texture)| texture.as_ref())
+            .map(|texture| texture.extent().width)
+    }
+
     /// Drops every source binding at these coordinates.
     pub fn remove_texture(&mut self, coords: WorldTileCoords) {
         for textures in self.bound_textures.values_mut() {
@@ -171,6 +184,9 @@ impl RasterResources {
         }
         for bindings in self.dem_bindings.values_mut() {
             bindings.remove(&coords);
+        }
+        for outdated in self.outdated.values_mut() {
+            outdated.remove(&coords);
         }
         self.mutation_gen = self.mutation_gen.wrapping_add(1);
     }
@@ -204,6 +220,9 @@ impl RasterResources {
             .entry(source.clone())
             .or_default()
             .insert(*coords, (bind_group, self.revision, Some(texture)));
+        if let Some(outdated) = self.outdated.get_mut(source) {
+            outdated.remove(coords);
+        }
     }
 
     /// Whether `(source, coords)` already binds the GPU texture matching `dem`'s sample revision.
@@ -308,6 +327,7 @@ impl RasterResources {
     pub(crate) fn forget_source(&mut self, source: &RasterSourceId) {
         self.bound_textures.remove(source);
         self.dem_bindings.remove(source);
+        self.outdated.remove(source);
         self.mutation_gen = self.mutation_gen.wrapping_add(1);
     }
 
@@ -355,6 +375,9 @@ impl RasterResources {
         if let Some(bindings) = self.dem_bindings.get_mut(source) {
             bindings.remove(&coords);
         }
+        if let Some(outdated) = self.outdated.get_mut(source) {
+            outdated.remove(&coords);
+        }
         self.mutation_gen = self.mutation_gen.wrapping_add(1);
     }
 
@@ -386,20 +409,6 @@ impl RasterResources {
         let active_layers = &self.layer_sources;
         self.layer_paints
             .retain(|(layer_id, _), _| active_layers.contains_key(layer_id.as_str()));
-    }
-
-    /// Marks the texture of a tile whose CPU data changed for upload on the next Queue pass.
-    pub(crate) fn tile_data_changed(&mut self, source: &RasterSourceId, coords: WorldTileCoords) {
-        if !self.has_border(source) {
-            self.remove_source_texture(source, coords);
-            return;
-        }
-        self.mutation_gen = self.mutation_gen.wrapping_add(1);
-        if let Some(b) = self.dem_bindings.get_mut(source)
-            && let Some(e) = b.get_mut(&coords)
-        {
-            e.1 = None;
-        }
     }
 
     /// Whether this source is a `raster-dem` source backed by 2-texel bordered DEM textures.

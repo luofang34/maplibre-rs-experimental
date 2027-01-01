@@ -1,261 +1,11 @@
 //! Every production shader translates to MSL and SPIR-V, so a native render node can take the
 //! same WGSL through naga instead of a second copy of the shader.
 
-use super::{
-    fill_extrusion::ExtrusionPass, mesh::MeshPass, texture::DemShading, AtmosphereShader,
-    BackgroundPatternShader, BackgroundShader, CircleDynamicRadiusShader,
-    CircleFeatureStrokeShader, CircleShader, FillExtrusionShader, FillPatternShader, FillShader,
-    FlatTileMaskShader, GlobeBackgroundPatternShader, GlobeBackgroundShader,
-    HeatmapCompositeShader, HeatmapDensityShader, LineShader, MeshShader, PlainLineShader,
-    RasterShader, Shader, ShaderTileMetadata, SkyShader, StencilClearShader, SymbolShader,
-    TerrainLineShader, TerrainShader, TileMaskShader,
-};
+mod stages;
 
-/// A stage's WGSL and its entry point.
-type Stage = (&'static str, String, &'static str);
+use stages::stages;
 
-fn stages() -> Vec<Stage> {
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let shaders: Vec<(&'static str, Box<dyn Shader>)> = vec![
-        ("terrain", Box::new(TerrainShader { format })),
-        ("background", Box::new(BackgroundShader { format })),
-        (
-            "background pattern",
-            Box::new(BackgroundPatternShader { format }),
-        ),
-        (
-            "globe background",
-            Box::new(GlobeBackgroundShader { format }),
-        ),
-        (
-            "globe background pattern",
-            Box::new(GlobeBackgroundPatternShader { format }),
-        ),
-        ("sky", Box::new(SkyShader { format })),
-        ("atmosphere", Box::new(AtmosphereShader { format })),
-        ("heatmap density", Box::new(HeatmapDensityShader)),
-        (
-            "heatmap composite",
-            Box::new(HeatmapCompositeShader { format }),
-        ),
-        ("fill", Box::new(FillShader { format })),
-        ("fill pattern", Box::new(FillPatternShader { format })),
-        ("symbol", Box::new(SymbolShader { format })),
-        ("tile mask flat", Box::new(FlatTileMaskShader { format })),
-        (
-            "tile mask",
-            Box::new(TileMaskShader {
-                format,
-                draw_colors: false,
-                debug_lines: false,
-            }),
-        ),
-        (
-            "tile debug",
-            Box::new(TileMaskShader {
-                format,
-                draw_colors: true,
-                debug_lines: true,
-            }),
-        ),
-        ("raster", Box::new(RasterShader { format })),
-        (
-            "hillshade",
-            Box::new(super::DemShader {
-                format,
-                shading: DemShading::Hillshade,
-            }),
-        ),
-        (
-            "colour relief",
-            Box::new(super::DemShader {
-                format,
-                shading: DemShading::ColorRelief,
-            }),
-        ),
-        (
-            "line",
-            Box::new(LineShader {
-                format,
-                clipped: false,
-            }),
-        ),
-        (
-            "line clipped",
-            Box::new(LineShader {
-                format,
-                clipped: true,
-            }),
-        ),
-        (
-            "plain line flat",
-            Box::new(PlainLineShader {
-                format,
-                globe: false,
-                clipped: false,
-            }),
-        ),
-        (
-            "plain line flat clipped",
-            Box::new(PlainLineShader {
-                format,
-                globe: false,
-                clipped: true,
-            }),
-        ),
-        (
-            "plain line globe",
-            Box::new(PlainLineShader {
-                format,
-                globe: true,
-                clipped: false,
-            }),
-        ),
-        ("terrain line", Box::new(TerrainLineShader { format })),
-        ("stencil clear", Box::new(StencilClearShader { format })),
-        ("circle", Box::new(CircleShader { format })),
-        (
-            "circle feature stroke",
-            Box::new(CircleFeatureStrokeShader { format }),
-        ),
-        (
-            "circle dynamic radius",
-            Box::new(CircleDynamicRadiusShader { format }),
-        ),
-    ];
-    let extrusions = [
-        ExtrusionPass::Depth,
-        ExtrusionPass::Color,
-        ExtrusionPass::ElevationColor,
-        ExtrusionPass::PatternColor,
-    ]
-    .map(|pass| -> (&'static str, Box<dyn Shader>) {
-        (
-            "fill extrusion",
-            Box::new(FillExtrusionShader { format, pass }),
-        )
-    });
-    let meshes = [MeshPass::Opaque, MeshPass::Depth, MeshPass::Color].map(
-        |pass| -> (&'static str, Box<dyn Shader>) {
-            ("mesh", Box::new(MeshShader { format, pass }))
-        },
-    );
-    let mut stages = Vec::new();
-    for (name, shader) in shaders.into_iter().chain(extrusions).chain(meshes) {
-        let vertex = shader.describe_vertex();
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
-        let fragment = shader.describe_fragment();
-        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
-    }
-    let fill_shader = FillShader { format };
-    for (name, vertex) in [
-        ("fill flat", fill_shader.describe_vertex_for_globe(false)),
-        (
-            "fill compact flat",
-            fill_shader.describe_vertex_compact(false),
-        ),
-        (
-            "fill compact globe",
-            fill_shader.describe_vertex_compact(true),
-        ),
-        (
-            "fill compact outlined flat",
-            fill_shader.describe_vertex_compact_outlined(false),
-        ),
-        (
-            "fill compact outlined globe",
-            fill_shader.describe_vertex_compact_outlined(true),
-        ),
-    ] {
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
-    }
-    let opaque_fill_f = fill_shader.describe_fragment_opaque();
-    stages.push((
-        "fill opaque",
-        opaque_fill_f.source.to_owned(),
-        opaque_fill_f.entry_point,
-    ));
-    for (name, opaque) in [("fill clipped", false), ("fill opaque clipped", true)] {
-        let clipped_fill_f = fill_shader.describe_fragment_clipped(opaque);
-        stages.push((
-            name,
-            clipped_fill_f.source.to_owned(),
-            clipped_fill_f.entry_point,
-        ));
-    }
-    let symbol_shader = SymbolShader { format };
-    let flat_symbol_v = symbol_shader.describe_vertex_for_globe(false);
-    stages.push((
-        "symbol flat",
-        flat_symbol_v.source.to_owned(),
-        flat_symbol_v.entry_point,
-    ));
-    let symbol_f = symbol_shader.describe_fragment();
-    stages.push((
-        "symbol flat",
-        symbol_f.source.to_owned(),
-        symbol_f.entry_point,
-    ));
-    for (name, pass) in [
-        ("mesh opaque flat", MeshPass::Opaque),
-        ("mesh depth flat", MeshPass::Depth),
-        ("mesh color flat", MeshPass::Color),
-    ] {
-        let mesh_shader = MeshShader { format, pass };
-        let vertex = mesh_shader.describe_vertex_for_globe(false);
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
-        let fragment = mesh_shader.describe_fragment_for_globe(false);
-        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
-    }
-    // Passes that build their pipelines without the trait.
-    for (name, source) in [
-        (
-            "depth copy",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/depth_copy.vertex.wgsl"
-            )),
-        ),
-        (
-            "depth copy",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/depth_copy.fragment.wgsl"
-            )),
-        ),
-        (
-            "depth copy",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/depth_copy_multisampled.fragment.wgsl"
-            )),
-        ),
-        (
-            "mipmap",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/mipmap.vertex.wgsl"
-            )),
-        ),
-        (
-            "mipmap",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/mipmap.fragment.wgsl"
-            )),
-        ),
-        (
-            "layer composite",
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/layer_composite.wgsl"
-            )),
-        ),
-    ] {
-        stages.push((name, source.to_owned(), ""));
-    }
-    stages
-}
+use super::ShaderTileMetadata;
 
 fn validated(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
     let module = naga::front::wgsl::parse_str(source)
@@ -415,13 +165,9 @@ fn shader_tile_metadata_and_globe_mesh_vertex_satisfy_mobile_vulkan_alignments()
 
     assert_eq!(size_of::<ShaderTileMetadata>(), 128);
     assert_eq!(size_of::<ShaderTileMetadata>() % 16, 0);
-
-    // Every Vec4f32 / mat4x4 column in ShaderTileMetadata sits on a 16-byte boundary.
     assert_eq!(offset_of!(ShaderTileMetadata, transform) % 16, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, tile_mercator_coords) % 16, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, clip_region) % 16, 0);
-
-    // Paired Float32x2 scalar attributes sit contiguously on 8-byte boundaries.
     assert_eq!(offset_of!(ShaderTileMetadata, viewport_width) % 8, 0);
     assert_eq!(
         offset_of!(ShaderTileMetadata, viewport_height),
@@ -431,6 +177,10 @@ fn shader_tile_metadata_and_globe_mesh_vertex_satisfy_mobile_vulkan_alignments()
     assert_eq!(
         offset_of!(ShaderTileMetadata, line_units_per_pixel),
         offset_of!(ShaderTileMetadata, line_width_scale) + 4
+    );
+    assert_eq!(
+        offset_of!(ShaderTileMetadata, globe_drape_transition),
+        offset_of!(ShaderTileMetadata, line_units_per_pixel) + 4
     );
     assert_eq!(offset_of!(ShaderTileMetadata, zoom_factor) % 4, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, clip_antimeridian) % 4, 0);

@@ -142,19 +142,52 @@ impl PipelineSetup<'_> {
             shader.describe_vertex_for_globe(globe),
             shader.describe_fragment_for_globe(globe),
         );
-        let layouts: &[&wgpu::BindGroupLayout] = match pass {
-            shaders::ExtrusionPass::PatternColor => &[self.projection, &self.pattern],
-            shaders::ExtrusionPass::ElevationColor => &[self.projection, &self.extrusion_elevation],
-            _ => &[self.projection],
-        };
-        descriptor.initialize_pair_with_binding(self.device, layouts, Self::layer_color_binding())
+        match pass {
+            shaders::ExtrusionPass::Color => {
+                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
+                    self.device,
+                );
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &empty, &shadow],
+                    Self::layer_color_binding(),
+                )
+            }
+            shaders::ExtrusionPass::PatternColor => {
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &self.pattern, &shadow],
+                    Self::layer_color_binding(),
+                )
+            }
+            shaders::ExtrusionPass::ElevationColor => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection, &self.extrusion_elevation],
+                Self::layer_color_binding(),
+            ),
+            shaders::ExtrusionPass::Depth
+            | shaders::ExtrusionPass::TranslucentBack
+            | shaders::ExtrusionPass::TranslucentFront => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection],
+                Self::layer_color_binding(),
+            ),
+        }
     }
 
     fn create_compact_extrusion(
         &self,
         pass: shaders::ExtrusionPass,
         globe: bool,
-    ) -> wgpu::RenderPipeline {
+    ) -> crate::render::resource::FeaturePipelinePair {
         let shader = shaders::FillExtrusionCompactShader {
             format: self.format,
             pass,
@@ -167,7 +200,51 @@ impl PipelineSetup<'_> {
         if let Some(label) = descriptor.label.take() {
             descriptor.label = Some(std::borrow::Cow::Owned(format!("{label}_compact")));
         }
-        descriptor.initialize_with_prefix_layouts(self.device, &[self.projection])
+        match pass {
+            shaders::ExtrusionPass::Color => {
+                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
+                    self.device,
+                );
+                let shadow =
+                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                        self.device,
+                    );
+                descriptor.initialize_pair_with_binding(
+                    self.device,
+                    &[self.projection, &empty, &shadow],
+                    Self::layer_color_binding(),
+                )
+            }
+            _ => descriptor.initialize_pair_with_binding(
+                self.device,
+                &[self.projection],
+                Self::layer_color_binding(),
+            ),
+        }
+    }
+
+    fn initialize_translucent(
+        &self,
+        ep: &mut ExtrusionModePipelines,
+        needs: ExtrusionPipelineNeeds,
+    ) {
+        let g = needs.globe;
+        if needs.standard_translucent {
+            ep.translucent_back.get_or_insert_with(|| {
+                self.create_extrusion(shaders::ExtrusionPass::TranslucentBack, g)
+            });
+            ep.translucent_front.get_or_insert_with(|| {
+                self.create_extrusion(shaders::ExtrusionPass::TranslucentFront, g)
+            });
+        }
+        if needs.compact_translucent {
+            ep.compact_translucent_back.get_or_insert_with(|| {
+                self.create_compact_extrusion(shaders::ExtrusionPass::TranslucentBack, g)
+            });
+            ep.compact_translucent_front.get_or_insert_with(|| {
+                self.create_compact_extrusion(shaders::ExtrusionPass::TranslucentFront, g)
+            });
+        }
     }
 
     pub(super) fn initialize_extrusion(
@@ -216,21 +293,35 @@ impl PipelineSetup<'_> {
                 self.create_extrusion(shaders::ExtrusionPass::PatternColor, globe)
             });
         }
-        if needs.standard_translucent {
-            ep.translucent_back.get_or_insert_with(|| {
-                self.create_extrusion(shaders::ExtrusionPass::TranslucentBack, globe)
-            });
-            ep.translucent_front.get_or_insert_with(|| {
-                self.create_extrusion(shaders::ExtrusionPass::TranslucentFront, globe)
-            });
-        }
-        if needs.compact_translucent {
-            ep.compact_translucent_back.get_or_insert_with(|| {
-                self.create_compact_extrusion(shaders::ExtrusionPass::TranslucentBack, globe)
-            });
-            ep.compact_translucent_front.get_or_insert_with(|| {
-                self.create_compact_extrusion(shaders::ExtrusionPass::TranslucentFront, globe)
-            });
-        }
+        self.initialize_translucent(ep, needs);
+    }
+}
+
+pub(super) fn sync_extrusion_elevation_resources(
+    world: &mut crate::tcs::world::World,
+    device: &wgpu::Device,
+    queue: &crate::render::upload_queue::UploadQueue,
+    style: &crate::style::Style,
+    style_zoom: f64,
+) {
+    if world
+        .resources
+        .get::<crate::vector::extrusion_elevation::ExtrusionElevationResources>()
+        .is_none()
+    {
+        let layout = crate::render::resource::create_bind_group_layout_cached(
+            device,
+            Some("fill_extrusion_elevation_layout"),
+            &crate::vector::extrusion_elevation::layout_entries(),
+        );
+        world
+            .resources
+            .insert(crate::vector::extrusion_elevation::ExtrusionElevationResources::new(layout));
+    }
+    if let Some(elevation_res) = world
+        .resources
+        .get_mut::<crate::vector::extrusion_elevation::ExtrusionElevationResources>(
+    ) {
+        elevation_res.update(device, queue, style, style_zoom);
     }
 }

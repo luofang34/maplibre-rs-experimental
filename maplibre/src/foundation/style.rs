@@ -17,6 +17,7 @@ pub use document::{diff, mutation, paint_transitions, state, transitions, valida
 pub(crate) use eval::arabic_shaping;
 pub use eval::{expression, filter, line_gradient, property, spec, translation};
 pub use layer_specs::{circle, heatmap, hillshade, light, sky, source, symbol, terrain};
+pub(crate) use layers::{evaluated, layer_order, revision};
 pub use layers::{
     feature_state,
     feature_state::{FeatureId, FeatureStateTarget},
@@ -24,7 +25,6 @@ pub use layers::{
     ids::{SourceLayerId, StyleLayerId},
     layer, line_stroke, pattern_key,
 };
-pub(crate) use layers::{layer_order, revision};
 
 use crate::style::{
     expression::projection::ProjectionSpecification, layer::StyleLayer, source::Source,

@@ -5,7 +5,7 @@ use std::{
     collections::VecDeque,
     marker::PhantomData,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender},
         Arc, Mutex,
     },
@@ -13,7 +13,7 @@ use std::{
 };
 
 use futures::future::AbortHandle;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 mod context;
 mod dispatch;
@@ -24,33 +24,42 @@ use dispatch::{
 };
 
 use super::{
+    budget::{
+        drain_budgeted_queues, repartition_queues, ReplyIngestionBudget,
+        DEFAULT_MESSAGE_BYTES_ESTIMATE,
+    },
     AsyncProcedure, AsyncProcedureCall, CallError, Input, Message, OffscreenKernel,
     OffscreenKernelConfig,
 };
-use crate::io::scheduler::Scheduler;
-
-#[cfg(target_arch = "wasm32")]
-const MAX_ADMITTED_ATTEMPTS_PER_BATCH: usize = 4;
+use crate::{coords::WorldTileCoords, io::scheduler::Scheduler};
 
 pub(crate) type ArrivalWaker = Arc<dyn Fn() + Send + Sync>;
 type SharedArrivalWaker = Arc<Mutex<Option<ArrivalWaker>>>;
 
 /// An APC using a scheduler for execution and an in-process channel for replies.
 ///
-/// Receiving drains available matches in delivery order. Procedure failures are logged;
-/// only preparation and admission failures are returned by [`AsyncProcedureCall::call`].
+/// Receiving drains in-viewport matches before off-viewport matches under a per-frame
+/// [`ReplyIngestionBudget`]. Procedure failures are logged; only preparation and admission
+/// failures are returned by [`AsyncProcedureCall::call`].
 pub struct SchedulerAsyncProcedureCall<K: OffscreenKernel, S: Scheduler> {
     pub(crate) channel: (Sender<Message>, Receiver<Message>),
     batch_channel: (Sender<Vec<Message>>, Receiver<Vec<Message>>),
     /// Admitted messages retained for sibling consumers in the current frame.
     buffer: RefCell<Vec<Message>>,
-    /// Unadmitted arrivals peeked from channels or deferred to a subsequent frame.
+    /// Unadmitted in-viewport arrivals staged ahead of off-viewport arrivals.
+    queued_viewport: RefCell<VecDeque<Message>>,
+    /// Unadmitted off-viewport or unclassified arrivals staged in delivery order.
     queued: RefCell<VecDeque<Message>>,
+    /// Per-frame admission budget and active viewport tile priorities.
+    reply_budget: RefCell<ReplyIngestionBudget>,
+    /// Maps dispatched attempt identifiers to tile coordinates for viewport prioritization.
+    attempt_coords: RefCell<FxHashMap<u64, WorldTileCoords>>,
     /// Whether `receive` may admit new messages from channels during the current frame.
     batch_open: Cell<bool>,
+    /// Last observed viewport topology generation for lock-free fast-path skipping.
+    last_priority_gen: AtomicU64,
     /// When `true` (initial boot), `receive` drains all ready worker results without batch caps.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    boot_unthrottled: Cell<bool>,
+    boot_unthrottled: AtomicBool,
     scheduler: S,
     phantom_k: PhantomData<K>,
     offscreen_kernel_config: OffscreenKernelConfig,
@@ -67,7 +76,7 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
     #[cfg(test)]
     pub(super) fn running(
         &self,
-    ) -> std::sync::MutexGuard<'_, rustc_hash::FxHashMap<u64, (AbortHandle, Arc<AtomicBool>)>> {
+    ) -> std::sync::MutexGuard<'_, FxHashMap<u64, (AbortHandle, Arc<AtomicBool>)>> {
         crate::util::sync::lock_unpoisoned(&self.running)
     }
 
@@ -77,7 +86,7 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
     }
 
     #[cfg(test)]
-    pub(super) fn batch_open(&self) -> bool {
+    pub(crate) fn batch_open(&self) -> bool {
         self.batch_open.get()
     }
 
@@ -92,9 +101,13 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
             channel: mpsc::channel(),
             batch_channel: mpsc::channel(),
             buffer: RefCell::new(Vec::new()),
+            queued_viewport: RefCell::new(VecDeque::new()),
             queued: RefCell::new(VecDeque::new()),
+            reply_budget: RefCell::new(ReplyIngestionBudget::default()),
+            attempt_coords: RefCell::new(FxHashMap::default()),
             batch_open: Cell::new(true),
-            boot_unthrottled: Cell::new(true),
+            last_priority_gen: AtomicU64::new(u64::MAX),
+            boot_unthrottled: AtomicBool::new(true),
             phantom_k: PhantomData,
             scheduler,
             offscreen_kernel_config,
@@ -118,23 +131,62 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
         self
     }
 
-    fn drain_channels(&self, queued: &mut VecDeque<Message>) {
+    fn is_message_in_viewport(&self, msg: &Message, budget: &ReplyIngestionBudget) -> bool {
+        let coords = msg
+            .attempt()
+            .and_then(|id| self.attempt_coords.borrow().get(&id).copied());
+        budget.is_in_viewport(coords)
+    }
+
+    fn drain_channels(
+        &self,
+        viewport: &mut VecDeque<Message>,
+        off_viewport: &mut VecDeque<Message>,
+        budget: &ReplyIngestionBudget,
+    ) {
         let cancelled = self.cancelled.borrow();
+        let attempt_coords = self.attempt_coords.borrow();
         let keep = |msg: &Message| !msg.attempt().is_some_and(|id| cancelled.contains(&id));
-        drain_batch_queue(&self.batch_channel.1, queued, keep);
-        drain_single_queue(&self.channel.1, queued, keep);
+        let mut route = |msg: Message| {
+            let coords = msg
+                .attempt()
+                .and_then(|id| attempt_coords.get(&id).copied());
+            if budget.is_in_viewport(coords) {
+                viewport.push_back(msg);
+            } else {
+                off_viewport.push_back(msg);
+            }
+        };
+        while let Ok(batch) = self.batch_channel.1.try_recv() {
+            for item in batch {
+                if keep(&item) {
+                    route(item);
+                }
+            }
+        }
+        while let Ok(item) = self.channel.1.try_recv() {
+            if keep(&item) {
+                route(item);
+            }
+        }
+        drop(attempt_coords);
         drop(cancelled);
-        if queued.is_empty()
-            && all_work_finished(&self.in_flight, &self.active_calls)
-            && is_buffer_empty(&self.buffer)
+        if viewport.is_empty()
+            && off_viewport.is_empty()
+            && self.in_flight.load(Ordering::Acquire) == 0
+            && self.active_calls.load(Ordering::Acquire) == 0
+            && self.buffer.try_borrow().is_ok_and(|b| b.is_empty())
         {
             self.cancelled.borrow_mut().clear();
+            self.attempt_coords.borrow_mut().clear();
         }
     }
 
     #[inline]
     fn is_cancelled(&self, message: &Message) -> bool {
-        is_attempt_cancelled(&self.cancelled, message.attempt())
+        message
+            .attempt()
+            .is_some_and(|id| self.cancelled.borrow().contains(&id))
     }
 
     fn purge_cancelled_local(&self) {
@@ -143,65 +195,58 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
             if cancelled.is_empty() {
                 return;
             }
-            prune_cancelled_queue(&self.queued, &cancelled, &mut dropped, Message::attempt);
-            prune_cancelled_buffer(&self.buffer, &cancelled, &mut dropped, Message::attempt);
+            prune_cancelled_queue(&self.queued_viewport, &cancelled, &mut dropped);
+            prune_cancelled_queue(&self.queued, &cancelled, &mut dropped);
+            if let Ok(mut buffer) = self.buffer.try_borrow_mut() {
+                dropped.extend(buffer.extract_if(.., |item| {
+                    item.attempt().is_some_and(|id| cancelled.contains(&id))
+                }));
+            }
         }
         drop(dropped);
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn receive_wasm<F: FnMut(&Message) -> bool>(
+    fn receive_partitioned<F: FnMut(&Message) -> bool>(
         &self,
         mut filter: F,
         ret: &mut Vec<Message>,
         buffer: &mut Vec<Message>,
     ) {
-        let mut queued = self.queued.borrow_mut();
-        self.drain_channels(&mut queued);
-        if self.boot_unthrottled.get() {
-            while let Some(message) = queued.pop_front() {
-                if self.is_cancelled(&message) {
-                    continue;
+        let mut viewport = self.queued_viewport.borrow_mut();
+        let mut off_viewport = self.queued.borrow_mut();
+        let mut budget = self.reply_budget.borrow_mut();
+        self.drain_channels(&mut viewport, &mut off_viewport, &budget);
+        if self.boot_unthrottled.load(Ordering::Relaxed) {
+            for queue in [&mut *viewport, &mut *off_viewport] {
+                while let Some(message) = queue.pop_front() {
+                    if self.is_cancelled(&message) {
+                        continue;
+                    }
+                    tracing::debug!("Data reached main thread: {message:?}");
+                    push_filtered(message, &mut filter, ret, buffer);
                 }
+            }
+            return;
+        }
+        if viewport.is_empty() && off_viewport.is_empty() {
+            return;
+        }
+        budget.seed_admitted_attempts(buffer.iter().chain(ret.iter()).filter_map(Message::attempt));
+        let deferred = drain_budgeted_queues(
+            &mut budget,
+            &mut viewport,
+            &mut off_viewport,
+            |msg| self.is_cancelled(msg),
+            Message::attempt,
+            |_| DEFAULT_MESSAGE_BYTES_ESTIMATE,
+            |message| {
+                tracing::debug!("Data reached main thread: {message:?}");
                 push_filtered(message, &mut filter, ret, buffer);
-            }
-            return;
-        }
-        if queued.is_empty() {
-            return;
-        }
-        let mut admitted_attempts = FxHashSet::with_capacity_and_hasher(
-            MAX_ADMITTED_ATTEMPTS_PER_BATCH,
-            Default::default(),
+            },
         );
-        for existing in buffer.iter().chain(ret.iter()) {
-            if let Some(id) = existing.attempt() {
-                admitted_attempts.insert(id);
-            }
-        }
-        let mut deferred = VecDeque::new();
-        while let Some(message) = queued.pop_front() {
-            if self.is_cancelled(&message) {
-                continue;
-            }
-            let attempt = message.attempt();
-            let admit = attempt.is_none_or(|id| {
-                admitted_attempts.contains(&id)
-                    || admitted_attempts.len() < MAX_ADMITTED_ATTEMPTS_PER_BATCH
-            });
-            if !admit {
-                deferred.push_back(message);
-                continue;
-            }
-            if let Some(id) = attempt {
-                admitted_attempts.insert(id);
-            }
-            push_filtered(message, &mut filter, ret, buffer);
-        }
-        if !deferred.is_empty() {
+        if deferred {
             self.batch_open.set(false);
         }
-        *queued = deferred;
     }
 }
 
@@ -231,22 +276,7 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
             return ret.into_iter();
         }
 
-        #[cfg(target_arch = "wasm32")]
-        self.receive_wasm(filter, &mut ret, &mut buffer);
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let mut queued = self.queued.borrow_mut();
-            self.drain_channels(&mut queued);
-            while let Some(message) = queued.pop_front() {
-                if self.is_cancelled(&message) {
-                    continue;
-                }
-                tracing::debug!("Data reached main thread: {message:?}");
-                push_filtered(message, &mut filter, &mut ret, &mut buffer);
-            }
-        }
-
+        self.receive_partitioned(filter, &mut ret, &mut buffer);
         ret.into_iter()
     }
 
@@ -257,9 +287,11 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
     ) -> Result<(), CallError> {
         let waker = Some(resolve_call_waker(&self.waker));
         let attempt = input.attempt;
+        let coords = input.coords;
         let (abort, registration) = AbortHandle::new_pair();
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let sent_any = Arc::new(AtomicBool::new(false));
+        self.attempt_coords.borrow_mut().insert(attempt, coords);
         register_running_call(
             &self.running,
             &self.in_flight,
@@ -286,6 +318,7 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
         if scheduled.is_err() {
             // A rejected factory never runs, so nothing else removes its entry.
             self.active_calls.fetch_sub(1, Ordering::AcqRel);
+            self.attempt_coords.borrow_mut().remove(&attempt);
             let _ = remove_running_call(&self.running, &self.in_flight, attempt);
         }
         scheduled.map_err(CallError::Schedule)
@@ -293,23 +326,27 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
 
     fn has_arrivals(&self) -> bool {
         self.batch_open.set(true);
+        self.reply_budget.borrow_mut().reset_frame();
         self.has_pending_arrivals()
     }
 
     fn has_pending_arrivals(&self) -> bool {
-        if has_buffered_items(&self.buffer) {
+        if self.buffer.try_borrow().is_ok_and(|b| !b.is_empty()) {
             return true;
         }
-        let mut queued = self.queued.borrow_mut();
-        if !queued.is_empty() {
+        let mut viewport = self.queued_viewport.borrow_mut();
+        let mut off_viewport = self.queued.borrow_mut();
+        if !viewport.is_empty() || !off_viewport.is_empty() {
             return true;
         }
-        self.drain_channels(&mut queued);
-        !queued.is_empty()
+        let budget = self.reply_budget.borrow();
+        self.drain_channels(&mut viewport, &mut off_viewport, &budget);
+        !viewport.is_empty() || !off_viewport.is_empty()
     }
 
     fn cancel(&self, attempt: u64) {
         self.cancelled.borrow_mut().insert(attempt);
+        self.attempt_coords.borrow_mut().remove(&attempt);
         let (removed, _) = remove_running_call(&self.running, &self.in_flight, attempt);
         if let Some((abort, flag)) = removed {
             abort_running_call(abort, flag);
@@ -322,6 +359,12 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
             return;
         }
         self.cancelled.borrow_mut().extend(attempts.iter().copied());
+        {
+            let mut coords = self.attempt_coords.borrow_mut();
+            for attempt in attempts {
+                coords.remove(attempt);
+            }
+        }
         let batch = remove_running_batch(&self.running, &self.in_flight, attempts);
         for (_, flag) in &batch {
             flag.store(true, Ordering::Release);
@@ -355,7 +398,8 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
 
     fn set_waker(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         self.scheduler.set_main_thread_waker(wake.clone());
-        store_wrapped_waker(&self.waker, self.scheduler.wrap_worker_waker(wake));
+        *crate::util::sync::lock_unpoisoned(&self.waker) =
+            Some(self.scheduler.wrap_worker_waker(wake));
     }
 
     fn in_flight_calls(&self) -> usize {
@@ -369,43 +413,45 @@ impl<K: OffscreenKernel, S: Scheduler> AsyncProcedureCall<K> for SchedulerAsyncP
     }
 
     fn set_boot_unthrottled(&self, unthrottled: bool) {
-        self.boot_unthrottled.set(unthrottled);
+        if self.boot_unthrottled.load(Ordering::Relaxed) != unthrottled {
+            self.boot_unthrottled.store(unthrottled, Ordering::Relaxed);
+        }
     }
-}
 
-fn drain_batch_queue<T>(
-    rx: &Receiver<Vec<T>>,
-    queued: &mut VecDeque<T>,
-    keep: impl Fn(&T) -> bool,
-) {
-    while let Ok(batch) = rx.try_recv() {
-        for item in batch {
-            if keep(&item) {
-                queued.push_back(item);
-            }
+    fn set_viewport_priority(
+        &self,
+        generation: u64,
+        fill: &dyn Fn(&mut FxHashSet<WorldTileCoords>),
+    ) {
+        if self.last_priority_gen.load(Ordering::Relaxed) == generation {
+            return;
+        }
+        let mut budget = self.reply_budget.borrow_mut();
+        let changed = budget.update_viewport_priority(generation, fill);
+        self.last_priority_gen.store(generation, Ordering::Relaxed);
+        if !changed {
+            return;
+        }
+        let mut viewport = self.queued_viewport.borrow_mut();
+        let mut off_viewport = self.queued.borrow_mut();
+        if !viewport.is_empty() || !off_viewport.is_empty() {
+            repartition_queues(&mut viewport, &mut off_viewport, |msg| {
+                self.is_message_in_viewport(msg, &budget)
+            });
         }
     }
 }
 
-fn drain_single_queue<T>(rx: &Receiver<T>, queued: &mut VecDeque<T>, keep: impl Fn(&T) -> bool) {
-    while let Ok(item) = rx.try_recv() {
-        if keep(&item) {
-            queued.push_back(item);
-        }
-    }
-}
-
-fn prune_cancelled_queue<T>(
-    queued: &RefCell<VecDeque<T>>,
+fn prune_cancelled_queue(
+    queued: &RefCell<VecDeque<Message>>,
     cancelled: &FxHashSet<u64>,
-    dropped: &mut Vec<T>,
-    attempt_of: impl Fn(&T) -> Option<u64>,
+    dropped: &mut Vec<Message>,
 ) {
     if let Ok(mut queued) = queued.try_borrow_mut() {
         let len = queued.len();
         for _ in 0..len {
             if let Some(item) = queued.pop_front() {
-                if attempt_of(&item).is_some_and(|id| cancelled.contains(&id)) {
+                if item.attempt().is_some_and(|id| cancelled.contains(&id)) {
                     dropped.push(item);
                 } else {
                     queued.push_back(item);
@@ -413,35 +459,6 @@ fn prune_cancelled_queue<T>(
             }
         }
     }
-}
-
-fn prune_cancelled_buffer<T>(
-    buffer: &RefCell<Vec<T>>,
-    cancelled: &FxHashSet<u64>,
-    dropped: &mut Vec<T>,
-    attempt_of: impl Fn(&T) -> Option<u64>,
-) {
-    if let Ok(mut buffer) = buffer.try_borrow_mut() {
-        dropped.extend(buffer.extract_if(.., |item| {
-            attempt_of(item).is_some_and(|id| cancelled.contains(&id))
-        }));
-    }
-}
-
-fn is_buffer_empty<T>(buffer: &RefCell<Vec<T>>) -> bool {
-    buffer.try_borrow().is_ok_and(|b| b.is_empty())
-}
-
-fn has_buffered_items<T>(buffer: &RefCell<Vec<T>>) -> bool {
-    buffer.try_borrow().is_ok_and(|b| !b.is_empty())
-}
-
-fn all_work_finished(in_flight: &AtomicUsize, active_calls: &AtomicUsize) -> bool {
-    in_flight.load(Ordering::Acquire) == 0 && active_calls.load(Ordering::Acquire) == 0
-}
-
-fn is_attempt_cancelled(cancelled: &RefCell<FxHashSet<u64>>, attempt: Option<u64>) -> bool {
-    attempt.is_some_and(|id| cancelled.borrow().contains(&id))
 }
 
 fn resolve_call_waker(slot: &SharedArrivalWaker) -> ArrivalWaker {
@@ -454,10 +471,6 @@ fn resolve_call_waker(slot: &SharedArrivalWaker) -> ArrivalWaker {
             wake();
         }
     })
-}
-
-fn store_wrapped_waker(slot: &SharedArrivalWaker, waker: ArrivalWaker) {
-    *crate::util::sync::lock_unpoisoned(slot) = Some(waker);
 }
 
 #[cfg(test)]

@@ -3,15 +3,15 @@
 //!
 //! The map is dirty after data arrives or the style changes, stays animating while labels fade
 //! or terrain drapes wait for their redraw budget, needs a frame while tile requests are in
-//! flight, and needs one after the camera moves. A frame's statistics are gathered as its stages
-//! run and closed at the end of the schedule.
+//! flight or loaded tiles wait for their upload, and needs one after the camera moves. A frame's
+//! statistics are gathered as its stages run and closed at the end of the schedule.
 
 pub(crate) use crate::io::frame_signals::{
-    count_drape_redraws, eye_index, host_frame_in_progress, keep_animating, mark_dirty,
-    resource_ready, signals, FrameSignals,
+    count_drape_redraws, defer_uploads, eye_index, host_frame_in_progress, keep_animating,
+    mark_dirty, resource_ready, signals, FrameSignals,
 };
 #[cfg(feature = "headless")]
-pub(crate) use crate::io::frame_signals::{is_dirty, total_frame_stats};
+pub(crate) use crate::io::frame_signals::{total_frame_stats, FollowUp};
 pub use crate::io::frame_signals::{EyeInFrame, FrameStats, RedrawReasons, ResourceReady};
 use crate::tcs::world::World;
 
@@ -25,6 +25,36 @@ pub(crate) fn camera_moved(
         .get::<FrameSignals>()
         .and_then(|signals| signals.cameras.get(eye_index(world)))
         .is_some_and(|drawn| *drawn != camera_of(view_state))
+}
+
+/// Whether the map's own camera changed since the last frame, or was never part of one.
+///
+/// Unlike [`camera_moved`] this asks for the host between frames. After a frame of several
+/// views it compares with the map's own camera at the end of that frame, since the views have
+/// cameras of their own, which the host hands over with each frame.
+pub(crate) fn own_camera_moved(
+    world: &World,
+    view_state: &crate::render::view_state::ViewState,
+) -> bool {
+    world
+        .resources
+        .get::<FrameSignals>()
+        .is_some_and(|signals| {
+            let seen = signals
+                .undrawn_camera
+                .as_ref()
+                .or_else(|| signals.cameras.get(eye_index(world)));
+            seen != Some(&camera_of(view_state))
+        })
+}
+
+/// Takes the map's own camera as seen by the frame of several views that just ended.
+#[cfg(feature = "headless")]
+pub(crate) fn remember_own_camera(
+    world: &mut World,
+    view_state: &crate::render::view_state::ViewState,
+) {
+    signals(world).undrawn_camera = Some(camera_of(view_state));
 }
 
 pub(crate) fn camera_of(view_state: &crate::render::view_state::ViewState) -> [f64; 24] {

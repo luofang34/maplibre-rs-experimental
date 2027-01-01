@@ -46,7 +46,7 @@ pub use style_api::{
 };
 pub use types::{
     apply_whole_style, build_feature_state_target, parse_feature_state_args, parse_style_json,
-    CameraState, FfiError, MapEngineConfig,
+    CameraState, FfiError, MapEngineConfig, MapProjection,
 };
 
 /// Retains every exported C ABI function pointer so downstream `staticlib` crates (such as

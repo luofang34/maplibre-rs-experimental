@@ -1,9 +1,12 @@
 //! Requests the DEM tiles covering the tiles in view.
 
 mod memo;
+mod order;
+mod surroundings;
 
 use std::{borrow::Cow, marker::PhantomData, rc::Rc};
 
+use order::append_ordered_into;
 use rustc_hash::FxHashSet;
 
 use crate::{
@@ -18,7 +21,7 @@ use crate::{
         frame_style::FrameStyle,
         source_client::limiter::{SharedTileClaim, SharedTileSlot},
         tile_backpressure::dem_request_budget,
-        tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
+        tile_retry::{self, Failures, RequestDisposition, RequestKind, SourceEnding},
         tile_sources::{missing_tile_fallback, RASTER_LAYER_TYPES},
     },
     kernel::Kernel,
@@ -26,7 +29,6 @@ use crate::{
     schedule::system::{System, SystemError, SystemResult},
     tcs::tiles::Tiles,
     terrain::{
-        dem::dem_tile_coords,
         source::dem_source,
         transferables::{DemTransferables, LayerDem, LayerDemMissing},
         DemTileComponent,
@@ -138,9 +140,14 @@ impl<E: Environment, T: DemTransferables> System for RequestSystem<E, T> {
             dem.tile_size,
             multi.as_ref(),
         );
-        if memo_key
-            .as_ref()
-            .is_some_and(|key| self.memo.try_reuse(world, key))
+        let missing_shadow_casters = world
+            .resources
+            .get::<crate::render::shadow::ShadowCasterTiles>()
+            .is_some_and(|c| c.0.iter().any(|t| !self.scratch.requested.contains(t)));
+        if !missing_shadow_casters
+            && memo_key
+                .as_ref()
+                .is_some_and(|key| self.memo.try_reuse(world, key))
         {
             return Ok(());
         }
@@ -249,6 +256,11 @@ fn dispatch_wanted<E: Environment, T: DemTransferables>(
     let has_raster = style.cached_has_visible_raster_type(&RASTER_LAYER_TYPES);
     let mut budget = dem_request_budget(world, has_raster);
     fill_wanted(world, scratch, dem, multi);
+    if let Some(multi) = multi {
+        let hidden = &multi.skipped_wanted_dem;
+        let due = tile_retry::due_in_hidden_views(world, RequestKind::Dem, hidden);
+        scratch.wanted.extend(due);
+    }
     let mut deferred = false;
     let mut frame_style = FrameStyle::new(style);
     for coords in scratch.wanted.drain(..) {
@@ -259,6 +271,10 @@ fn dispatch_wanted<E: Environment, T: DemTransferables>(
             || world.tiles.query::<&DemTileComponent>(coords).is_some()
                 && !tile_retry::due(world, coords, RequestKind::Dem)
         {
+            continue;
+        }
+        if tile_retry::holds(world, coords, RequestKind::Dem, Some(&dem.name)) {
+            tile_retry::clear_due(world, coords, RequestKind::Dem);
             continue;
         }
         // The rest wait for a later frame, once tiles in flight have landed.
@@ -331,20 +347,13 @@ pub fn fetch_dem_apc<K: OffscreenKernel, T: DemTransferables, C: Context + Clone
         let Some(dem) = dem_source(&style) else {
             return Ok(());
         };
-        let (context, shared_slot, retry) =
+        let name = dem.name.clone();
+        let (context, shared_slot, ending) =
             load_and_send_dem::<K, T, C>(kernel, context, dem, coords).await?;
-        let outcome = IntoMessage::into(TileRequestOutcome {
-            coords,
-            kind: RequestKind::Dem,
-            attempt: Some(attempt),
-            disposition: if retry {
-                RequestDisposition::Retry
-            } else {
-                RequestDisposition::Complete
-            },
-        });
+        let report =
+            Failures::of(&name, ending).into_report(coords, RequestKind::Dem, Some(attempt));
         context
-            .send_back(outcome.with_shared_slot(shared_slot))
+            .send_back(IntoMessage::into(report).with_shared_slot(shared_slot))
             .map_err(ProcedureError::Send)
     })
 }
@@ -354,13 +363,12 @@ async fn load_and_send_dem<K: OffscreenKernel, T: DemTransferables, C: Context>(
     context: AttemptContext<C>,
     dem: crate::terrain::source::DemSource,
     coords: WorldTileCoords,
-) -> Result<(AttemptContext<C>, SharedTileSlot, bool), ProcedureError> {
+) -> Result<(AttemptContext<C>, SharedTileSlot, SourceEnding), ProcedureError> {
     use crate::{io::source_client::tile_cache::CachedTileFailure, projection::body::Body};
     let client = kernel.source_client();
     let circumference = Body::EARTH.circumference_meters();
     let claim = SharedTileClaim::default();
-    let mut retry = false;
-    let (loaded, shared_slot) = match crate::terrain::dem::cache::load_dem_tile(
+    let answer = crate::terrain::dem::cache::load_dem_tile(
         client.assets(),
         &client,
         &dem.source,
@@ -369,8 +377,11 @@ async fn load_and_send_dem<K: OffscreenKernel, T: DemTransferables, C: Context>(
         circumference,
         &claim,
     )
-    .await
-    {
+    .await;
+    let ending = answer
+        .as_ref()
+        .map_or_else(SourceEnding::from, |_| RequestDisposition::Complete.into());
+    let (loaded, shared_slot) = match answer {
         Ok((entry, slot)) => (Some(entry), slot),
         Err(CachedTileFailure::NotFound) => {
             tracing::debug!(%coords, source = %dem.name, "no DEM tile at the source; flat");
@@ -380,8 +391,9 @@ async fn load_and_send_dem<K: OffscreenKernel, T: DemTransferables, C: Context>(
             tracing::warn!(%coords, source = %dem.name, %error, "DEM tile is not an image");
             (None, SharedTileSlot::default())
         }
-        Err(CachedTileFailure::Transport { retryable, message }) => {
-            retry = retryable;
+        Err(CachedTileFailure::Transport {
+            retryable, message, ..
+        }) => {
             if retryable {
                 tracing::warn!(%coords, source = %dem.name, error = %message, "DEM tile fetch failed");
             } else {
@@ -403,7 +415,7 @@ async fn load_and_send_dem<K: OffscreenKernel, T: DemTransferables, C: Context>(
             .send_back(T::LayerDemMissing::build_from(coords))
             .map_err(ProcedureError::Send),
     }?;
-    Ok((context, shared_slot, retry))
+    Ok((context, shared_slot, ending))
 }
 
 #[cfg(test)]
@@ -428,8 +440,9 @@ fn fill_wanted(
     let terrain_tiles = multi.map_or(scratch.single_view_tiles.as_slice(), |m| {
         m.terrain_tiles.as_slice()
     });
+    let visible = || terrain_tiles.iter().chain(drapes).copied();
     append_ordered_into(
-        terrain_tiles.iter().copied().chain(drapes.iter().copied()),
+        visible(),
         &world.tiles,
         (dem.minzoom, dem.maxzoom),
         (
@@ -438,6 +451,12 @@ fn fill_wanted(
             &mut scratch.remaining,
             &mut scratch.wanted,
         ),
+    );
+    surroundings::insert(
+        visible(),
+        &world.tiles,
+        (dem.minzoom, dem.maxzoom),
+        &mut scratch.wanted,
     );
     append_ordered_into(
         prefetch.iter().copied(),
@@ -450,51 +469,10 @@ fn fill_wanted(
             &mut scratch.wanted,
         ),
     );
-}
-
-fn append_ordered_into(
-    tiles: impl Iterator<Item = WorldTileCoords>,
-    loaded: &Tiles,
-    (minzoom, maxzoom): (u8, u8),
-    (seen, fine, remaining, out): (
-        &mut FxHashSet<WorldTileCoords>,
-        &mut Vec<WorldTileCoords>,
-        &mut Vec<WorldTileCoords>,
-        &mut Vec<WorldTileCoords>,
-    ),
-) {
-    seen.clear();
-    fine.clear();
-    remaining.clear();
-    for coords in tiles {
-        if let Some(dem_coords) = dem_tile_coords(coords, minzoom, maxzoom)
-            && seen.insert(dem_coords)
-        {
-            fine.push(dem_coords);
-        }
+    if let Some(casters) = world
+        .resources
+        .get::<crate::render::shadow::ShadowCasterTiles>()
+    {
+        scratch.wanted.extend(casters.0.iter().copied());
     }
-    let ancestor_start = out.len();
-    for &coords in fine.iter() {
-        let already_loaded = matches!(
-            loaded.query::<&DemTileComponent>(coords),
-            Some(DemTileComponent::Loaded(_))
-        );
-        if !already_loaded
-            && let Some(parent) = dem_ancestor_coords(coords, minzoom)
-            && seen.insert(parent)
-        {
-            if out.len() - ancestor_start < 4 {
-                out.push(parent);
-            } else {
-                remaining.push(parent);
-            }
-        }
-    }
-    out.extend_from_slice(fine);
-    out.extend_from_slice(remaining);
-    out.extend(
-        fine.iter()
-            .copied()
-            .filter_map(|coords| missing_dem_fallback(loaded, coords, minzoom)),
-    );
 }

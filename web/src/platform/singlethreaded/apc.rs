@@ -191,6 +191,9 @@ impl PassingAsyncProcedureCall {
             );
         }
         self.assignments.borrow_mut().assign(attempt, index);
+        self.scratch
+            .borrow_mut()
+            .record_attempt_coords(attempt, input.coords);
         Ok(())
     }
 }
@@ -211,42 +214,14 @@ impl PassingAsyncProcedureCall {
             for attempt in received.finished.drain(..) {
                 assignments.finished(attempt);
             }
-        }
-    }
-
-    fn admit_throttled_queued<F: FnMut(&Message) -> bool>(
-        &self,
-        received: &mut Received,
-        buffer: &mut Vec<QueuedMessage>,
-        ret: &mut Vec<QueuedMessage>,
-        filter: &mut F,
-    ) {
-        let mut scratch = self.scratch.borrow_mut();
-        let scratch = &mut *scratch;
-        scratch.budget.reset_from_buffer(buffer);
-        scratch.attempt_totals.clear();
-        for item in &received.queued {
-            if let Some(id) = item.attempt() {
-                let entry = scratch.attempt_totals.entry(id).or_insert(0);
-                *entry = entry.saturating_add(item.raw_byte_len());
+            let idle = assignments.len() == 0
+                && received.queued.is_empty()
+                && self.buffer.try_borrow().is_ok_and(|b| b.is_empty());
+            drop(assignments);
+            if let Ok(mut scratch) = self.scratch.try_borrow_mut() {
+                scratch.clear_attempt_coords_if_idle(idle);
             }
         }
-        scratch.deferred.clear();
-        for item in received.queued.drain(..) {
-            if !scratch.budget.try_admit(&item, &scratch.attempt_totals) {
-                scratch.deferred.push(item);
-                continue;
-            }
-            if item.matches(filter) {
-                ret.push(item);
-            } else {
-                buffer.push(item);
-            }
-        }
-        if !scratch.deferred.is_empty() {
-            self.batch_open.set(false);
-        }
-        std::mem::swap(&mut received.queued, &mut scratch.deferred);
     }
 }
 
@@ -285,22 +260,17 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
                 buffer.push(QueuedMessage::Decoded(message));
             }
         }
-        if received.queued.is_empty() {
+        if received.queued.is_empty() || !self.batch_open.get() {
             return PassingReceiveIter::new(ret, weak);
         }
-        if self.batch_open.get() {
-            if self.boot_unthrottled.get() {
-                if self.scratch.borrow_mut().admit_boot_queued(
-                    &mut received.queued,
-                    &mut buffer,
-                    &mut ret,
-                    &mut filter,
-                ) {
-                    self.batch_open.set(false);
-                }
-            } else {
-                self.admit_throttled_queued(&mut received, &mut buffer, &mut ret, &mut filter);
-            }
+        let mut scratch = self.scratch.borrow_mut();
+        let has_deferred = if self.boot_unthrottled.get() {
+            scratch.admit_boot_queued(&mut received.queued, &mut buffer, &mut ret, &mut filter)
+        } else {
+            scratch.admit_throttled_queued(&mut received.queued, &mut buffer, &mut ret, &mut filter)
+        };
+        if has_deferred {
+            self.batch_open.set(false);
         }
         PassingReceiveIter::new(ret, weak)
     }
@@ -342,6 +312,7 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
     }
 
     fn cancel(&self, attempt: u64) {
+        self.scratch.borrow_mut().remove_attempt_coords(attempt);
         let Some(index) = self.assignments.borrow_mut().cancel(attempt) else {
             return;
         };
@@ -351,14 +322,12 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
         if let Ok(mut received) = self.received.try_borrow_mut() {
             record_cancelled(&mut received.cancelled, attempt);
         }
-        let Some(worker) = self.workers.get(index) else {
-            return;
-        };
-        if let Err(error) =
-            post::post_st_cancel(worker.as_js_value(), attempt).map_err(WebError::from)
-        {
-            // The call finishes and the map ignores its result.
-            tracing::warn!(attempt, %error, "cancelling a worker call failed");
+        if let Some(worker) = self.workers.get(index) {
+            if let Err(error) =
+                post::post_st_cancel(worker.as_js_value(), attempt).map_err(WebError::from)
+            {
+                tracing::warn!(attempt, %error, "cancelling a worker call failed");
+            }
         }
     }
 
@@ -380,6 +349,7 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
             let mut assignments = self.assignments.borrow_mut();
             let mut received = self.received.try_borrow_mut().ok();
             for &attempt in attempts {
+                scratch.remove_attempt_coords(attempt);
                 if let Some(index) = assignments.cancel(attempt) {
                     if outgoing.remove_pending(index, attempt) {
                         continue;
@@ -408,6 +378,9 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
 
     fn has_arrivals(&self) -> bool {
         self.batch_open.set(true);
+        if let Ok(mut scratch) = self.scratch.try_borrow_mut() {
+            scratch.budget.reset_cpu_timer();
+        }
         self.has_queued_or_buffered()
     }
 
@@ -452,12 +425,23 @@ impl<K: OffscreenKernel> AsyncProcedureCall<K> for PassingAsyncProcedureCall {
     fn set_boot_unthrottled(&self, unthrottled: bool) {
         self.boot_unthrottled.set(unthrottled);
     }
+
+    fn set_viewport_priority(
+        &self,
+        generation: u64,
+        fill: &dyn Fn(&mut rustc_hash::FxHashSet<maplibre::coords::WorldTileCoords>),
+    ) {
+        if let Ok(mut scratch) = self.scratch.try_borrow_mut() {
+            scratch.update_viewport_priority(generation, fill);
+        }
+    }
 }
 
 #[cfg(any(test, feature = "renderer"))]
 impl Drop for PassingAsyncProcedureCall {
     fn drop(&mut self) {
         self.outgoing.get_mut().clear();
+        self.scratch.get_mut().clear();
         let workers = std::mem::take(&mut self.workers);
         let listeners = std::mem::take(&mut self.listeners);
         let busy = self.assignments.get_mut().drain().map(|(_, idx)| idx);

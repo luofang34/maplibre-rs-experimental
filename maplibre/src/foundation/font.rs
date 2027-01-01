@@ -7,7 +7,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 mod cjk;
 mod container;
 pub(crate) mod glyphs;
-mod sdf;
+pub(crate) mod sdf;
 #[cfg(any(
     test,
     not(target_arch = "wasm32"),

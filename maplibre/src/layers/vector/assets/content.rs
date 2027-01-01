@@ -85,7 +85,12 @@ pub(crate) fn begin(
 /// filtered out since the tile was last made, or left without features by new source data.
 /// Buckets are otherwise only replaced by layer id, so such a layer would keep showing the
 /// geometry of an earlier request for as long as the tile stays loaded.
-pub(crate) fn drop_undelivered(world: &mut World, coords: WorldTileCoords) {
+/// The layers that `keeps` names stay.
+pub(crate) fn drop_undelivered(
+    world: &mut World,
+    coords: WorldTileCoords,
+    keeps: impl Fn(&str) -> bool,
+) {
     let Some(pending) = world.tiles.query_mut::<&mut LayerReplacements>(coords) else {
         return;
     };
@@ -93,7 +98,7 @@ pub(crate) fn drop_undelivered(world: &mut World, coords: WorldTileCoords) {
     let requested = std::mem::replace(&mut pending.requested, Arc::from([]));
     let omitted: Vec<String> = requested
         .iter()
-        .filter(|id| !pending.delivered.contains(id))
+        .filter(|id| !pending.delivered.contains(id) && !keeps(id))
         .cloned()
         .collect();
     if !omitted.is_empty() {
@@ -343,6 +348,20 @@ pub(crate) fn has_evicted_cpu_released_vector_layers(
     })
 }
 
+/// Whether the layer's source failed to bring its part of the tile and is not to be asked now.
+pub(crate) fn left_alone(
+    world: &World,
+    coords: WorldTileCoords,
+    layer: &crate::style::layer::StyleLayer,
+) -> bool {
+    crate::io::tile_retry::holds(
+        world,
+        coords,
+        crate::io::tile_retry::RequestKind::Vector,
+        layer.source.as_deref(),
+    )
+}
+
 /// Whether `coords` holds CPU-released vector or symbol buckets whose GPU pool allocations were
 /// evicted while no replacement is pending, requiring a fresh worker pass to restore geometry.
 pub(crate) fn has_evicted_gpu_geometry(
@@ -363,6 +382,8 @@ pub(crate) fn has_evicted_gpu_geometry(
                         == Some((rev, pool.eviction_generation()))
                         && pending.is_none_or(|p| p.vector.is_empty());
                     if !vector_stamped {
+                        let mut layer_indices: Option<Arc<rustc_hash::FxHashMap<String, usize>>> =
+                            None;
                         let evicted_vector = layers.layers.iter().any(|layer| match layer {
                             VectorLayerBucket::AvailableLayer(bucket) => {
                                 bucket.buffer.usable_indices > 0
@@ -373,10 +394,13 @@ pub(crate) fn has_evicted_gpu_geometry(
                                             item.style_layer_id == bucket.style_layer_id
                                         })
                                     })
-                                    && style
-                                        .layers
-                                        .iter()
-                                        .any(|l| l.id == bucket.style_layer_id && !l.is_hidden())
+                                    && layer_indices
+                                        .get_or_insert_with(|| style.cached_layer_index_by_id())
+                                        .get(&bucket.style_layer_id)
+                                        .and_then(|&idx| style.layers.get(idx))
+                                        .is_some_and(|l| {
+                                            !l.is_hidden() && !left_alone(world, coords, l)
+                                        })
                             }
                             VectorLayerBucket::Missing(_) => false,
                         });
@@ -441,4 +465,5 @@ pub(crate) fn purge_vector_layers(world: &mut World, at: WorldTileCoords, layers
     if modified {
         crate::vector::bump_upload_stamp_epoch(world);
     }
+    crate::vector::structures::purge_cached_layers(world, at, layers);
 }

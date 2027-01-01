@@ -1,5 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod turns;
+
 use super::{dem_ancestor_coords, missing_dem_fallback};
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
@@ -139,7 +141,7 @@ fn default_immersive_height_requests_fine_dem_without_head_motion() {
         projection::ProjectionType,
         render::{
             camera::EyeFrustum,
-            view_state::{ExternalAnchor, ViewState},
+            view_state::{ExternalAnchor, SymbolUp, ViewState},
             xr::ScenePlacement,
         },
         style::Style,
@@ -165,6 +167,7 @@ fn default_immersive_height_requests_fine_dem_without_head_motion() {
                 altitude_meters: 0.0,
             },
             world_from_scene: Matrix4::identity(),
+            symbol_up: SymbolUp::Ground,
         };
         let eye = Matrix4::from_translation(Vector3::new(0.0, 0.0, 4000.0))
             * Matrix4::from_angle_x(Deg(pitch));

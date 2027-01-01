@@ -13,13 +13,20 @@ pub(super) struct MetricClippedLine {
     pub(super) end_fraction: f64,
 }
 
-/// Clips `line` against `bounds` (`[west, north, east, south]` in `[0..1]` world units),
-/// preserving each contiguous sub-path's cumulative great-circle distance fraction along `line`.
-pub(super) fn clip_line_with_metrics(line: &[Point], bounds: [f64; 4]) -> Vec<MetricClippedLine> {
+/// Clips `line` against `bounds` (`[west, north, east, south]` in `[0..1]` world units) using
+/// reusable `cumulative` and `out` buffers, preserving fractional great-circle progress.
+pub(super) fn clip_line_with_metrics_into(
+    line: &[Point],
+    bounds: [f64; 4],
+    cumulative: &mut Vec<f64>,
+    out: &mut Vec<MetricClippedLine>,
+) {
+    out.clear();
     if line.len() < 2 {
-        return Vec::new();
+        return;
     }
-    let mut cumulative = Vec::with_capacity(line.len());
+    cumulative.clear();
+    cumulative.reserve(line.len());
     cumulative.push(0.0_f64);
     let mut running = 0.0_f64;
     for pair in line.windows(2) {
@@ -31,10 +38,9 @@ pub(super) fn clip_line_with_metrics(line: &[Point], bounds: [f64; 4]) -> Vec<Me
     }
     let total = running;
     if total <= 0.0 || !total.is_finite() {
-        return Vec::new();
+        return;
     }
 
-    let mut out = Vec::new();
     let mut current: Option<(MetricClippedLine, bool)> = None;
 
     for (pair, dists) in line.windows(2).zip(cumulative.windows(2)) {
@@ -46,7 +52,7 @@ pub(super) fn clip_line_with_metrics(line: &[Point], bounds: [f64; 4]) -> Vec<Me
             continue;
         }
         match clip_segment(a, b, bounds) {
-            None => flush_run(&mut out, &mut current),
+            None => flush_run(out, &mut current),
             Some((t0, t1)) => {
                 let p_start = [a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1])];
                 let p_end = [a[0] + t1 * (b[0] - a[0]), a[1] + t1 * (b[1] - a[1])];
@@ -61,7 +67,7 @@ pub(super) fn clip_line_with_metrics(line: &[Point], bounds: [f64; 4]) -> Vec<Me
                         continue;
                     }
                 }
-                flush_run(&mut out, &mut current);
+                flush_run(out, &mut current);
                 current = Some((
                     MetricClippedLine {
                         points: vec![p_start, p_end],
@@ -73,8 +79,7 @@ pub(super) fn clip_line_with_metrics(line: &[Point], bounds: [f64; 4]) -> Vec<Me
             }
         }
     }
-    flush_run(&mut out, &mut current);
-    out
+    flush_run(out, &mut current);
 }
 
 fn flush_run(out: &mut Vec<MetricClippedLine>, current: &mut Option<(MetricClippedLine, bool)>) {

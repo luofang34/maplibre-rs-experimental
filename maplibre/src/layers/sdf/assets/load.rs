@@ -36,6 +36,8 @@ pub struct SymbolAssetError {
     pub url: String,
     /// The transport or server error.
     pub reason: String,
+    /// How long the server asked to be left alone, if it did.
+    pub retry_after: Option<std::time::Duration>,
 }
 
 /// The style's symbol settings every source shares: where glyphs and sprites come from, and
@@ -183,7 +185,7 @@ pub(crate) fn pack_symbol_assets<HC: HttpClient>(
     }
     for (name, image) in config.images {
         if icons.contains(name) {
-            pack_style_image(&mut builder, name, image, None);
+            pack_style_image(&mut builder, name, image, None, false, None);
         }
     }
     // The sprite and the style's own images come first; a provider fills only the gaps.
@@ -228,7 +230,14 @@ fn pack_provided(
     for name in &provided {
         match providers.known(name, pixel_ratio).as_deref() {
             Some(Resolved::Image(image)) => {
-                pack_style_image(builder, name, &image.image, image.anchor);
+                pack_style_image(
+                    builder,
+                    name,
+                    &image.image,
+                    image.anchor,
+                    image.sdf,
+                    image.stretch.as_ref(),
+                );
             }
             Some(Resolved::None) => {}
             None => awaiting.push(name.clone()),
@@ -256,6 +265,8 @@ fn pack_style_image(
     name: &str,
     image: &StyleImage,
     anchor: Option<[f32; 2]>,
+    extra_sdf: bool,
+    stretch: Option<&super::IconStretch>,
 ) {
     if image.width == 0
         || image.height == 0
@@ -263,8 +274,9 @@ fn pack_style_image(
     {
         return;
     }
+    let is_sdf = image.sdf || extra_sdf;
     let premultiplied;
-    let data = if image.sdf {
+    let data = if is_sdf {
         &image.data
     } else {
         premultiplied = premultiply(&image.data);
@@ -281,8 +293,8 @@ fn pack_style_image(
         AtlasEntry {
             rect,
             metrics: [shift_x, shift_y, 0.0, image.pixel_ratio.max(0.01)],
-            kind: if image.sdf { 2 } else { 1 },
-            ..Default::default()
+            kind: if is_sdf { 2 } else { 1 },
+            stretch: stretch.cloned().map(Box::new),
         },
     );
 }
@@ -309,7 +321,14 @@ pub(super) async fn glyph_range<HC: HttpClient>(
     let url = glyph_url(template, font, range);
     match super::cache::load_glyphs(client.assets(), client, &url).await {
         Ok(glyphs) => Ok(Some(glyphs)),
-        Err(AssetFailure::Retryable(reason)) => Err(SymbolAssetError { url, reason }),
+        Err(AssetFailure::Retryable {
+            reason,
+            retry_after,
+        }) => Err(SymbolAssetError {
+            url,
+            reason,
+            retry_after,
+        }),
         #[cfg(not(target_arch = "wasm32"))]
         Err(_) if range == 0 => Ok(bundled().await.ok()),
         Err(_) => Ok(None),
@@ -368,10 +387,14 @@ pub(super) async fn fetch_sprite_sheet<'a, HC: HttpClient>(
             let png_hi = sprite_url_with_scale(url, scale, "png");
             match super::cache::load_sprites(client.assets(), client, &json_hi, &png_hi).await {
                 Ok(sheet) => return Ok(Some((prefix, sheet))),
-                Err(AssetFailure::Retryable(reason)) => {
+                Err(AssetFailure::Retryable {
+                    reason,
+                    retry_after,
+                }) => {
                     return Err(SymbolAssetError {
                         url: json_hi,
                         reason,
+                        retry_after,
                     });
                 }
                 Err(AssetFailure::NotFound | AssetFailure::Terminal(_)) => {}
@@ -380,9 +403,13 @@ pub(super) async fn fetch_sprite_sheet<'a, HC: HttpClient>(
     }
     match super::cache::load_sprites(client.assets(), client, &json_1x, &png_1x).await {
         Ok(sheet) => Ok(Some((prefix, sheet))),
-        Err(AssetFailure::Retryable(reason)) => Err(SymbolAssetError {
+        Err(AssetFailure::Retryable {
+            reason,
+            retry_after,
+        }) => Err(SymbolAssetError {
             url: json_1x,
             reason,
+            retry_after,
         }),
         Err(_) => Ok(None),
     }

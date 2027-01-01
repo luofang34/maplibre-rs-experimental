@@ -449,8 +449,8 @@ mod screen;
 pub use bounds::{CameraBounds, CameraFit, EdgePadding, LatLonBounds};
 use external::ExternalEye;
 pub(crate) use external::EyeFogParams;
-pub use external::{ExternalAnchor, ExternalView, ExternalViewError};
-pub use flight::{FlightCurve, FlightPath, FlyOptions};
+pub use external::{ExternalAnchor, ExternalView, ExternalViewError, SymbolUp};
+pub use flight::{Easing, FlightCurve, FlightPath, FlyOptions};
 pub use horizon::HorizonLine;
 pub use navigation::{
     globe_camera_for_view, GlobePose, NavigationError, NavigationLimit, NavigationMode, PoseView,

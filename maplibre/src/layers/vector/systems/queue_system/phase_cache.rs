@@ -13,6 +13,7 @@ use crate::{
 mod rule;
 
 use self::rule::CompiledLayerRule;
+use super::atomic_cover::{AtomicSiblingWait, UnmaskedCover};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct VectorPhaseCacheKey {
@@ -20,6 +21,7 @@ pub(super) struct VectorPhaseCacheKey {
     pub(super) buffer_pool_rev: u64,
     pub(super) style_rev: u64,
     pub(super) layer_state_digest: u64,
+    pub(super) pitch_band: usize,
     pub(super) paint_transition_rev: u64,
     pub(super) needs_mask_borders: bool,
     pub(super) skip_draped: bool,
@@ -64,6 +66,7 @@ struct StyleSetsMut<'a> {
     zero_opacity_layers: &'a mut FxHashSet<StyleLayerId>,
     drapeable_layers: &'a mut FxHashSet<StyleLayerId>,
     extrusion_handoff_fill_layers: &'a mut FxHashSet<StyleLayerId>,
+    geojson_atomic_layers: &'a mut FxHashSet<StyleLayerId>,
     source_maxzoom_by_layer: &'a mut FxHashMap<StyleLayerId, u8>,
     has_visible_heatmap: &'a mut bool,
 }
@@ -73,6 +76,7 @@ pub(super) struct CompiledStyleRules {
     style_rev: Option<u64>,
     has_zoom_dependent_props: bool,
     zoom_breakpoints: Vec<f64>,
+    rim_pitches: Vec<(f64, StyleLayerId)>,
     rules: Vec<(CompiledLayerRule, bool)>,
 }
 
@@ -85,6 +89,7 @@ impl CompiledStyleRules {
         self.style_rev = Some(rev);
         self.has_zoom_dependent_props = false;
         self.zoom_breakpoints.clear();
+        self.rim_pitches.clear();
         self.rules.clear();
         self.rules.reserve(style.layers.len());
         for layer in &style.layers {
@@ -94,6 +99,16 @@ impl CompiledStyleRules {
                 .and_then(crate::vector::pattern::per_feature_pattern)
                 .is_some();
             let rule = CompiledLayerRule::from_layer(layer, style);
+            if rule.is_unclipped_fine_first
+                && let Some(pitch) = layer
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get("maplibre-rs:min-pitch"))
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|v| (0.0..=90.0).contains(v))
+            {
+                self.rim_pitches.push((pitch.to_radians(), rule.id));
+            }
             if rule.has_zoom_dependent_prop() {
                 self.has_zoom_dependent_props = true;
             }
@@ -102,6 +117,8 @@ impl CompiledStyleRules {
         }
         self.zoom_breakpoints.sort_unstable_by(f64::total_cmp);
         self.zoom_breakpoints.dedup();
+        self.rim_pitches
+            .sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         true
     }
 
@@ -134,6 +151,7 @@ impl CompiledStyleRules {
                 rule.is_elevation_color_extrusion,
                 rule.is_unclipped_fine_first,
                 rule.is_overlay_line,
+                rule.is_geojson,
                 rule.source_maxzoom,
             )
                 .hash(&mut hasher);
@@ -160,6 +178,7 @@ impl CompiledStyleRules {
         sets.zero_opacity_layers.clear();
         sets.drapeable_layers.clear();
         sets.extrusion_handoff_fill_layers.clear();
+        sets.geojson_atomic_layers.clear();
         sets.source_maxzoom_by_layer.clear();
         *sets.has_visible_heatmap = false;
         for (rule, has_per_feature) in &self.rules {
@@ -196,6 +215,9 @@ impl CompiledStyleRules {
             if handoff_active && rule.is_extrusion_handoff_base {
                 sets.extrusion_handoff_fill_layers.insert(rule.id);
             }
+            if rule.is_geojson && (rule.is_unclipped_3d || rule.is_overlay_line) {
+                sets.geojson_atomic_layers.insert(rule.id);
+            }
             if rule.is_heatmap && rule.is_visible_at(style_zoom) {
                 *sets.has_visible_heatmap = true;
             }
@@ -221,52 +243,6 @@ impl CompiledStyleRules {
     }
 }
 
-pub(super) fn admit_overlay_line(
-    queued: &mut FxHashSet<(
-        i32,
-        crate::coords::WorldTileCoords,
-        Option<crate::coords::WorldTileCoords>,
-        u32,
-    )>,
-    wrap: i32,
-    coords: crate::coords::WorldTileCoords,
-    within: Option<crate::coords::WorldTileCoords>,
-    layer_index: u32,
-) -> bool {
-    queued.insert((wrap, coords, within, layer_index))
-}
-
-pub(super) fn has_active_ancestor(
-    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
-    wrap: i32,
-    coords: crate::coords::WorldTileCoords,
-    layer_index: u32,
-) -> bool {
-    let mut current = coords.get_parent();
-    while let Some(ancestor) = current {
-        if active.contains(&(wrap, ancestor, layer_index)) {
-            return true;
-        }
-        current = ancestor.get_parent();
-    }
-    false
-}
-
-pub(super) fn has_active_descendant(
-    active: &FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
-    wrap: i32,
-    coords: crate::coords::WorldTileCoords,
-    layer_index: u32,
-) -> bool {
-    let parent_z = u8::from(coords.z);
-    active.iter().any(|&(w, cand, idx)| {
-        w == wrap && idx == layer_index && u8::from(cand.z) > parent_z && {
-            let dz = u8::from(cand.z) - parent_z;
-            (cand.x >> dz) == coords.x && (cand.y >> dz) == coords.y
-        }
-    })
-}
-
 #[derive(Default)]
 pub(super) struct VectorQueueScratch {
     compiled: CompiledStyleRules,
@@ -285,9 +261,11 @@ pub(super) struct VectorQueueScratch {
     pub(super) zero_opacity_layers: FxHashSet<StyleLayerId>,
     pub(super) drapeable_layers: FxHashSet<StyleLayerId>,
     pub(super) extrusion_handoff_fill_layers: FxHashSet<StyleLayerId>,
+    pub(super) geojson_atomic_layers: FxHashSet<StyleLayerId>,
     pub(super) source_maxzoom_by_layer: FxHashMap<StyleLayerId, u8>,
     pub(super) has_visible_heatmap: bool,
-    pub(super) active_unclipped_3d_shapes: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
+    pub(super) cover_3d: UnmaskedCover,
+    pub(super) atomic_siblings: AtomicSiblingWait,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
     pub(super) queued_overlay_lines: FxHashSet<(
         i32,
@@ -302,6 +280,22 @@ pub(super) struct VectorQueueScratch {
 }
 
 impl VectorQueueScratch {
+    // A view change only affects the draw list. Mutating layout here would
+    // invalidate worker geometry every time the camera crossed a threshold.
+    pub(super) fn pitch_band(&self, orbit_pitch: Option<f64>) -> usize {
+        self.compiled
+            .rim_pitches
+            .partition_point(|&(min, _)| orbit_pitch.is_none_or(|p| p >= min))
+    }
+
+    pub(super) fn hidden_by_pitch(&self, band: usize) -> impl Iterator<Item = StyleLayerId> + '_ {
+        self.compiled
+            .rim_pitches
+            .iter()
+            .skip(band)
+            .map(|&(_, id)| id)
+    }
+
     /// Evaluates zoom-dependent layer flags without reallocating or reparsing expressions; returns
     /// cleanly with the exact `layer_state_digest` and only rebuilds hash sets when flags change.
     pub(super) fn sync_style_sets(
@@ -357,6 +351,7 @@ impl VectorQueueScratch {
                 zero_opacity_layers: &mut self.zero_opacity_layers,
                 drapeable_layers: &mut self.drapeable_layers,
                 extrusion_handoff_fill_layers: &mut self.extrusion_handoff_fill_layers,
+                geojson_atomic_layers: &mut self.geojson_atomic_layers,
                 source_maxzoom_by_layer: &mut self.source_maxzoom_by_layer,
                 has_visible_heatmap: &mut self.has_visible_heatmap,
             },

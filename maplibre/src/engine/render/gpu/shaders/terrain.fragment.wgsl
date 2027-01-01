@@ -1,4 +1,5 @@
 // @include daylight.wgsl.part
+// @include shadow.wgsl.part
 
 struct TerrainTileUniforms {
     transform: mat4x4<f32>,
@@ -34,6 +35,7 @@ struct VertexOutput {
     @location(4) polar_cap: f32,
     @location(5) globe_normal: vec3<f32>,
     @location(6) surface_elevation: f32,
+    @location(7) shadow_local_pos: vec3<f32>,
     @builtin(position) position: vec4<f32>,
 };
 
@@ -135,11 +137,37 @@ fn procedural_surface(
     return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
+fn apply_terrain_shadow(lit: vec4<f32>, shadow_vis: f32, polar_cap: f32) -> vec4<f32> {
+    if shadow.cascade_splits.w <= 0.001 || polar_cap > 0.0 {
+        return lit;
+    }
+    let factor = apply_shadow_factor(shadow_vis);
+    let ambient = clamp(shadow.sun_dir.w, 0.0, 1.0);
+    let mult = mix(ambient, 1.0, factor);
+    return vec4<f32>(lit.rgb * mult, lit.a);
+}
+
 @fragment
 fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv_fw = fwidth(in.tex_coords);
     let up_normal = normalize(in.surface_normal);
-    let light = normalize(vec3<f32>(-0.5, 0.5, 1.0));
+    let eye_depth = max(select(in.eye_depth, length(in.camera_relative_position),
+        terrain_tile.fog_opacity.w > 0.5), 1e-6);
+    let shadows_on = shadow.cascade_splits.w > 0.001;
+    var shadow_vis = 1.0;
+    if shadows_on {
+        let world_pos = shadow_world_pos_m(
+            terrain_tile.tile_mercator_coords,
+            in.shadow_local_pos.xy,
+            in.shadow_local_pos.z,
+        );
+        shadow_vis = sample_shadow_visibility(world_pos, up_normal, eye_depth);
+    }
+    let light = select(
+        normalize(vec3<f32>(-0.5, 0.5, 1.0)),
+        normalize(shadow.sun_dir.xyz),
+        shadows_on,
+    );
     let drape_uv = (terrain_tile.drape_matrix * vec4<f32>(in.tex_coords, 0.0, 1.0)).xy;
     let sampled_drape = textureSampleBias(drape_texture, drape_sampler, drape_uv, -0.5);
     var lit: vec4<f32>;
@@ -159,6 +187,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
         lit = select(vec4<f32>(draped.rgb * relief, draped.a), polar_color,
             in.polar_cap > 0.0);
     }
+    lit = apply_terrain_shadow(lit, shadow_vis, in.polar_cap);
     let surface = vec4<f32>(daylight(lit.rgb, in.globe_normal), lit.a);
     let ground_blend = terrain_tile.fog_range.z;
     let horizon_blend = terrain_tile.fog_range.w;
@@ -168,8 +197,6 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     // depth: 0 at that distance, 1 at the far plane, and held there beyond it.
     let near = terrain_tile.fog_range.x;
     let far = terrain_tile.fog_range.y;
-    let eye_depth = max(select(in.eye_depth, length(in.camera_relative_position),
-        terrain_tile.fog_opacity.w > 0.5), 1e-6);
     let fog_depth = clamp(
         far * (eye_depth - near) / (eye_depth * max(far - near, 1e-6)),
         0.0,

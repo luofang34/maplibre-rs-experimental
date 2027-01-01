@@ -3,6 +3,10 @@
 
 use rustc_hash::FxHashSet as HashSet;
 
+mod resize;
+
+use resize::Resizes;
+
 use super::{
     covering,
     uniforms::{has_present_ancestor, nearest_present_ancestor},
@@ -59,18 +63,16 @@ pub(super) fn awaiting_first_draw(states: &[DrapeState], redraw: &[bool]) -> Vec
         .collect()
 }
 
+/// Whether a tile's first drape is capped at 1024 px: full-size drapes are drawn at most
+/// `hi_res_upgrades_left` a frame, and a capped tile is resized in a later one.
 fn drape_cap_for_tile(
-    (rank, is_prefetch, tight_memory, cap_to_1024): (usize, bool, bool, bool),
-    resident_edge_px: Option<u32>,
+    (coarse, is_prefetch, tight_memory, cap_to_1024): (bool, bool, bool, bool),
     target_drape_size: u32,
     hi_res_upgrades_left: &mut usize,
     pending_hi_res_upgrade: &mut bool,
 ) -> bool {
-    if cap_to_1024 || is_prefetch || tight_memory || rank >= 8 || target_drape_size <= 1024 {
+    if cap_to_1024 || is_prefetch || tight_memory || coarse || target_drape_size <= 1024 {
         return true;
-    }
-    if resident_edge_px.is_some_and(|px| px >= target_drape_size) {
-        return false;
     }
     if *hi_res_upgrades_left > 0 {
         *hi_res_upgrades_left -= 1;
@@ -88,7 +90,7 @@ fn collect_drape_states(
     terrain: &mut TerrainResources,
     device: &wgpu::Device,
     states: &mut Vec<DrapeState>,
-) -> bool {
+) -> (bool, Resizes) {
     let mut held_drapes = terrain.view_drape_count();
     let mut hi_res_upgrades_left = 1usize;
     let mut pending_hi_res_upgrade = false;
@@ -110,14 +112,20 @@ fn collect_drape_states(
                 }
                 let may_create = memory.allows_drape_texture(terrain.drape_texture_total());
                 let tight_memory = memory.is_tight();
-                let resident_edge_px = terrain.drape_edge_px(spec.coords);
-                let tile_cap_to_1024 = drape_cap_for_tile(
-                    (rank, *prefetch, tight_memory, cap_to_1024),
-                    resident_edge_px,
-                    target_drape_size,
-                    &mut hi_res_upgrades_left,
-                    &mut pending_hi_res_upgrade,
-                );
+                let drawn_before = terrain.drape_edge_px(spec.coords).is_some();
+                let tile_cap_to_1024 = if drawn_before {
+                    cap_to_1024
+                } else {
+                    let coarse = terrain
+                        .on_screen_edge_px(spec.coords)
+                        .map_or(rank >= 8, |edge_px| edge_px <= 1024);
+                    drape_cap_for_tile(
+                        (coarse, *prefetch, tight_memory, cap_to_1024),
+                        target_drape_size,
+                        &mut hi_res_upgrades_left,
+                        &mut pending_hi_res_upgrade,
+                    )
+                };
                 let state = if *prefetch {
                     terrain.acquire_ahead_drape_with_pressure(
                         device,
@@ -146,7 +154,10 @@ fn collect_drape_states(
                 state
             }),
     );
-    pending_hi_res_upgrade
+    (
+        pending_hi_res_upgrade,
+        Resizes::new(memory, cap_to_1024, hi_res_upgrades_left),
+    )
 }
 
 pub(crate) fn acquire_drapes(
@@ -182,7 +193,7 @@ pub(crate) fn acquire_drapes(
     // Targets come nearest first, so when textures run out it is the far tiles that
     // draw with an ancestor's drape.
     let mut states = std::mem::take(&mut scratch.states);
-    let pending_hi_res_upgrade = collect_drape_states(
+    let (pending_hi_res_upgrade, resizes) = collect_drape_states(
         specs,
         (prints, ready, prefetch),
         (memory, view_textures, cap_to_1024),
@@ -207,11 +218,11 @@ pub(crate) fn acquire_drapes(
     }
     let result = finish_acquire_drapes(
         specs,
-        ready,
-        prefetch,
+        (prints, ready, prefetch),
         (&target_coords, view_textures, budget, limit),
-        (states, pending_hi_res_upgrade),
+        (states, pending_hi_res_upgrade, resizes),
         terrain,
+        device,
         (coalesce, scratch, coalesce_motion),
     );
     scratch.target_coords = target_coords;
@@ -220,11 +231,11 @@ pub(crate) fn acquire_drapes(
 
 fn finish_acquire_drapes(
     specs: &[TargetSpec],
-    ready: &[bool],
-    prefetch: &[bool],
+    (prints, ready, prefetch): (&[u64], &[bool], &[bool]),
     (target_coords, view_textures, budget, limit): (&[WorldTileCoords], usize, usize, usize),
-    (states, pending_hi_res_upgrade): (Vec<DrapeState>, bool),
+    (states, pending_hi_res_upgrade, mut resizes): (Vec<DrapeState>, bool, Resizes),
     terrain: &mut TerrainResources,
+    device: &wgpu::Device,
     (coalesce, scratch, coalesce_motion): (
         &mut super::steady_cache::DrapeCoalesceState,
         &mut super::steady_cache::AcquireScratch,
@@ -242,8 +253,9 @@ fn finish_acquire_drapes(
         specs,
         &states,
         prefetch,
-        (budget, limit),
+        (budget, limit, coalesce_motion),
         terrain,
+        &mut resizes,
     );
     let defer_changed =
         coalesce.should_defer_changed(coalesce_motion, states.contains(&DrapeState::Changed));
@@ -254,7 +266,14 @@ fn finish_acquire_drapes(
             }
         }
     }
-    let mut deferred = pending_hi_res_upgrade;
+    let resizes_wait = resizes.apply(
+        specs,
+        (prints, &states),
+        (prefetch, &redraw),
+        terrain,
+        device,
+    );
+    let mut deferred = pending_hi_res_upgrade || resizes_wait;
     for (((spec, state), &is_prefetch), drawn) in
         specs.iter().zip(&states).zip(prefetch).zip(&redraw)
     {
@@ -263,7 +282,10 @@ fn finish_acquire_drapes(
                 deferred = true;
             }
         } else if *state != DrapeState::Unchanged && !drawn {
-            terrain.defer_drape(spec.coords, *state);
+            // A drape that waits for another resolution holds current content.
+            if *state != DrapeState::Resize {
+                terrain.defer_drape(spec.coords, *state);
+            }
             deferred = true;
         }
     }
@@ -286,26 +308,48 @@ fn finish_acquire_drapes(
     (redraw, sources, deferred, states)
 }
 
+const fn emergency_drape_limit(
+    budget: usize,
+    limit: usize,
+    is_wasm: bool,
+    coalesce_motion: bool,
+) -> usize {
+    if !is_wasm {
+        return limit;
+    }
+    let floor = if coalesce_motion { 2 } else { 4 };
+    if budget > floor {
+        if budget < limit {
+            budget
+        } else {
+            limit
+        }
+    } else if floor < limit {
+        floor
+    } else {
+        limit
+    }
+}
+
 /// The drapes to draw this frame. Those the view shows take the budget first; a new one with
 /// no drawn ancestor would leave its tile blank, so it is drawn past the budget, up to the count
-/// a frame's command buffer holds. Prefetched drapes, which no surface shows yet, draw only
+/// a frame's command buffer holds. Drapes of another resolution than their tile wants still
+/// cover it, so they take what is left. Prefetched drapes, which no surface shows yet, draw only
 /// with the budget the view leaves and never past it.
 fn choose_redraws_into(
     redraw: &mut Vec<bool>,
     specs: &[TargetSpec],
     states: &[DrapeState],
     prefetch: &[bool],
-    (budget, limit): (usize, usize),
+    (budget, limit, coalesce_motion): (usize, usize, bool),
     terrain: &TerrainResources,
+    resizes: &mut Resizes,
 ) {
     redraw.clear();
     redraw.resize(states.len(), false);
     let mut drawn = fill_budget_redraws(states, Some(prefetch), false, budget, redraw);
-    let emergency_limit = if cfg!(target_arch = "wasm32") {
-        budget.max(4).min(limit)
-    } else {
-        limit
-    };
+    let emergency_limit =
+        emergency_drape_limit(budget, limit, cfg!(target_arch = "wasm32"), coalesce_motion);
     for (((spec, state), &is_prefetch), slot) in specs
         .iter()
         .zip(states)
@@ -325,8 +369,23 @@ fn choose_redraws_into(
         }
     }
     let spare = budget.saturating_sub(drawn);
+    let resize_used = if coalesce_motion {
+        0
+    } else {
+        resizes.choose((specs, states, prefetch), false, spare, redraw, terrain)
+    };
+    let spare = spare.saturating_sub(resize_used);
     if spare > 0 {
-        fill_budget_redraws(states, Some(prefetch), true, spare, redraw);
+        let ahead = fill_budget_redraws(states, Some(prefetch), true, spare, redraw);
+        if !coalesce_motion {
+            resizes.choose(
+                (specs, states, prefetch),
+                true,
+                spare - ahead,
+                redraw,
+                terrain,
+            );
+        }
     }
 }
 
@@ -379,8 +438,7 @@ mod tests {
 
         // Motion / steep pitch always caps to 1024 without scheduling upgrades.
         assert!(drape_cap_for_tile(
-            (0, false, false, true),
-            Some(1024),
+            (false, false, false, true),
             2048,
             &mut upgrades,
             &mut pending,
@@ -388,19 +446,9 @@ mod tests {
         assert!(!pending);
         assert_eq!(upgrades, 1);
 
-        // Settled low-pitch upgrades 1 tile per frame while keeping already-2048px tiles free.
+        // Settled low-pitch draws one full-size tile per frame.
         assert!(!drape_cap_for_tile(
-            (0, false, false, false),
-            Some(2048),
-            2048,
-            &mut upgrades,
-            &mut pending,
-        ));
-        assert_eq!(upgrades, 1);
-
-        assert!(!drape_cap_for_tile(
-            (1, false, false, false),
-            Some(1024),
+            (false, false, false, false),
             2048,
             &mut upgrades,
             &mut pending,
@@ -409,12 +457,18 @@ mod tests {
         assert!(!pending);
 
         assert!(drape_cap_for_tile(
-            (2, false, false, false),
-            Some(1024),
+            (false, false, false, false),
             2048,
             &mut upgrades,
             &mut pending,
         ));
         assert!(pending);
+    }
+
+    #[test]
+    fn wasm_motion_caps_emergency_drape_burst_to_two() {
+        assert_eq!(super::emergency_drape_limit(1, 5, true, true), 2);
+        assert_eq!(super::emergency_drape_limit(1, 5, true, false), 4);
+        assert_eq!(super::emergency_drape_limit(1, 24, false, true), 24);
     }
 }

@@ -5,7 +5,7 @@ use crate::{
     environment::Environment,
     io::{
         apc::{apply_worker_messages, AsyncProcedureCall, Message, MessageError},
-        tile_retry::{self, RequestKind, TileRequestOutcome},
+        tile_retry::{self, RequestKind, TileRequestReport},
     },
     kernel::Kernel,
     schedule::system::{System, SystemResult},
@@ -34,6 +34,7 @@ impl<E: Environment, T: VectorTransferables> System for PopulateWorldSystem<E, T
     }
 
     fn run(&mut self, MapContext { world, style, .. }: &mut MapContext) -> SystemResult {
+        sync_apc_reply_priority(self.kernel.apc(), world);
         let mut messages = self
             .kernel
             .apc()
@@ -53,6 +54,35 @@ impl<E: Environment, T: VectorTransferables> System for PopulateWorldSystem<E, T
     }
 }
 
+fn sync_apc_reply_priority<K: crate::environment::OffscreenKernel>(
+    apc: &impl AsyncProcedureCall<K>,
+    world: &World,
+) {
+    if !cfg!(test) && !cfg!(target_arch = "wasm32") {
+        let post_boot = world
+            .resources
+            .get::<crate::render::memory_budget::FrameUploads>()
+            .is_some_and(crate::render::memory_budget::FrameUploads::is_post_boot);
+        if post_boot {
+            apc.set_boot_unthrottled(false);
+        }
+    }
+    if let Some(crate::render::eventually::Eventually::Initialized(pattern)) =
+        world.resources.get::<crate::render::eventually::Eventually<
+            crate::render::tile_view_pattern::WgpuTileViewPattern,
+        >>()
+    {
+        apc.set_viewport_priority(pattern.topology_generation(), &|visible| {
+            for tile in pattern.iter() {
+                visible.insert(tile.coords());
+                tile.render(|shape| {
+                    visible.insert(shape.coords());
+                });
+            }
+        });
+    }
+}
+
 /// Applies a batch of vector worker messages to `world`, synchronizing runtime `feature-state`
 /// and deduplicating decoded `Arc<FeatureProperties>` maps across layers and the query index.
 pub fn apply_vector_worker_batch<T: VectorTransferables>(
@@ -67,7 +97,7 @@ pub fn apply_vector_worker_batch<T: VectorTransferables>(
     apply_worker_messages(messages, |message| {
         let attempt = message.attempt();
         if message.has_tag(RequestKind::Vector.message_tag()) {
-            accepted_any |= apply_request_outcome(world, message)?;
+            accepted_any |= apply_request_outcome(world, style, message)?;
         } else if message.has_tag(T::TileTessellated::message_tag()) {
             let message = message.into_transferable::<T::TileTessellated>()?;
             if tile_retry::accepts(world, message.coords(), RequestKind::Vector, attempt) {
@@ -98,15 +128,23 @@ pub fn apply_vector_worker_batch<T: VectorTransferables>(
     Ok(())
 }
 
-fn apply_request_outcome(world: &mut World, message: Message) -> Result<bool, MessageError> {
+fn apply_request_outcome(
+    world: &mut World,
+    style: &Style,
+    message: Message,
+) -> Result<bool, MessageError> {
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let mut message = message;
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let shared_permit = message.take_shared_permit();
-    let outcome = *message.into_transferable::<TileRequestOutcome>()?;
+    let report = *message.into_transferable::<TileRequestReport>()?;
+    let outcome = report.outcome;
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let coords = outcome.coords;
-    tile_retry::completed(world, outcome);
+    if tile_retry::accepts(world, outcome.coords, RequestKind::Vector, outcome.attempt) {
+        drop_undelivered_besides(world, style, &report);
+    }
+    tile_retry::completed(world, report);
     if let Some(remap) = world
         .resources
         .get_mut::<shared_keys::SharedGeometryKeyRemap>()
@@ -121,6 +159,30 @@ fn apply_request_outcome(world: &mut World, message: Message) -> Result<bool, Me
             .push(coords, permit);
     }
     Ok(true)
+}
+
+/// Drops the layers that the sources which did answer have no more features for. The end of a
+/// tile with a source that failed says nothing about which layers are empty; the report does.
+fn drop_undelivered_besides(world: &mut World, style: &Style, report: &TileRequestReport) {
+    if report.failures.is_empty() {
+        return;
+    }
+    let of_failed: std::collections::HashSet<&str> = style
+        .layers
+        .iter()
+        .filter(|layer| {
+            layer.source.as_ref().is_some_and(|source| {
+                report
+                    .failures
+                    .iter()
+                    .any(|failure| failure.source == *source)
+            })
+        })
+        .map(|layer| layer.id.as_str())
+        .collect();
+    let coords = report.outcome.coords;
+    crate::vector::content::drop_undelivered(world, coords, |id| of_failed.contains(id));
+    crate::sdf::drop_undelivered_symbols(world, coords, |id| of_failed.contains(id));
 }
 
 fn apply_layer_missing<T: VectorTransferables>(
@@ -242,6 +304,8 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
                 !pending.delivered.is_empty(),
             )
         });
+    let incomplete = message.failed()
+        || tile_retry::misses_what_was_left_out(world, message.coords(), RequestKind::Vector);
     let mut touched_vector = false;
     if let Some(component) = world
         .tiles
@@ -249,7 +313,7 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
     {
         let usable = component.done && !component.failed;
         component.done = true;
-        component.failed = message.failed() && !keep_vector && !usable;
+        component.failed = incomplete && !keep_vector && !usable;
         component.uploaded_stamp = None;
         touched_vector = true;
     }
@@ -269,9 +333,9 @@ fn finish_tile<T: TileTessellated>(world: &mut crate::tcs::world::World, message
     // one whose labels still wait for glyphs or images, or could not get them, has not
     // delivered its symbols.
     if !message.failed() {
-        crate::vector::content::drop_undelivered(world, message.coords());
+        crate::vector::content::drop_undelivered(world, message.coords(), |_| false);
         if !message.pending_symbols() && !message.symbols_unavailable() {
-            crate::sdf::drop_undelivered_symbols(world, message.coords());
+            crate::sdf::drop_undelivered_symbols(world, message.coords(), |_| false);
         }
     }
 }

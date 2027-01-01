@@ -20,5 +20,10 @@ pub fn draw_terrain<'w>(
     )>() else {
         return;
     };
-    terrain.draw(pass, projection);
+    let shadow = pass
+        .as_ref()
+        .as_ref()
+        .and_then(crate::render::pass_refs::PassFrameRefs::shadow_resources)
+        .or_else(|| crate::render::pass_refs::initialized(world));
+    terrain.draw(pass, projection, shadow);
 }

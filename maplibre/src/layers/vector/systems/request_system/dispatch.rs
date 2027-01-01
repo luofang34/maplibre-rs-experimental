@@ -13,13 +13,40 @@ use crate::{
     vector::{transferables::VectorTransferables, VectorLayerBucketComponent},
 };
 
+/// Whether a request for the tile can be limited to the sources that are due: the tile otherwise
+/// holds what a request would bring, or knows which of its sources failed, and waits for no
+/// provided images, whose bookkeeping a partial request would lose. A request for any other
+/// reason asks every source that waits out no pause.
+pub(super) fn can_ask_for_some(
+    world: &crate::tcs::world::World,
+    style: &crate::style::Style,
+    coords: crate::coords::WorldTileCoords,
+    (overscaled_zoom, pixel_ratio): (Option<u8>, f32),
+) -> bool {
+    world
+        .tiles
+        .query::<&VectorLayerBucketComponent>(coords)
+        .is_some_and(|tile| {
+            tile.done
+                && (!tile.failed
+                    || tile_retry::knows_what_failed(world, coords, RequestKind::Vector))
+                && overscaled_zoom.is_none_or(|zoom| {
+                    super::overscaled_zoom_is_current(style, tile.overscaled_zoom, zoom)
+                })
+        })
+        && !crate::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
+        && !crate::sdf::provided::is_awaiting(world, coords)
+}
+
+/// Requests the tile for `only_sources`, or for every source. `whole` says that the request is
+/// for all that the tile draws, less the sources that wait out a pause.
 pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
     kernel: &Rc<Kernel<E>>,
     coords: crate::coords::WorldTileCoords,
     style: &mut FrameStyle,
     world: &mut crate::tcs::world::World,
     (overscaled_zoom, pixel_ratio): (u8, f32),
-    only_sources: Option<Vec<String>>,
+    (only_sources, whole): (Option<Vec<String>>, bool),
     (vectors_disabled, symbols_disabled): (bool, bool),
 ) -> SystemResult {
     if world.tiles.spawn_mut(coords).is_none() {
@@ -70,7 +97,7 @@ pub(super) fn request_tile<E: Environment, T: VectorTransferables>(
         issued_for.as_deref(),
     );
     if let Some(replaced) =
-        crate::sdf::provided::restarted(world, coords, pixel_ratio, issued_for.as_deref())
+        crate::sdf::provided::restarted(world, coords, pixel_ratio, (issued_for.as_deref(), whole))
     {
         kernel.apc().cancel(replaced);
     }
@@ -135,6 +162,35 @@ fn begin_vector_tile_request(
 /// expressions are evaluated at that zoom, and labels along a line space themselves by it.
 pub fn depends_on_overscaling(style: &crate::style::Style) -> bool {
     style.layers.iter().any(|layer| layer.paint.is_some())
+}
+
+/// Computes and caches style-wide facts used per frame by `vector_request`.
+pub(super) fn derived_style_facts(
+    style: &crate::style::Style,
+) -> crate::style::revision::DerivedStyleFacts {
+    style.cached_derived_facts(|style| crate::style::revision::DerivedStyleFacts {
+        depends_on_overscaling: depends_on_overscaling(style),
+        elevated_headroom_meters: crate::render::projection::style_elevated_headroom_meters(style),
+        has_visible_symbol_layer: style
+            .layers
+            .iter()
+            .any(|l| !l.is_hidden() && l.type_ == "symbol"),
+        has_zoom_filter: style.layers.iter().any(|layer| {
+            !layer.is_hidden()
+                && crate::style::mutation::from_vector_tiles(layer)
+                && layer.filter.as_ref().is_some_and(json_filter_uses_zoom)
+        }),
+    })
+}
+
+fn json_filter_uses_zoom(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(items) => {
+            matches!(items.as_slice(), [serde_json::Value::String(s)] if s == "zoom")
+                || items.iter().any(json_filter_uses_zoom)
+        }
+        _ => false,
+    }
 }
 
 /// Skips redundant `overscaled_zoom` re-layouts on already-committed `maxzoom` tiles during

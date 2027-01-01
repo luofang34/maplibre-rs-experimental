@@ -5,7 +5,7 @@ mod scratch;
 mod sky;
 
 use cgmath::{Matrix3, Matrix4, SquareMatrix, Vector3};
-#[cfg(test)]
+#[cfg(all(test, feature = "raster", not(target_arch = "wasm32")))]
 pub(crate) use globe_uniform::globe_layer_bind_group_layout;
 use globe_uniform::GlobeLayerUniformPool;
 use scratch::BackgroundScratch;
@@ -364,8 +364,9 @@ pub(crate) fn globe_tile_metadata_pure_globe(
         clip_antimeridian: u32::from(u8::from(coords.z) == 0),
         line_width_scale: 1.0,
         line_units_per_pixel: 8.0 * scale,
+        globe_drape_transition: 0.0,
         clip_region: WHOLE_TILE,
-        _pad: [0; 2],
+        _pad: 0,
     }
 }
 
@@ -391,8 +392,9 @@ pub fn globe_tile_metadata_with_vp(
         clip_antimeridian: u32::from(u8::from(coords.z) == 0),
         line_width_scale: 1.0,
         line_units_per_pixel: 8.0 * scale,
+        globe_drape_transition: 0.0,
         clip_region: WHOLE_TILE,
-        _pad: [0; 2],
+        _pad: 0,
     }
 }
 

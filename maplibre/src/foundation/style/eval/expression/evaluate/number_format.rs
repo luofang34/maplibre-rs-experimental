@@ -1,13 +1,13 @@
 //! `number-format`: locale-aware decimal and currency formatting via ICU4X natively and
 //! `Intl.NumberFormat` on `wasm32`.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 use fixed_decimal::{
     Decimal, FloatPrecision, Sign, SignDisplay, SignedRoundingMode, UnsignedRoundingMode,
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 use icu_decimal::{options::DecimalFormatterOptions, DecimalFormatter};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 use icu_locale_core::{locale, Locale};
 
 fn format_non_finite(number: f64) -> &'static str {
@@ -41,7 +41,7 @@ fn resolve_fraction_bounds(
 /// Formats `number` using locale conventions (`locale`, defaulting to `"en-US"`), digit
 /// grouping, between `min` and `max` fraction digits, and currency placement when `currency` names
 /// an ISO 4217 code.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 pub(super) fn format(
     number: f64,
     locale_tag: Option<&str>,
@@ -81,6 +81,53 @@ pub(super) fn format(
     };
 
     format_currency(decimal, code, &locale, formatter.as_ref().ok())
+}
+
+/// Formats `number` with deterministic ASCII grouping, rounding, and currency symbols when
+/// `locale` is disabled on native targets.
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "locale")))]
+pub(super) fn format(
+    number: f64,
+    _locale_tag: Option<&str>,
+    currency: Option<&str>,
+    min: Option<usize>,
+    max: Option<usize>,
+) -> String {
+    if !number.is_finite() {
+        return format_non_finite(number).to_owned();
+    }
+    let currency_code = normalize_currency_code(currency);
+    let (min_digits, max_digits) = resolve_fraction_bounds(min, max, currency_code.as_deref());
+    let mut is_negative = number.is_sign_negative() && number != 0.0;
+    let abs = if number == 0.0 { 0.0 } else { number.abs() };
+    let raw = format!("{abs:.max_digits$}");
+    let (int_part, frac_raw) = raw.split_once('.').unwrap_or((raw.as_str(), ""));
+    let trimmed = frac_raw.trim_end_matches('0');
+    let frac_len = trimmed.len().max(min_digits).min(frac_raw.len());
+    let frac_part = frac_raw.get(..frac_len).unwrap_or(frac_raw);
+    if int_part.bytes().all(|b| b == b'0') && frac_part.bytes().all(|b| b == b'0') {
+        is_negative = false;
+    }
+    let mut grouped =
+        String::with_capacity(int_part.len() + int_part.len() / 3 + frac_part.len() + 1);
+    for (idx, ch) in int_part.chars().enumerate() {
+        if idx > 0 && (int_part.len() - idx).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    if !frac_part.is_empty() {
+        grouped.push('.');
+        grouped.push_str(frac_part);
+    }
+    let sign = if is_negative { "-" } else { "" };
+    match currency_code.as_deref() {
+        None => format!("{sign}{grouped}"),
+        Some(code) => match currency_symbol(code, "", None) {
+            Some(sym) => format!("{sign}{sym}{grouped}"),
+            None => format!("{sign}{code}\u{a0}{grouped}"),
+        },
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -182,7 +229,7 @@ fn build_wasm_format_options(
     opts
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 fn parse_locale(tag: Option<&str>) -> Locale {
     tag.and_then(|raw| Locale::try_from_str(raw.trim()).ok())
         .filter(|loc| !loc.id.language.is_unknown())
@@ -199,16 +246,8 @@ fn default_currency_digits(code: &str) -> usize {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct CurrencyUnit<'a> {
-    text: &'a str,
-    is_iso_code: bool,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn currency_unit<'a>(code: &'a str, locale: &Locale) -> CurrencyUnit<'a> {
-    let lang = locale.id.language.as_str();
-    let region = locale.id.region.as_ref().map(|r| r.as_str());
-    let symbol = match code {
+fn currency_symbol(code: &str, lang: &str, region: Option<&str>) -> Option<&'static str> {
+    match code {
         "USD" => Some("$"),
         "EUR" => Some("€"),
         "GBP" => Some("£"),
@@ -229,8 +268,20 @@ fn currency_unit<'a>(code: &'a str, locale: &Locale) -> CurrencyUnit<'a> {
         "NZD" => Some(if region == Some("NZ") { "$" } else { "NZ$" }),
         "MXN" => Some(if region == Some("MX") { "$" } else { "MX$" }),
         _ => None,
-    };
-    match symbol {
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
+struct CurrencyUnit<'a> {
+    text: &'a str,
+    is_iso_code: bool,
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
+fn currency_unit<'a>(code: &'a str, locale: &Locale) -> CurrencyUnit<'a> {
+    let lang = locale.id.language.as_str();
+    let region = locale.id.region.as_ref().map(|r| r.as_str());
+    match currency_symbol(code, lang, region) {
         Some(sym) => CurrencyUnit {
             text: sym,
             is_iso_code: false,
@@ -242,7 +293,7 @@ fn currency_unit<'a>(code: &'a str, locale: &Locale) -> CurrencyUnit<'a> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 fn uses_currency_suffix(locale: &Locale) -> bool {
     let lang = locale.id.language.as_str();
     let region = locale.id.region.as_ref().map(|r| r.as_str());
@@ -254,7 +305,7 @@ fn uses_currency_suffix(locale: &Locale) -> bool {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "locale"))]
 fn format_currency(
     decimal: Decimal,
     code: &str,
@@ -301,6 +352,7 @@ mod tests {
         assert_eq!(format(f64::NEG_INFINITY, None, None, None, None), "-∞");
     }
 
+    #[cfg(any(target_arch = "wasm32", feature = "locale"))]
     #[test]
     fn formats_decimals_across_locales_and_numbering_systems() {
         assert_eq!(
@@ -330,6 +382,7 @@ mod tests {
         );
     }
 
+    #[cfg(any(target_arch = "wasm32", feature = "locale"))]
     #[test]
     fn formats_currencies_with_locale_conventions_and_iso_minor_units() {
         assert_eq!(format(1234.5, None, Some("USD"), None, None), "$1,234.50");
@@ -353,6 +406,23 @@ mod tests {
         assert_eq!(
             format(1234567.5, Some("hi-IN"), Some("INR"), None, None),
             "₹12,34,567.50"
+        );
+        assert_eq!(
+            format(1234.5, Some("en-US"), Some("CHF"), None, None),
+            "CHF\u{a0}1,234.50"
+        );
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "locale")))]
+    #[test]
+    fn fallback_formats_decimals_and_currencies_deterministically() {
+        assert_eq!(format(1.5, None, None, Some(2), Some(4)), "1.50");
+        assert_eq!(format(-0.0001, None, None, None, Some(3)), "0");
+        assert_eq!(format(1234.5, None, Some("USD"), None, None), "$1,234.50");
+        assert_eq!(format(-3.0, None, Some("EUR"), None, None), "-€3.00");
+        assert_eq!(
+            format(1234.6, Some("ja-JP"), Some("JPY"), None, None),
+            "¥1,235"
         );
         assert_eq!(
             format(1234.5, Some("en-US"), Some("CHF"), None, None),

@@ -9,6 +9,8 @@ mod cache;
 mod load;
 mod packing;
 mod sprite;
+#[cfg(feature = "svg-sprites")]
+pub mod svg;
 pub mod wire;
 pub(crate) use builder::AtlasBuilder;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +27,7 @@ pub use load::{
 
 pub(crate) use crate::io::source_client::image_providers::Resolved;
 pub use crate::io::source_client::{
+    image_providers::{IconStretch, TextFit},
     AssetCache, AssetFailure, ImageProviderError, ImageProviderStats, ImageProviders, ImageRequest,
     ImageResolution, ProvideFuture, ProvidedImage, ProviderLimits, StyleImageProvider,
 };
@@ -60,32 +63,6 @@ pub struct AtlasEntry {
     /// `content` and `textFit*` fields; `None` for glyphs and plain icons.
     #[serde(default)]
     pub stretch: Option<Box<IconStretch>>,
-}
-
-/// The sprite fields that let an icon stretch to fit its text, in image pixels.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct IconStretch {
-    /// Column ranges that grow; empty when the icon does not stretch horizontally.
-    pub stretch_x: Vec<[f32; 2]>,
-    /// Row ranges that grow; empty when the icon does not stretch vertically.
-    pub stretch_y: Vec<[f32; 2]>,
-    /// The area, `[left, top, right, bottom]`, that the text is fitted to.
-    pub content: Option<[f32; 4]>,
-    /// How the content area follows the text horizontally.
-    pub text_fit_width: Option<TextFit>,
-    /// How the content area follows the text vertically.
-    pub text_fit_height: Option<TextFit>,
-}
-
-/// The `textFitWidth` and `textFitHeight` sprite values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TextFit {
-    /// The content area may stretch or shrink to the text.
-    StretchOrShrink,
-    /// The content area may only stretch.
-    StretchOnly,
-    /// The content area keeps its aspect ratio.
-    Proportional,
 }
 
 /// Immutable atlas shared by all symbol layers of a tile.

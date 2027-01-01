@@ -1,3 +1,5 @@
+// @include shadow.wgsl.part
+
 struct Output {
     @location(0) out_color: vec4<f32>,
 };
@@ -16,24 +18,105 @@ fn apply_extrusion_ao(color: vec4<f32>, v_ao: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(color.rgb * factor, color.a);
 }
 
+fn apply_extrusion_shadow(
+    color: vec4<f32>,
+    shadow_local_pos: vec3<f32>,
+    shadow_tile_merc: vec4<f32>,
+    shadow_normal: vec3<f32>,
+    shadow_ambient_ratio: f32,
+    frag_pos: vec4<f32>,
+) -> vec4<f32> {
+    if shadow.cascade_splits.w <= 0.001 {
+        return color;
+    }
+    let world_pos_m = shadow_world_pos_m(
+        shadow_tile_merc,
+        shadow_local_pos.xy,
+        shadow_local_pos.z,
+    );
+    let eye_depth = 1.0 / max(frag_pos.w, 1e-6);
+    let vis = sample_shadow_visibility(world_pos_m, normalize(shadow_normal), eye_depth);
+    let factor = apply_shadow_factor(vis);
+    let mult = mix(shadow_ambient_ratio, 1.0, factor);
+    return vec4<f32>(color.rgb * mult, color.a);
+}
+
+fn shade_shell(color: vec4<f32>, shell: vec3<f32>, reciprocal_w: f32) -> vec4<f32> {
+    if shell.z < 0.5 {
+        return color;
+    }
+    if shell.z < 1.5 {
+        let start = clamp(shell.y, 0.2, 0.999);
+        let fade = 1.0 - smoothstep(start, 1.0, shell.x);
+        return color * (fade * fade * fade * fade);
+    }
+    // Integrate only the column between the floor and the eye or published top.
+    // An open column loses density with altitude and never draws a top surface.
+    let depth = min(shell.x, shell.y / max(reciprocal_w, 1e-12));
+    let finite = 0.9 * depth / (depth + 1600.0);
+    let open = 1.3 * sqrt(depth / (depth + 5000.0));
+    let alpha = 1.0 - exp(-color.a * select(finite, open, shell.z > 5.5));
+    return vec4<f32>(color.rgb * alpha, alpha);
+}
+
 @fragment
-fn main(
+fn translucent_main(
+    @builtin(position) position: vec4<f32>,
     @location(0) v_color: vec4<f32>,
     @location(1) v_ao: vec3<f32>,
+    @location(2) v_shell: vec3<f32>,
     @location(4) horizon_distance: f32,
 ) -> Output {
+    let color = shade_shell(apply_extrusion_ao(v_color, v_ao), v_shell, position.w);
     if horizon_distance < 0.0 {
         discard;
     }
-    return Output(apply_extrusion_ao(v_color, v_ao));
+    return Output(color);
+}
+
+@fragment
+fn main(
+    @builtin(position) frag_pos: vec4<f32>,
+    @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
+    @location(3) shadow_local_pos: vec3<f32>,
+    @location(4) horizon_distance: f32,
+    @location(5) @interpolate(flat) shadow_tile_merc: vec4<f32>,
+    @location(6) shadow_normal: vec3<f32>,
+    @location(7) shadow_ambient_ratio: f32,
+) -> Output {
+    let color = apply_extrusion_shadow(
+        apply_extrusion_ao(v_color, v_ao),
+        shadow_local_pos,
+        shadow_tile_merc,
+        shadow_normal,
+        shadow_ambient_ratio,
+        frag_pos,
+    );
+    if horizon_distance < 0.0 {
+        discard;
+    }
+    return Output(color);
 }
 
 @fragment
 fn main_flat(
+    @builtin(position) frag_pos: vec4<f32>,
     @location(0) v_color: vec4<f32>,
     @location(1) v_ao: vec3<f32>,
+    @location(3) shadow_local_pos: vec3<f32>,
+    @location(5) @interpolate(flat) shadow_tile_merc: vec4<f32>,
+    @location(6) shadow_normal: vec3<f32>,
+    @location(7) shadow_ambient_ratio: f32,
 ) -> Output {
-    return Output(apply_extrusion_ao(v_color, v_ao));
+    return Output(apply_extrusion_shadow(
+        apply_extrusion_ao(v_color, v_ao),
+        shadow_local_pos,
+        shadow_tile_merc,
+        shadow_normal,
+        shadow_ambient_ratio,
+        frag_pos,
+    ));
 }
 
 @fragment
@@ -53,16 +136,18 @@ fn depth_globe(
 
 @fragment
 fn pattern_main(
+    @builtin(position) frag_pos: vec4<f32>,
     @location(1) v_ao: vec3<f32>,
+    @location(2) shadow_local_pos: vec3<f32>,
+    @location(3) @interpolate(flat) shadow_tile_merc: vec4<f32>,
     @location(4) horizon_distance: f32,
     @location(5) pattern_pixels: vec2<f32>,
     @location(6) @interpolate(flat) origin_upper: vec2<f32>,
     @location(8) @interpolate(flat) origin_lower: vec2<f32>,
     @location(7) lighting: vec4<f32>,
+    @location(9) shadow_normal: vec3<f32>,
+    @location(10) shadow_ambient_ratio: f32,
 ) -> Output {
-    if horizon_distance < 0.0 {
-        discard;
-    }
     let size = pattern_size.xy;
     let upper = origin_upper - size * floor(origin_upper / size);
     let coarse = upper * 256.0 - size * floor(upper * 256.0 / size);
@@ -71,5 +156,16 @@ fn pattern_main(
     let uv = fract((pattern_pixels + offset) / size);
     let texel = textureSample(pattern_texture, pattern_sampler, uv);
     // The image is premultiplied; the light and the opacity scale it as such.
-    return Output(apply_extrusion_ao(texel * lighting, v_ao));
+    let color = apply_extrusion_shadow(
+        apply_extrusion_ao(texel * lighting, v_ao),
+        shadow_local_pos,
+        shadow_tile_merc,
+        shadow_normal,
+        shadow_ambient_ratio,
+        frag_pos,
+    );
+    if horizon_distance < 0.0 {
+        discard;
+    }
+    return Output(color);
 }

@@ -33,7 +33,7 @@ static NEXT_BUNDLE_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// Returns a strictly monotonic non-zero generation token for render-bundle invalidation.
 ///
 /// Starting at `1` guarantees newly constructed GPU resource tables never collide with `0`
-/// (absent resource) or previously replaced instances.
+/// (absent resource) or earlier replaced instances.
 #[inline]
 pub fn next_render_bundle_generation() -> u64 {
     NEXT_BUNDLE_GENERATION.fetch_add(1, Ordering::Relaxed)
@@ -211,7 +211,7 @@ const MAX_CACHED_RUNS_PER_FRAME: usize = 8;
 /// World-owned mutex wrapper around [`RenderBundleCache`] for the main render pass.
 ///
 /// Storing the cache in [`World::resources`](crate::tcs::world::World::resources) keeps
-/// [`MainPassNode`](crate::render::main_pass::MainPassNode) stateless and `Send + Sync` on
+/// `MainPassNode` stateless and `Send + Sync` on
 /// `wasm32`, where [`wgpu::RenderBundle`] wraps `!Send` WebGPU handles.
 #[derive(Default)]
 pub struct MainPassBundleCache(pub std::sync::Mutex<RenderBundleCache>);

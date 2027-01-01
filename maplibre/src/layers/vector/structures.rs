@@ -14,11 +14,13 @@ use std::{
 };
 
 mod cache;
-pub(crate) use cache::for_frame;
+mod staging;
+pub(crate) use cache::{for_frame, purge_cached_layers};
 
 use super::{
     tessellation::{
-        unpack_datum_pair, IndexDataType, LineElevationOptions, OverAlignedVertexBuffer,
+        extrusion_clearance, unpack_datum_pair, IndexDataType, LineElevationOptions,
+        OverAlignedVertexBuffer,
     },
     AvailableVectorLayerBucket, VectorBufferPool,
 };
@@ -119,7 +121,8 @@ pub(crate) use super::tessellation::is_overlay;
 fn is_pure_msl_bucket(kind: StructureKind, vertices: &[ShaderVertex]) -> bool {
     match kind {
         StructureKind::Extrusion => vertices.iter().all(|v| {
-            unpack_datum_pair(v.corner_code) == (ElevationDatum::Msl, ElevationDatum::Msl)
+            v.corner_code >= 0.0
+                && unpack_datum_pair(v.corner_code) == (ElevationDatum::Msl, ElevationDatum::Msl)
         }),
         StructureKind::ElevatedLine => vertices
             .iter()
@@ -134,71 +137,12 @@ struct DemSampleContext<'tiles, 'lookup> {
     drawn: Option<&'tiles TerrainCoverageIndex>,
 }
 
-fn prepare_layer(
-    coords: WorldTileCoords,
-    bucket: &AvailableVectorLayerBucket,
-    layer: &StyleLayer,
-    kind: StructureKind,
-    ctx: DemSampleContext<'_, '_>,
-) -> OverAlignedVertexBuffer<ShaderVertex, IndexDataType> {
-    let mut buffer = OverAlignedVertexBuffer::from_iters(
-        bucket.buffer.vertices.iter().copied(),
-        bucket.buffer.indices.iter().copied(),
-        bucket.buffer.usable_indices,
-    );
-    let clearance = number(layer, "maplibre-rs:structure-clearance-meters")
-        .unwrap_or(6.0)
-        .clamp(0.0, 100.0);
-    let absolute = number(layer, "maplibre-rs:structure-elevation-meters");
-    let inv_scale = 0.5_f64.powi(i32::from(u8::from(coords.z)));
-    let tile_x = f64::from(coords.x);
-    let tile_y = f64::from(coords.y);
-    let inv_extent = 1.0 / 4096.0;
-    elevate(
-        &mut buffer.vertices,
-        bucket,
-        kind,
-        clearance,
-        absolute,
-        |position| {
-            let x = (tile_x + f64::from(position[0]) * inv_extent) * inv_scale;
-            let y = (tile_y + f64::from(position[1]) * inv_extent) * inv_scale;
-            match kind {
-                StructureKind::Marker => ctx
-                    .drawn
-                    .and_then(|drawn| drawn.elevation_at(ctx.tiles, x, y))
-                    .or_else(|| ctx.lookup.finest(x, y)),
-                _ => ctx.lookup.finest(x, y),
-            }
-        },
-    );
-    buffer
-}
-
 fn number(layer: &StyleLayer, key: &str) -> Option<f64> {
     let value = layer.metadata.as_ref()?.get(key)?;
     value
         .as_f64()
         .or_else(|| value.as_str()?.parse::<f64>().ok())
         .filter(|v| v.is_finite())
-}
-
-fn elevate(
-    vertices: &mut [ShaderVertex],
-    bucket: &AvailableVectorLayerBucket,
-    kind: StructureKind,
-    clearance: f64,
-    absolute: Option<f64>,
-    sample: impl Fn([f32; 2]) -> Option<f64>,
-) {
-    let mut start = 0;
-    for count in &bucket.feature_indices {
-        let end = (start + *count as usize).min(vertices.len());
-        if let Some(feature) = vertices.get_mut(start..end) {
-            elevate_span(feature, kind, clearance, absolute, &sample);
-        }
-        start = end;
-    }
 }
 
 fn centroid_ground(
@@ -212,6 +156,51 @@ fn centroid_ground(
     sample([middle[0] / count, middle[1] / count]).map(|ground| ground as f32)
 }
 
+fn elevate_extrusion(
+    vertices: &mut [ShaderVertex],
+    code: f32,
+    sample: &impl Fn([f32; 2]) -> Option<f64>,
+) {
+    let (base, height) = unpack_datum_pair(code);
+    let datums = [base, height];
+    if datums == [ElevationDatum::Msl; 2] && code >= 0.0 {
+        return;
+    }
+    let middle_ground = if datums.contains(&ElevationDatum::CentroidAgl) {
+        centroid_ground(vertices, sample).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let needs_ground = datums.contains(&ElevationDatum::VertexAgl) || code < 0.0;
+    for vertex in vertices {
+        let ground = if needs_ground {
+            sample(vertex.position).map(|m| m as f32)
+        } else {
+            None
+        };
+        let offset = |datum| match datum {
+            ElevationDatum::Msl => 0.0,
+            ElevationDatum::CentroidAgl => middle_ground,
+            ElevationDatum::VertexAgl => ground.unwrap_or(0.0),
+        };
+        vertex.distance += offset(base);
+        vertex.elevation += offset(height);
+        if let (Some(ground), Some((roof, clearance))) =
+            (ground, extrusion_clearance(vertex.corner_code))
+        {
+            let plane = if roof {
+                &mut vertex.elevation
+            } else {
+                &mut vertex.distance
+            };
+            *plane = plane.max(ground + clearance);
+        }
+        if base != height || code < 0.0 {
+            vertex.elevation = vertex.elevation.max(vertex.distance);
+        }
+    }
+}
+
 fn elevate_span(
     vertices: &mut [ShaderVertex],
     kind: StructureKind,
@@ -223,36 +212,7 @@ fn elevate_span(
         return;
     };
     if matches!(kind, StructureKind::Extrusion) {
-        let (base_datum, height_datum) = unpack_datum_pair(first_vertex.corner_code);
-        if (base_datum, height_datum) == (ElevationDatum::Msl, ElevationDatum::Msl) {
-            return;
-        }
-        let middle_ground = if matches!(base_datum, ElevationDatum::CentroidAgl)
-            || matches!(height_datum, ElevationDatum::CentroidAgl)
-        {
-            centroid_ground(vertices, sample).unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let needs_vertex = matches!(base_datum, ElevationDatum::VertexAgl)
-            || matches!(height_datum, ElevationDatum::VertexAgl);
-        for vertex in vertices {
-            let vertex_ground = if needs_vertex {
-                sample(vertex.position).unwrap_or(0.0) as f32
-            } else {
-                0.0
-            };
-            let offset = |datum| match datum {
-                ElevationDatum::Msl => 0.0,
-                ElevationDatum::CentroidAgl => middle_ground,
-                ElevationDatum::VertexAgl => vertex_ground,
-            };
-            vertex.distance += offset(base_datum);
-            vertex.elevation += offset(height_datum);
-            if base_datum != height_datum {
-                vertex.elevation = vertex.elevation.max(vertex.distance);
-            }
-        }
+        elevate_extrusion(vertices, first_vertex.corner_code, sample);
         return;
     }
     if matches!(kind, StructureKind::ElevatedLine) {
@@ -268,7 +228,12 @@ fn elevate_span(
             ElevationDatum::VertexAgl => {
                 for vertex in vertices {
                     if let Some(ground) = sample(vertex.position) {
-                        vertex.elevation += ground as f32;
+                        let ground = ground as f32;
+                        vertex.elevation = match LineElevationOptions::clearance(vertex.corner_code)
+                        {
+                            Some(m) => vertex.elevation.max(ground + m),
+                            None => vertex.elevation + ground,
+                        };
                     }
                 }
             }

@@ -3,19 +3,20 @@
 
 use std::time::Duration;
 
-use instant::Instant;
-
-use crate::tcs::{frame_input::FrameInput, world::World};
+use crate::{
+    tcs::{frame_input::FrameInput, world::World},
+    util::clock::MonotonicStamp,
+};
 
 struct RequestClock {
-    started: Instant,
+    started: MonotonicStamp,
     last: Duration,
 }
 
 impl Default for RequestClock {
     fn default() -> Self {
         Self {
-            started: Instant::now(),
+            started: MonotonicStamp::now(),
             last: Duration::ZERO,
         }
     }

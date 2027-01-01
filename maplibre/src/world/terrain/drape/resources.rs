@@ -24,10 +24,14 @@ mod bindings;
 mod drapes;
 mod edge_heights;
 mod elevation_textures;
+mod on_screen;
+mod resize;
 #[cfg(test)]
 mod tests;
 
 use elevation_textures::DemTexture;
+pub(crate) use on_screen::TileDetail;
+pub(crate) use resize::DrapeTier;
 
 static NEXT_TERRAIN_TEXTURE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -143,6 +147,14 @@ pub struct DrapeScratch {
     pub depth_stencil: Texture,
 }
 
+/// Drape passes clear these attachments and discard them, so a tile-based GPU need not back
+/// them with memory. Browsers may not know the flag yet.
+const SCRATCH_USAGE: wgpu::TextureUsages = if cfg!(target_arch = "wasm32") {
+    wgpu::TextureUsages::RENDER_ATTACHMENT
+} else {
+    wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TRANSIENT_ATTACHMENT)
+};
+
 /// Pipeline, mesh, textures and per-frame draws of the terrain.
 pub struct TerrainResources {
     pipeline: wgpu::RenderPipeline,
@@ -175,6 +187,7 @@ pub struct TerrainResources {
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     drape_size: u32,
+    on_screen_edges: on_screen::OnScreenEdges,
     drape_mode: TerrainDrapeMode,
 }
 
@@ -254,6 +267,7 @@ impl TerrainResources {
             color_format,
             depth_format,
             drape_size,
+            on_screen_edges: Default::default(),
             drape_mode,
         }
     }
@@ -261,36 +275,6 @@ impl TerrainResources {
     /// Active terrain drape mode.
     pub fn drape_mode(&self) -> TerrainDrapeMode {
         self.drape_mode
-    }
-
-    /// Updates the active [`TerrainDrapeMode`], immediately releasing `DrapeScratch` and
-    /// `DrapeCache` textures when switching to [`TerrainDrapeMode::ProceduralRelief`] or resizing.
-    pub fn set_drape_mode(&mut self, device: &wgpu::Device, mode: TerrainDrapeMode) {
-        let max_dim = device.limits().max_texture_dimension_2d.max(MIN_DRAPE_SIZE);
-        match mode {
-            TerrainDrapeMode::ProceduralRelief(style) => {
-                self.drape_mode = TerrainDrapeMode::ProceduralRelief(style);
-                self.drape_size = 0;
-                self.drape_scratches.clear();
-                self.drapes = DrapeCache::default();
-                self.drape_retain_state.clear();
-                self.bind_groups.clear();
-            }
-            TerrainDrapeMode::Draped { edge_px } => {
-                let clamped = edge_px.clamp(MIN_DRAPE_SIZE, max_dim);
-                if self.drape_size != clamped {
-                    self.drape_size = clamped;
-                    self.drape_scratches.clear();
-                    self.drapes = DrapeCache::default();
-                    self.drape_retain_state.clear();
-                    self.bind_groups.clear();
-                }
-                self.drape_mode = TerrainDrapeMode::Draped { edge_px: clamped };
-                if self.mipmaps.is_none() {
-                    self.mipmaps = Some(MipmapGenerator::new(device, self.color_format));
-                }
-            }
-        }
     }
 
     /// Edge in pixels of each drape texture and of the drape pass's attachments.
@@ -359,7 +343,7 @@ impl TerrainResources {
                 edge_px,
                 edge_px,
                 self.msaa,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                SCRATCH_USAGE,
             )
         });
         let depth_stencil = Texture::new(
@@ -369,7 +353,7 @@ impl TerrainResources {
             edge_px,
             edge_px,
             self.msaa,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            SCRATCH_USAGE,
         );
         self.drape_scratches.push((
             edge_px,
@@ -391,6 +375,29 @@ impl TerrainResources {
     /// Scratch attachments of the configured primary drape size.
     pub fn scratch(&self) -> Option<&DrapeScratch> {
         self.scratch_for_size(self.drape_size)
+    }
+
+    /// Releases drape scratch attachments and trims spare drapes to `(max_parked, max_free)`.
+    pub fn trim_idle_resources(&mut self, max_parked: usize, max_free: usize) {
+        self.drape_scratches.clear();
+        self.trim_spare_drapes(max_parked, max_free);
+    }
+
+    /// Trims spare drapes to `(max_parked, max_free)` without releasing scratch attachments.
+    pub fn trim_spare_drapes(&mut self, max_parked: usize, max_free: usize) {
+        self.drapes.trim_spares(max_parked, max_free);
+    }
+
+    /// Drops DEM textures outside `keep` and their cached bind groups.
+    pub fn retain_dem_textures(&mut self, keep: impl Fn(&WorldTileCoords) -> bool) {
+        let d: Vec<_> = self
+            .dem_textures
+            .extract_if(|c, _| !keep(c))
+            .map(|(_, v)| v.id)
+            .collect();
+        if !d.is_empty() {
+            self.bind_groups.retain(|(id, _), _| !d.contains(id));
+        }
     }
 
     /// Writes the per-tile uniform blocks when their bytes changed and returns how many fit.
@@ -476,23 +483,17 @@ impl Drop for TerrainResources {
 }
 
 fn uniform_bytes_digest(bytes: &[u8]) -> (u64, u64, usize) {
-    let mut h1 = 0x517c_c1b7_2722_0a95_u64;
-    let mut h2 = 0xcbf2_9ce4_8422_2325_u64;
+    let (mut h1, mut h2) = (0x517c_c1b7_2722_0a95_u64, 0xcbf2_9ce4_8422_2325_u64);
     let (chunks, rem) = bytes.as_chunks::<8>();
-    for &chunk in chunks {
-        let word = u64::from_le_bytes(chunk);
-        h1 = h1
-            .rotate_left(5)
-            .wrapping_add(word)
-            .wrapping_mul(0x517c_c1b7_2722_0a95);
-        h2 = (h2 ^ word).wrapping_mul(0x0100_0000_01b3).rotate_right(7);
-    }
-    for &byte in rem {
-        h1 = h1
-            .rotate_left(5)
-            .wrapping_add(u64::from(byte))
-            .wrapping_mul(0x517c_c1b7_2722_0a95);
-        h2 = (h2 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    }
+    let mut mix = |w: u64, rot: bool| {
+        let t = h1.rotate_left(5).wrapping_add(w);
+        h1 = t.wrapping_mul(0x517c_c1b7_2722_0a95);
+        let v = (h2 ^ w).wrapping_mul(0x0100_0000_01b3);
+        h2 = if rot { v.rotate_right(7) } else { v };
+    };
+    chunks
+        .iter()
+        .for_each(|&c| mix(u64::from_le_bytes(c), true));
+    rem.iter().for_each(|&b| mix(u64::from(b), false));
     (h1, h2, bytes.len())
 }

@@ -101,6 +101,7 @@ pub(crate) struct DerivedStyleFacts {
     pub depends_on_overscaling: bool,
     pub elevated_headroom_meters: f64,
     pub has_visible_symbol_layer: bool,
+    pub has_zoom_filter: bool,
 }
 
 /// Monotonic revision and lazy worker-snapshot cache owned by [`Style`].
@@ -160,7 +161,6 @@ impl<S> StyleRevisionState<S> {
         self.clear_snapshots();
     }
 
-    #[cfg(feature = "geojson")]
     pub(crate) fn bump_non_drape(&mut self) {
         self.revision = next_style_revision();
         self.clear_snapshots();
@@ -191,7 +191,6 @@ impl Style {
 
     /// Invalidates cached worker snapshots and advances [`Self::revision`] while preserving
     /// [`Self::drape_revision`] when a mutation affects only non-drapeable layers.
-    #[cfg(feature = "geojson")]
     #[inline]
     pub(crate) fn bump_non_drape_revision(&mut self) {
         self.revision_state.bump_non_drape();
@@ -271,7 +270,7 @@ impl Style {
         facts
     }
 
-    /// Cached `id -> layer_index` map for [`Self::layers`], rebuilt only when [`Self::revision`]
+    /// Cached `id -> layer_index` map for the style's layers, rebuilt only when [`Self::revision`]
     /// changes.
     pub(crate) fn cached_layer_index_by_id(&self) -> Arc<FxHashMap<String, usize>> {
         let mut guard = lock_unpoisoned(&self.revision_state.snapshots);

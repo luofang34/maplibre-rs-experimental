@@ -28,9 +28,23 @@ async fn vector_transport_timeout_rate_limit_and_server_failures_retry() {
 }
 
 #[tokio::test]
-async fn vector_missing_client_and_decode_failures_remain_terminal() {
+async fn a_vector_tile_that_does_not_exist_is_asked_for_once() {
+    let mut test = Fixture::new(Kind::Vector, false).await;
+    test.source.set(Response::Status(404));
+    test.frame(0);
+    test.receive().await;
+    assert!(!test.loaded());
+    test.source.set(Response::Bytes(super::super::tile()));
+    for time in [1000, 30000, 60000] {
+        test.frame(time);
+        test.receive().await;
+    }
+    assert_eq!(test.source.requests(), 1);
+}
+
+#[tokio::test]
+async fn vector_client_and_decode_failures_are_asked_for_again_after_a_pause() {
     for response in [
-        Response::Status(404),
         Response::Status(403),
         Response::Status(400),
         Response::Corrupt,
@@ -41,15 +55,18 @@ async fn vector_missing_client_and_decode_failures_remain_terminal() {
         test.receive().await;
         assert!(!test.loaded());
         test.source.set(Response::Bytes(super::super::tile()));
-        for time in [1000, 30000, 60000] {
+        for time in [1, 1000, 29999] {
             test.frame(time);
             test.receive().await;
+            assert_eq!(test.source.requests(), 1, "not before the pause ends");
         }
-        assert_eq!(
-            test.source.requests(),
-            1,
-            "terminal failures do not retry every frame"
-        );
+        test.frame(30000);
+        test.receive().await;
+        assert_eq!(test.source.requests(), 2);
+        assert!(test.loaded(), "a source that recovers reaches the map");
+        test.frame(60000);
+        test.receive().await;
+        assert_eq!(test.source.requests(), 2, "a tile that came is done");
     }
 }
 
@@ -59,12 +76,14 @@ async fn healthy_vector_source_does_not_reset_the_failed_source_backoff() {
     test.source
         .set_healthy(Response::Bytes(super::super::tile()));
     let mut time = 0;
-    let mut requests = 0;
+    // The first request asks both sources, and each retry the one that failed.
+    let mut requests = 1;
     for delay in [1000, 2000, 4000, 8000, 16000, 30000, 30000] {
         test.frame(time);
         test.receive().await;
-        requests += 2;
+        requests += 1;
         assert_eq!(test.source.requests(), requests);
+        assert_eq!(test.source.requests_for("/healthy/"), 1);
         assert!(
             !test.loaded(),
             "incomplete source coverage retains fallback"
@@ -88,7 +107,7 @@ async fn healthy_vector_source_does_not_reset_the_failed_source_backoff() {
     test.receive().await;
     assert_eq!(
         test.source.requests(),
-        requests + 2,
+        requests + 1,
         "complete success cancels retries"
     );
 }

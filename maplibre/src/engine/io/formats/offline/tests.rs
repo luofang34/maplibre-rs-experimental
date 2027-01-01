@@ -90,7 +90,7 @@ fn memory_offline_store_deduplicates_evicts_and_invalidates() {
     });
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-io", feature = "sqlite"))]
 mod native_sqlite_tests {
     use std::sync::{
         atomic::{AtomicUsize, Ordering},

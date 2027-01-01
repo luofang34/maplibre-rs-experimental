@@ -1,13 +1,15 @@
 //! Direct `&serde_json::Map` deserializers for [`LayerPaint`] avoiding `#[serde(derive)]` bloat.
 
+mod fill_extrusion;
 use csscolorparser::Color;
+use fill_extrusion::parse_fill_extrusion;
 use serde::de;
 use serde_json::{Map, Value};
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
 use super::paint::{BackgroundPaint, RasterPaint, RasterResampling};
 use super::{
-    paint::{FillExtrusionPaint, FillPaint, LinePaint, MeshPaint, SymbolPaint, TranslateAnchor},
+    paint::{FillPaint, LinePaint, MeshPaint, SymbolPaint, TranslateAnchor},
     LayerBlend, LayerPaint, LayerVisibility, PropertyValue, StyleProperty,
 };
 #[cfg(any(not(target_arch = "wasm32"), feature = "webgpu", feature = "web-webgl"))]
@@ -153,60 +155,8 @@ fn parse_line(
         line_dasharray: map.get("line-dasharray").filter(|v| !v.is_null()).cloned(),
         line_elevation: parse_opt_f32(map, "line-elevation"),
         line_elevation_datum: parse_opt_string_prop(map, "line-elevation-datum"),
+        line_elevation_min_agl: parse_opt_f32(map, "line-elevation-min-agl"),
         line_layer_blend: parse_layer_blend(map, "line-layer-blend")?,
-    }))
-}
-
-fn parse_fill_extrusion(
-    map: &Map<String, Value>,
-    rounded_from_layout: Option<&Value>,
-    extra: &mut Map<String, Value>,
-) -> Result<LayerPaint, serde_json::Error> {
-    use super::symbol_serde::KnownPaintKeys;
-    push_extras(map, FillExtrusionPaint::KNOWN_KEYS, extra);
-    let rounded = parse_opt_f32(map, "fill-extrusion-rounded-corner-distance").or_else(|| {
-        rounded_from_layout
-            .filter(|v| !v.is_null())
-            .map(StyleProperty::<f32>::parse)
-    });
-    Ok(LayerPaint::FillExtrusion(FillExtrusionPaint {
-        fill_extrusion_color: parse_opt_color(map, "fill-extrusion-color"),
-        fill_extrusion_pattern: map
-            .get("fill-extrusion-pattern")
-            .filter(|v| !v.is_null())
-            .cloned(),
-        fill_extrusion_opacity: parse_opt_f32(map, "fill-extrusion-opacity"),
-        fill_extrusion_height: parse_opt_f32(map, "fill-extrusion-height"),
-        fill_extrusion_base: parse_opt_f32(map, "fill-extrusion-base"),
-        fill_extrusion_vertical_gradient: crate::util::json::extract::json_opt_bool(
-            map,
-            "fill-extrusion-vertical-gradient",
-        )?,
-        fill_extrusion_translucent: crate::util::json::extract::json_opt_bool(
-            map,
-            "fill-extrusion-translucent",
-        )?,
-        fill_extrusion_base_datum: parse_opt_string_prop(map, "fill-extrusion-base-datum"),
-        fill_extrusion_height_datum: parse_opt_string_prop(map, "fill-extrusion-height-datum"),
-        fill_extrusion_part: parse_opt_string_prop(map, "fill-extrusion-part"),
-        fill_extrusion_rounded_corner_distance: rounded,
-        fill_extrusion_translate: parse_opt_translation(map, "fill-extrusion-translate"),
-        fill_extrusion_translate_anchor: parse_translate_anchor(
-            map,
-            "fill-extrusion-translate-anchor",
-        )?,
-        fill_extrusion_ambient_occlusion_intensity: parse_opt_f32(
-            map,
-            "fill-extrusion-ambient-occlusion-intensity",
-        ),
-        fill_extrusion_ambient_occlusion_radius: parse_opt_f32(
-            map,
-            "fill-extrusion-ambient-occlusion-radius",
-        ),
-        fill_extrusion_ambient_occlusion_wall_radius: parse_opt_f32(
-            map,
-            "fill-extrusion-ambient-occlusion-wall-radius",
-        ),
     }))
 }
 

@@ -8,17 +8,17 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{OffscreenCanvas, OffscreenCanvasRenderingContext2d};
 
 use super::{
-    coverage_to_sdf, RasterizedGlyph, MAX_GLYPH_DIM, PBF_BASELINE_TOP, SDF_BUFFER, SDF_EM_SIZE,
+    with_coverage_to_sdf, RasterizedGlyph, MAX_GLYPH_DIM, PBF_BASELINE_TOP, SDF_BUFFER, SDF_EM_SIZE,
 };
 use crate::font::spec::{parse_font_stack_entry, FontStyle};
 
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-const MAX_CACHED_GLYPHS: usize = 1536;
+const MAX_CACHED_GLYPHS: usize = 768;
 #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-const MAX_CACHED_GLYPHS: usize = 1024;
+const MAX_CACHED_GLYPHS: usize = 512;
 const BATCH_CELL_SIZE: usize = 48;
 const BATCH_COLS: usize = 8;
-const BATCH_CHUNK: usize = 64;
+const BATCH_CHUNK: usize = 32;
 
 #[cfg(web_sys_unstable_apis)]
 fn get_image_data(
@@ -77,7 +77,7 @@ impl GlyphCacheState {
     ) {
         for (ch, value) in items {
             if self.total >= MAX_CACHED_GLYPHS {
-                self.fonts.clear();
+                self.fonts = HashMap::default();
                 self.total = 0;
             }
             if !self.fonts.contains_key(css_font) {
@@ -126,7 +126,7 @@ fn ensure_scratch(
         let mut borrow = slot.borrow_mut();
         if borrow.is_none() {
             let init_w = min_w.max(384);
-            let init_h = min_h.max(384);
+            let init_h = min_h.max(192);
             let canvas = OffscreenCanvas::new(init_w, init_h).ok()?;
             let opts = js_sys::Object::new();
             drop(js_sys::Reflect::set(
@@ -166,7 +166,7 @@ struct MeasuredChar {
     advance: u32,
 }
 
-/// Batch-rasterises `(code, ch)` pairs with a single `getImageData` readback per 64-glyph chunk
+/// Batch-rasterises `(code, ch)` pairs with a single `getImageData` readback per 32-glyph chunk
 /// and caches results per worker realm so repeated tiles incur zero Canvas 2D overhead.
 pub(crate) fn rasterize_canvas2d_chars_sdf(
     ideograph_family: Option<&str>,
@@ -186,7 +186,7 @@ pub(crate) fn rasterize_canvas2d_chars_sdf(
         return out;
     }
 
-    let Some((_, ctx)) = ensure_scratch(384, 384) else {
+    let Some((_, ctx)) = ensure_scratch(384, 192) else {
         return out;
     };
     ctx.set_font(&css_font);
@@ -367,32 +367,32 @@ fn collect_grid_chunk_glyphs(
     grid_w: usize,
     out: &mut Vec<(u32, Arc<RasterizedGlyph>)>,
 ) -> Vec<(char, Option<Arc<RasterizedGlyph>>)> {
-    let mut coverage = Vec::new();
     let mut chunk_cache = Vec::with_capacity(chunk.len());
     for (idx, m) in chunk.iter().enumerate() {
         let (base_x, base_y) = (
             (idx % cols) * BATCH_CELL_SIZE,
             (idx / cols) * BATCH_CELL_SIZE,
         );
-        coverage.clear();
-        coverage.reserve(m.padded_w * m.padded_h);
-        let mut has_ink = false;
-        for py in 0..m.padded_h {
-            let row_start = ((base_y + py) * grid_w + base_x) * 4;
-            for px in 0..m.padded_w {
-                let alpha = rgba.get(row_start + px * 4 + 3).copied().unwrap_or(0);
-                has_ink |= alpha > 0;
-                coverage.push(f32::from(alpha) / 255.0);
+        let bitmap = with_coverage_to_sdf(m.padded_w, m.padded_h, |coverage| {
+            let mut has_ink = false;
+            for py in 0..m.padded_h {
+                let row_start = ((base_y + py) * grid_w + base_x) * 4;
+                for px in 0..m.padded_w {
+                    let alpha = rgba.get(row_start + px * 4 + 3).copied().unwrap_or(0);
+                    has_ink |= alpha > 0;
+                    coverage.push(f32::from(alpha) / 255.0);
+                }
             }
-        }
-        let built = has_ink.then(|| {
+            has_ink
+        });
+        let built = bitmap.map(|bitmap| {
             Arc::new(RasterizedGlyph {
                 width: m.width,
                 height: m.height,
                 left: m.min_x,
                 top: PBF_BASELINE_TOP - m.min_y,
                 advance: m.advance,
-                bitmap: coverage_to_sdf(&coverage, m.padded_w, m.padded_h),
+                bitmap,
             })
         });
         chunk_cache.push((m.ch, built.clone()));
@@ -424,22 +424,22 @@ fn rasterize_single_measured(css_font: &str, m: &MeasuredChar) -> Option<Rasteri
     if rgba.len() < total * 4 {
         return None;
     }
-    let mut has_ink = false;
-    let mut coverage = Vec::with_capacity(total);
-    for idx in 0..total {
-        let alpha = rgba.get(idx * 4 + 3).copied().unwrap_or(0);
-        if alpha > 0 {
-            has_ink = true;
+    let bitmap = with_coverage_to_sdf(m.padded_w, m.padded_h, |coverage| {
+        let mut has_ink = false;
+        for idx in 0..total {
+            let alpha = rgba.get(idx * 4 + 3).copied().unwrap_or(0);
+            has_ink |= alpha > 0;
+            coverage.push(f32::from(alpha) / 255.0);
         }
-        coverage.push(f32::from(alpha) / 255.0);
-    }
-    has_ink.then(|| RasterizedGlyph {
+        has_ink
+    })?;
+    Some(RasterizedGlyph {
         width: m.width,
         height: m.height,
         left: m.min_x,
         top: PBF_BASELINE_TOP - m.min_y,
         advance: m.advance,
-        bitmap: coverage_to_sdf(&coverage, m.padded_w, m.padded_h),
+        bitmap,
     })
 }
 

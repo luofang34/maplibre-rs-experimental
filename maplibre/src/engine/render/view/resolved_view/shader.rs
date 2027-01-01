@@ -43,8 +43,9 @@ pub struct ShaderProjectionData {
     pub center_clip_w: f32,
     /// Radius of the body in metres, which scales elevations onto the unit sphere.
     pub radius_meters: f32,
-    /// Whether viewport symbols use a world-up basis for a tracked external eye.
-    pub external_view: f32,
+    /// Clockwise turn on the screen, in radians, of the symbols that stand up to the viewer:
+    /// zero for the map's own camera; for an external eye, they turn with the ground it sees.
+    pub symbol_turn: f32,
     /// x: the globe's angle per pixel relative to a world of 512 pixels at the zoom, which the
     /// extent of a circle lying on the globe follows; y: 1 when the globe centre references
     /// below are set; z: 1 when symbol sizes are independent of target depth; w is padding.
@@ -68,7 +69,7 @@ impl ShaderProjectionData {
             transition: data.projection_transition,
             center_clip_w: 1.0,
             radius_meters: Body::EARTH.radius_meters as f32,
-            external_view: 0.0,
+            symbol_turn: 0.0,
             globe_circle: [1.0, 0.0, 0.0, 0.0],
             globe_center: [0.0; 4],
             globe_center_clip: [0.0; 4],
@@ -85,7 +86,7 @@ impl Default for ShaderProjectionData {
             transition: 0.0,
             center_clip_w: 1.0,
             radius_meters: Body::EARTH.radius_meters as f32,
-            external_view: 0.0,
+            symbol_turn: 0.0,
             globe_circle: [1.0, 0.0, 0.0, 0.0],
             globe_center: [0.0; 4],
             globe_center_clip: [0.0; 4],
@@ -101,7 +102,7 @@ pub(crate) fn fixed_symbol_scale(view: &ViewState) -> bool {
 
 pub(crate) fn flat_shader_projection(view_state: &ViewState) -> ShaderProjectionData {
     ShaderProjectionData {
-        external_view: f32::from(view_state.has_external_view()),
+        symbol_turn: view_state.symbol_turn() as f32,
         center_clip_w: view_state.camera_to_center_distance() as f32,
         globe_circle: [1.0, 0.0, f32::from(fixed_symbol_scale(view_state)), 0.0],
         radius_meters: view_state.body().radius_meters as f32,
@@ -172,7 +173,7 @@ pub(crate) fn globe_shader_projection(
     let globe_center_w = globe_center_clip.w as f32;
     let data = globe_projection_data(transition, globe)?;
     let shader = ShaderProjectionData {
-        external_view: f32::from(view_state.has_external_view()),
+        symbol_turn: view_state.symbol_turn() as f32,
         center_clip_w: blend_center_clip_w(mercator_center_w, globe_center_w, transition),
         radius_meters,
         globe_circle: [

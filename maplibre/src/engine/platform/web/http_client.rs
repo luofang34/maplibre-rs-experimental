@@ -2,8 +2,9 @@
 //! in-memory LRU + persistent Cache Storage tile cache.
 
 pub mod cache;
+mod silence;
 
-use std::{borrow::Cow, sync::LazyLock};
+use std::{borrow::Cow, sync::LazyLock, time::Duration};
 
 use async_trait::async_trait;
 use js_sys::{ArrayBuffer, Uint8Array};
@@ -12,17 +13,21 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCache, RequestInit, Response, WorkerGlobalScope};
 
 use self::cache::{
-    match_browser_cache, memory_cache_key, put_browser_cache, should_store_in_browser_cache,
+    delete_browser_cache, match_browser_cache, memory_cache_key, put_browser_cache,
+    should_store_in_browser_cache,
 };
 pub use self::cache::{
     BrowserMemoryCache, BROWSER_MEMORY_CACHE_CAP_BYTES, BROWSER_TILE_CACHE_NAME,
 };
-use crate::io::{
-    resource_loader::SharedLoader,
-    source_client::{
-        cache_control_forbids_store, is_remote_http_url, ByteRange, HttpClient, HttpRequest,
-        HttpResponse, NetworkStatus, ResourceKind, SourceFetchError,
+use crate::{
+    io::{
+        resource_loader::SharedLoader,
+        source_client::{
+            cache_control_forbids_store, is_remote_http_url, ByteRange, HttpClient, HttpRequest,
+            HttpResponse, NetworkStatus, ResourceKind, SourceFetchError,
+        },
     },
+    platform::retry_after::asked_pause,
 };
 
 /// A browser request failed before a usable body arrived.
@@ -42,6 +47,14 @@ pub enum FetchError {
         url: String,
         /// What JavaScript reported.
         reason: Cow<'static, str>,
+    },
+    /// The server sent nothing for as long as a request waits.
+    #[error("{url} sent nothing for {silence:?}")]
+    Silent {
+        /// The requested resource.
+        url: String,
+        /// How long the request waited.
+        silence: Duration,
     },
     /// The value JavaScript returned is not the type `fetch` promises.
     #[error("unexpected fetch value: {0}")]
@@ -73,9 +86,18 @@ impl From<JsValue> for FetchError {
 
 /// Fetches with the global `fetch` of the window or dedicated worker, backed by a shared
 /// in-memory LRU byte cache and persistent browser `CacheStorage` (`"maplibre-rs-tiles-v1"`).
-#[derive(Clone, Default)]
+/// A request fails, and can be retried, when the server sends nothing for 30 s. A slow answer
+/// that keeps coming is read to its end.
+#[derive(Clone)]
 pub struct WHATWGFetchHttpClient {
     memory: BrowserMemoryCache,
+    patience: Duration,
+}
+
+impl Default for WHATWGFetchHttpClient {
+    fn default() -> Self {
+        Self::with_memory_cache(BrowserMemoryCache::default())
+    }
 }
 
 /// The browser transport, sharing in-flight range coalescing and PMTiles metadata across callers.
@@ -122,7 +144,17 @@ impl WHATWGFetchHttpClient {
 
     /// Creates a browser HTTP client backed by an explicit [`BrowserMemoryCache`].
     pub fn with_memory_cache(memory: BrowserMemoryCache) -> Self {
-        Self { memory }
+        Self {
+            memory,
+            patience: silence::USUAL_PATIENCE,
+        }
+    }
+
+    /// Replaces the 30 s that a server may stay silent before a request to it fails.
+    #[must_use]
+    pub fn with_patience(mut self, patience: Duration) -> Self {
+        self.patience = patience;
+        self
     }
 
     /// Borrows the shared in-memory LRU byte cache.
@@ -167,6 +199,7 @@ impl WHATWGFetchHttpClient {
     }
 
     async fn read_wire_response(
+        &self,
         url: &str,
         range: Option<ByteRange>,
         response: Response,
@@ -177,6 +210,9 @@ impl WHATWGFetchHttpClient {
             return Err(SourceFetchError::not_found(url));
         }
         if !response.ok() {
+            let header = |name| response.headers().get(name).ok().flatten();
+            let retry_after = header("retry-after")
+                .and_then(|value| asked_pause(&value, header("date").as_deref()));
             return Err(SourceFetchError::http_response(
                 url,
                 status,
@@ -184,19 +220,13 @@ impl WHATWGFetchHttpClient {
                     status,
                     status_text: response.status_text(),
                 },
-            ));
+            )
+            .with_retry_after(retry_after));
         }
         let cache_control = response.headers().get("cache-control").ok().flatten();
         let etag = response.headers().get("etag").ok().flatten();
-        let buffer = response.array_buffer().map_err(rejected)?;
-        let body = JsFuture::from(buffer)
-            .await
-            .map_err(|error| SourceFetchError::temporary(FetchError::from(error)))?;
+        let raw_bytes = silence::read_body(url, &response, self.patience).await?;
         abort_guard.0 = None;
-        let array_buffer: ArrayBuffer = body
-            .dyn_into()
-            .map_err(|_| invalid_response("not an ArrayBuffer"))?;
-        let raw_bytes = Uint8Array::new(&array_buffer).to_vec();
         // A server that ignores `Range` answers with `200 OK` and the whole body; slice it here.
         let bytes = match range {
             Some(range) if status != 206 => range.slice(url, &raw_bytes).map(<[u8]>::to_vec)?,
@@ -224,18 +254,22 @@ impl WHATWGFetchHttpClient {
             return Err(SourceFetchError::not_found(url));
         }
         if !(200..300).contains(&status) {
-            let status_text = js_sys::Reflect::get(&value, &JsValue::from_str("statusText"))
-                .ok()
-                .and_then(|v| v.as_string())
-                .unwrap_or_default();
+            let text = |name| {
+                js_sys::Reflect::get(&value, &JsValue::from_str(name))
+                    .ok()
+                    .and_then(|v| v.as_string())
+            };
+            let retry_after =
+                text("retryAfter").and_then(|value| asked_pause(&value, text("date").as_deref()));
             return Err(SourceFetchError::http_response(
                 url,
                 status,
                 FetchError::Status {
                     status,
-                    status_text,
+                    status_text: text("statusText").unwrap_or_default(),
                 },
-            ));
+            )
+            .with_retry_after(retry_after));
         }
         let etag = js_sys::Reflect::get(&value, &JsValue::from_str("etag"))
             .ok()
@@ -307,7 +341,7 @@ impl WHATWGFetchHttpClient {
         Some(Self::decode_broker_payload(&req.url, range, value))
     }
 
-    async fn fetch_wire(req: &HttpRequest) -> Result<WirePayload, SourceFetchError> {
+    async fn fetch_wire(&self, req: &HttpRequest) -> Result<WirePayload, SourceFetchError> {
         if let Some(result) = Self::try_broker_range(req).await {
             return result;
         }
@@ -321,8 +355,8 @@ impl WHATWGFetchHttpClient {
                 .ok_or_else(|| invalid_response("no worker or window scope to fetch from"))?
                 .fetch_with_request(&request),
         };
-        let response: Response = JsFuture::from(promise)
-            .await
+        let response: Response = silence::unless_silent(url, promise, self.patience)
+            .await?
             .map_err(|error| {
                 // Retried like any transient failure; a CORS refusal costs a backed-off retry.
                 SourceFetchError::temporary(FetchError::Network {
@@ -332,7 +366,8 @@ impl WHATWGFetchHttpClient {
             })?
             .dyn_into()
             .map_err(|_| invalid_response("not a Response"))?;
-        Self::read_wire_response(url, req.range, response, abort_guard).await
+        self.read_wire_response(url, req.range, response, abort_guard)
+            .await
     }
 
     async fn execute(
@@ -368,7 +403,7 @@ impl WHATWGFetchHttpClient {
             return Err(SourceFetchError::offline(&req.url));
         }
 
-        let payload = match Self::fetch_wire(req).await {
+        let payload = match self.fetch_wire(req).await {
             Ok(payload) => payload,
             Err(err) => {
                 if can_browser_cache && self.memory.persist_offline() {
@@ -445,5 +480,13 @@ impl HttpClient for WHATWGFetchHttpClient {
         status: NetworkStatus,
     ) -> Result<HttpResponse, SourceFetchError> {
         self.execute(req, status).await
+    }
+
+    async fn forget_response(&self, req: &HttpRequest) {
+        self.memory
+            .remove(&memory_cache_key(&req.url, req.range, &req.headers));
+        if req.range.is_none() {
+            delete_browser_cache(&req.url).await;
+        }
     }
 }

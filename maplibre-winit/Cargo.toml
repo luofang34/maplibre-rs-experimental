@@ -23,7 +23,7 @@ winit = { workspace = true, features = ["x11", "wayland"] }
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-maplibre = { path = "../maplibre", version = "0.1.0", default-features = false, features = ["native-io", "mlt", "font-shaping"] }
+maplibre = { path = "../maplibre", version = "0.1.0", default-features = false, features = ["native-io", "mlt", "pmtiles", "font-shaping", "svg-sprites"] }
 wgpu.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

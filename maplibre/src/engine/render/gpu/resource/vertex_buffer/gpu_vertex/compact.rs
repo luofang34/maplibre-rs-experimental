@@ -163,3 +163,44 @@ pub fn unpack_compact_extrusion_vertices(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_extrusion_packs_two_vertices_per_word_and_rejects_ineligible() {
+        let mut roof = ShaderVertex::new([128.25, 256.5], [0.0, 0.0]);
+        roof.distance = 0.0;
+        roof.elevation = 42.5;
+        roof.corner_code = 32_768.0;
+        let mut wall = ShaderVertex::new([128.25, 256.5], [1.0, 0.0]);
+        wall.distance = 12.5;
+        wall.elevation = 512.0;
+        wall.corner_code = 32_768.0;
+
+        let src = [roof, wall];
+        assert!(can_encode_compact_extrusion(&src));
+        let mut out = Vec::new();
+        let fmt = encode_prepacked_vertices("fill-extrusion", true, &src, &mut out);
+        assert_eq!(fmt, CompactVertexFormat::Extrusion);
+        assert_eq!(out.len(), 1);
+        assert_eq!(fmt.stride_bytes(), 8);
+
+        let mut unpacked = Vec::new();
+        unpack_compact_extrusion_vertices(&out, src.len(), &mut unpacked);
+        match unpacked.as_slice() {
+            [_, wall_u] => {
+                let wall_base = ((wall_u.0[2] << 8) as i32 >> 8) as f32 / 16.0;
+                let wall_height = ((wall_u.0[3] << 8) as i32 >> 8) as f32 / 16.0;
+                assert!((wall_base - 12.5).abs() <= 0.5);
+                assert!((wall_height - 512.0).abs() <= 0.5);
+            }
+            other => assert_eq!(other.len(), 2),
+        }
+
+        let mut too_tall = wall;
+        too_tall.elevation = 1024.0;
+        assert!(!can_encode_compact_extrusion(&[too_tall]));
+    }
+}

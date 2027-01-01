@@ -1,3 +1,5 @@
+//! Interactive desktop map viewer for exploring styles and rendering settings.
+
 #![cfg_attr(
     not(test),
     deny(
@@ -158,7 +160,7 @@ struct SnapshotArgs {
 #[cfg(feature = "headless")]
 #[derive(clap::Args)]
 struct BenchArgs {
-    /// Benchmark scenario (`all`, `s1`, `s3`, `s5`).
+    /// Benchmark scenario (`all`, `s1`, `s3`, `s4`, `s5`, `s6`).
     #[clap(long, value_enum, default_value_t = bench::BenchScenario::All)]
     scenario: bench::BenchScenario,
     /// Optional custom MapLibre style JSON file path or URL.

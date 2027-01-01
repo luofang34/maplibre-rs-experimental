@@ -1,7 +1,5 @@
 //! Queues [PhaseItems](crate::render::render_phase::PhaseItem) for rendering.
-use phase_cache::{
-    has_active_ancestor, has_active_descendant, VectorPhaseCacheKey, VectorQueueScratch,
-};
+use phase_cache::{VectorPhaseCacheKey, VectorQueueScratch};
 
 use crate::{
     context::MapContext,
@@ -20,13 +18,14 @@ use crate::{
     vector::{
         render_commands::{
             DrawCircleTiles, DrawExtrusionColor, DrawExtrusionDepth, DrawExtrusionElevationColor,
-            DrawExtrusionPatternColor, DrawExtrusionStencilClear, DrawExtrusionTranslucentBack,
-            DrawExtrusionTranslucentFront, DrawLineTiles, DrawPatternTiles, DrawVectorTiles,
+            DrawExtrusionPatternColor, DrawExtrusionTranslucentBack, DrawExtrusionTranslucentFront,
+            DrawLineTiles, DrawPatternTiles, DrawVectorTiles,
         },
         VectorBufferPool,
     },
 };
 
+mod atomic_cover;
 mod phase_cache;
 
 pub fn queue_system(
@@ -108,7 +107,10 @@ pub fn queue_system(
         crate::style::paint_transitions::PaintTransitionState::vector_revision,
     );
     let layer_state_digest = scratch.sync_style_sets(style, style_zoom, trans_ref);
+    let pitch_band =
+        scratch.pitch_band((!external_view).then(|| view_state.camera().get_pitch().0));
     let cache_key = VectorPhaseCacheKey {
+        pitch_band,
         topology_gen: tile_view_pattern.topology_generation(),
         buffer_pool_rev: buffer_pool.revision(),
         style_rev: style.revision(),
@@ -122,6 +124,9 @@ pub fn queue_system(
         return Ok(());
     }
 
+    let pitch_hidden = scratch
+        .hidden_by_pitch(pitch_band)
+        .collect::<smallvec::SmallVec<[_; 4]>>();
     let mask_start = mask_phase.size();
     let layer_start = layer_item_phase.size();
     let buffer_pool_index = buffer_pool.as_ref();
@@ -136,9 +141,11 @@ pub fn queue_system(
         zero_opacity_layers,
         drapeable_layers,
         extrusion_handoff_fill_layers,
+        geojson_atomic_layers,
         source_maxzoom_by_layer,
         has_visible_heatmap,
-        active_unclipped_3d_shapes,
+        cover_3d,
+        atomic_siblings,
         queued_unclipped_3d,
         queued_overlay_lines,
         extrusion_colors,
@@ -146,36 +153,25 @@ pub fn queue_system(
         translucent_fronts,
         ..
     } = scratch;
-    active_unclipped_3d_shapes.clear();
-    if !unclipped_3d_layers.is_empty() {
-        for view_tile in tile_view_pattern.iter() {
-            let target_z = u8::from(view_tile.coords().z);
-            view_tile.render_kind(TileKind::Vector, |shape| {
-                if let Some(layer_entries) = buffer_pool_index.get_layers(shape.coords()) {
-                    for layer_entry in layer_entries {
-                        let effective_target_z = source_maxzoom_by_layer
-                            .get(&layer_entry.style_layer_id)
-                            .copied()
-                            .map_or(target_z, |max_z| target_z.min(max_z));
-                        if unclipped_3d_layers.contains(&layer_entry.style_layer_id)
-                            && !zero_opacity_layers.contains(&layer_entry.style_layer_id)
-                            && layer_entry.style_layer.is_visible_for_tile(
-                                style_zoom,
-                                u8::from(shape.coords().z),
-                                effective_target_z,
-                            )
-                        {
-                            active_unclipped_3d_shapes.insert((
-                                shape.wrap,
-                                shape.coords(),
-                                layer_entry.style_layer.index,
-                            ));
-                        }
-                    }
-                }
-            });
-        }
-    }
+    cover_3d.clear();
+    atomic_cover::populate_cover_3d(
+        cover_3d,
+        tile_view_pattern,
+        buffer_pool_index,
+        (
+            unclipped_3d_layers,
+            zero_opacity_layers,
+            source_maxzoom_by_layer,
+        ),
+        style_zoom,
+    );
+    atomic_siblings.rebuild(
+        &world.tiles,
+        tile_view_pattern,
+        geojson_atomic_layers
+            .iter()
+            .map(|id| source_maxzoom_by_layer.get(id).copied()),
+    );
     // Every tile's depth is drawn before any tile's colour, so an extrusion that crosses tiles
     // shows its nearest surface once instead of once per tile.
     extrusion_colors.clear();
@@ -237,6 +233,7 @@ pub fn queue_system(
                     if (skip_draped && drapeable_layers.contains(&layer_entry.style_layer_id))
                         || zero_opacity_layers.contains(&layer_entry.style_layer_id)
                         || missing_image_layers.contains(&layer_entry.style_layer_id)
+                        || pitch_hidden.contains(&layer_entry.style_layer_id)
                         || !visible
                     {
                         continue;
@@ -251,28 +248,32 @@ pub fn queue_system(
                         source_shape.coords(),
                         layer_entry.style_layer.index,
                     );
-                    let skip_unclipped = if is_translucent {
-                        has_active_ancestor(
-                            active_unclipped_3d_shapes,
-                            shape_key.0,
-                            shape_key.1,
-                            shape_key.2,
-                        ) || !queued_unclipped_3d.insert(shape_key)
-                    } else if is_fine_first {
-                        has_active_descendant(
-                            active_unclipped_3d_shapes,
-                            shape_key.0,
-                            shape_key.1,
-                            shape_key.2,
-                        ) || !queued_unclipped_3d.insert(shape_key)
-                    } else if is_terrain_overlay {
-                        !phase_cache::admit_overlay_line(
-                            queued_overlay_lines,
+                    let source_z = u8::from(source_shape.coords().z);
+                    let layer_maxzoom = source_maxzoom_by_layer.get(&layer_id).copied();
+                    let in_overscale =
+                        atomic_cover::allows_shared_overscale(source_z, target_z, layer_maxzoom);
+                    let sibling_blocked = geojson_atomic_layers.contains(&layer_id)
+                        && atomic_siblings.waits_on_sibling(
+                            layer_maxzoom,
                             source_shape.wrap,
+                            *coords,
                             source_shape.coords(),
-                            source_shape.within_tile(),
-                            layer_entry.style_layer.index,
-                        )
+                        );
+                    let skip_unclipped = if is_translucent || is_fine_first {
+                        !in_overscale
+                            || sibling_blocked
+                            || !cover_3d.draws(shape_key)
+                            || !queued_unclipped_3d.insert(shape_key)
+                    } else if is_terrain_overlay {
+                        !in_overscale
+                            || sibling_blocked
+                            || !atomic_cover::admit_overlay_line(
+                                queued_overlay_lines,
+                                source_shape.wrap,
+                                source_shape.coords(),
+                                source_shape.within_tile(),
+                                layer_entry.style_layer.index,
+                            )
                     } else {
                         false
                     };
@@ -331,29 +332,14 @@ pub fn queue_system(
                         }
                         "fill-extrusion" => {
                             ensure_mask(mask_phase);
-                            if !extrusion_clears
-                                .iter()
-                                .any(|item| item.style_layer == layer_id)
-                            {
-                                extrusion_clears.push(LayerItem {
-                                    projection: ProjectionBinding::View,
-                                    draw_function: &DrawState::<
-                                        LayerItem,
-                                        DrawExtrusionStencilClear,
-                                    >::INSTANCE,
-                                    index: layer_entry.style_layer.index,
-                                    generate_borders: false,
-                                    style_layer: layer_id,
-                                    entry_slot: UNSET_ENTRY_SLOT,
-                                    tile: Tile {
-                                        coords: layer_entry.coords,
-                                    },
-                                    source_shape: shape_data,
-                                    mask_group: MaskGroup::Vector,
-                                    draw_kind: LayerDrawKind::Other,
-                                    run: None,
-                                });
-                            }
+                            atomic_cover::push_stencil_clear(
+                                extrusion_clears,
+                                layer_entry.style_layer.index,
+                                layer_id,
+                                layer_entry.coords,
+                                shape_data,
+                                MaskGroup::Vector,
+                            );
                             let (color, color_kind): (
                                 &'static dyn crate::render::render_phase::Draw<LayerItem>,
                                 LayerDrawKind,

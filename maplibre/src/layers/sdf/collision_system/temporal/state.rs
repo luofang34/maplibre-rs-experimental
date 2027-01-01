@@ -13,6 +13,32 @@ use crate::{
     sdf::{Feature, SymbolLayerData},
 };
 
+/// World-level signal requesting [`super::super::CollisionSystem`] to prune off-screen caches.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct MemoryTrimEpoch {
+    epoch: u64,
+    release_scratch: bool,
+}
+
+/// Requests symbol placement cache pruning on the next [`super::super::CollisionSystem`] tick.
+pub(crate) fn request_memory_trim(world: &mut crate::tcs::world::World, release_scratch: bool) {
+    let signal = world.resources.get_or_init_mut::<MemoryTrimEpoch>();
+    signal.epoch = signal.epoch.wrapping_add(1);
+    signal.release_scratch |= release_scratch;
+}
+
+pub(in crate::layers::sdf::collision_system) fn take_trim(
+    world: &crate::tcs::world::World,
+    seen: &mut u64,
+) -> Option<bool> {
+    let signal = world.resources.get::<MemoryTrimEpoch>()?;
+    if signal.epoch == *seen {
+        return None;
+    }
+    *seen = signal.epoch;
+    Some(signal.release_scratch)
+}
+
 #[derive(Clone)]
 pub(super) struct State {
     text: String,
@@ -181,6 +207,18 @@ impl State {
     #[inline]
     pub(super) fn is_active(&self) -> bool {
         self.target[0] || self.target[1] || !self.ramp[0].is_hidden() || !self.ramp[1].is_hidden()
+    }
+
+    #[inline]
+    pub(super) fn claimed_by(&self) -> WorldTileCoords {
+        self.claimed_by
+    }
+
+    #[inline]
+    pub(super) fn is_settled_hidden(&self, now_ms: f32, fade_duration_ms: f32) -> bool {
+        !self.is_target_visible()
+            && self.ramp[0].at(now_ms, fade_duration_ms) <= 0.0
+            && self.ramp[1].at(now_ms, fade_duration_ms) <= 0.0
     }
 
     #[inline]

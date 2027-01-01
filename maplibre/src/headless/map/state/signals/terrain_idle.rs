@@ -27,7 +27,8 @@ const HEIGHT: u32 = 640;
 /// not hold answer 404.
 #[derive(Clone, Default)]
 struct SyntheticTiles {
-    /// URLs containing this answer 503, which the map retries after a backoff.
+    /// URLs containing this answer 500, a failure of the tile, which the map retries after a
+    /// backoff. A 503 is the server's, which is then left alone by the clock of the computer.
     failing: Option<&'static str>,
     failures: Arc<AtomicUsize>,
     frames: Arc<AtomicU64>,
@@ -76,7 +77,7 @@ impl HttpClient for SyntheticTiles {
             .await;
         if self.failing.is_some_and(|failing| url.contains(failing)) {
             self.failures.fetch_add(1, Ordering::SeqCst);
-            return Err(SourceFetchError::http_response(url, 503, std::fmt::Error));
+            return Err(SourceFetchError::http_response(url, 500, std::fmt::Error));
         }
         if z >= 2 && (x + y) % 3 == 0 {
             return Err(SourceFetchError::not_found(url));
@@ -194,6 +195,25 @@ async fn frames_until_idle(
     } else {
         Ok(limit)
     }
+}
+
+#[test]
+fn a_map_without_the_symbol_plugin_rests_although_its_style_has_symbols() {
+    crate::headless::map::test_async::run_async(async {
+        let tiles = SyntheticTiles::default();
+        let mut map = terrain_map(1.2, 0.0, tiles.clone()).await;
+        let added = map.mutate_style(|style| {
+            style.add_layer(
+                serde_json::json!({"id": "names", "type": "symbol", "source": "places",
+                    "layout": {"text-field": "A", "symbol-placement": "line"}}),
+                None,
+            )
+        });
+        assert!(added.is_ok());
+        let idle = frames_until_idle(&mut map, &tiles, 600).await;
+        assert!(idle.is_ok(), "still asking after 600 frames: {idle:?}");
+        assert!(!map.has_ready_work());
+    })
 }
 
 #[test]

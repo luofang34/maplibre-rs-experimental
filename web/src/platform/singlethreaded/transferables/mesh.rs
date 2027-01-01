@@ -7,19 +7,24 @@ use bytemuck::Zeroable;
 #[cfg(any(test, feature = "renderer"))]
 use js_sys::{ArrayBuffer, Uint8Array};
 #[cfg(any(test, feature = "renderer"))]
-use maplibre::mesh::MeshFeatureSpan;
+use maplibre::mesh::{MeshCluster, MeshFeatureSpan};
 use maplibre::{
     benchmarking::tessellation::OverAlignedVertexBuffer,
     coords::WorldTileCoords,
     io::apc::MessageTag,
-    mesh::{AvailableMeshLayerBucket, MeshHeightMode, MeshLayerPayload, MeshLayerTessellated},
+    mesh::{
+        AvailableMeshLayerBucket, MeshHeightMode, MeshLayerPayload, MeshLayerTessellated,
+        EMPTY_BOUNDS_3D,
+    },
     render::shaders::{FillShaderFeatureMetadata, MeshVertex},
 };
 
 use super::{read_coords_at, read_u32_le, FlatBufferTransferable, WebMessageTag};
 
-const MESH_HEADER_BYTES: usize = 40;
-const MESH_FEATURE_SPAN_BYTES: usize = 24;
+const MESH_HEADER_BYTES: usize = 68;
+const MESH_FEATURE_SPAN_BYTES: usize = 52;
+const MESH_CLUSTER_BYTES: usize = 32;
+const STYLE_LEN_OFFSET: usize = 40;
 
 #[cfg(any(test, feature = "renderer"))]
 struct MeshWireHeader {
@@ -30,8 +35,44 @@ struct MeshWireHeader {
     idx_count: usize,
     color_count: usize,
     feature_count: usize,
+    cluster_count: usize,
     source_layer_len: usize,
     style_id_len: usize,
+    tile_bounds_3d: ([f32; 3], [f32; 3]),
+}
+
+#[cfg(any(test, feature = "renderer"))]
+fn read_f32_le(bytes: &[u8], offset: usize) -> Option<f32> {
+    read_u32_le(bytes, offset).map(f32::from_bits)
+}
+
+#[cfg(any(test, feature = "renderer"))]
+fn read_bounds_3d(bytes: &[u8], offset: usize) -> Option<([f32; 3], [f32; 3])> {
+    Some((
+        [
+            read_f32_le(bytes, offset)?,
+            read_f32_le(bytes, offset + 4)?,
+            read_f32_le(bytes, offset + 8)?,
+        ],
+        [
+            read_f32_le(bytes, offset + 12)?,
+            read_f32_le(bytes, offset + 16)?,
+            read_f32_le(bytes, offset + 20)?,
+        ],
+    ))
+}
+
+fn write_bounds_3d(out: &mut Vec<u8>, bounds: ([f32; 3], [f32; 3])) {
+    for val in [
+        bounds.0[0],
+        bounds.0[1],
+        bounds.0[2],
+        bounds.1[0],
+        bounds.1[1],
+        bounds.1[2],
+    ] {
+        out.extend_from_slice(&val.to_bits().to_le_bytes());
+    }
 }
 
 #[cfg(any(test, feature = "renderer"))]
@@ -46,14 +87,17 @@ fn parse_mesh_header(bytes: &[u8], total_len: usize) -> Option<MeshWireHeader> {
     let idx_count = read_u32_le(bytes, 20)? as usize;
     let color_count = read_u32_le(bytes, 24)? as usize;
     let feature_count = read_u32_le(bytes, 28)? as usize;
-    let source_layer_len = read_u32_le(bytes, 32)? as usize;
-    let style_id_len = read_u32_le(bytes, 36)? as usize;
+    let cluster_count = read_u32_le(bytes, 32)? as usize;
+    let source_layer_len = read_u32_le(bytes, 36)? as usize;
+    let style_id_len = read_u32_le(bytes, STYLE_LEN_OFFSET)? as usize;
+    let tile_bounds_3d = read_bounds_3d(bytes, 44)?;
 
     let expected = MESH_HEADER_BYTES
         .checked_add(vert_count.checked_mul(std::mem::size_of::<MeshVertex>())?)?
         .checked_add(idx_count.checked_mul(4)?)?
         .checked_add(color_count.checked_mul(std::mem::size_of::<FillShaderFeatureMetadata>())?)?
         .checked_add(feature_count.checked_mul(MESH_FEATURE_SPAN_BYTES)?)?
+        .checked_add(cluster_count.checked_mul(MESH_CLUSTER_BYTES)?)?
         .checked_add(source_layer_len)?
         .checked_add(style_id_len)?;
     if expected != total_len {
@@ -67,31 +111,37 @@ fn parse_mesh_header(bytes: &[u8], total_len: usize) -> Option<MeshWireHeader> {
         idx_count,
         color_count,
         feature_count,
+        cluster_count,
         source_layer_len,
         style_id_len,
+        tile_bounds_3d,
     })
-}
-
-#[cfg(any(test, feature = "renderer"))]
-fn read_f32_le(bytes: &[u8], offset: usize) -> Option<f32> {
-    read_u32_le(bytes, offset).map(f32::from_bits)
 }
 
 #[cfg(any(test, feature = "renderer"))]
 fn decode_feature_spans(bytes: &[u8], count: usize) -> Option<Vec<MeshFeatureSpan>> {
     let mut out = Vec::with_capacity(count);
     for idx in 0..count {
-        let base = idx.checked_mul(MESH_FEATURE_SPAN_BYTES)?;
-        let cx = read_f32_le(bytes, base)?;
-        let cy = read_f32_le(bytes, base + 4)?;
-        let v_start = read_u32_le(bytes, base + 8)?;
-        let v_end = read_u32_le(bytes, base + 12)?;
-        let i_start = read_u32_le(bytes, base + 16)?;
-        let i_end = read_u32_le(bytes, base + 20)?;
+        let b = idx.checked_mul(MESH_FEATURE_SPAN_BYTES)?;
         out.push(MeshFeatureSpan {
-            bbox_center: [cx, cy],
-            vertex_range: v_start..v_end,
-            index_range: i_start..i_end,
+            bbox_center: [read_f32_le(bytes, b)?, read_f32_le(bytes, b + 4)?],
+            bounds_3d: read_bounds_3d(bytes, b + 8)?,
+            ground_offset_m: read_f32_le(bytes, b + 32)?,
+            vertex_range: read_u32_le(bytes, b + 36)?..read_u32_le(bytes, b + 40)?,
+            index_range: read_u32_le(bytes, b + 44)?..read_u32_le(bytes, b + 48)?,
+        });
+    }
+    Some(out)
+}
+
+#[cfg(any(test, feature = "renderer"))]
+fn decode_clusters(bytes: &[u8], count: usize) -> Option<Vec<MeshCluster>> {
+    let mut out = Vec::with_capacity(count);
+    for idx in 0..count {
+        let b = idx.checked_mul(MESH_CLUSTER_BYTES)?;
+        out.push(MeshCluster {
+            bounds_3d: read_bounds_3d(bytes, b)?,
+            index_range: read_u32_le(bytes, b + 24)?..read_u32_le(bytes, b + 28)?,
         });
     }
     Some(out)
@@ -100,8 +150,7 @@ fn decode_feature_spans(bytes: &[u8], count: usize) -> Option<Vec<MeshFeatureSpa
 #[cfg(any(test, feature = "renderer"))]
 fn copy_bytes_slice(bytes: &[u8], cursor: &mut usize, dst: &mut [u8]) -> Option<()> {
     let end = cursor.checked_add(dst.len())?;
-    let src = bytes.get(*cursor..end)?;
-    dst.copy_from_slice(src);
+    dst.copy_from_slice(bytes.get(*cursor..end)?);
     *cursor = end;
     Some(())
 }
@@ -110,33 +159,28 @@ fn copy_bytes_slice(bytes: &[u8], cursor: &mut usize, dst: &mut [u8]) -> Option<
 pub(super) fn decode_mesh_bucket_from_bytes(bytes: &[u8]) -> Option<AvailableMeshLayerBucket> {
     let hdr = parse_mesh_header(bytes, bytes.len())?;
     let mut cursor = MESH_HEADER_BYTES;
-
     let mut vertices = vec![MeshVertex::zeroed(); hdr.vert_count];
     copy_bytes_slice(bytes, &mut cursor, bytemuck::cast_slice_mut(&mut vertices))?;
-
     let mut indices = vec![0_u32; hdr.idx_count];
     copy_bytes_slice(bytes, &mut cursor, bytemuck::cast_slice_mut(&mut indices))?;
-
     let mut vertex_colors = vec![FillShaderFeatureMetadata::zeroed(); hdr.color_count];
     copy_bytes_slice(
         bytes,
         &mut cursor,
         bytemuck::cast_slice_mut(&mut vertex_colors),
     )?;
-
-    let feat_bytes = hdr.feature_count.checked_mul(MESH_FEATURE_SPAN_BYTES)?;
-    let feat_end = cursor.checked_add(feat_bytes)?;
+    let feat_end = cursor.checked_add(hdr.feature_count.checked_mul(MESH_FEATURE_SPAN_BYTES)?)?;
     let features = decode_feature_spans(bytes.get(cursor..feat_end)?, hdr.feature_count)?;
     cursor = feat_end;
-
+    let cluster_end = cursor.checked_add(hdr.cluster_count.checked_mul(MESH_CLUSTER_BYTES)?)?;
+    let clusters = decode_clusters(bytes.get(cursor..cluster_end)?, hdr.cluster_count)?;
+    cursor = cluster_end;
     let src_end = cursor.checked_add(hdr.source_layer_len)?;
     let source_layer = String::from_utf8(bytes.get(cursor..src_end)?.to_vec()).unwrap_or_default();
     cursor = src_end;
-
     let style_end = cursor.checked_add(hdr.style_id_len)?;
     let style_layer_id =
         String::from_utf8(bytes.get(cursor..style_end)?.to_vec()).unwrap_or_default();
-
     Some(AvailableMeshLayerBucket {
         coords: hdr.coords,
         source_layer,
@@ -145,6 +189,8 @@ pub(super) fn decode_mesh_bucket_from_bytes(bytes: &[u8]) -> Option<AvailableMes
         buffer: OverAlignedVertexBuffer::from_vecs(vertices, indices, hdr.usable_indices),
         vertex_colors,
         features,
+        clusters,
+        tile_bounds_3d: hdr.tile_bounds_3d,
         cpu_released: false,
     })
 }
@@ -173,33 +219,28 @@ pub(super) fn decode_mesh_layer_from_js(
         .copy_to(&mut hdr_bytes);
     let hdr = parse_mesh_header(&hdr_bytes, byte_len as usize)?;
     let mut cur = base_offset.saturating_add(MESH_HEADER_BYTES as u32);
-
     let mut vertices = vec![MeshVertex::zeroed(); hdr.vert_count];
     copy_js_slice(buffer, &mut cur, bytemuck::cast_slice_mut(&mut vertices));
-
     let mut indices = vec![0_u32; hdr.idx_count];
     copy_js_slice(buffer, &mut cur, bytemuck::cast_slice_mut(&mut indices));
-
     let mut vertex_colors = vec![FillShaderFeatureMetadata::zeroed(); hdr.color_count];
     copy_js_slice(
         buffer,
         &mut cur,
         bytemuck::cast_slice_mut(&mut vertex_colors),
     );
-
-    let feat_bytes = hdr.feature_count.checked_mul(MESH_FEATURE_SPAN_BYTES)?;
-    let mut feat_buf = vec![0_u8; feat_bytes];
+    let mut feat_buf = vec![0_u8; hdr.feature_count.checked_mul(MESH_FEATURE_SPAN_BYTES)?];
     copy_js_slice(buffer, &mut cur, &mut feat_buf);
     let features = decode_feature_spans(&feat_buf, hdr.feature_count)?;
-
+    let mut cluster_buf = vec![0_u8; hdr.cluster_count.checked_mul(MESH_CLUSTER_BYTES)?];
+    copy_js_slice(buffer, &mut cur, &mut cluster_buf);
+    let clusters = decode_clusters(&cluster_buf, hdr.cluster_count)?;
     let mut src_buf = vec![0_u8; hdr.source_layer_len];
     copy_js_slice(buffer, &mut cur, &mut src_buf);
     let source_layer = String::from_utf8(src_buf).unwrap_or_default();
-
     let mut style_buf = vec![0_u8; hdr.style_id_len];
     copy_js_slice(buffer, &mut cur, &mut style_buf);
     let style_layer_id = String::from_utf8(style_buf).unwrap_or_default();
-
     Some(AvailableMeshLayerBucket {
         coords: hdr.coords,
         source_layer,
@@ -208,6 +249,8 @@ pub(super) fn decode_mesh_layer_from_js(
         buffer: OverAlignedVertexBuffer::from_vecs(vertices, indices, hdr.usable_indices),
         vertex_colors,
         features,
+        clusters,
+        tile_bounds_3d: hdr.tile_bounds_3d,
         cpu_released: false,
     })
 }
@@ -226,6 +269,7 @@ impl MeshLayerTessellated for FlatBufferTransferable {
             + parts.indices.len() * 4
             + payload.vertex_colors.len() * std::mem::size_of::<FillShaderFeatureMetadata>()
             + payload.features.len() * MESH_FEATURE_SPAN_BYTES
+            + payload.clusters.len() * MESH_CLUSTER_BYTES
             + src_bytes.len()
             + style_bytes.len();
         let mut out = Vec::with_capacity(total);
@@ -239,8 +283,10 @@ impl MeshLayerTessellated for FlatBufferTransferable {
         out.extend_from_slice(&(parts.indices.len() as u32).to_le_bytes());
         out.extend_from_slice(&(payload.vertex_colors.len() as u32).to_le_bytes());
         out.extend_from_slice(&(payload.features.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(payload.clusters.len() as u32).to_le_bytes());
         out.extend_from_slice(&(src_bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(&(style_bytes.len() as u32).to_le_bytes());
+        write_bounds_3d(&mut out, payload.tile_bounds_3d);
 
         out.extend_from_slice(bytemuck::cast_slice(&parts.vertices));
         out.extend_from_slice(bytemuck::cast_slice(&parts.indices));
@@ -248,10 +294,17 @@ impl MeshLayerTessellated for FlatBufferTransferable {
         for span in &payload.features {
             out.extend_from_slice(&span.bbox_center[0].to_bits().to_le_bytes());
             out.extend_from_slice(&span.bbox_center[1].to_bits().to_le_bytes());
+            write_bounds_3d(&mut out, span.bounds_3d);
+            out.extend_from_slice(&span.ground_offset_m.to_bits().to_le_bytes());
             out.extend_from_slice(&span.vertex_range.start.to_le_bytes());
             out.extend_from_slice(&span.vertex_range.end.to_le_bytes());
             out.extend_from_slice(&span.index_range.start.to_le_bytes());
             out.extend_from_slice(&span.index_range.end.to_le_bytes());
+        }
+        for cluster in &payload.clusters {
+            write_bounds_3d(&mut out, cluster.bounds_3d);
+            out.extend_from_slice(&cluster.index_range.start.to_le_bytes());
+            out.extend_from_slice(&cluster.index_range.end.to_le_bytes());
         }
         out.extend_from_slice(src_bytes);
         out.extend_from_slice(style_bytes);
@@ -285,7 +338,7 @@ impl MeshLayerTessellated for FlatBufferTransferable {
         let bytes = self.data();
         let Some(style_len) = bytes
             .get(..MESH_HEADER_BYTES)
-            .and_then(|hdr| read_u32_le(hdr, 36))
+            .and_then(|hdr| read_u32_le(hdr, STYLE_LEN_OFFSET))
             .map(|len| len as usize)
         else {
             return "";
@@ -316,6 +369,8 @@ impl MeshLayerTessellated for FlatBufferTransferable {
             buffer: OverAlignedVertexBuffer::empty(),
             vertex_colors: Vec::new(),
             features: Vec::new(),
+            clusters: Vec::new(),
+            tile_bounds_3d: EMPTY_BOUNDS_3D,
             cpu_released: false,
         }
     }
@@ -343,9 +398,16 @@ mod tests {
             FillShaderFeatureMetadata::from_rgba([0.0, 1.0, 0.0, 1.0]),
             FillShaderFeatureMetadata::from_rgba([0.0, 0.0, 1.0, 1.0]),
         ];
+        let bounds = ([100.5, 200.25, -2.5], [300.5, 400.0, 25.0]);
         let spans = vec![MeshFeatureSpan {
             bbox_center: [200.5, 300.125],
+            bounds_3d: bounds,
+            ground_offset_m: 12.5,
             vertex_range: 0..3,
+            index_range: 0..3,
+        }];
+        let clusters = vec![MeshCluster {
+            bounds_3d: bounds,
             index_range: 0..3,
         }];
         let wire = <FlatBufferTransferable as MeshLayerTessellated>::build_from(MeshLayerPayload {
@@ -356,6 +418,8 @@ mod tests {
             buffer: OverAlignedVertexBuffer::from_vecs(vec![v0, v1, v2], vec![0, 1, 2], 3),
             vertex_colors: colors.clone(),
             features: spans.clone(),
+            clusters: clusters.clone(),
+            tile_bounds_3d: bounds,
         });
         assert_eq!(MeshLayerTessellated::coords(&wire), coords);
         assert!(!MeshLayerTessellated::is_empty(&wire));
@@ -371,6 +435,8 @@ mod tests {
         assert_eq!(bucket.buffer.usable_indices, 3);
         assert_eq!(bucket.vertex_colors, colors);
         assert_eq!(bucket.features, spans);
+        assert_eq!(bucket.clusters, clusters);
+        assert_eq!(bucket.tile_bounds_3d, bounds);
     }
 
     #[wasm_bindgen_test]
@@ -385,10 +451,7 @@ mod tests {
         );
         assert_eq!(MeshLayerTessellated::coords(&wire), coords);
         assert_eq!(MeshLayerTessellated::style_layer_id(&wire), "landmarks-3d");
-        assert!(
-            MeshLayerTessellated::is_empty(&wire),
-            "empty mesh wire payload must report is_empty() == true"
-        );
+        assert!(MeshLayerTessellated::is_empty(&wire));
 
         let bucket = MeshLayerTessellated::to_bucket(wire);
         assert_eq!(bucket.coords, coords);
@@ -400,5 +463,7 @@ mod tests {
         assert!(bucket.buffer.indices.is_empty());
         assert!(bucket.vertex_colors.is_empty());
         assert!(bucket.features.is_empty());
+        assert!(bucket.clusters.is_empty());
+        assert_eq!(bucket.tile_bounds_3d, EMPTY_BOUNDS_3D);
     }
 }

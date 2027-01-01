@@ -252,9 +252,8 @@ impl<'a> DecodedMeshLayer<'a> {
         Some(([x, y], z))
     }
 
-    /// Exact `(x, y)` bounding-box midpoint over all vertices of `feature_idx`, scaled to the 4096
-    /// tile grid. Returns `None` for an empty 0-vertex mesh feature.
-    pub(crate) fn feature_bbox_center(&self, feature_idx: usize) -> Option<[f32; 2]> {
+    /// Exact `(min, max)` bounding box over all vertices of `feature_idx` in raw tile integers.
+    fn feature_raw_bbox_3d(&self, feature_idx: usize) -> Option<([i32; 3], [i32; 3])> {
         let range = self.vertex_range(feature_idx)?;
         if range.is_empty() {
             return None;
@@ -264,17 +263,46 @@ impl<'a> DecodedMeshLayer<'a> {
         let mut max_x = i32::MIN;
         let mut min_y = i32::MAX;
         let mut max_y = i32::MIN;
+        let mut min_z = i32::MAX;
+        let mut max_z = i32::MIN;
         for v_idx in range {
             let base = v_idx.checked_mul(3)?;
             let x = *verts.get(base)?;
             let y = *verts.get(base.checked_add(1)?)?;
+            let z = *verts.get(base.checked_add(2)?)?;
             min_x = min_x.min(x);
             max_x = max_x.max(x);
             min_y = min_y.min(y);
             max_y = max_y.max(y);
+            min_z = min_z.min(z);
+            max_z = max_z.max(z);
         }
-        let mid_x = (f64::from(min_x) + f64::from(max_x)) * 0.5 * self.extent_scale;
-        let mid_y = (f64::from(min_y) + f64::from(max_y)) * 0.5 * self.extent_scale;
+        Some(([min_x, min_y, min_z], [max_x, max_y, max_z]))
+    }
+
+    /// Exact 3D `(min, max)` bounding box for `feature_idx` in tile-local XY (`0..=4096`) and raw
+    /// Z metres. Returns `None` for an empty 0-vertex mesh feature.
+    pub(crate) fn feature_bbox_3d(&self, feature_idx: usize) -> Option<([f32; 3], [f32; 3])> {
+        let (min_raw, max_raw) = self.feature_raw_bbox_3d(feature_idx)?;
+        let min = [
+            (f64::from(min_raw[0]) * self.extent_scale) as f32,
+            (f64::from(min_raw[1]) * self.extent_scale) as f32,
+            (f64::from(min_raw[2]) * self.z_scale_meters) as f32,
+        ];
+        let max = [
+            (f64::from(max_raw[0]) * self.extent_scale) as f32,
+            (f64::from(max_raw[1]) * self.extent_scale) as f32,
+            (f64::from(max_raw[2]) * self.z_scale_meters) as f32,
+        ];
+        Some((min, max))
+    }
+
+    /// Exact `(x, y)` bounding-box midpoint over all vertices of `feature_idx`, scaled to the 4096
+    /// tile grid. Returns `None` for an empty 0-vertex mesh feature.
+    pub(crate) fn feature_bbox_center(&self, feature_idx: usize) -> Option<[f32; 2]> {
+        let (min_raw, max_raw) = self.feature_raw_bbox_3d(feature_idx)?;
+        let mid_x = (f64::from(min_raw[0]) + f64::from(max_raw[0])) * 0.5 * self.extent_scale;
+        let mid_y = (f64::from(min_raw[1]) + f64::from(max_raw[1])) * 0.5 * self.extent_scale;
         Some([mid_x as f32, mid_y as f32])
     }
 
