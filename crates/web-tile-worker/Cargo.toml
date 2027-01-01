@@ -19,12 +19,13 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["mlt", "pmtiles", "svg-sprites"]
-mlt = ["web/mlt"]
-pmtiles = ["web/pmtiles"]
-svg-sprites = ["web/svg-sprites"]
+mlt = ["maplibre-web-wire/mlt"]
+pmtiles = ["maplibre-web-wire/pmtiles"]
+svg-sprites = ["maplibre-web-wire/svg-sprites"]
 
 [dependencies]
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
 js-sys.workspace = true
+maplibre-web-wire = { path = "../maplibre-web-wire", default-features = false }
 wasm-bindgen.workspace = true
-web = { path = "../../web", default-features = false }
 web-sys = { workspace = true, features = ["MessagePort"] }

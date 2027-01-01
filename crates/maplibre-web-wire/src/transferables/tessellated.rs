@@ -14,7 +14,7 @@ use maplibre::{
 };
 
 use super::FlatBufferTransferable;
-use crate::platform::singlethreaded::tag::WebMessageTag;
+use crate::tag::WebMessageTag;
 
 pub(crate) mod js_wire;
 mod prepacked_wire;
@@ -147,5 +147,5 @@ impl LayerTessellated for FlatBufferTransferable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;

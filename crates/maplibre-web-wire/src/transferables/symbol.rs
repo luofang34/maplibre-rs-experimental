@@ -5,14 +5,14 @@ use bytemuck::Zeroable;
 use super::*;
 
 mod atlas_wire;
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) use atlas_wire::clear_atlas_cache;
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
+pub use atlas_wire::clear_atlas_cache;
+#[cfg(any(test, feature = "decode"))]
 use atlas_wire::decode_symbol_atlas_slice;
 use atlas_wire::{append_symbol_atlas_wire, decode_symbol_atlas_owned, prepare_symbol_atlas_wire};
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) mod js_wire;
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;
 
 const SYMBOL_HEADER_BYTES: usize = 40;
@@ -242,7 +242,7 @@ fn decode_symbol_bucket(owned_data: Vec<u8>, start: usize) -> Option<SymbolLayer
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_symbol_bucket_from_bytes(bytes: &[u8]) -> Option<SymbolLayerData> {
     let (hdr, buffer, source_layer, style_layer_id, features, cursor) = parse_symbol_body(bytes)?;
     let atlas = hdr

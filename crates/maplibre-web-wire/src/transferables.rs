@@ -2,7 +2,7 @@
 
 use std::fmt::{Debug, Formatter};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "decode"))]
 use js_sys::{ArrayBuffer, Uint8Array};
 use maplibre::{
     benchmarking::tessellation::{IndexDataType, OverAlignedVertexBuffer},
@@ -22,14 +22,14 @@ use maplibre::{
     vector::{LayerIndexed, SymbolLayerTessellated, VectorTransferables},
 };
 
-use super::tag::WebMessageTag;
+use crate::tag::WebMessageTag;
 
 pub(crate) type UnpackedDem = (
     WorldTileCoords,
     Result<(std::sync::Arc<maplibre::terrain::DemTile>, f64), RgbaImage>,
 );
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(crate) enum UnpackedTiny {
     Completion(WorldTileCoords, bool, bool, bool),
     Named(WorldTileCoords, Option<String>),
@@ -40,7 +40,7 @@ pub struct FlatBufferTransferable {
     tag: WebMessageTag,
     data: Vec<u8>,
     start: usize,
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) unpacked_tiny: Option<UnpackedTiny>,
     pub(crate) unpacked_vector: Option<(
         Box<maplibre::vector::AvailableVectorLayerBucket>,
@@ -55,7 +55,7 @@ pub struct FlatBufferTransferable {
 }
 
 impl FlatBufferTransferable {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "decode"))]
     pub fn from_array_buffer(tag: WebMessageTag, buffer: ArrayBuffer) -> Self {
         let buffer = Uint8Array::new(&buffer);
         Self {
@@ -77,7 +77,7 @@ impl FlatBufferTransferable {
             tag,
             data,
             start,
-            #[cfg(any(test, feature = "renderer"))]
+            #[cfg(any(test, feature = "decode"))]
             unpacked_tiny: None,
             unpacked_vector: None,
             unpacked_symbol: None,
@@ -88,7 +88,7 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     fn from_unpacked_tiny(tag: WebMessageTag, tiny: UnpackedTiny) -> Self {
         Self {
             tag,
@@ -104,8 +104,8 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_tile_tessellated(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_tile_tessellated(bytes: &[u8]) -> Option<Self> {
         let coords = read_coords_at(bytes, 0)?;
         let pending = bytes.get(9).is_some_and(|&b| b != 0);
         let failed = bytes.get(10).is_some_and(|&b| b != 0);
@@ -116,8 +116,8 @@ impl FlatBufferTransferable {
         ))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_missing(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_missing(bytes: &[u8]) -> Option<Self> {
         let (coords, name) = parse_named_coords_strict(bytes)?;
         Some(Self::from_unpacked_tiny(
             WebMessageTag::LayerMissing,
@@ -125,8 +125,8 @@ impl FlatBufferTransferable {
         ))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_raster_missing(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_raster_missing(bytes: &[u8]) -> Option<Self> {
         let (coords, name) = parse_named_coords_strict(bytes)?;
         Some(Self::from_unpacked_tiny(
             WebMessageTag::LayerRasterMissing,
@@ -134,8 +134,8 @@ impl FlatBufferTransferable {
         ))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_dem_missing(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_dem_missing(bytes: &[u8]) -> Option<Self> {
         let coords = read_coords_at(bytes, 0)?;
         Some(Self::from_unpacked_tiny(
             WebMessageTag::LayerDemMissing,
@@ -143,7 +143,7 @@ impl FlatBufferTransferable {
         ))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(crate) fn from_unpacked_index(
         coords: WorldTileCoords,
         source: Option<String>,
@@ -163,7 +163,7 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(crate) fn from_unpacked_raster(
         res: Result<AvailableRasterLayerData, Box<maplibre::raster::SharedRasterDem>>,
     ) -> Self {
@@ -181,7 +181,7 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(crate) fn from_unpacked_dem(
         coords: WorldTileCoords,
         outcome: Result<(std::sync::Arc<maplibre::terrain::DemTile>, f64), RgbaImage>,
@@ -200,8 +200,8 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_layer_tessellated(
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_layer_tessellated(
         buffer: &js_sys::ArrayBuffer,
         offset: u32,
         len: u32,
@@ -210,7 +210,7 @@ impl FlatBufferTransferable {
         Some(Self::from_unpacked_vector(bucket, paint))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     fn from_unpacked_vector(
         bucket: Box<maplibre::vector::AvailableVectorLayerBucket>,
         paint: Option<Vec<maplibre::vector::feature_paint::BucketFeatureEntry>>,
@@ -229,14 +229,14 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_tessellated(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_tessellated(bytes: &[u8]) -> Option<Self> {
         let (bucket, paint) = tessellated::js_wire::decode_from_bytes(bytes)?;
         Some(Self::from_unpacked_vector(bucket, paint))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_symbol_layer(
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_symbol_layer(
         buffer: &js_sys::ArrayBuffer,
         offset: u32,
         len: u32,
@@ -245,7 +245,7 @@ impl FlatBufferTransferable {
         Some(Self::from_unpacked_symbol(bucket))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     fn from_unpacked_symbol(bucket: maplibre::sdf::SymbolLayerData) -> Self {
         Self {
             tag: WebMessageTag::SymbolLayerTessellated,
@@ -261,23 +261,19 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_symbol_layer(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_symbol_layer(bytes: &[u8]) -> Option<Self> {
         let bucket = symbol::decode_symbol_bucket_from_bytes(bytes)?;
         Some(Self::from_unpacked_symbol(bucket))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_mesh_layer(
-        buffer: &js_sys::ArrayBuffer,
-        offset: u32,
-        len: u32,
-    ) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_mesh_layer(buffer: &js_sys::ArrayBuffer, offset: u32, len: u32) -> Option<Self> {
         let bucket = mesh::decode_mesh_layer_from_js(buffer, offset, len)?;
         Some(Self::from_unpacked_mesh(bucket))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     fn from_unpacked_mesh(bucket: maplibre::mesh::AvailableMeshLayerBucket) -> Self {
         Self {
             tag: WebMessageTag::MeshLayerTessellated,
@@ -293,14 +289,14 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_mesh_layer(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_mesh_layer(bytes: &[u8]) -> Option<Self> {
         let bucket = mesh::decode_mesh_bucket_from_bytes(bytes)?;
         Some(Self::from_unpacked_mesh(bucket))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_layer_indexed(
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_layer_indexed(
         buffer: &js_sys::ArrayBuffer,
         offset: u32,
         len: u32,
@@ -308,13 +304,13 @@ impl FlatBufferTransferable {
         Self::decode_js_layer_indexed(buffer, offset, len)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_indexed(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_indexed(bytes: &[u8]) -> Option<Self> {
         Self::decode_bytes_layer_indexed(bytes)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_layer_raster(
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_layer_raster(
         buffer: &js_sys::ArrayBuffer,
         offset: u32,
         len: u32,
@@ -322,22 +318,18 @@ impl FlatBufferTransferable {
         Self::decode_js_layer_raster(buffer, offset, len)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_raster(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_raster(bytes: &[u8]) -> Option<Self> {
         Self::decode_bytes_layer_raster(bytes)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_js_layer_dem(
-        buffer: &js_sys::ArrayBuffer,
-        offset: u32,
-        len: u32,
-    ) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_js_layer_dem(buffer: &js_sys::ArrayBuffer, offset: u32, len: u32) -> Option<Self> {
         Self::decode_js_layer_dem(buffer, offset, len)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
-    pub(crate) fn from_bytes_layer_dem(bytes: &[u8]) -> Option<Self> {
+    #[cfg(any(test, feature = "decode"))]
+    pub fn from_bytes_layer_dem(bytes: &[u8]) -> Option<Self> {
         Self::decode_bytes_layer_dem(bytes)
     }
 
@@ -413,8 +405,8 @@ mod raster;
 
 mod mesh;
 mod symbol;
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) use self::symbol::clear_atlas_cache as clear_symbol_atlas_cache;
+#[cfg(any(test, feature = "decode"))]
+pub use self::symbol::clear_atlas_cache as clear_symbol_atlas_cache;
 
 #[derive(Copy, Clone)]
 pub struct FlatTransferables;
@@ -437,5 +429,5 @@ mod terrain;
 
 mod completion;
 use self::completion::decode_named_coords;
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use self::completion::parse_named_coords_strict;

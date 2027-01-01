@@ -6,7 +6,7 @@ use maplibre::{
     vector::{LayerMissing, MissingVectorLayerBucket, TileTessellated},
 };
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use super::UnpackedTiny;
 use super::{read_coords_at, read_u32_le, FlatBufferTransferable, WebMessageTag};
 
@@ -46,7 +46,7 @@ impl FlatBufferTransferable {
     }
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn parse_named_coords_strict(bytes: &[u8]) -> Option<(WorldTileCoords, Option<&str>)> {
     let coords = read_coords_at(bytes, 0)?;
     let has_name = *bytes.get(9)? != 0;
@@ -90,7 +90,7 @@ impl TileTessellated for FlatBufferTransferable {
     }
 
     fn failed(&self) -> bool {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Completion(_, _, failed, _)) = self.unpacked_tiny {
             return failed;
         }
@@ -98,7 +98,7 @@ impl TileTessellated for FlatBufferTransferable {
     }
 
     fn pending_symbols(&self) -> bool {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Completion(_, pending, _, _)) = self.unpacked_tiny {
             return pending;
         }
@@ -110,7 +110,7 @@ impl TileTessellated for FlatBufferTransferable {
     }
 
     fn symbols_unavailable(&self) -> bool {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Completion(_, _, _, unavailable)) = self.unpacked_tiny {
             return unavailable;
         }
@@ -118,7 +118,7 @@ impl TileTessellated for FlatBufferTransferable {
     }
 
     fn coords(&self) -> WorldTileCoords {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Completion(coords, _, _, _)) = self.unpacked_tiny {
             return coords;
         }
@@ -139,7 +139,7 @@ impl LayerMissing for FlatBufferTransferable {
     }
 
     fn coords(&self) -> WorldTileCoords {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(coords, _)) = &self.unpacked_tiny {
             return *coords;
         }
@@ -147,7 +147,7 @@ impl LayerMissing for FlatBufferTransferable {
     }
 
     fn layer_name(&self) -> &str {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(_, name)) = &self.unpacked_tiny {
             return name.as_deref().unwrap_or_default();
         }
@@ -155,7 +155,7 @@ impl LayerMissing for FlatBufferTransferable {
     }
 
     fn to_bucket(self) -> MissingVectorLayerBucket {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(coords, name)) = self.unpacked_tiny {
             return MissingVectorLayerBucket {
                 source_layer: name.unwrap_or_default(),
@@ -170,5 +170,5 @@ impl LayerMissing for FlatBufferTransferable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;

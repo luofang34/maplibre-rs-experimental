@@ -87,6 +87,7 @@ impl<E: Environment, T: DemTransferables> Plugin<E> for TerrainPlugin<T> {
         world.resources.init::<TerrainFrame>();
         world.resources.init::<TerrainCoverageIndex>();
         coverage::install_elevation_bridge(world);
+        crate::terrain::resources::install_shadow_caster_hook(world);
         crate::render::pass_refs::PassRefPopulators::register(
             world,
             crate::render::pass_refs::PassFrameRefs::DOMAIN_TERRAIN,

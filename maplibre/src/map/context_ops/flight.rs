@@ -7,33 +7,13 @@ use crate::{
     context::{FlightId, FlightOutcome, MapContext},
     render::{
         frame_signals,
-        view_state::{CameraOptions, FlightCurve, FlightPath},
+        view_state::{
+            flight::{CameraFlights, Flight},
+            CameraOptions, FlightCurve,
+        },
     },
     schedule::system::SystemResult,
 };
-
-/// The move under way.
-#[derive(Clone, Copy, Debug)]
-struct Flight {
-    id: FlightId,
-    path: FlightPath,
-    /// The height the destination's center rests at when the move names one.
-    elevation: Option<f64>,
-    /// The center's height where the move started.
-    start_elevation: f64,
-    /// The frame time of the first frame that advanced the move.
-    started: Option<Duration>,
-    /// The camera the move placed last; while it flies, only the move changes it.
-    placed: crate::render::view_state::ResolvedJump,
-}
-
-/// The move under way, and how the last one ended.
-#[derive(Default)]
-pub(crate) struct CameraFlights {
-    latest: u64,
-    active: Option<Flight>,
-    finished: Option<(FlightId, FlightOutcome)>,
-}
 
 impl MapContext {
     /// Moves the camera to `options` along `curve`, as GL JS `easeTo` and `flyTo` do, from the
@@ -101,14 +81,6 @@ impl MapContext {
 }
 
 const FLIGHT_LOOKAHEAD: Duration = Duration::from_millis(750);
-
-/// Returns whether a map camera flight is currently active.
-pub(crate) fn has_active_flight(world: &crate::tcs::world::World) -> bool {
-    world
-        .resources
-        .get::<CameraFlights>()
-        .is_some_and(|flights| flights.active.is_some())
-}
 
 fn clear_flight_prefetch_view(world: &mut crate::tcs::world::World) {
     if let Some(prefetch) = world.resources.get_mut::<crate::render::xr::PrefetchView>() {

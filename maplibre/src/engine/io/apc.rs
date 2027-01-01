@@ -24,8 +24,6 @@ pub use kernel::{OffscreenKernel, OffscreenKernelConfig};
 pub(crate) use reply::run_cpu_bound_replying;
 pub use scheduler::{SchedulerAsyncProcedureCall, SchedulerContext};
 
-use crate::io::source_client::limiter;
-
 define_label!(MessageTag);
 
 impl MessageTag for u32 {
@@ -54,10 +52,8 @@ pub struct Message {
     tag: &'static dyn MessageTag,
     transferable: Box<dyn Any + Send>,
     attempt: Option<u64>,
-    #[cfg(target_arch = "wasm32")]
     intermediate: bool,
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    permit: Option<limiter::SharedTilePermit>,
+    attachment: Option<Box<dyn Any + Send>>,
 }
 
 impl Message {
@@ -67,32 +63,21 @@ impl Message {
             tag,
             transferable,
             attempt: None,
-            #[cfg(target_arch = "wasm32")]
             intermediate: false,
-            #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-            permit: None,
+            attachment: None,
         }
     }
 
-    /// Marks whether this message is an intermediate partial tile delivery on `wasm32`.
+    /// Marks whether this message is an intermediate partial tile delivery buffered until batch end.
     #[inline]
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn with_intermediate(mut self, intermediate: bool) -> Self {
+    pub fn with_intermediate(mut self, intermediate: bool) -> Self {
         self.intermediate = intermediate;
-        self
-    }
-
-    /// Marks whether this message is an intermediate partial tile delivery on `wasm32`.
-    #[inline]
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn with_intermediate(self, _intermediate: bool) -> Self {
         self
     }
 
     /// Whether this message is an intermediate partial tile delivery buffered until batch end.
     #[inline]
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn is_intermediate(&self) -> bool {
+    pub fn is_intermediate(&self) -> bool {
         self.intermediate
     }
 
@@ -102,34 +87,26 @@ impl Message {
         self
     }
 
-    /// Attaches an unconsumed shared-memory tile permit released when the message is consumed.
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    pub(crate) fn with_shared_permit(mut self, permit: limiter::SharedTilePermit) -> Self {
-        self.permit = Some(permit);
+    /// Attaches an owned platform-agnostic drop guard or backpressure token to this message.
+    pub fn with_attachment<T: Any + Send + 'static>(mut self, attachment: T) -> Self {
+        self.attachment = Some(Box::new(attachment));
         self
     }
 
-    /// Attaches any held shared-memory tile permit from `slot` to this message.
-    pub(crate) fn with_shared_slot(self, slot: limiter::SharedTileSlot) -> Self {
-        #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
+    /// Takes an attached value of type `T`, returning `None` if absent or mismatched.
+    pub fn take_attachment<T: Any + Send + 'static>(&mut self) -> Option<T> {
+        if self
+            .attachment
+            .as_ref()
+            .is_some_and(|value| (**value).type_id() == TypeId::of::<T>())
         {
-            match slot.into_permit() {
-                Some(permit) => self.with_shared_permit(permit),
-                None => self,
-            }
+            self.attachment
+                .take()
+                .and_then(|value| value.downcast::<T>().ok())
+                .map(|boxed| *boxed)
+        } else {
+            None
         }
-        #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-        {
-            let _ = slot;
-            self
-        }
-    }
-
-    /// Takes any attached shared-memory tile permit so the caller can hold backpressure until
-    /// GPU upload completes.
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    pub(crate) fn take_shared_permit(&mut self) -> Option<limiter::SharedTilePermit> {
-        self.permit.take()
     }
 
     /// Request identity retained independently of the concrete worker payload.

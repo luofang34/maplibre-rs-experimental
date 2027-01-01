@@ -353,7 +353,7 @@ pub fn fetch_dem_apc<K: OffscreenKernel, T: DemTransferables, C: Context + Clone
         let report =
             Failures::of(&name, ending).into_report(coords, RequestKind::Dem, Some(attempt));
         context
-            .send_back(IntoMessage::into(report).with_shared_slot(shared_slot))
+            .send_back(shared_slot.attach_to(IntoMessage::into(report)))
             .map_err(ProcedureError::Send)
     })
 }

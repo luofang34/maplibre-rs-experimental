@@ -270,10 +270,20 @@ impl SharedTileSlot {
         let _ = (self, other);
     }
 
-    /// Extracts any held permit so the caller can attach it to an APC outcome message.
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    pub(crate) fn into_permit(self) -> Option<SharedTilePermit> {
-        self.permit
+    /// Attaches any held shared-memory tile permit to `message` as an opaque drop guard.
+    pub(crate) fn attach_to(self, message: crate::io::apc::Message) -> crate::io::apc::Message {
+        #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
+        {
+            match self.permit {
+                Some(permit) => message.with_attachment(permit),
+                None => message,
+            }
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+        {
+            let _ = self;
+            message
+        }
     }
 }
 

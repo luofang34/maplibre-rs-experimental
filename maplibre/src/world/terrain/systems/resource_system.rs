@@ -32,6 +32,7 @@ pub fn resource_system(
     if style.terrain.is_none() {
         return Ok(());
     }
+    crate::terrain::resources::install_shadow_caster_hook(world);
     let Some((terrain_resources, Initialized(projection_resources))) =
         world.resources.query_mut::<(
             &mut Eventually<TerrainResources>,

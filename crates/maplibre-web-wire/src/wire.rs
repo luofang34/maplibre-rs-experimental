@@ -8,7 +8,7 @@ use std::{
 };
 
 use js_sys::{ArrayBuffer, Uint8Array};
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use maplibre::io::apc::CallError;
 use maplibre::{
     io::{
@@ -17,21 +17,20 @@ use maplibre::{
     },
     sdf::provided::ProvidedImagesReport,
 };
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use thiserror::Error;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{DedicatedWorkerGlobalScope, MessagePort};
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use self::{outcome::decode_report, provided::decode_provided_report};
 use self::{outcome::encode_report, provided::encode_provided_report};
-use super::WebMessageTag;
-use crate::{error::WebError, platform::singlethreaded::transferables::FlatBufferTransferable};
+use crate::{error::WebError, tag::WebMessageTag, transferables::FlatBufferTransferable};
 
 mod outcome;
 mod provided;
 
-pub(crate) const BATCH_ITEM_HEADER_BYTES: usize = 20;
+pub const BATCH_ITEM_HEADER_BYTES: usize = 20;
 
 thread_local! {
     static REPLY_PORT: RefCell<Option<MessagePort>> = const { RefCell::new(None) };
@@ -39,7 +38,7 @@ thread_local! {
 
 /// Binds a direct `MessagePort` for tile worker replies (used when a dedicated `OffscreenCanvas`
 /// render worker talks directly to tile workers without routing through the UI main thread).
-pub(crate) fn set_worker_reply_port(port: Option<MessagePort>) {
+pub fn set_worker_reply_port(port: Option<MessagePort>) {
     REPLY_PORT.with(|slot| {
         *slot.borrow_mut() = port;
     });
@@ -61,7 +60,7 @@ impl PassingContext {
         Self::default()
     }
 
-    pub(crate) fn flush(&self) -> Result<(), SendError> {
+    pub fn flush(&self) -> Result<(), SendError> {
         let items = std::mem::take(&mut *lock_pending(&self.pending));
         if items.is_empty() {
             return Ok(());
@@ -153,8 +152,8 @@ impl Context for PassingContext {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn prepare_message(message: Message) -> Result<(WebMessageTag, ArrayBuffer), SendError> {
+#[cfg(any(test, feature = "decode"))]
+pub fn prepare_message(message: Message) -> Result<(WebMessageTag, ArrayBuffer), SendError> {
     let attempt = message.attempt();
     let (tag, payload) = prepare_payload_bytes(message)?;
     Ok(encode_single_item(tag, attempt, &payload))
@@ -256,17 +255,14 @@ fn prepare_payload_bytes(message: Message) -> Result<(WebMessageTag, PayloadByte
     Ok((tag, PayloadBytes::Transferable(transferable)))
 }
 
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) fn decode_message(
-    tag: WebMessageTag,
-    buffer: ArrayBuffer,
-) -> Result<Message, CallError> {
+#[cfg(any(test, feature = "decode"))]
+pub fn decode_message(tag: WebMessageTag, buffer: ArrayBuffer) -> Result<Message, CallError> {
     let bytes = Uint8Array::new(&buffer).to_vec();
     decode_message_bytes(tag, bytes, 0)
 }
 
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) fn decode_outcome_slice(tag: WebMessageTag, slice: &[u8]) -> Result<Message, CallError> {
+#[cfg(any(test, feature = "decode"))]
+pub fn decode_outcome_slice(tag: WebMessageTag, slice: &[u8]) -> Result<Message, CallError> {
     if tag == WebMessageTag::TileRequestOutcome {
         let report = decode_report(slice)
             .ok_or_else(|| CallError::Deserialize(Box::new(TrackedPayloadError::WirePayload)))?;
@@ -282,8 +278,8 @@ pub(crate) fn decode_outcome_slice(tag: WebMessageTag, slice: &[u8]) -> Result<M
     )))
 }
 
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) fn decode_message_bytes(
+#[cfg(any(test, feature = "decode"))]
+pub fn decode_message_bytes(
     tag: WebMessageTag,
     bytes: Vec<u8>,
     offset: usize,
@@ -325,13 +321,13 @@ pub(crate) fn decode_message_bytes(
 }
 
 /// Encodes the payload of a [`WebMessageTag::CallFinished`] message.
-pub(crate) fn encode_call_finished(attempt: u64) -> ArrayBuffer {
+pub fn encode_call_finished(attempt: u64) -> ArrayBuffer {
     Uint8Array::from(attempt.to_le_bytes().as_slice()).buffer()
 }
 
 /// Reads the attempt from the payload of a [`WebMessageTag::CallFinished`] message.
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) fn decode_call_finished(buffer: &ArrayBuffer) -> Result<u64, CallError> {
+#[cfg(any(test, feature = "decode"))]
+pub fn decode_call_finished(buffer: &ArrayBuffer) -> Result<u64, CallError> {
     let len = buffer.byte_length() as usize;
     if len != 8 {
         return Err(CallError::Deserialize(Box::new(
@@ -344,14 +340,14 @@ pub(crate) fn decode_call_finished(buffer: &ArrayBuffer) -> Result<u64, CallErro
 }
 
 /// Tells the main thread this worker stopped running the call for `attempt`.
-pub(crate) fn post_call_finished(attempt: u64) -> Result<(), SendError> {
+pub fn post_call_finished(attempt: u64) -> Result<(), SendError> {
     let buffer = encode_call_finished(attempt);
     post_wire_message(WebMessageTag::CallFinished, &buffer)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 #[derive(Debug, Error)]
-pub(crate) enum TrackedPayloadError {
+pub enum TrackedPayloadError {
     #[error("tracked worker payload has {bytes} bytes; its header requires 12")]
     Header { bytes: usize },
     #[error("batched worker payload truncated at byte {offset} of {total}")]

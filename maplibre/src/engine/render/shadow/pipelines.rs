@@ -1,15 +1,16 @@
 //! Shadow caster WGSL exports, [`Shader`] implementations, and depth-only pipeline compilation.
 
+use super::layouts::{
+    caster_tile_meta_layout, compact_extrusion_vertex_layout, extrusion_layer_layout,
+    feature_color_layout, mesh_layer_layout, mesh_vertex_layout, std_extrusion_vertex_layout,
+    terrain_vertex_layout,
+};
 use crate::render::{
     resource::{
-        create_bind_group_layout_cached, create_shader_module_from_wgsl, FragmentState,
-        VertexBufferLayout, VertexState,
+        create_bind_group_layout_cached, create_shader_module_from_wgsl, FragmentState, VertexState,
     },
-    shaders::{
-        attribute, ExtrusionLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex,
-        MeshLayerMetadata, MeshVertex, Shader, TerrainVertex,
-    },
-    shadow::{ShadowCasterUniforms, TileCasterMeta},
+    shaders::Shader,
+    shadow::ShadowCasterUniforms,
 };
 
 const SHADOW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -150,7 +151,7 @@ impl Shader for ShadowMeshShader {
 
 /// Compiled depth-only pipelines used inside `SHADOW_PASS`.
 pub(crate) struct ShadowPipelines {
-    pub(crate) terrain: wgpu::RenderPipeline,
+    pub(crate) terrain: Option<wgpu::RenderPipeline>,
     pub(crate) extrusion_std: wgpu::RenderPipeline,
     pub(crate) extrusion_std_uniform: wgpu::RenderPipeline,
     pub(crate) extrusion_compact: wgpu::RenderPipeline,
@@ -159,24 +160,18 @@ pub(crate) struct ShadowPipelines {
 }
 
 impl ShadowPipelines {
-    pub(crate) fn new(device: &wgpu::Device, caster_layout: &wgpu::BindGroupLayout) -> Self {
-        let terrain_group1 = create_bind_group_layout_cached(
-            device,
-            Some("shadow terrain group1"),
-            &crate::terrain::resources::TerrainResources::bind_group_layout_entries(),
-        );
-        let terrain_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow terrain pipeline layout"),
-            bind_group_layouts: &[Some(caster_layout), Some(&terrain_group1)],
-            immediate_size: 0,
-        });
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        caster_layout: &wgpu::BindGroupLayout,
+        terrain_entries: Option<&[wgpu::BindGroupLayoutEntry]>,
+    ) -> Self {
+        let terrain =
+            terrain_entries.map(|entries| build_terrain_pipeline(device, caster_layout, entries));
         let caster_only_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow caster pipeline layout"),
             bind_group_layouts: &[Some(caster_layout)],
             immediate_size: 0,
         });
-        let terrain_mod =
-            create_shader_module_from_wgsl(device, Some("shadow_terrain"), terrain_shadow_wgsl());
         let ext_mod = create_shader_module_from_wgsl(
             device,
             Some("shadow_extrusion"),
@@ -184,13 +179,6 @@ impl ShadowPipelines {
         );
         let mesh_mod =
             create_shader_module_from_wgsl(device, Some("shadow_mesh"), mesh_shadow_wgsl());
-        let terrain = build_depth_pipeline(
-            device,
-            "shadow_terrain_pipeline",
-            &terrain_layout,
-            &terrain_mod,
-            &ShadowTerrainShader.describe_vertex(),
-        );
         let (extrusion_std, extrusion_std_uniform, extrusion_compact) =
             build_extrusion_pipelines(device, &caster_only_layout, &ext_mod);
         let (mesh_std, mesh_std_uniform) =
@@ -204,6 +192,44 @@ impl ShadowPipelines {
             mesh_std_uniform,
         }
     }
+
+    pub(crate) fn ensure_terrain_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        caster_layout: &wgpu::BindGroupLayout,
+        terrain_entries: &[wgpu::BindGroupLayoutEntry],
+    ) {
+        if self.terrain.is_none() {
+            self.terrain = Some(build_terrain_pipeline(
+                device,
+                caster_layout,
+                terrain_entries,
+            ));
+        }
+    }
+}
+
+fn build_terrain_pipeline(
+    device: &wgpu::Device,
+    caster_layout: &wgpu::BindGroupLayout,
+    terrain_entries: &[wgpu::BindGroupLayoutEntry],
+) -> wgpu::RenderPipeline {
+    let terrain_group1 =
+        create_bind_group_layout_cached(device, Some("shadow terrain group1"), terrain_entries);
+    let terrain_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("shadow terrain pipeline layout"),
+        bind_group_layouts: &[Some(caster_layout), Some(&terrain_group1)],
+        immediate_size: 0,
+    });
+    let terrain_mod =
+        create_shader_module_from_wgsl(device, Some("shadow_terrain"), terrain_shadow_wgsl());
+    build_depth_pipeline(
+        device,
+        "shadow_terrain_pipeline",
+        &terrain_layout,
+        &terrain_mod,
+        &ShadowTerrainShader.describe_vertex(),
+    )
 }
 
 fn build_extrusion_pipelines(
@@ -316,156 +342,6 @@ fn build_depth_pipeline(
         multiview_mask: None,
         cache: None,
     })
-}
-
-fn terrain_vertex_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<TerrainVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: vec![
-            attribute(0, wgpu::VertexFormat::Sint16x2, 0),
-            attribute(
-                wgpu::VertexFormat::Sint16x2.size(),
-                wgpu::VertexFormat::Uint16x2,
-                1,
-            ),
-        ],
-    }
-}
-
-fn caster_tile_meta_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<TileCasterMeta>() as u64,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes: vec![
-            attribute(
-                std::mem::offset_of!(TileCasterMeta, tile_merc) as u64,
-                wgpu::VertexFormat::Float32x4,
-                2,
-            ),
-            attribute(
-                std::mem::offset_of!(TileCasterMeta, zoom_factor) as u64,
-                wgpu::VertexFormat::Float32,
-                9,
-            ),
-        ],
-    }
-}
-
-fn std_extrusion_vertex_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<GpuShaderVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: wgpu::vertex_attr_array![
-            0 => Sint16x2,
-            1 => Uint32,
-            10 => Uint32x2
-        ]
-        .to_vec(),
-    }
-}
-
-fn compact_extrusion_vertex_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: 8,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: wgpu::vertex_attr_array![
-            0 => Sint16x2,
-            1 => Uint32
-        ]
-        .to_vec(),
-    }
-}
-
-fn extrusion_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
-    let mut attributes = vec![
-        attribute(
-            std::mem::offset_of!(ExtrusionLayerMetadata, translate) as u64,
-            wgpu::VertexFormat::Float32x2,
-            15,
-        ),
-        attribute(
-            std::mem::offset_of!(ExtrusionLayerMetadata, light_color) as u64,
-            wgpu::VertexFormat::Float32x4,
-            12,
-        ),
-        attribute(
-            std::mem::offset_of!(ExtrusionLayerMetadata, shading_params) as u64,
-            wgpu::VertexFormat::Float32x4,
-            13,
-        ),
-        attribute(
-            std::mem::offset_of!(ExtrusionLayerMetadata, light_position) as u64,
-            wgpu::VertexFormat::Float32x4,
-            14,
-        ),
-    ];
-    if include_uniform_color {
-        attributes.push(attribute(
-            std::mem::offset_of!(ExtrusionLayerMetadata, uniform_color) as u64,
-            wgpu::VertexFormat::Float32x4,
-            8,
-        ));
-    }
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<ExtrusionLayerMetadata>() as u64,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes,
-    }
-}
-
-fn mesh_vertex_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<MeshVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: vec![
-            attribute(
-                std::mem::offset_of!(MeshVertex, position) as u64,
-                wgpu::VertexFormat::Float32x2,
-                0,
-            ),
-            attribute(
-                std::mem::offset_of!(MeshVertex, elevation) as u64,
-                wgpu::VertexFormat::Float32,
-                1,
-            ),
-        ],
-    }
-}
-
-fn mesh_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
-    let mut attributes = vec![
-        attribute(
-            std::mem::offset_of!(MeshLayerMetadata, translate) as u64,
-            wgpu::VertexFormat::Float32x2,
-            15,
-        ),
-        attribute(
-            std::mem::offset_of!(MeshLayerMetadata, light_color) as u64,
-            wgpu::VertexFormat::Float32x4,
-            12,
-        ),
-    ];
-    if include_uniform_color {
-        attributes.push(attribute(
-            std::mem::offset_of!(MeshLayerMetadata, uniform_color) as u64,
-            wgpu::VertexFormat::Float32x4,
-            8,
-        ));
-    }
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<MeshLayerMetadata>() as u64,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes,
-    }
-}
-
-fn feature_color_layout() -> VertexBufferLayout {
-    VertexBufferLayout {
-        array_stride: std::mem::size_of::<FillShaderFeatureMetadata>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: vec![attribute(0, wgpu::VertexFormat::Unorm8x4, 8)],
-    }
 }
 
 pub(super) fn create_shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {

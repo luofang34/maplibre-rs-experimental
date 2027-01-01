@@ -11,8 +11,8 @@ use super::{
         tile_meta_if_in_range, CascadePlan, ShadowCacheKey, ShadowOrigin,
     },
     pipelines::ShadowPipelines,
-    ShadowCasterTiles, ShadowConfig, ShadowFrameState, ShadowResources, TileCasterMeta,
-    TERRAIN_UNSKIRTED_INDEX_COUNT,
+    ShadowCasterTiles, ShadowConfig, ShadowFrameState, ShadowResources, TerrainShadowCasterHook,
+    TileCasterMeta,
 };
 use crate::{
     context::MapContext,
@@ -31,7 +31,6 @@ use crate::{
     schedule::system::SystemResult,
     style::StyleLayerId,
     tcs::world::World,
-    terrain::resources::TerrainResources,
 };
 
 const MAX_CASTER_DRAWS: usize = 512;
@@ -146,14 +145,23 @@ fn sync_shadow_uniforms(
     key: ShadowCacheKey,
     plan: &CascadePlan,
 ) -> bool {
+    let terrain_hook = ctx
+        .world
+        .resources
+        .get::<TerrainShadowCasterHook>()
+        .copied();
     let shadow = ctx
         .world
         .resources
         .get_or_init_mut::<Eventually<ShadowResources>>()
         .initialize(|| ShadowResources::new(&ctx.renderer.device, &ctx.renderer.queue));
     let was_enabled = shadow.last_enabled.swap(true, Ordering::Relaxed);
-    let resized =
-        shadow.ensure_enabled_resources(&ctx.renderer.device, &ctx.renderer.queue, atlas_height);
+    let resized = shadow.ensure_enabled_resources(
+        &ctx.renderer.device,
+        &ctx.renderer.queue,
+        atlas_height,
+        terrain_hook.as_ref(),
+    );
     if !was_enabled || resized {
         clear_cached_key(shadow);
     }
@@ -260,7 +268,7 @@ fn record_shadow_pass<'w>(
     frame: &'w ShadowFrameState,
     world: &'w World,
 ) {
-    let terrain = initialized::<TerrainResources>(world);
+    let terrain_hook = world.resources.get::<TerrainShadowCasterHook>().copied();
     let vector_pool = initialized::<VectorPoolRef>(world);
     let mesh_pool = initialized::<MeshPoolRef>(world);
     let h = frame.atlas_height;
@@ -288,8 +296,8 @@ fn record_shadow_pass<'w>(
         pass.set_viewport(x as f32, 0.0, h as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, 0, h, h);
         pass.set_bind_group(0, caster_bg, &[]);
-        if let Some(terrain) = terrain {
-            draw_terrain_casters(&mut pass, pipelines, terrain);
+        if let (Some(hook), Some(terrain_pipeline)) = (terrain_hook, pipelines.terrain.as_ref()) {
+            (hook.draw)(&mut pass, terrain_pipeline, world);
         }
         if let (Some(pool), Some(meta_buf)) = (vector_pool, shadow.caster_meta_buffer.as_ref()) {
             draw_pool_casters(&mut pass, pool, meta_buf, &frame.draws.extrusions, |d| {
@@ -312,27 +320,6 @@ fn record_shadow_pass<'w>(
                 (p, mesh_stride, (!d.uniform_fm).then_some(3))
             });
         }
-    }
-}
-
-fn draw_terrain_casters<'w>(
-    pass: &mut wgpu::RenderPass<'w>,
-    pipelines: &'w ShadowPipelines,
-    terrain: &'w TerrainResources,
-) {
-    let count = terrain.index_count().min(TERRAIN_UNSKIRTED_INDEX_COUNT);
-    if count == 0 || terrain.draw_count() == 0 {
-        return;
-    }
-    pass.set_pipeline(&pipelines.terrain);
-    pass.set_vertex_buffer(0, terrain.shadow_vertex_buffer().slice(..));
-    pass.set_index_buffer(
-        terrain.shadow_index_buffer().slice(..),
-        wgpu::IndexFormat::Uint32,
-    );
-    for draw in terrain.shadow_draws() {
-        pass.set_bind_group(1, draw.bind_group.as_ref(), &[draw.uniform_offset]);
-        pass.draw_indexed(0..count, 0, 0..1);
     }
 }
 
@@ -412,8 +399,8 @@ fn collect_visible_tiles(world: &World) -> Vec<WorldTileCoords> {
     if let Some(tvp) = initialized::<WgpuTileViewPattern>(world) {
         set.extend(tvp.iter().map(|t| t.coords()));
     }
-    if let Some(terrain) = initialized::<TerrainResources>(world) {
-        set.extend(terrain.shadow_draws().iter().map(|d| d.coords));
+    if let Some(hook) = world.resources.get::<TerrainShadowCasterHook>() {
+        (hook.extend_visible_tiles)(world, &mut set);
     }
     let mut tiles: Vec<WorldTileCoords> = set.into_iter().collect();
     tiles.sort_unstable();

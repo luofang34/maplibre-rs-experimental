@@ -181,8 +181,8 @@ fn build_bundle_frame_base_key(
     }
     if world
         .resources
-        .get::<crate::terrain::TerrainFrame>()
-        .is_some_and(|frame| frame.active)
+        .get::<crate::render::ground::FrameGround>()
+        .is_some_and(|ground| ground.0.is_some())
     {
         return None;
     }

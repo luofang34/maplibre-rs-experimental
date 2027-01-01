@@ -271,7 +271,7 @@ fn image(value: &JsValue, pixel_ratio: f32) -> Result<ImageResolution, ImageProv
 /// in a tile worker of a single-threaded build, the one that lays labels out. `generation`
 /// names the resources the images come from; images made under another are not reused.
 pub fn register_image_provider(namespace: &str, generation: &str, draw: Function) {
-    crate::platform::image_providers().register(
+    crate::kernel::image_providers().register(
         namespace,
         Arc::new(JsImageProvider {
             draw,
@@ -280,5 +280,5 @@ pub fn register_image_provider(namespace: &str, generation: &str, draw: Function
     );
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;

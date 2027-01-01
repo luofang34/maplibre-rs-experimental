@@ -78,7 +78,7 @@ pub fn fetch_raster_apc<K: OffscreenKernel, T: RasterTransferables, C: Context +
         }
         let report = failures.into_report(coords, RequestKind::Raster, Some(attempt));
         context
-            .send_back(IntoMessage::into(report).with_shared_slot(shared_slot))
+            .send_back(shared_slot.attach_to(IntoMessage::into(report)))
             .map_err(ProcedureError::Send)
     })
 }

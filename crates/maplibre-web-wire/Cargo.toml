@@ -1,0 +1,52 @@
+[package]
+name = "maplibre-web-wire"
+version = "0.1.0"
+publish = false
+
+description.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+decode = []
+trace = ["maplibre/trace", "tracing-wasm"]
+mlt = ["maplibre/mlt"]
+pmtiles = ["maplibre/pmtiles"]
+svg-sprites = ["maplibre/svg-sprites"]
+
+[dependencies]
+js-sys.workspace = true
+maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson", "experimental"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tracing-wasm = { workspace = true, optional = true }
+wasm-bindgen.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bytemuck.workspace = true
+console_error_panic_hook.workspace = true
+console_log.workspace = true
+futures.workspace = true
+log.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+tracing = { version = "0.1.37", features = ["release_max_level_off"] }
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = [
+    "Window",
+    "WorkerGlobalScope",
+    "DedicatedWorkerGlobalScope",
+    "MessagePort",
+] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+image.workspace = true
+wasm-bindgen-test.workspace = true

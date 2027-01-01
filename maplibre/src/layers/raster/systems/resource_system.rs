@@ -39,6 +39,7 @@ pub fn resource_system(
         ..
     }: &mut MapContext,
 ) -> SystemResult {
+    crate::raster::install_pattern_hooks(world);
     let style_rev = style.revision();
     let style_zoom = view_state.style_zoom().value();
     let uninitialized = matches!(

@@ -117,3 +117,38 @@ fn a_serialized_input_leaves_its_style_to_the_transport() {
         "workers receive the style once, not with every call"
     );
 }
+
+#[test]
+fn message_intermediate_and_attachment_drop_guard_are_platform_agnostic() {
+    struct Guard(Arc<AtomicUsize>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut msg = Message::new(&3_u32, Box::new(11_u32))
+        .with_intermediate(true)
+        .with_attachment(Guard(drops.clone()));
+    assert!(msg.is_intermediate());
+    assert!(msg.take_attachment::<u64>().is_none());
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+    let taken = msg.take_attachment::<Guard>().expect("matching attachment");
+    assert!(msg.take_attachment::<Guard>().is_none());
+    drop(msg);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    drop(taken);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+    let msg_with_drop =
+        Message::new(&4_u32, Box::new(12_u32)).with_attachment(Guard(drops.clone()));
+    assert!(!msg_with_drop.is_intermediate());
+    let _ = msg_with_drop.into_transferable::<u32>().expect("payload");
+    assert_eq!(
+        drops.load(Ordering::SeqCst),
+        2,
+        "untaken attachment releases when message is consumed"
+    );
+}

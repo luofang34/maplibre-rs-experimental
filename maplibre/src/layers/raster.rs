@@ -106,11 +106,22 @@ fn for_each_raster_departing(
     }
 }
 
+fn raster_finest_resident_zoom(world: &World, source: &RasterSourceId) -> Option<u8> {
+    match world.resources.get::<Eventually<RasterResources>>() {
+        Some(Eventually::Initialized(resources)) => resources.finest_resident_zoom(source),
+        _ => None,
+    }
+}
+
 pub(crate) fn install_pattern_hooks(world: &mut World) {
     let hooks = world
         .resources
         .get_or_init_mut::<crate::render::tile_view_pattern::PatternDomainHooks>();
     hooks.for_each_raster_departing = Some(for_each_raster_departing);
+    world
+        .resources
+        .get_or_init_mut::<crate::render::eye_covering::ResidentDetailHooks>()
+        .raster_finest_zoom = Some(raster_finest_resident_zoom);
 }
 
 fn populate_raster_pass_refs<'w>(

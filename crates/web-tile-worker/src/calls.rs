@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct TileWorkerCalls {
-    inner: web::TileWorkerCalls,
+    inner: maplibre_web_wire::TileWorkerCalls,
 }
 
 #[wasm_bindgen]

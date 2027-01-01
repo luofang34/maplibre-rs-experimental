@@ -322,23 +322,10 @@ pub(crate) fn build_cache_key(
         pass_refs::{initialized, MeshPoolRef, VectorPoolRef},
         resource::BufferPool,
     };
-    let mut dem_hasher = FxHasher::default();
-    if let Some(terrain) = initialized::<crate::terrain::resources::TerrainResources>(world) {
-        terrain.dem_texture_count().hash(&mut dem_hasher);
-        terrain.draw_count().hash(&mut dem_hasher);
-        for draw in terrain.shadow_draws() {
-            draw.coords.hash(&mut dem_hasher);
-            draw.uniform_offset.hash(&mut dem_hasher);
-            let mut cursor = Some(draw.coords);
-            while let Some(cur) = cursor {
-                if let Some(rev) = terrain.dem_revision(cur) {
-                    (cur, rev).hash(&mut dem_hasher);
-                    break;
-                }
-                cursor = cur.get_parent();
-            }
-        }
-    }
+    let terrain_epoch_hash = world
+        .resources
+        .get::<super::TerrainShadowCasterHook>()
+        .map_or(0, |hook| (hook.hash_state)(world));
     let vector_pool_rev = initialized::<VectorPoolRef>(world).map_or(0, BufferPool::revision);
     let mesh_pool_rev = initialized::<MeshPoolRef>(world).map_or(0, BufferPool::revision);
     ShadowCacheKey {
@@ -348,7 +335,7 @@ pub(crate) fn build_cache_key(
         sun_dir_q: plan.sun_dir.map(|v| (v * 1000.0).round() as i32),
         max_dist_m_q: max_distance_m.max(200.0).round() as u32,
         atlas_height,
-        terrain_epoch_hash: dem_hasher.finish(),
+        terrain_epoch_hash,
         vector_pool_rev,
         mesh_pool_rev,
         style_rev,

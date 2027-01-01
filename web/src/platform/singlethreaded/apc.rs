@@ -24,8 +24,7 @@ use wasm_bindgen::JsValue;
 #[cfg(any(test, feature = "renderer"))]
 pub use self::raw_decode::PassingReceiveIter;
 #[cfg(test)]
-pub(crate) use self::wire::{encode_call_finished, prepare_message};
-pub(crate) use self::wire::{post_call_finished, set_worker_reply_port};
+pub(crate) use self::wire::prepare_message;
 #[cfg(any(test, feature = "renderer"))]
 use self::{assignments::Assignments, style_revisions::StyleRevisions};
 #[cfg(any(test, feature = "renderer"))]
@@ -481,4 +480,4 @@ mod scratch;
 mod style_revisions;
 #[cfg(test)]
 mod tests;
-pub(crate) mod wire;
+pub(crate) use maplibre_web_wire::wire;

@@ -281,7 +281,7 @@ fn update_velocity_prefetch_view(
         if prefetch.placement.is_none() {
             prefetch.view_state = Some(ahead);
         }
-    } else if !crate::map::context_ops::flight::has_active_flight(world) {
+    } else if !crate::render::view_state::flight::has_active_flight(world) {
         if let Some(prefetch) = world.resources.get_mut::<PrefetchView>() {
             if prefetch.placement.is_none() {
                 prefetch.view_state = None;

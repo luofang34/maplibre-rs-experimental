@@ -136,7 +136,8 @@ fn apply_request_outcome(
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let mut message = message;
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    let shared_permit = message.take_shared_permit();
+    let shared_permit =
+        message.take_attachment::<crate::io::source_client::limiter::SharedTilePermit>();
     let report = *message.into_transferable::<TileRequestReport>()?;
     let outcome = report.outcome;
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]

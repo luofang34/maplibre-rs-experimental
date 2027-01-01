@@ -49,3 +49,20 @@ pub(crate) fn deliver_received_data(
     }
     Ok(())
 }
+
+/// Entry point invoked by the main thread. Receives data on the main thread and makes it available
+/// to the renderer.
+#[cfg(feature = "renderer")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+#[expect(
+    unsafe_code,
+    reason = "borrows ReceivedType from raw pointer passed by JS worker glue"
+)]
+pub fn singlethreaded_receive_data(
+    received_ptr: *const ReceivedType,
+    tag: u32,
+    buffer: js_sys::ArrayBuffer,
+) -> Result<(), JSError> {
+    let received: &ReceivedType = unsafe { &*received_ptr };
+    deliver_received_data(received, tag, buffer)
+}

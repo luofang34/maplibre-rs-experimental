@@ -112,7 +112,7 @@ pub(super) fn physical_pixel_ratio(
     let sx = surface.width() as f64 / view_state.width().max(1.0);
     world
         .resources
-        .get::<crate::sdf::provided::DisplayPixelRatio>()
+        .get::<crate::render::view_state::DisplayPixelRatio>()
         .map_or(sx as f32, |r| r.0)
         .max(0.5)
 }

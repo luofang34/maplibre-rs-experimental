@@ -11,24 +11,15 @@ use maplibre::{
     environment::{OffscreenKernel, OffscreenKernelConfig},
     io::apc::CallError,
 };
-#[cfg(feature = "renderer")]
-use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::DedicatedWorkerGlobalScope;
 
 use self::{running_calls::RunningCalls, worker_styles::WorkerStyles};
-#[cfg(any(test, feature = "renderer"))]
-use crate::platform::singlethreaded::apc::{deliver_received_data, ReceivedType};
 use crate::{
-    error::{JSError, WebError},
-    platform::{
-        self,
-        singlethreaded::{
-            apc::{post_call_finished, set_worker_reply_port},
-            PassingContext, UsedContext,
-        },
-        UsedOffscreenKernelEnvironment,
-    },
+    error::{WebError, WorkerJsError},
+    kernel::{image_providers, UsedOffscreenKernelEnvironment},
+    transferables::FlatTransferables,
+    wire::{post_call_finished, set_worker_reply_port, PassingContext},
 };
 
 mod running_calls;
@@ -45,12 +36,12 @@ fn kernel_config() -> OffscreenKernelConfig {
         .with(|slot| slot.borrow().clone())
         .unwrap_or_default();
     // The serialized configuration carries no providers; this worker's own registry does.
-    config.image_providers = crate::platform::image_providers().clone();
+    config.image_providers = image_providers().clone();
     config
 }
 
 /// Applies the map's serialized [`OffscreenKernelConfig`] inside a tile worker.
-pub fn set_kernel_config(config: String) -> Result<(), JSError> {
+pub fn set_kernel_config(config: String) -> Result<(), WorkerJsError> {
     let config = maplibre::environment::OffscreenKernelConfig::from_json_slice(config.as_bytes())
         .map_err(WebError::KernelConfigDecoding)?;
     CONFIG.with(|slot| {
@@ -67,21 +58,21 @@ pub fn bind_worker_reply_port(port: Option<web_sys::MessagePort>) {
 
 fn resolve_procedure(
     procedure_tag: u8,
-) -> Result<AsyncProcedure<UsedOffscreenKernelEnvironment, UsedContext>, WebError> {
+) -> Result<AsyncProcedure<UsedOffscreenKernelEnvironment, PassingContext>, WebError> {
     match ProcedureTag::from_u8(procedure_tag) {
         Some(ProcedureTag::FetchVector) => Ok(maplibre::vector::fetch_vector_apc::<
             UsedOffscreenKernelEnvironment,
-            platform::UsedVectorTransferables,
+            FlatTransferables,
             _,
         >),
         Some(ProcedureTag::FetchRaster) => Ok(maplibre::raster::fetch_raster_apc::<
             UsedOffscreenKernelEnvironment,
-            platform::UsedRasterTransferables,
+            FlatTransferables,
             _,
         >),
         Some(ProcedureTag::FetchDem) => Ok(maplibre::terrain::fetch_dem_apc::<
             UsedOffscreenKernelEnvironment,
-            platform::UsedDemTransferables,
+            FlatTransferables,
             _,
         >),
         None => {
@@ -134,7 +125,7 @@ impl TileWorkerCalls {
         revision: u64,
         style: String,
         prefetch: Option<bool>,
-    ) -> Result<(), JSError> {
+    ) -> Result<(), WorkerJsError> {
         let style =
             maplibre::style::Style::from_json_str(&style).map_err(WebError::StyleDecoding)?;
         #[cfg(all(target_arch = "wasm32", not(test)))]
@@ -157,7 +148,7 @@ impl TileWorkerCalls {
         procedure_tag: u8,
         style_revision: u64,
         input: String,
-    ) -> Result<js_sys::Promise, JSError> {
+    ) -> Result<js_sys::Promise, WorkerJsError> {
         let input = Input::from_json_slice(input.as_bytes()).map_err(|e| {
             log::error!("DeserializeInput error: {e}");
             CallError::DeserializeInput(Box::new(e))
@@ -174,7 +165,7 @@ impl TileWorkerCalls {
         y: i32,
         meta: u32,
         pixel_ratio: f32,
-    ) -> Result<js_sys::Promise, JSError> {
+    ) -> Result<js_sys::Promise, WorkerJsError> {
         let (procedure_tag, input) = unpack_tile_input(attempt, x, y, meta, pixel_ratio);
         self.start_input(procedure_tag, style_revision, input)
     }
@@ -212,8 +203,10 @@ impl TileWorkerCalls {
         procedure_tag: u8,
         style_revision: u64,
         mut input: Input,
-    ) -> Result<impl std::future::Future<Output = Result<(), JSError>> + 'static, (JSError, bool)>
-    {
+    ) -> Result<
+        impl std::future::Future<Output = Result<(), WorkerJsError>> + 'static,
+        (WorkerJsError, bool),
+    > {
         let procedure = resolve_procedure(procedure_tag).map_err(|err| (err.into(), false))?;
         let attempt = input.attempt;
         let context = PassingContext::new();
@@ -270,7 +263,7 @@ impl TileWorkerCalls {
             };
             if empty_after {
                 #[cfg(target_arch = "wasm32")]
-                crate::platform::alloc::drain_thread_magazine();
+                crate::alloc::drain_thread_magazine();
             }
             if let Err(error) = post_call_finished(attempt) {
                 tracing::warn!(attempt, %error, "reporting a finished call failed");
@@ -281,7 +274,7 @@ impl TileWorkerCalls {
                     log::debug!("cancelled worker call {attempt} stopped");
                     Ok(())
                 }
-                Ok(Err(error)) => Err(JSError::from(error)),
+                Ok(Err(error)) => Err(WorkerJsError::from(error)),
             }
         })
     }
@@ -291,7 +284,7 @@ impl TileWorkerCalls {
         procedure_tag: u8,
         style_revision: u64,
         input: Input,
-    ) -> Result<js_sys::Promise, JSError> {
+    ) -> Result<js_sys::Promise, WorkerJsError> {
         let fut = self
             .prepare_input_future(procedure_tag, style_revision, input)
             .map_err(|(err, _)| err)?;
@@ -322,23 +315,6 @@ impl TileWorkerCalls {
     pub fn active_call_count(&self) -> u32 {
         u32::try_from(self.running.borrow().len()).unwrap_or(u32::MAX)
     }
-}
-
-/// Entry point invoked by the main thread. Receives data on the main thread and makes it available
-/// to the renderer.
-#[cfg(feature = "renderer")]
-#[wasm_bindgen]
-#[expect(
-    unsafe_code,
-    reason = "borrows ReceivedType from raw pointer passed by JS worker glue"
-)]
-pub fn singlethreaded_receive_data(
-    received_ptr: *const ReceivedType,
-    tag: u32,
-    buffer: js_sys::ArrayBuffer,
-) -> Result<(), JSError> {
-    let received: &ReceivedType = unsafe { &*received_ptr };
-    deliver_received_data(received, tag, buffer)
 }
 
 #[cfg(test)]

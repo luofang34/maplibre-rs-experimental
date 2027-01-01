@@ -106,7 +106,7 @@ impl Magazine {
     }
 }
 
-pub(crate) fn drain_thread_magazine() {
+pub fn drain_thread_magazine() {
     let Ok(_) = MAG.try_with(|tm| tm.with_mut(Magazine::drain_all)) else {
         return;
     };

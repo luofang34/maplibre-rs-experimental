@@ -119,7 +119,7 @@ impl FlatBufferTransferable {
         Self::from_vec(WebMessageTag::LayerIndexed, out, 0)
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     fn decode_lazy_mvt_from_js(
         buffer: &js_sys::ArrayBuffer,
         base_offset: u32,
@@ -183,7 +183,7 @@ impl FlatBufferTransferable {
         Some(Self::from_unpacked_index(coords, source, index))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_bytes_layer_indexed(bytes: &[u8]) -> Option<Self> {
         if let Some((coords, compressed, rescale, source, mvt_slice)) = parse_lazy_mvt_header(bytes)
         {
@@ -206,7 +206,7 @@ impl FlatBufferTransferable {
         ))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_js_layer_indexed(
         buffer: &js_sys::ArrayBuffer,
         base_offset: u32,
@@ -410,5 +410,5 @@ impl LayerIndexed for FlatBufferTransferable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;

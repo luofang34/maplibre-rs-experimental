@@ -1,9 +1,5 @@
-use crate::platform::singlethreaded::apc::wire::PassingContext;
+pub use maplibre_web_wire::{tag, transferables};
 
 pub mod apc;
-pub mod image_provider;
-pub mod tag;
-pub mod transferables;
-pub mod wasm_entries;
 
-pub type UsedContext = PassingContext;
+pub type UsedContext = maplibre_web_wire::wire::PassingContext;

@@ -5,9 +5,9 @@
 
 #![deny(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use js_sys::{ArrayBuffer, Uint8Array};
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use maplibre::vector::feature_paint::{wire::decode_feature_paint, BucketFeatureEntry};
 use maplibre::{
     coords::{WorldTileCoords, ZoomLevel},
@@ -264,7 +264,7 @@ pub(super) fn decode_bucket_from_bytes(bytes: &[u8]) -> Option<AvailableVectorLa
     decode_bucket_with_paint_from_bytes(bytes).map(|(bucket, _)| bucket)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(crate) fn decode_from_bytes(
     bytes: &[u8],
 ) -> Option<(
@@ -276,7 +276,7 @@ pub(crate) fn decode_from_bytes(
     Some((Box::new(bucket), paint))
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(crate) fn decode_from_js_slice(
     buffer: &ArrayBuffer,
     base_offset: u32,

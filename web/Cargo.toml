@@ -16,11 +16,11 @@ renderer = ["dep:wgpu"]
 winit-window = ["renderer", "dep:maplibre-winit"]
 webgpu = ["renderer", "maplibre/webgpu", "wgpu?/webgpu", "wgpu?/wgsl"]
 web-webgl = ["renderer", "maplibre/web-webgl", "wgpu?/webgl", "wgpu?/wgsl"]
-trace = ["maplibre/trace", "tracing-wasm"]
+trace = ["maplibre/trace", "maplibre-web-wire/trace", "tracing-wasm"]
 font-shaping = ["maplibre/font-shaping"]
-mlt = ["maplibre/mlt"]
-pmtiles = ["maplibre/pmtiles"]
-svg-sprites = ["maplibre/svg-sprites"]
+mlt = ["maplibre/mlt", "maplibre-web-wire/mlt"]
+pmtiles = ["maplibre/pmtiles", "maplibre-web-wire/pmtiles"]
+svg-sprites = ["maplibre/svg-sprites", "maplibre-web-wire/svg-sprites"]
 arena-telemetry = []
 default = ["renderer", "winit-window", "webgpu", "mlt", "pmtiles", "svg-sprites"]
 
@@ -37,6 +37,7 @@ crate-type = ["cdylib", "rlib"]
 tracing.workspace = true
 async-trait.workspace = true
 maplibre = { path = "../maplibre", default-features = false, features = ["raster", "geojson", "experimental"] }
+maplibre-web-wire = { path = "../crates/maplibre-web-wire", features = ["decode"] }
 maplibre-winit = { path = "../maplibre-winit", version = "0.1.0", optional = true }
 
 getrandom = { version = "0.4.3", features = ["wasm_js"] }

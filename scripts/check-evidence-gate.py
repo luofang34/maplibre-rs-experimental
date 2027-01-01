@@ -60,36 +60,90 @@ def is_test_rs(rel: str) -> bool:
     return False
 
 
+def is_cfg_test_only_attr(attr_text: str) -> bool:
+    """Return True when a #[cfg(...)] attribute only compiles under cfg(test)."""
+    compact = re.sub(r"\s+", "", attr_text)
+    if compact == "#[cfg(test)]":
+        return True
+    m = re.fullmatch(r"#\[cfg\(all\((.*)\)\)\]", compact)
+    if not m:
+        return False
+    # Split top-level arguments inside all(...)
+    depth = 0
+    cur = []
+    for ch in m.group(1) + ",":
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0:
+            if "".join(cur) == "test":
+                return True
+            cur = []
+        else:
+            cur.append(ch)
+    return False
+
+
+def read_attribute_span(lines: list[str], start: int) -> tuple[str, int]:
+    """Read a possibly multi-line #[...] attribute starting at `start`; return (text, next_idx)."""
+    buf = []
+    depth = 0
+    i = start
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        buf.append(line)
+        for ch in line:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+        i += 1
+        if depth <= 0:
+            break
+    return "\n".join(buf), i
+
+
 def strip_cfg_test_tail(text: str) -> str:
-    """Return Rust source excluding #[cfg(test)] mod tests { ... } blocks and line comments."""
+    """Return Rust source excluding #[cfg(test)] / #[cfg(all(..., test, ...))] items (preserving line numbers)."""
     lines = text.splitlines()
     out = []
     i = 0
     n = len(lines)
     while i < n:
-        stripped = lines[i].strip()
-        if stripped.startswith("#[cfg(test)]") or stripped.startswith("#[cfg(all(test,"):
-            # Skip attribute + following item block
-            j = i + 1
-            while j < n and (lines[j].strip().startswith("#[") or lines[j].strip() == ""):
-                j += 1
-            if j < n and lines[j].rstrip().endswith(";"):
-                i = j + 1
+        stripped = lines[i].lstrip()
+        if stripped.startswith("#[cfg("):
+            attr_text, attr_end = read_attribute_span(lines, i)
+            if is_cfg_test_only_attr(attr_text):
+                # Skip attribute + any stacked attributes + following item block
+                j = attr_end
+                while j < n:
+                    s = lines[j].lstrip()
+                    if s == "":
+                        j += 1
+                    elif s.startswith("#["):
+                        _, j = read_attribute_span(lines, j)
+                    else:
+                        break
+                if j < n and lines[j].rstrip().endswith(";"):
+                    j += 1
+                else:
+                    depth = 0
+                    seen_brace = False
+                    while j < n:
+                        for ch in lines[j]:
+                            if ch == "{":
+                                depth += 1
+                                seen_brace = True
+                            elif ch == "}":
+                                depth -= 1
+                        j += 1
+                        if seen_brace and depth <= 0:
+                            break
+                out.extend([""] * (j - i))
+                i = j
                 continue
-            depth = 0
-            seen_brace = False
-            while j < n:
-                for ch in lines[j]:
-                    if ch == "{":
-                        depth += 1
-                        seen_brace = True
-                    elif ch == "}":
-                        depth -= 1
-                j += 1
-                if seen_brace and depth <= 0:
-                    break
-            i = j
-            continue
         out.append(lines[i])
         i += 1
     return "\n".join(out)
@@ -118,6 +172,28 @@ def strip_rs_comments_and_strings(src: str) -> str:
                     if src[i] == "\n":
                         out.append("\n")
                     i += 1
+        elif (c == "r" or (c == "b" and i + 1 < n and src[i + 1] == "r")) and (
+            i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_")
+        ):
+            k = i + (2 if c == "b" else 1)
+            hashes = 0
+            while k < n and src[k] == "#":
+                hashes += 1
+                k += 1
+            if k < n and src[k] == '"':
+                out.append('""')
+                k += 1
+                end_marker = '"' + ("#" * hashes)
+                end_idx = src.find(end_marker, k)
+                if end_idx == -1:
+                    out.append("\n" * src[k:].count("\n"))
+                    i = n
+                else:
+                    out.append("\n" * src[k:end_idx].count("\n"))
+                    i = end_idx + len(end_marker)
+            else:
+                out.append(c)
+                i += 1
         elif c == '"':
             out.append('""')
             i += 1
@@ -377,6 +453,101 @@ def check_steering(root: Path, cfg: dict) -> list[str]:
     return violations
 
 
+INTERNAL_LAYERS = ("foundation", "engine", "world", "layers", "features", "map", "headless")
+INTERNAL_LAYER_RANK = {name: idx for idx, name in enumerate(INTERNAL_LAYERS)}
+
+
+def parse_maplibre_layer_aliases(root: Path) -> dict[str, str]:
+    """Map `crate::<ident>` roots to their owning internal layer from `maplibre/src/lib.rs`."""
+    aliases = {layer: layer for layer in INTERNAL_LAYERS}
+    lib_rs = root / "maplibre" / "src" / "lib.rs"
+    if not lib_rs.is_file():
+        return aliases
+    cleaned = strip_rs_comments_and_strings(lib_rs.read_text(encoding="utf-8", errors="replace"))
+    for m in re.finditer(r"\bpub\s+use\s+([A-Za-z_][A-Za-z0-9_]*)\s*::\s*([^;]+);", cleaned):
+        layer = m.group(1)
+        if layer not in INTERNAL_LAYER_RANK:
+            continue
+        rhs = m.group(2).strip()
+        if rhs.startswith("{") and rhs.endswith("}"):
+            for item in rhs[1:-1].split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                as_match = re.search(r"\bas\s+([A-Za-z_][A-Za-z0-9_]*)\s*$", item)
+                ident = as_match.group(1) if as_match else item.split("::")[-1].strip()
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", ident):
+                    aliases[ident] = layer
+        else:
+            as_match = re.search(r"\bas\s+([A-Za-z_][A-Za-z0-9_]*)\s*$", rhs)
+            ident = as_match.group(1) if as_match else rhs.split("::")[-1].strip()
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", ident):
+                aliases[ident] = layer
+    return aliases
+
+
+def extract_crate_root_refs(cleaned: str) -> list[tuple[int, str]]:
+    """Return `(char_offset, root_ident)` for every `crate::ident` and `crate::{...}` entry."""
+    refs: list[tuple[int, str]] = []
+    for m in re.finditer(r"\bcrate\s*::\s*\{", cleaned):
+        start = m.end()
+        depth = 1
+        i = start
+        while i < len(cleaned) and depth > 0:
+            if cleaned[i] == "{":
+                depth += 1
+            elif cleaned[i] == "}":
+                depth -= 1
+            i += 1
+        body = cleaned[start : i - 1]
+        d = 0
+        seg_start = 0
+        for idx, ch in enumerate(body + ","):
+            if ch == "{":
+                d += 1
+            elif ch == "}":
+                d -= 1
+            if ch == "," and d == 0:
+                seg = body[seg_start:idx]
+                ident_m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)", seg)
+                if ident_m:
+                    refs.append((start + seg_start + ident_m.start(1), ident_m.group(1)))
+                seg_start = idx + 1
+    for m in re.finditer(r"\bcrate\s*::\s*([A-Za-z_][A-Za-z0-9_]*)", cleaned):
+        refs.append((m.start(1), m.group(1)))
+    return refs
+
+
+def check_internal_layer_order(root: Path, files: list[str], exclude: list[str]) -> list[str]:
+    """Enforce strict downward layering inside `maplibre/src/{foundation..headless}`."""
+    aliases = parse_maplibre_layer_aliases(root)
+    violations = []
+    prefix = "maplibre/src/"
+    for rel in files:
+        if not rel.startswith(prefix) or not rel.endswith(".rs"):
+            continue
+        if glob_match(rel, exclude) or is_test_rs(rel):
+            continue
+        sub = rel[len(prefix) :]
+        first = sub.split("/", 1)[0]
+        src_layer = first[:-3] if first.endswith(".rs") else first
+        if src_layer not in INTERNAL_LAYER_RANK:
+            continue
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_rs_comments_and_strings(strip_cfg_test_tail(text))
+        for offset, ident in extract_crate_root_refs(cleaned):
+            tgt_layer = aliases.get(ident)
+            if tgt_layer is None:
+                continue
+            if INTERNAL_LAYER_RANK[tgt_layer] > INTERNAL_LAYER_RANK[src_layer]:
+                line_no = cleaned[:offset].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line_no}: forbidden internal layer dependency "
+                    f"{src_layer} -> {tgt_layer} (via crate::{ident})"
+                )
+    return violations
+
+
 def check_dep_closures(root: Path, cfg: dict) -> list[str]:
     violations = []
     for rule in cfg.get("architecture", {}).get("dep_closures", []):
@@ -426,6 +597,7 @@ def main(argv=None) -> int:
         ("web_boundaries", lambda: check_web_boundaries(root, cfg, files)),
         ("banned_patterns", lambda: check_banned_patterns(root, cfg, files)),
         ("steering", lambda: check_steering(root, cfg)),
+        ("internal-layer-order", lambda: check_internal_layer_order(root, files, exclude)),
     ]
     if not args.skip_dep_closures:
         checks.append(("architecture.dep_closures", lambda: check_dep_closures(root, cfg)))

@@ -46,7 +46,7 @@ fn parse_raw_dem_header(bytes: &[u8]) -> Option<RawDemHeader> {
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn decode_dem_parts_from_header_and_pixels(
     hdr_bytes: &[u8],
     pixels: Vec<u8>,
@@ -87,7 +87,7 @@ fn decode_dem_parts_from_header_and_pixels(
 }
 
 impl FlatBufferTransferable {
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_bytes_layer_dem(bytes: &[u8]) -> Option<Self> {
         let px_offset = match read_u32_le(bytes, 0)? {
             LAYER_DEM_IMAGE_MAGIC => DEM_IMAGE_HEADER_BYTES,
@@ -100,7 +100,7 @@ impl FlatBufferTransferable {
         Some(Self::from_unpacked_dem(coords, outcome))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_js_layer_dem(
         buffer: &js_sys::ArrayBuffer,
         base_offset: u32,
@@ -260,7 +260,7 @@ impl LayerDemMissing for FlatBufferTransferable {
     }
 
     fn coords(&self) -> WorldTileCoords {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(coords, _)) = &self.unpacked_tiny {
             return *coords;
         }

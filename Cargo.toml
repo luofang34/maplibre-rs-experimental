@@ -8,6 +8,7 @@ members = [
     "crates/maplibre-chartpack",
     "crates/maplibre-chartpack-build",
     "crates/maplibre-mobile",
+    "crates/maplibre-web-wire",
     "crates/web-tile-worker",
     "maplibre",
     "maplibre-winit",

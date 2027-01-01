@@ -85,15 +85,7 @@ impl IntoMessage for ProvidedImagesReport {
     }
 }
 
-/// Device pixels per layout pixel of the display, as the host reported it. Without it the
-/// ratio is read from the surface and viewport sizes, which rounding makes slightly off.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DisplayPixelRatio(pub(crate) f32);
-
-/// Records the display's pixel ratio, which provided images are made for.
-pub(crate) fn set_pixel_ratio(world: &mut World, ratio: f64) {
-    world.resources.insert(DisplayPixelRatio(ratio as f32));
-}
+pub(crate) use crate::render::view_state::{set_pixel_ratio, DisplayPixelRatio};
 
 /// The provided images of one tile's labels, keyed by vector/GeoJSON source name so partial
 /// `only_sources` refreshes preserve provided images belonging to untouched sources.

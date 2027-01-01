@@ -77,8 +77,8 @@ pub(super) fn insert_atlas_cache(
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
-pub(crate) fn clear_atlas_cache() {
+#[cfg(any(test, feature = "decode"))]
+pub fn clear_atlas_cache() {
     ATLAS_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         cache.recent.clear();
@@ -86,7 +86,7 @@ pub(crate) fn clear_atlas_cache() {
     });
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_symbol_atlas_slice(
     coords: WorldTileCoords,
     bytes: &[u8],
@@ -116,7 +116,7 @@ pub(super) fn decode_symbol_atlas_slice(
     atlas_from_wire_bytes(coords, bytes)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn atlas_from_wire_bytes(
     coords: WorldTileCoords,
     bytes: &[u8],

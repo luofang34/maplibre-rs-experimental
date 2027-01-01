@@ -400,7 +400,7 @@ fn finish<T: VectorTransferables, C: Context>(
     let outcome = IntoMessage::into(failures.into_report(coords, RequestKind::Vector, attempt));
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     let outcome = match permit {
-        Some(permit) => outcome.with_shared_permit(permit),
+        Some(permit) => outcome.with_attachment(permit),
         None => outcome,
     };
     context.send_back(outcome).map_err(ProcedureError::Send)

@@ -1,7 +1,7 @@
 //! Wire form of a tile's provided-images report: a fixed header, then the flat names, then
 //! whether the request covered only some sources and each reported source's names.
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use maplibre::coords::{WorldTileCoords, ZoomLevel};
 use maplibre::sdf::provided::{ProvidedImagesReport, ProvidedImagesState};
 
@@ -45,14 +45,14 @@ pub(super) fn encode_provided_report(report: &ProvidedImagesReport) -> Vec<u8> {
     out
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn read_u32(rest: &mut &[u8]) -> Option<usize> {
     let (bytes, after) = rest.split_first_chunk::<4>()?;
     *rest = after;
     Some(u32::from_le_bytes(*bytes) as usize)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn read_string(rest: &mut &[u8]) -> Option<String> {
     let len = read_u32(rest)?;
     let (bytes, after) = rest.split_at_checked(len)?;
@@ -60,7 +60,7 @@ pub(super) fn read_string(rest: &mut &[u8]) -> Option<String> {
     std::str::from_utf8(bytes).ok().map(str::to_owned)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn read_names(rest: &mut &[u8]) -> Option<Vec<String>> {
     let count = read_u32(rest)?;
     let mut names = Vec::with_capacity(count.min(256));
@@ -70,7 +70,7 @@ fn read_names(rest: &mut &[u8]) -> Option<Vec<String>> {
     Some(names)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_provided_report(slice: &[u8]) -> Option<ProvidedImagesReport> {
     let (hdr, mut rest) = slice.split_first_chunk::<23>()?;
     let coords = WorldTileCoords {

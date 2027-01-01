@@ -312,6 +312,13 @@ fn get_elevation_source(
         .map(|idx| idx as &dyn crate::render::projection::TerrainElevationSource)
 }
 
+fn terrain_finest_zoom(world: &World) -> Option<u8> {
+    world
+        .resources
+        .get::<TerrainCoverageIndex>()
+        .and_then(TerrainCoverageIndex::finest_zoom)
+}
+
 /// Registers terrain's coverage index and drawn-surface callbacks for projection covering.
 pub(crate) fn install_elevation_bridge(world: &mut World) {
     if world
@@ -326,4 +333,8 @@ pub(crate) fn install_elevation_bridge(world: &mut World) {
                 drawn_surface_tiles: super::drawn_surface_tiles,
             });
     }
+    world
+        .resources
+        .get_or_init_mut::<crate::render::eye_covering::ResidentDetailHooks>()
+        .terrain_finest_zoom = Some(terrain_finest_zoom);
 }

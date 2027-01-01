@@ -436,11 +436,21 @@ impl ViewState {
     }
 }
 
+/// Device pixels per layout pixel of the display, as the host reported it. Without it the
+/// ratio is read from the surface and viewport sizes, which rounding makes slightly off.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DisplayPixelRatio(pub(crate) f32);
+
+/// Records the display's pixel ratio, which provided images and HiDPI coverings use.
+pub(crate) fn set_pixel_ratio(world: &mut crate::tcs::world::World, ratio: f64) {
+    world.resources.insert(DisplayPixelRatio(ratio as f32));
+}
+
 mod bounds;
 mod center;
 mod depth;
 mod external;
-mod flight;
+pub(crate) mod flight;
 mod horizon;
 mod navigation;
 mod pose;

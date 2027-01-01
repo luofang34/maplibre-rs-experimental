@@ -230,6 +230,84 @@ impl TerrainResources {
     }
 }
 
+fn hash_terrain_shadow_state(world: &crate::tcs::world::World) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    use rustc_hash::FxHasher;
+
+    let mut hasher = FxHasher::default();
+    if let Some(terrain) = crate::render::pass_refs::initialized::<TerrainResources>(world) {
+        terrain.dem_texture_count().hash(&mut hasher);
+        terrain.draw_count().hash(&mut hasher);
+        for draw in terrain.shadow_draws() {
+            draw.coords.hash(&mut hasher);
+            draw.uniform_offset.hash(&mut hasher);
+            let mut cursor = Some(draw.coords);
+            while let Some(cur) = cursor {
+                if let Some(rev) = terrain.dem_revision(cur) {
+                    (cur, rev).hash(&mut hasher);
+                    break;
+                }
+                cursor = cur.get_parent();
+            }
+        }
+    }
+    hasher.finish()
+}
+
+fn extend_terrain_shadow_visible_tiles(
+    world: &crate::tcs::world::World,
+    out: &mut rustc_hash::FxHashSet<WorldTileCoords>,
+) {
+    if let Some(terrain) = crate::render::pass_refs::initialized::<TerrainResources>(world) {
+        out.extend(terrain.shadow_draws().iter().map(|d| d.coords));
+    }
+}
+
+fn draw_terrain_shadow_casters<'w>(
+    pass: &mut wgpu::RenderPass<'w>,
+    pipeline: &'w wgpu::RenderPipeline,
+    world: &'w crate::tcs::world::World,
+) {
+    let Some(terrain) = crate::render::pass_refs::initialized::<TerrainResources>(world) else {
+        return;
+    };
+    let count = terrain
+        .index_count()
+        .min(crate::render::shadow::TERRAIN_UNSKIRTED_INDEX_COUNT);
+    if count == 0 || terrain.draw_count() == 0 {
+        return;
+    }
+    pass.set_pipeline(pipeline);
+    pass.set_vertex_buffer(0, terrain.shadow_vertex_buffer().slice(..));
+    pass.set_index_buffer(
+        terrain.shadow_index_buffer().slice(..),
+        wgpu::IndexFormat::Uint32,
+    );
+    for draw in terrain.shadow_draws() {
+        pass.set_bind_group(1, draw.bind_group.as_ref(), &[draw.uniform_offset]);
+        pass.draw_indexed(0..count, 0, 0..1);
+    }
+}
+
+/// Registers terrain's shadow-caster callbacks on `world` for `SHADOW_PASS`.
+pub(crate) fn install_shadow_caster_hook(world: &mut crate::tcs::world::World) {
+    if world
+        .resources
+        .get::<crate::render::shadow::TerrainShadowCasterHook>()
+        .is_none()
+    {
+        world
+            .resources
+            .insert(crate::render::shadow::TerrainShadowCasterHook {
+                bind_group_layout_entries: TerrainResources::bind_group_layout_entries,
+                hash_state: hash_terrain_shadow_state,
+                extend_visible_tiles: extend_terrain_shadow_visible_tiles,
+                draw: draw_terrain_shadow_casters,
+            });
+    }
+}
+
 pub(super) struct TerrainGpuInit {
     pub(super) vertex_buffer: wgpu::Buffer,
     pub(super) index_buffer: wgpu::Buffer,

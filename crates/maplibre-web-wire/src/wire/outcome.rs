@@ -1,16 +1,16 @@
 //! Wire form of a tile request's final report: a fixed header, then each source that failed.
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use std::time::Duration;
 
 use maplibre::io::tile_retry::{RequestDisposition, RequestKind, TileRequestReport};
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use maplibre::{
     coords::{WorldTileCoords, ZoomLevel},
     io::tile_retry::{SourceFailure, TileRequestOutcome},
 };
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use super::provided::read_string;
 
 /// Stands for a server that asked for no pause.
@@ -24,7 +24,7 @@ fn disposition_code(disposition: RequestDisposition) -> u8 {
     }
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn disposition_of(code: u8) -> Option<RequestDisposition> {
     match code {
         0 => Some(RequestDisposition::Complete),
@@ -62,7 +62,7 @@ pub(super) fn encode_report(report: &TileRequestReport) -> Vec<u8> {
     out
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_report(slice: &[u8]) -> Option<TileRequestReport> {
     let (bytes, mut rest) = slice.split_first_chunk::<20>()?;
     let coords = WorldTileCoords {
@@ -98,7 +98,7 @@ pub(super) fn decode_report(slice: &[u8]) -> Option<TileRequestReport> {
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn read_failure(rest: &mut &[u8]) -> Option<SourceFailure> {
     let source = read_string(rest)?;
     let ([disposition, labels_only], after) = rest.split_first_chunk::<2>()?;

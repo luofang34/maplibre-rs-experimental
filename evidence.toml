@@ -20,6 +20,7 @@ in_scope = [
     "maplibre-coords",
     "maplibre-tcs",
     "maplibre",
+    "maplibre-web-wire",
     "web-tile-worker",
     "web",
     "maplibre-winit",
@@ -49,6 +50,7 @@ allow_same_layer = false
 [[architecture.layers]]
 name = "platforms"
 crates = [
+    "maplibre-web-wire",
     "web-tile-worker",
     "web",
     "maplibre-winit",
@@ -79,11 +81,18 @@ features = ["web-webgl"]
 forbid_crates = { curl = "native curl is unsupported on wasm32; use browser fetch", "curl-sys" = "native curl C bindings cannot compile for wasm32", "http-cache-reqwest" = "disk HTTP cache is native-only (behind native-io)", hyper = "native HTTP stack is unsupported on wasm32", "hyper-util" = "native hyper utilities are unsupported on wasm32", "libsqlite3-sys" = "native SQLite C library is unsupported on wasm32", mio = "native OS event loop is unsupported on wasm32", openssl = "native OpenSSL cannot link on wasm32", "openssl-sys" = "native OpenSSL C bindings cannot link on wasm32", "reqwest-middleware" = "HTTP middleware stack belongs under native-io only", rusqlite = "native SQLite storage is unsupported on wasm32", rustls = "native TLS stack is unsupported on wasm32", socket2 = "native OS sockets are unsupported on wasm32", tokio = "native Tokio runtime belongs under not(target_arch = \"wasm32\") only", "tokio-util" = "native Tokio utilities are unsupported on wasm32" }
 
 [[architecture.dep_closures]]
+id = "wasm-web-wire"
+package = "maplibre-web-wire"
+target = "wasm32-unknown-unknown"
+features = []
+forbid_crates = { curl = "native curl is unsupported on wasm32; use browser fetch", "curl-sys" = "native curl C bindings cannot compile for wasm32", "http-cache-reqwest" = "disk HTTP cache is native-only (behind native-io)", hyper = "native HTTP stack is unsupported on wasm32", "hyper-util" = "native hyper utilities are unsupported on wasm32", "libsqlite3-sys" = "native SQLite C library is unsupported on wasm32", "maplibre-winit" = "shared web wire crate must stay window-free", mio = "native OS event loop is unsupported on wasm32", openssl = "native OpenSSL cannot link on wasm32", "openssl-sys" = "native OpenSSL C bindings cannot link on wasm32", reqwest = "tile workers must use maplibre browser fetch transport, not reqwest", "reqwest-middleware" = "HTTP middleware stack belongs under native-io only", rusqlite = "native SQLite storage is unsupported on wasm32", rustls = "native TLS stack is unsupported on wasm32", socket2 = "native OS sockets are unsupported on wasm32", tokio = "native Tokio runtime belongs under not(target_arch = \"wasm32\") only", "tokio-util" = "native Tokio utilities are unsupported on wasm32", web = "shared web wire crate must not depend on web", winit = "shared web wire crate must stay window-free" }
+
+[[architecture.dep_closures]]
 id = "wasm-tile-worker"
 package = "web-tile-worker"
 target = "wasm32-unknown-unknown"
 features = []
-forbid_crates = { curl = "native curl is unsupported on wasm32; use browser fetch", "curl-sys" = "native curl C bindings cannot compile for wasm32", "http-cache-reqwest" = "disk HTTP cache is native-only (behind native-io)", hyper = "native HTTP stack is unsupported on wasm32", "hyper-util" = "native hyper utilities are unsupported on wasm32", "libsqlite3-sys" = "native SQLite C library is unsupported on wasm32", mio = "native OS event loop is unsupported on wasm32", openssl = "native OpenSSL cannot link on wasm32", "openssl-sys" = "native OpenSSL C bindings cannot link on wasm32", reqwest = "tile workers must use maplibre browser fetch transport, not reqwest", "reqwest-middleware" = "HTTP middleware stack belongs under native-io only", rusqlite = "native SQLite storage is unsupported on wasm32", rustls = "native TLS stack is unsupported on wasm32", socket2 = "native OS sockets are unsupported on wasm32", tokio = "native Tokio runtime belongs under not(target_arch = \"wasm32\") only", "tokio-util" = "native Tokio utilities are unsupported on wasm32" }
+forbid_crates = { curl = "native curl is unsupported on wasm32; use browser fetch", "curl-sys" = "native curl C bindings cannot compile for wasm32", "http-cache-reqwest" = "disk HTTP cache is native-only (behind native-io)", hyper = "native HTTP stack is unsupported on wasm32", "hyper-util" = "native hyper utilities are unsupported on wasm32", "libsqlite3-sys" = "native SQLite C library is unsupported on wasm32", "maplibre-winit" = "tile worker must stay window-free", mio = "native OS event loop is unsupported on wasm32", openssl = "native OpenSSL cannot link on wasm32", "openssl-sys" = "native OpenSSL C bindings cannot link on wasm32", reqwest = "tile workers must use maplibre browser fetch transport, not reqwest", "reqwest-middleware" = "HTTP middleware stack belongs under native-io only", rusqlite = "native SQLite storage is unsupported on wasm32", rustls = "native TLS stack is unsupported on wasm32", socket2 = "native OS sockets are unsupported on wasm32", tokio = "native Tokio runtime belongs under not(target_arch = \"wasm32\") only", "tokio-util" = "native Tokio utilities are unsupported on wasm32", web = "tile worker must not depend on the main web renderer crate", winit = "tile worker must stay window-free" }
 
 [[architecture.dep_closures]]
 id = "wasm-maplibre-default"
@@ -243,11 +252,12 @@ verify_targets = ["maplibre", "harness:proptest", "harness:wasm32-clippy"]
 
 [feature_map.web_platform]
 description = "WASM bindings, single/multi-threaded Web Workers, WebGPU/WebGL2 DOM shell, XR companion"
-crates = ["web", "web-tile-worker", "maplibre-winit"]
-modules = ["web", "crates/web-tile-worker"]
+crates = ["web", "web-tile-worker", "maplibre-web-wire", "maplibre-winit"]
+modules = ["web", "crates/web-tile-worker", "crates/maplibre-web-wire"]
 verify_targets = [
     "gate:wasm-web-default",
     "gate:wasm-web-webgl",
+    "gate:wasm-web-wire",
     "gate:wasm-tile-worker",
     "harness:wasm32-clippy",
     "harness:web-lib",
@@ -283,6 +293,7 @@ maplibre-demo = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0
 maplibre-ffi = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-mobile = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-tcs = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
+maplibre-web-wire = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-winit = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 render-tests = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 web = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }

@@ -29,6 +29,7 @@ mod resize;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use bindings::install_shadow_caster_hook;
 use elevation_textures::DemTexture;
 pub(crate) use on_screen::TileDetail;
 pub(crate) use resize::DrapeTier;

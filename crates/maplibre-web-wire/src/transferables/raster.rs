@@ -160,7 +160,7 @@ impl FlatBufferTransferable {
         }
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_bytes_layer_raster(bytes: &[u8]) -> Option<Self> {
         if is_raw_dem_frame(bytes) {
             let res = match parse_raw_raster_dem_header(bytes) {
@@ -223,7 +223,7 @@ impl FlatBufferTransferable {
         })))
     }
 
-    #[cfg(any(test, feature = "renderer"))]
+    #[cfg(any(test, feature = "decode"))]
     pub(super) fn decode_js_layer_raster(
         buffer: &js_sys::ArrayBuffer,
         base_offset: u32,
@@ -271,7 +271,7 @@ impl FlatBufferTransferable {
     }
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn copy_header_bytes(
     buffer: &js_sys::ArrayBuffer,
     base_offset: u32,
@@ -287,7 +287,7 @@ fn copy_header_bytes(
     Some(hdr)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn decode_js_dem_or_rgba(
     is_dem: bool,
     hdr_bytes: &[u8],
@@ -465,7 +465,7 @@ impl LayerRasterMissing for FlatBufferTransferable {
     }
 
     fn coords(&self) -> WorldTileCoords {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(coords, _)) = &self.unpacked_tiny {
             return *coords;
         }
@@ -473,7 +473,7 @@ impl LayerRasterMissing for FlatBufferTransferable {
     }
 
     fn to_layer(self) -> MissingRasterLayerData {
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(UnpackedTiny::Named(coords, name)) = self.unpacked_tiny {
             return MissingRasterLayerData {
                 coords,
@@ -488,5 +488,5 @@ impl LayerRasterMissing for FlatBufferTransferable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests;

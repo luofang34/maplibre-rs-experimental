@@ -312,5 +312,36 @@ impl ViewState {
     }
 }
 
+/// The move under way.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Flight {
+    pub(crate) id: crate::context::FlightId,
+    pub(crate) path: FlightPath,
+    /// The height the destination's center rests at when the move names one.
+    pub(crate) elevation: Option<f64>,
+    /// The center's height where the move started.
+    pub(crate) start_elevation: f64,
+    /// The frame time of the first frame that advanced the move.
+    pub(crate) started: Option<Duration>,
+    /// The camera the move placed last; while it flies, only the move changes it.
+    pub(crate) placed: super::ResolvedJump,
+}
+
+/// The move under way, and how the last one ended.
+#[derive(Default)]
+pub(crate) struct CameraFlights {
+    pub(crate) latest: u64,
+    pub(crate) active: Option<Flight>,
+    pub(crate) finished: Option<(crate::context::FlightId, crate::context::FlightOutcome)>,
+}
+
+/// Returns whether a map camera flight is currently active.
+pub(crate) fn has_active_flight(world: &crate::tcs::world::World) -> bool {
+    world
+        .resources
+        .get::<CameraFlights>()
+        .is_some_and(|flights| flights.active.is_some())
+}
+
 #[cfg(test)]
 mod tests;

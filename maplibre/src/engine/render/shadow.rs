@@ -22,14 +22,17 @@ use crate::{
 };
 
 mod cascade;
+mod layouts;
 mod pass;
 mod pipelines;
+mod terrain_hook;
 
 pub(crate) use cascade::ShadowCacheKey;
 pub(crate) use pass::{shadow_prepare_system, ShadowDrawList, ShadowPassNode};
 use pipelines::ShadowPipelines;
 #[cfg(test)]
 pub(crate) use pipelines::{extrusion_shadow_wgsl, mesh_shadow_wgsl, terrain_shadow_wgsl};
+pub(crate) use terrain_hook::TerrainShadowCasterHook;
 
 /// Render graph node name for the directional shadow atlas pass.
 pub const SHADOW_PASS: &str = "shadow_pass";
@@ -361,9 +364,17 @@ impl ShadowResources {
         device: &wgpu::Device,
         queue: &UploadQueue,
         atlas_height: u32,
+        terrain_hook: Option<&TerrainShadowCasterHook>,
     ) -> bool {
-        if self.pipelines.is_none() {
-            self.pipelines = Some(ShadowPipelines::new(device, &self.caster_layout));
+        let pipelines = self.pipelines.get_or_insert_with(|| {
+            let entries = terrain_hook.map(|hook| (hook.bind_group_layout_entries)());
+            ShadowPipelines::new(device, &self.caster_layout, entries.as_deref())
+        });
+        if pipelines.terrain.is_none()
+            && let Some(hook) = terrain_hook
+        {
+            let entries = (hook.bind_group_layout_entries)();
+            pipelines.ensure_terrain_pipeline(device, &self.caster_layout, &entries);
         }
         if self.atlas_height == atlas_height && self.atlas_view.is_some() {
             return false;

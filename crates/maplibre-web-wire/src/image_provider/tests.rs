@@ -81,5 +81,5 @@ fn registering_a_function_serves_its_namespace_in_this_module() {
         "pack-1",
         Function::new_with_args("id, ratio", "return null"),
     );
-    assert!(crate::platform::image_providers().provides("jsshield:US:I=287"));
+    assert!(crate::kernel::image_providers().provides("jsshield:US:I=287"));
 }

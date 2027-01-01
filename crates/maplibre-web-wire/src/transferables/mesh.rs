@@ -2,11 +2,11 @@
 
 #![deny(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use bytemuck::Zeroable;
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use js_sys::{ArrayBuffer, Uint8Array};
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 use maplibre::mesh::{MeshCluster, MeshFeatureSpan};
 use maplibre::{
     benchmarking::tessellation::OverAlignedVertexBuffer,
@@ -26,7 +26,7 @@ const MESH_FEATURE_SPAN_BYTES: usize = 52;
 const MESH_CLUSTER_BYTES: usize = 32;
 const STYLE_LEN_OFFSET: usize = 40;
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 struct MeshWireHeader {
     coords: WorldTileCoords,
     height_mode: MeshHeightMode,
@@ -41,12 +41,12 @@ struct MeshWireHeader {
     tile_bounds_3d: ([f32; 3], [f32; 3]),
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn read_f32_le(bytes: &[u8], offset: usize) -> Option<f32> {
     read_u32_le(bytes, offset).map(f32::from_bits)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn read_bounds_3d(bytes: &[u8], offset: usize) -> Option<([f32; 3], [f32; 3])> {
     Some((
         [
@@ -75,7 +75,7 @@ fn write_bounds_3d(out: &mut Vec<u8>, bounds: ([f32; 3], [f32; 3])) {
     }
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn parse_mesh_header(bytes: &[u8], total_len: usize) -> Option<MeshWireHeader> {
     if bytes.len() < MESH_HEADER_BYTES || total_len < MESH_HEADER_BYTES {
         return None;
@@ -118,7 +118,7 @@ fn parse_mesh_header(bytes: &[u8], total_len: usize) -> Option<MeshWireHeader> {
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn decode_feature_spans(bytes: &[u8], count: usize) -> Option<Vec<MeshFeatureSpan>> {
     let mut out = Vec::with_capacity(count);
     for idx in 0..count {
@@ -134,7 +134,7 @@ fn decode_feature_spans(bytes: &[u8], count: usize) -> Option<Vec<MeshFeatureSpa
     Some(out)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn decode_clusters(bytes: &[u8], count: usize) -> Option<Vec<MeshCluster>> {
     let mut out = Vec::with_capacity(count);
     for idx in 0..count {
@@ -147,7 +147,7 @@ fn decode_clusters(bytes: &[u8], count: usize) -> Option<Vec<MeshCluster>> {
     Some(out)
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn copy_bytes_slice(bytes: &[u8], cursor: &mut usize, dst: &mut [u8]) -> Option<()> {
     let end = cursor.checked_add(dst.len())?;
     dst.copy_from_slice(bytes.get(*cursor..end)?);
@@ -155,7 +155,7 @@ fn copy_bytes_slice(bytes: &[u8], cursor: &mut usize, dst: &mut [u8]) -> Option<
     Some(())
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_mesh_bucket_from_bytes(bytes: &[u8]) -> Option<AvailableMeshLayerBucket> {
     let hdr = parse_mesh_header(bytes, bytes.len())?;
     let mut cursor = MESH_HEADER_BYTES;
@@ -195,7 +195,7 @@ pub(super) fn decode_mesh_bucket_from_bytes(bytes: &[u8]) -> Option<AvailableMes
     })
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 fn copy_js_slice(buffer: &ArrayBuffer, cur: &mut u32, dst: &mut [u8]) {
     if !dst.is_empty() {
         let len = dst.len() as u32;
@@ -204,7 +204,7 @@ fn copy_js_slice(buffer: &ArrayBuffer, cur: &mut u32, dst: &mut [u8]) {
     }
 }
 
-#[cfg(any(test, feature = "renderer"))]
+#[cfg(any(test, feature = "decode"))]
 pub(super) fn decode_mesh_layer_from_js(
     buffer: &ArrayBuffer,
     base_offset: u32,
@@ -357,7 +357,7 @@ impl MeshLayerTessellated for FlatBufferTransferable {
             return *mesh;
         }
         let coords = MeshLayerTessellated::coords(&self);
-        #[cfg(any(test, feature = "renderer"))]
+        #[cfg(any(test, feature = "decode"))]
         if let Some(bucket) = decode_mesh_bucket_from_bytes(self.data()) {
             return bucket;
         }
@@ -376,7 +376,7 @@ impl MeshLayerTessellated for FlatBufferTransferable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use maplibre::coords::ZoomLevel;
     use wasm_bindgen_test::wasm_bindgen_test;

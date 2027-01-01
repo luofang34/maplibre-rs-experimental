@@ -27,6 +27,14 @@ type RasterRegionMemo = Vec<(RasterRegionMemoKey, Option<crate::coords::ViewRegi
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ReferenceDetailMode(pub(crate) bool);
 
+/// Hooks populated by domain plugins so [`ReferenceDetailMode`] can query finest resident
+/// zoom levels without inverting the `engine -> world/layers` module boundary.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ResidentDetailHooks {
+    pub(crate) terrain_finest_zoom: Option<fn(&World) -> Option<u8>>,
+    pub(crate) raster_finest_zoom: Option<fn(&World, &RasterSourceId) -> Option<u8>>,
+}
+
 /// The tiles each raster source used by a visible layer covers, following that source's tile
 /// size, rounding and zoom range through the same covering as the view.
 pub fn raster_source_regions(
@@ -49,7 +57,7 @@ pub fn raster_source_regions(
         .is_some_and(|mode| mode.0);
     let pixel_ratio = world
         .resources
-        .get::<crate::sdf::provided::DisplayPixelRatio>()
+        .get::<crate::render::view_state::DisplayPixelRatio>()
         .map_or(1.0_f64, |r| f64::from(r.0))
         .clamp(1.0, 2.0);
     for (source_name, layer_indices) in raster_source_layer_indices(style).iter() {
@@ -76,18 +84,17 @@ pub fn raster_source_regions(
 }
 
 /// The finest zoom with resident tiles among the raster sources `style` uses, or `0`.
-#[cfg(feature = "raster")]
 fn finest_resident_raster_zoom(style: &Style, world: &World) -> u8 {
-    use crate::{raster::resource::RasterResources, render::eventually::Eventually};
-
-    let Some(Eventually::Initialized(resources)) =
-        world.resources.get::<Eventually<RasterResources>>()
+    let Some(query) = world
+        .resources
+        .get::<ResidentDetailHooks>()
+        .and_then(|hooks| hooks.raster_finest_zoom)
     else {
         return 0;
     };
     raster_source_layer_indices(style)
         .iter()
-        .filter_map(|(name, _)| resources.finest_resident_zoom(&RasterSourceId::new(name.clone())))
+        .filter_map(|(name, _)| query(world, &RasterSourceId::new(name.clone())))
         .max()
         .unwrap_or(0)
 }
@@ -106,13 +113,11 @@ pub(crate) fn promote_terrain_to_resident_detail(
     }
     let finest = world
         .resources
-        .get::<crate::terrain::coverage::TerrainCoverageIndex>()
-        .and_then(|idx| idx.finest_zoom())
-        .unwrap_or(0);
-    #[cfg(feature = "raster")]
-    let finest = finest.max(finest_resident_raster_zoom(style, world));
-    #[cfg(not(feature = "raster"))]
-    let _ = style;
+        .get::<ResidentDetailHooks>()
+        .and_then(|hooks| hooks.terrain_finest_zoom)
+        .and_then(|query| query(world))
+        .unwrap_or(0)
+        .max(finest_resident_raster_zoom(style, world));
     let level = request
         .zoom_range
         .cap(crate::coords::ZoomLevel::new(finest));
@@ -127,27 +132,18 @@ fn promote_to_resident_detail(
     source: &RasterSourceId,
     world: &World,
 ) {
-    #[cfg(feature = "raster")]
-    {
-        let resident = world
-            .resources
-            .get::<crate::render::eventually::Eventually<crate::raster::resource::RasterResources>>(
-            )
-            .and_then(|res| match res {
-                crate::render::eventually::Eventually::Initialized(res) => Some(res),
-                crate::render::eventually::Eventually::Uninitialized => None,
-            })
-            .and_then(|res| res.finest_resident_zoom(source));
-        if let Some(finest) = resident {
-            let level = crate::coords::ZoomLevel::new(finest);
-            if finest > u8::from(request.level) && request.zoom_range.serves(level) {
-                request.level = level;
-                request.requested_zoom = f64::from(finest);
-            }
+    let resident = world
+        .resources
+        .get::<ResidentDetailHooks>()
+        .and_then(|hooks| hooks.raster_finest_zoom)
+        .and_then(|query| query(world, source));
+    if let Some(finest) = resident {
+        let level = crate::coords::ZoomLevel::new(finest);
+        if finest > u8::from(request.level) && request.zoom_range.serves(level) {
+            request.level = level;
+            request.requested_zoom = f64::from(finest);
         }
     }
-    #[cfg(not(feature = "raster"))]
-    let _ = (request, source, world);
 }
 
 fn any_layer_visible(style: &Style, layer_indices: &[usize], style_zoom: f64) -> bool {
