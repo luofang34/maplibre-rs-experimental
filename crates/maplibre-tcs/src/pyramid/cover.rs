@@ -2,7 +2,7 @@
 
 use maplibre_coords::{WorldTileCoords, ZoomLevel, MAX_ZOOM};
 
-use crate::pyramid::{canonical_key, morton_xy, TilePyramid};
+use crate::pyramid::{canonical_key, morton_xy, PyramidIndex, TilePyramid};
 
 /// Covering tiles resolved from a [`TilePyramid`] for a target coordinate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,11 +39,9 @@ fn subtree_morton_range(code: u64, depth: u32) -> (u64, u64) {
     (first, last)
 }
 
-impl<T> TilePyramid<T> {
-    /// Nearest strictly coarser resident ancestor (`z < coords.z`), skipping empty zoom levels
-    /// via bit-scans on `zoom_mask`.
+impl PyramidIndex {
     #[inline]
-    pub fn nearest_ancestor(&self, coords: WorldTileCoords) -> Option<(WorldTileCoords, &T)> {
+    pub(crate) fn nearest_ancestor_slot(&self, coords: WorldTileCoords) -> Option<u32> {
         let (z, _) = canonical_key(coords)?;
         if z == 0 {
             return None;
@@ -54,35 +52,20 @@ impl<T> TilePyramid<T> {
             let shift = (z - az) as u32;
             let ax = (coords.x >> shift) as u32;
             let ay = (coords.y >> shift) as u32;
-            if let Some(entry) = self
+            if let Some(&slot) = self
                 .levels
                 .get(az)
                 .and_then(|level| level.get(&morton_xy(ax, ay)))
             {
-                return Some((entry.coords, &entry.value));
+                return Some(slot);
             }
             mask &= !(1_u32 << az);
         }
         None
     }
 
-    /// Returns `(coords, &value)` if `coords` itself is resident, otherwise [`Self::nearest_ancestor`].
     #[inline]
-    pub fn nearest_ancestor_or_self(
-        &self,
-        coords: WorldTileCoords,
-    ) -> Option<(WorldTileCoords, &T)> {
-        if let Some(val) = self.get(coords) {
-            return Some((coords, val));
-        }
-        self.nearest_ancestor(coords)
-    }
-
-    /// Returns `true` in `O(1)` (when finer levels are empty) or `O(log N)` (one contiguous
-    /// Morton range probe per populated level) if any descendant of `coords` exists within
-    /// `1..=max_depth` levels below `coords`.
-    #[inline]
-    pub fn has_descendants(&self, coords: WorldTileCoords, max_depth: usize) -> bool {
+    pub(crate) fn has_descendants(&self, coords: WorldTileCoords, max_depth: usize) -> bool {
         if max_depth == 0 {
             return false;
         }
@@ -115,13 +98,11 @@ impl<T> TilePyramid<T> {
         false
     }
 
-    /// Zero-allocation iterator over every resident descendant at exact relative `depth >= 1`
-    /// (`coords.z + depth`), using a single contiguous Morton [`std::collections::BTreeMap::range`].
-    pub fn descendants_at_depth(
+    pub(crate) fn descendant_slots_at_depth(
         &self,
         coords: WorldTileCoords,
         depth: u8,
-    ) -> impl Iterator<Item = (WorldTileCoords, &T)> + '_ {
+    ) -> impl Iterator<Item = u32> + '_ {
         let slice = canonical_key(coords)
             .filter(|_| depth > 0)
             .and_then(|(z, code)| {
@@ -132,15 +113,10 @@ impl<T> TilePyramid<T> {
                 let (first, last) = subtree_morton_range(code, u32::from(depth));
                 Some(self.levels.get(dz)?.range(first..=last))
             });
-        slice
-            .into_iter()
-            .flatten()
-            .map(|(_, entry)| (entry.coords, &entry.value))
+        slice.into_iter().flatten().map(|(_, &slot)| slot)
     }
 
-    /// Complete disjoint descendant cover up to `max_depth` levels down in clockwise
-    /// [`WorldTileCoords::get_children`] order, or `None` if any quadrant is uncovered.
-    pub fn complete_children(
+    pub(crate) fn complete_children(
         &self,
         coords: WorldTileCoords,
         max_depth: usize,
@@ -174,9 +150,7 @@ impl<T> TilePyramid<T> {
         Some(())
     }
 
-    /// Shallowest resident descendants up to `max_depth` levels down in breadth-first clockwise
-    /// [`WorldTileCoords::get_children`] order, pruning empty subtrees in `O(1)`.
-    pub fn shallowest_descendants(
+    pub(crate) fn shallowest_descendants(
         &self,
         coords: WorldTileCoords,
         max_depth: usize,
@@ -203,6 +177,70 @@ impl<T> TilePyramid<T> {
         }
         output
     }
+}
+
+impl<T> TilePyramid<T> {
+    /// Nearest strictly coarser resident ancestor (`z < coords.z`), skipping empty zoom levels
+    /// via bit-scans on `zoom_mask`.
+    #[inline]
+    pub fn nearest_ancestor(&self, coords: WorldTileCoords) -> Option<(WorldTileCoords, &T)> {
+        let slot = self.index.nearest_ancestor_slot(coords)?;
+        self.entry_at(slot)
+            .map(|entry| (entry.coords, &entry.value))
+    }
+
+    /// Returns `(coords, &value)` if `coords` itself is resident, otherwise [`Self::nearest_ancestor`].
+    #[inline]
+    pub fn nearest_ancestor_or_self(
+        &self,
+        coords: WorldTileCoords,
+    ) -> Option<(WorldTileCoords, &T)> {
+        if let Some(val) = self.get(coords) {
+            return Some((coords, val));
+        }
+        self.nearest_ancestor(coords)
+    }
+
+    /// Returns `true` in `O(1)` (when finer levels are empty) or `O(log N)` (one contiguous
+    /// Morton range probe per populated level) if any descendant of `coords` exists within
+    /// `1..=max_depth` levels below `coords`.
+    #[inline]
+    pub fn has_descendants(&self, coords: WorldTileCoords, max_depth: usize) -> bool {
+        self.index.has_descendants(coords, max_depth)
+    }
+
+    /// Zero-allocation iterator over every resident descendant at exact relative `depth >= 1`
+    /// (`coords.z + depth`), using a single contiguous Morton [`std::collections::BTreeMap::range`].
+    pub fn descendants_at_depth(
+        &self,
+        coords: WorldTileCoords,
+        depth: u8,
+    ) -> impl Iterator<Item = (WorldTileCoords, &T)> + '_ {
+        self.index
+            .descendant_slots_at_depth(coords, depth)
+            .filter_map(|slot| self.entry_at(slot))
+            .map(|entry| (entry.coords, &entry.value))
+    }
+
+    /// Complete disjoint descendant cover up to `max_depth` levels down in clockwise
+    /// [`WorldTileCoords::get_children`] order, or `None` if any quadrant is uncovered.
+    pub fn complete_children(
+        &self,
+        coords: WorldTileCoords,
+        max_depth: usize,
+    ) -> Option<Vec<WorldTileCoords>> {
+        self.index.complete_children(coords, max_depth)
+    }
+
+    /// Shallowest resident descendants up to `max_depth` levels down in breadth-first clockwise
+    /// [`WorldTileCoords::get_children`] order, pruning empty subtrees in `O(1)`.
+    pub fn shallowest_descendants(
+        &self,
+        coords: WorldTileCoords,
+        max_depth: usize,
+    ) -> Vec<WorldTileCoords> {
+        self.index.shallowest_descendants(coords, max_depth)
+    }
 
     /// Resolves the best covering tiles for `target` following `maplibre-native` `TilePyramid` /
     /// `maplibre-gl-js` `SourceCache` fallback order:
@@ -216,16 +254,16 @@ impl<T> TilePyramid<T> {
         complete_depth: usize,
         partial_depth: usize,
     ) -> PyramidCover {
-        if self.contains(target) {
+        if self.index.contains(target) {
             return PyramidCover::Exact(target);
         }
-        if let Some(children) = self.complete_children(target, complete_depth) {
+        if let Some(children) = self.index.complete_children(target, complete_depth) {
             return PyramidCover::CompleteChildren(children);
         }
         if let Some((ancestor, _)) = self.nearest_ancestor(target) {
             return PyramidCover::Ancestor(ancestor);
         }
-        let partial = self.shallowest_descendants(target, partial_depth);
+        let partial = self.index.shallowest_descendants(target, partial_depth);
         if !partial.is_empty() {
             PyramidCover::PartialChildren(partial)
         } else {

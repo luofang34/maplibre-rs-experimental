@@ -1,10 +1,11 @@
 //! Leaves an overloaded server alone as a whole. Tiles that wait for themselves would each ask
 //! it again, so that a server in trouble got as many requests as there are tiles.
 
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{sync::Mutex, time::Duration};
 
 use crate::{
     io::source_client::{is_remote_http_url, HttpResponse, SourceFetchError},
+    tcs::vec_map::VecMap,
     util::clock::MonotonicStamp,
 };
 
@@ -45,7 +46,7 @@ pub(super) enum Turn {
 
 /// The servers that said they are overloaded.
 pub(super) struct ServerPauses {
-    servers: Mutex<BTreeMap<String, Pause>>,
+    servers: Mutex<VecMap<String, Pause>>,
     started: MonotonicStamp,
     /// The time that a test sets in place of the clock.
     #[cfg(test)]
@@ -76,7 +77,7 @@ pub(super) fn server_of(url: &str) -> Option<String> {
 }
 
 impl ServerPauses {
-    fn table(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Pause>> {
+    fn table(&self) -> std::sync::MutexGuard<'_, VecMap<String, Pause>> {
         crate::util::sync::lock_unpoisoned(&self.servers)
     }
 
@@ -128,15 +129,17 @@ impl ServerPauses {
         let now = self.now();
         let mut table = self.table();
         let known = table.contains_key(server);
-        let pause = table.entry(server.to_owned()).or_default();
-        // Requests that were on their way together are refused together, which is one refusal.
-        if first || !known {
-            pause.delay = pause.delay.saturating_mul(2).clamp(PAUSES.0, PAUSES.1);
-            pause.until = now.saturating_add(refusal.unwrap_or(pause.delay));
-        } else if let Some(asked) = refusal {
-            pause.until = pause.until.max(now.saturating_add(asked));
-        }
-        Some(pause.until.saturating_sub(now))
+        let wait = table.upsert_with(server.to_owned(), Pause::default, |pause| {
+            // Requests that were on their way together are refused together, which is one refusal.
+            if first || !known {
+                pause.delay = pause.delay.saturating_mul(2).clamp(PAUSES.0, PAUSES.1);
+                pause.until = now.saturating_add(refusal.unwrap_or(pause.delay));
+            } else if let Some(asked) = refusal {
+                pause.until = pause.until.max(now.saturating_add(asked));
+            }
+            pause.until.saturating_sub(now)
+        });
+        Some(wait)
     }
 }
 

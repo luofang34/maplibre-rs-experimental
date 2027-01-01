@@ -75,10 +75,10 @@ impl Shader for BackgroundPatternShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/background_pattern.fragment.wgsl"
-            )),
+            ))),
             ..BackgroundShader {
                 format: self.format,
             }
@@ -116,16 +116,13 @@ pub struct GlobeBackgroundPatternShader {
 impl Shader for GlobeBackgroundPatternShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/globe_background_pattern.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: globe_background_buffers(),
         }
@@ -133,10 +130,10 @@ impl Shader for GlobeBackgroundPatternShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/globe_background_pattern.fragment.wgsl"
-            )),
+            ))),
             ..GlobeBackgroundShader {
                 format: self.format,
             }
@@ -148,16 +145,13 @@ impl Shader for GlobeBackgroundPatternShader {
 impl Shader for GlobeBackgroundShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/globe_background.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: globe_background_buffers(),
         }
@@ -165,10 +159,10 @@ impl Shader for GlobeBackgroundShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/globe_background.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -235,10 +229,10 @@ impl Shader for BackgroundShader {
             shader_location,
         };
         VertexState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/background.vertex.wgsl"
-            )),
+            ))),
             entry_point: "main",
             buffers: vec![VertexBufferLayout {
                 array_stride: std::mem::size_of::<BackgroundLayerMetadata>() as u64,
@@ -257,10 +251,10 @@ impl Shader for BackgroundShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/background.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

@@ -9,6 +9,7 @@
 //! The official guide book can be found [here](https://maplibre.org/maplibre-rs/docs/book/).
 //!
 #![forbid(unsafe_code)]
+#![cfg_attr(maplibre_wasm_opt_speed, feature(optimize_attribute))]
 #![deny(dead_code, unused_imports)]
 // The uncounted wgpu upload methods listed in clippy.toml are errors, not warnings.
 #![deny(clippy::disallowed_methods)]

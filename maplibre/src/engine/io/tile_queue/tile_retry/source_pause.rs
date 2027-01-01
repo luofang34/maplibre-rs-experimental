@@ -1,11 +1,12 @@
 //! The pauses of the sources that failed to bring their part of a tile. Each source waits for
 //! itself, so that new data of one neither asks another again nor waits for it.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use super::{scope::Scope, RequestDisposition};
+use crate::tcs::vec_map::VecMap;
 
 /// The first and the longest wait before what failed temporarily is requested again.
 const RETRY_PAUSES: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(30));
@@ -141,7 +142,7 @@ impl Pause {
 
 /// The sources of one tile that failed at their last request.
 #[derive(Debug, Default)]
-pub(super) struct SourcePauses(BTreeMap<String, Pause>);
+pub(super) struct SourcePauses(VecMap<String, Pause>);
 
 impl SourcePauses {
     pub(super) fn is_empty(&self) -> bool {
@@ -208,9 +209,10 @@ impl SourcePauses {
                 || asked.is_some_and(|asked| !asked.contains(source))
         });
         for failure in failures {
-            let pause = self.0.entry(failure.source).or_default();
-            pause.labels_only = failure.labels_only;
-            pause.fail(failure.disposition, failure.retry_after, now);
+            self.0.upsert_with(failure.source, Pause::default, |pause| {
+                pause.labels_only = failure.labels_only;
+                pause.fail(failure.disposition, failure.retry_after, now);
+            });
         }
     }
 

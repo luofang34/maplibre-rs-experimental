@@ -16,11 +16,14 @@ export function releaseRustFlags({release, webgl = false, worker = false}) {
         '-Cpanic=immediate-abort',
         '-Zlocation-detail=none',
         `-Zfmt-debug=${fmtDebug}`,
+        '--cfg=maplibre_wasm_opt_speed',
+        '-Zmir-move-elimination=yes',
     ];
 }
 
 export function resolveWebBuildFeatures({
     webgl = false,
+    multithreaded = false,
     arenaTelemetry = false,
     slim = false,
     mlt = undefined,
@@ -33,20 +36,21 @@ export function resolveWebBuildFeatures({
         pmtiles: pmtiles ?? defaultOptional,
         svgSprites: svgSprites ?? defaultOptional,
     };
-    const optionalFeatures = [
-        ...(optional.mlt ? ['mlt'] : []),
-        ...(optional.pmtiles ? ['pmtiles'] : []),
-        ...(optional.svgSprites ? ['svg-sprites'] : []),
-    ];
     const webFeatures = [
         'renderer',
         webgl ? 'web-webgl' : 'webgpu',
-        ...optionalFeatures,
+        ...(multithreaded && optional.mlt ? ['mlt'] : []),
+        ...(optional.pmtiles ? ['pmtiles'] : []),
+        ...(optional.svgSprites ? ['svg-sprites'] : []),
         ...(arenaTelemetry ? ['arena-telemetry'] : []),
+    ];
+    const workerFeatures = [
+        ...(optional.mlt ? ['mlt'] : []),
+        ...(optional.pmtiles ? ['pmtiles'] : []),
     ];
     return {
         webFeatures,
-        workerFeatures: optionalFeatures,
+        workerFeatures,
         optional,
     };
 }

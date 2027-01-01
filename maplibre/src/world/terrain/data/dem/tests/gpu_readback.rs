@@ -23,7 +23,7 @@ pub(crate) fn pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
     };
     let source = format!(
         "{}\n{}",
-        shader.describe_vertex().source,
+        shader.describe_vertex().source.to_wgsl(),
         r#"
 @group(2) @binding(0) var<storage, read_write> elevations: array<f32>;
 @compute @workgroup_size(1)

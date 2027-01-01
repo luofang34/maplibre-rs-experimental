@@ -70,24 +70,16 @@ pub(crate) struct PyramidEntry<T> {
     pub(crate) last_touched: u64,
 }
 
-/// Multi-zoom tile pyramid indexed by per-level MSB-first Morton codes.
 #[derive(Clone, Debug)]
-pub struct TilePyramid<T> {
-    pub(crate) levels: [BTreeMap<u64, PyramidEntry<T>>; MAX_ZOOM],
+pub(crate) struct PyramidIndex {
+    pub(crate) levels: [BTreeMap<u64, u32>; MAX_ZOOM],
     pub(crate) zoom_mask: u32,
     pub(crate) len: usize,
-    clock: u64,
+    pub(crate) clock: u64,
 }
 
-impl<T> Default for TilePyramid<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T> TilePyramid<T> {
-    /// Creates an empty pyramid with zero heap allocations.
-    pub const fn new() -> Self {
+impl PyramidIndex {
+    pub(crate) const fn new() -> Self {
         Self {
             levels: [const { BTreeMap::new() }; MAX_ZOOM],
             zoom_mask: 0,
@@ -96,119 +88,53 @@ impl<T> TilePyramid<T> {
         }
     }
 
-    /// Number of canonical tiles currently stored across all zoom levels.
     #[inline]
-    pub const fn len(&self) -> usize {
-        self.len
+    pub(crate) fn contains(&self, coords: WorldTileCoords) -> bool {
+        self.slot(coords).is_some()
     }
 
-    /// Whether the pyramid holds no tiles.
     #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// Bitmask of populated zoom levels (`bit z == 1` iff level `z` is non-empty).
-    #[inline]
-    pub const fn zoom_mask(&self) -> u32 {
-        self.zoom_mask
-    }
-
-    /// Coarsest populated zoom level in `O(1)`, or `None` when empty.
-    #[inline]
-    pub const fn min_zoom(&self) -> Option<u8> {
-        if self.zoom_mask == 0 {
-            None
-        } else {
-            Some(self.zoom_mask.trailing_zeros() as u8)
-        }
-    }
-
-    /// Finest populated zoom level in `O(1)`, or `None` when empty.
-    #[inline]
-    pub const fn max_zoom(&self) -> Option<u8> {
-        if self.zoom_mask == 0 {
-            None
-        } else {
-            Some((31 - self.zoom_mask.leading_zeros()) as u8)
-        }
-    }
-
-    /// Whether a canonical tile at `coords` is present.
-    #[inline]
-    pub fn contains(&self, coords: WorldTileCoords) -> bool {
-        let Some((z, code)) = canonical_key(coords) else {
-            return false;
-        };
-        (self.zoom_mask & (1_u32 << z)) != 0
-            && self
-                .levels
-                .get(z)
-                .is_some_and(|level| level.contains_key(&code))
-    }
-
-    /// Borrows the value stored at canonical `coords`.
-    #[inline]
-    pub fn get(&self, coords: WorldTileCoords) -> Option<&T> {
+    pub(crate) fn slot(&self, coords: WorldTileCoords) -> Option<u32> {
         let (z, code) = canonical_key(coords)?;
         if (self.zoom_mask & (1_u32 << z)) == 0 {
             return None;
         }
-        self.levels.get(z)?.get(&code).map(|entry| &entry.value)
+        self.levels.get(z)?.get(&code).copied()
     }
 
-    /// Mutably borrows the value stored at canonical `coords`.
     #[inline]
-    pub fn get_mut(&mut self, coords: WorldTileCoords) -> Option<&mut T> {
-        let (z, code) = canonical_key(coords)?;
-        if (self.zoom_mask & (1_u32 << z)) == 0 {
-            return None;
-        }
-        self.levels
-            .get_mut(z)?
-            .get_mut(&code)
-            .map(|entry| &mut entry.value)
+    pub(crate) fn next_tick(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
     }
 
-    /// Inserts or replaces `value` at canonical `coords`, returning any previous value.
-    /// Out-of-grid coordinates are ignored and return `None`.
-    pub fn insert(&mut self, coords: WorldTileCoords, value: T) -> Option<T> {
+    pub(crate) fn insert_new_slot(&mut self, coords: WorldTileCoords, slot: u32) -> Option<u64> {
         let (z, code) = canonical_key(coords)?;
         let level = self.levels.get_mut(z)?;
         self.clock = self.clock.wrapping_add(1);
         let touched = self.clock;
-        let previous = level.insert(
-            code,
-            PyramidEntry {
-                coords,
-                value,
-                last_touched: touched,
-            },
-        );
-        self.zoom_mask |= 1_u32 << z;
-        if previous.is_none() {
+        if level.insert(code, slot).is_none() {
             self.len += 1;
         }
-        previous.map(|entry| entry.value)
+        self.zoom_mask |= 1_u32 << z;
+        Some(touched)
     }
 
-    /// Removes the tile at canonical `coords`, clearing its zoom bit when the level empties.
-    pub fn remove(&mut self, coords: WorldTileCoords) -> Option<T> {
+    pub(crate) fn remove_slot(&mut self, coords: WorldTileCoords) -> Option<u32> {
         let (z, code) = canonical_key(coords)?;
         if (self.zoom_mask & (1_u32 << z)) == 0 {
             return None;
         }
         let level = self.levels.get_mut(z)?;
-        let removed = level.remove(&code)?;
+        let slot = level.remove(&code)?;
         self.len -= 1;
         if level.is_empty() {
             self.zoom_mask &= !(1_u32 << z);
         }
-        Some(removed.value)
+        Some(slot)
     }
 
-    /// Clears every populated zoom level.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let mut mask = self.zoom_mask;
         while mask != 0 {
             let z = mask.trailing_zeros() as usize;
@@ -221,21 +147,157 @@ impl<T> TilePyramid<T> {
         self.len = 0;
     }
 
+    pub(crate) fn slots_coarse_to_fine(&self) -> impl Iterator<Item = u32> + '_ {
+        PopulatedLevels::new(self.zoom_mask)
+            .filter_map(move |z| self.levels.get(z))
+            .flat_map(|level| level.values().copied())
+    }
+}
+
+/// Multi-zoom tile pyramid indexed by per-level MSB-first Morton codes.
+#[derive(Clone, Debug)]
+pub struct TilePyramid<T> {
+    pub(crate) index: PyramidIndex,
+    pub(crate) entries: Vec<Option<PyramidEntry<T>>>,
+    pub(crate) free: Vec<u32>,
+}
+
+impl<T> Default for TilePyramid<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> TilePyramid<T> {
+    /// Creates an empty pyramid with zero heap allocations.
+    pub const fn new() -> Self {
+        Self {
+            index: PyramidIndex::new(),
+            entries: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn entry_at(&self, slot: u32) -> Option<&PyramidEntry<T>> {
+        self.entries.get(slot as usize).and_then(Option::as_ref)
+    }
+
+    /// Number of canonical tiles currently stored across all zoom levels.
+    #[inline]
+    pub const fn len(&self) -> usize {
+        self.index.len
+    }
+
+    /// Whether the pyramid holds no tiles.
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.index.len == 0
+    }
+
+    /// Bitmask of populated zoom levels (`bit z == 1` iff level `z` is non-empty).
+    #[inline]
+    pub const fn zoom_mask(&self) -> u32 {
+        self.index.zoom_mask
+    }
+
+    /// Coarsest populated zoom level in `O(1)`, or `None` when empty.
+    #[inline]
+    pub const fn min_zoom(&self) -> Option<u8> {
+        if self.index.zoom_mask == 0 {
+            None
+        } else {
+            Some(self.index.zoom_mask.trailing_zeros() as u8)
+        }
+    }
+
+    /// Finest populated zoom level in `O(1)`, or `None` when empty.
+    #[inline]
+    pub const fn max_zoom(&self) -> Option<u8> {
+        if self.index.zoom_mask == 0 {
+            None
+        } else {
+            Some((31 - self.index.zoom_mask.leading_zeros()) as u8)
+        }
+    }
+
+    /// Whether a canonical tile at `coords` is present.
+    #[inline]
+    pub fn contains(&self, coords: WorldTileCoords) -> bool {
+        self.index.contains(coords)
+    }
+
+    /// Borrows the value stored at canonical `coords`.
+    #[inline]
+    pub fn get(&self, coords: WorldTileCoords) -> Option<&T> {
+        let slot = self.index.slot(coords)?;
+        self.entry_at(slot).map(|entry| &entry.value)
+    }
+
+    /// Mutably borrows the value stored at canonical `coords`.
+    #[inline]
+    pub fn get_mut(&mut self, coords: WorldTileCoords) -> Option<&mut T> {
+        let slot = self.index.slot(coords)?;
+        self.entries
+            .get_mut(slot as usize)
+            .and_then(Option::as_mut)
+            .map(|entry| &mut entry.value)
+    }
+
+    /// Inserts or replaces `value` at canonical `coords`, returning any previous value.
+    /// Out-of-grid coordinates are ignored and return `None`.
+    pub fn insert(&mut self, coords: WorldTileCoords, value: T) -> Option<T> {
+        canonical_key(coords)?;
+        if let Some(slot) = self.index.slot(coords) {
+            let touched = self.index.next_tick();
+            let cell = self.entries.get_mut(slot as usize)?;
+            let previous = cell.replace(PyramidEntry {
+                coords,
+                value,
+                last_touched: touched,
+            });
+            return previous.map(|entry| entry.value);
+        }
+        let slot = if let Some(reused) = self.free.pop() {
+            reused
+        } else {
+            let next = u32::try_from(self.entries.len()).ok()?;
+            self.entries.push(None);
+            next
+        };
+        let touched = self.index.insert_new_slot(coords, slot)?;
+        if let Some(cell) = self.entries.get_mut(slot as usize) {
+            *cell = Some(PyramidEntry {
+                coords,
+                value,
+                last_touched: touched,
+            });
+        }
+        None
+    }
+
+    /// Removes the tile at canonical `coords`, clearing its zoom bit when the level empties.
+    pub fn remove(&mut self, coords: WorldTileCoords) -> Option<T> {
+        let slot = self.index.remove_slot(coords)?;
+        let removed = self.entries.get_mut(slot as usize)?.take()?;
+        self.free.push(slot);
+        Some(removed.value)
+    }
+
+    /// Clears every populated zoom level.
+    pub fn clear(&mut self) {
+        self.index.clear();
+        self.entries.clear();
+        self.free.clear();
+    }
+
     /// Marks `coords` as recently used; returns `true` when the tile was present.
     pub fn touch(&mut self, coords: WorldTileCoords) -> bool {
-        let Some((z, code)) = canonical_key(coords) else {
+        let Some(slot) = self.index.slot(coords) else {
             return false;
         };
-        if (self.zoom_mask & (1_u32 << z)) == 0 {
-            return false;
-        }
-        let next_clock = self.clock.wrapping_add(1);
-        if let Some(entry) = self
-            .levels
-            .get_mut(z)
-            .and_then(|level| level.get_mut(&code))
-        {
-            self.clock = next_clock;
+        let next_clock = self.index.next_tick();
+        if let Some(entry) = self.entries.get_mut(slot as usize).and_then(Option::as_mut) {
             entry.last_touched = next_clock;
             true
         } else {
@@ -250,22 +312,16 @@ impl<T> TilePyramid<T> {
         max_entries: usize,
         mut is_protected: impl FnMut(WorldTileCoords, &T) -> bool,
     ) -> Vec<(WorldTileCoords, T)> {
-        if self.len <= max_entries {
+        if self.index.len <= max_entries {
             return Vec::new();
         }
-        let mut candidates: Vec<(u64, WorldTileCoords)> = Vec::new();
-        let mut mask = self.zoom_mask;
-        while mask != 0 {
-            let z = mask.trailing_zeros() as usize;
-            if let Some(level) = self.levels.get(z) {
-                for entry in level.values() {
-                    if !is_protected(entry.coords, &entry.value) {
-                        candidates.push((entry.last_touched, entry.coords));
-                    }
-                }
-            }
-            mask &= mask - 1;
-        }
+        let mut candidates: Vec<(u64, WorldTileCoords)> = self
+            .index
+            .slots_coarse_to_fine()
+            .filter_map(|slot| self.entry_at(slot))
+            .filter(|entry| !is_protected(entry.coords, &entry.value))
+            .map(|entry| (entry.last_touched, entry.coords))
+            .collect();
         if candidates.len() <= max_entries {
             return Vec::new();
         }
@@ -281,30 +337,33 @@ impl<T> TilePyramid<T> {
     /// Iterates `(coords, &value)` from coarsest zoom to finest zoom in Morton spatial order,
     /// visiting only populated zoom levels without intermediate allocation or sorting.
     pub fn iter_coarse_to_fine(&self) -> impl Iterator<Item = (WorldTileCoords, &T)> + '_ {
-        PopulatedLevels::new(self.zoom_mask)
-            .filter_map(move |z| self.levels.get(z))
-            .flat_map(|level| level.values().map(|e| (e.coords, &e.value)))
+        self.index
+            .slots_coarse_to_fine()
+            .filter_map(|slot| self.entry_at(slot))
+            .map(|entry| (entry.coords, &entry.value))
     }
 
     /// Iterates `coords` from coarsest zoom to finest zoom in Morton spatial order.
     pub fn coords_coarse_to_fine(&self) -> impl Iterator<Item = WorldTileCoords> + '_ {
-        PopulatedLevels::new(self.zoom_mask)
-            .filter_map(move |z| self.levels.get(z))
-            .flat_map(|level| level.values().map(|e| e.coords))
+        self.index
+            .slots_coarse_to_fine()
+            .filter_map(|slot| self.entry_at(slot))
+            .map(|entry| entry.coords)
     }
 
     /// Iterates shared references to every stored value in coarse-to-fine Morton order.
     pub fn values(&self) -> impl Iterator<Item = &T> + '_ {
-        PopulatedLevels::new(self.zoom_mask)
-            .filter_map(move |z| self.levels.get(z))
-            .flat_map(|level| level.values().map(|e| &e.value))
+        self.index
+            .slots_coarse_to_fine()
+            .filter_map(|slot| self.entry_at(slot))
+            .map(|entry| &entry.value)
     }
 
-    /// Iterates mutable references to every stored value in coarse-to-fine order.
+    /// Iterates mutable references to every stored value in unspecified slot order.
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut T> + '_ {
-        self.levels
+        self.entries
             .iter_mut()
-            .flat_map(|level| level.values_mut().map(|e| &mut e.value))
+            .filter_map(|slot| slot.as_mut().map(|e| &mut e.value))
     }
 }
 

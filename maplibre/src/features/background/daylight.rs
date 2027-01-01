@@ -68,10 +68,10 @@ impl Shader for GlobeDaylightShader {
             shader_location,
         };
         VertexState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/globe_daylight.vertex.wgsl"
-            )),
+            ))),
             entry_point: "main",
             buffers: vec![crate::render::resource::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GlobeDaylightFrame>() as u64,
@@ -83,16 +83,13 @@ impl Shader for GlobeDaylightShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/daylight.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                crate::render::shaders::parts::DAYLIGHT_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/globe_daylight.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

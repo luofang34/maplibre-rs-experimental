@@ -35,20 +35,14 @@ pub struct TerrainShader {
 impl Shader for TerrainShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/terrain_surface.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                super::parts::TERRAIN_SURFACE_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/terrain.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: vec![VertexBufferLayout {
                 array_stride: std::mem::size_of::<TerrainVertex>() as u64,
@@ -71,20 +65,14 @@ impl Shader for TerrainShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/daylight.wgsl.part"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::DAYLIGHT_WGSL,
+                super::parts::SHADOW_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/terrain.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

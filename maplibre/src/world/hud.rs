@@ -217,7 +217,10 @@ struct HudShader {
 impl Shader for HudShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: include_str!(concat!(env!("OUT_DIR"), "/wgsl/world/hud/hud.vertex.wgsl")),
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
+                env!("OUT_DIR"),
+                "/wgsl/world/hud/hud.vertex.wgsl"
+            ))),
             entry_point: "main",
             buffers: Vec::new(),
         }
@@ -225,10 +228,10 @@ impl Shader for HudShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/world/hud/hud.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

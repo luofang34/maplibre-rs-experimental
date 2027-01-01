@@ -40,6 +40,7 @@ pub(crate) fn decode_columnar_layer<'a>(
     decode_columnar_parsed(parsed)
 }
 
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(crate) fn decode_columnar_parsed<'a>(
     parsed: ParsedLayer01<'a>,
 ) -> Result<ColumnarLayer<'a>, MltError> {

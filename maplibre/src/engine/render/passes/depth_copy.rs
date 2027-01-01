@@ -63,7 +63,8 @@ impl DepthCopyPipeline {
             include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/depth_copy.vertex.wgsl"
-            )),
+            ))
+            .into(),
         );
         let fragment = crate::render::resource::create_shader_module_from_wgsl(
             device,
@@ -73,11 +74,13 @@ impl DepthCopyPipeline {
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/depth_copy_multisampled.fragment.wgsl"
                 ))
+                .into()
             } else {
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/depth_copy.fragment.wgsl"
                 ))
+                .into()
             },
         );
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

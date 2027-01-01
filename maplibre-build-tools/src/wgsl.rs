@@ -12,6 +12,10 @@ use naga::{
 };
 use walkdir::WalkDir;
 
+mod minify;
+
+pub use minify::minify_wgsl;
+
 /// A shader build failure with its path and original cause.
 #[derive(Debug, thiserror::Error)]
 pub enum WgslError {
@@ -58,16 +62,18 @@ fn validate_wgsl(validator: &mut Validator, path: &Path) -> Result<(), WgslError
         path: path.into(),
         source,
     })?;
-    let module = wgsl::parse_str(&shader).map_err(|source| WgslError::Parse {
-        path: path.into(),
-        source,
-    })?;
-    validator
-        .validate(&module)
-        .map_err(|source| WgslError::Validation {
+    for candidate in [shader.as_str(), minify_wgsl(&shader).as_str()] {
+        let module = wgsl::parse_str(candidate).map_err(|source| WgslError::Parse {
             path: path.into(),
-            source: Box::new(source),
+            source,
         })?;
+        validator
+            .validate(&module)
+            .map_err(|source| WgslError::Validation {
+                path: path.into(),
+                source: Box::new(source),
+            })?;
+    }
     Ok(())
 }
 

@@ -1,14 +1,15 @@
 //! Canonical per-source CPU elevation store shared by terrain meshes, hillshade, and colour relief.
 
-use std::collections::BTreeMap;
-
 use image::RgbaImage;
 
 use crate::{
     coords::WorldTileCoords,
     io::tile_sources::RasterSourceId,
     style::{source::Source, Style},
-    tcs::tiles::{TileComponent, Tiles},
+    tcs::{
+        tiles::{TileComponent, Tiles},
+        vec_map::VecMap,
+    },
     terrain::{
         backfill::neighbours,
         dem::{self, DemTile},
@@ -20,7 +21,7 @@ use crate::{
 /// Decoded 2-texel bordered [`LoadedDem`] tiles keyed by `raster-dem` source identity.
 #[derive(Default, Debug)]
 pub struct DemLayersComponent {
-    sources: BTreeMap<RasterSourceId, LoadedDem>,
+    sources: VecMap<RasterSourceId, LoadedDem>,
 }
 
 impl TileComponent for DemLayersComponent {}

@@ -1,7 +1,5 @@
 //! Resolves the tile sources declared by a style into fetchable URL templates.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -17,6 +15,7 @@ use crate::{
         },
         Style,
     },
+    tcs::vec_map::VecMap,
 };
 
 /// Style source owning raster pixels. The fallback source is distinct from every named source.
@@ -269,7 +268,7 @@ pub(crate) fn raster_source_layer_indices(
     style: &Style,
 ) -> crate::style::revision::RasterSourceLayerIndex {
     style.cached_raster_source_layers(|style| {
-        let mut groups: BTreeMap<Option<String>, Vec<usize>> = BTreeMap::new();
+        let mut groups: VecMap<Option<String>, Vec<usize>> = VecMap::new();
         for (idx, layer) in style
             .layers
             .iter()
@@ -279,7 +278,7 @@ pub(crate) fn raster_source_layer_indices(
             let Some((key, _, _)) = resolve_layer_source(style, TileKind::Raster, layer) else {
                 continue;
             };
-            groups.entry(key).or_default().push(idx);
+            groups.upsert_with(key, Vec::new, |indices| indices.push(idx));
         }
         groups.into_iter().collect()
     })

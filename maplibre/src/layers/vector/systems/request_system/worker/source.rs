@@ -45,6 +45,7 @@ pub(super) async fn process_source<
             &context,
             coords,
             group,
+            &tile,
             (mvt_bytes, mvt_compressed, mvt_rescale),
             &source_state,
         )?;
@@ -105,6 +106,7 @@ fn emit_geometry_index<T: VectorTransferables, C: Context>(
     context: &C,
     coords: WorldTileCoords,
     group: &SourceLayerGroup,
+    tile: &crate::vector::process_vector::DecodedVectorTile,
     (mvt_bytes, mvt_compressed, mvt_rescale): (
         Arc<[u8]>,
         bool,
@@ -115,6 +117,27 @@ fn emit_geometry_index<T: VectorTransferables, C: Context>(
         Option<crate::style::feature_state::SourceFeatureState>,
     ),
 ) -> Result<(), ProcessVectorError> {
+    #[cfg(all(
+        target_arch = "wasm32",
+        not(target_feature = "atomics"),
+        feature = "mlt"
+    ))]
+    if let crate::vector::process_vector::DecodedVectorTile::Mlt(raw) = tile {
+        let feature_state = source_state.1.clone().map(Arc::new);
+        let list = crate::io::vector_tile::mlt_index::index_mlt_bytes(
+            raw,
+            source_state.0.as_ref(),
+            feature_state.as_ref(),
+        );
+        return context
+            .send_back(T::LayerIndexed::build_from(
+                coords,
+                group.source_name.clone(),
+                TileIndex::Linear { list },
+            ))
+            .map_err(ProcessVectorError::SendError);
+    }
+    let _ = tile;
     crate::tcs::geometry_index::register_mvt_materializer(
         crate::io::vector_tile::index_mvt_bytes_rescaled,
     );

@@ -7,19 +7,26 @@ pub struct FillPatternShader {
     pub format: wgpu::TextureFormat,
 }
 
+const FILL_VERTEX_WGSL: &str = include_str!(concat!(
+    env!("OUT_DIR"),
+    "/wgsl/engine/render/gpu/shaders/fill.vertex.wgsl"
+));
+
+const FILL_FLAT_VERTEX_WGSL: &str = include_str!(concat!(
+    env!("OUT_DIR"),
+    "/wgsl/engine/render/gpu/shaders/fill_flat.vertex.wgsl"
+));
+
 impl Shader for FillPatternShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/fill_pattern.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             ..FillShader {
                 format: self.format,
             }
@@ -29,10 +36,10 @@ impl Shader for FillPatternShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/fill_pattern.fragment.wgsl"
-            )),
+            ))),
             ..FillShader {
                 format: self.format,
             }
@@ -64,10 +71,7 @@ impl FillShader {
             self.describe_vertex()
         } else {
             VertexState {
-                source: include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/fill_flat.vertex.wgsl"
-                )),
+                source: crate::render::resource::ShaderSource::Static(FILL_FLAT_VERTEX_WGSL),
                 entry_point: "main",
                 buffers: vec![
                     fill_vertex_layout(),
@@ -103,21 +107,12 @@ impl FillShader {
 
     fn describe_vertex_compact_mode(&self, globe: bool, outlined: bool) -> VertexState {
         let source = if globe {
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/fill.vertex.wgsl"
-                ))
-            )
+            crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                FILL_VERTEX_WGSL,
+            ])
         } else {
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_flat.vertex.wgsl"
-            ))
+            crate::render::resource::ShaderSource::Static(FILL_FLAT_VERTEX_WGSL)
         };
         let tile_layout = if globe {
             ShaderTileMetadata::basic_layout()
@@ -268,16 +263,10 @@ fn fill_feature_layout() -> VertexBufferLayout {
 impl Shader for FillShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/fill.vertex.wgsl"
-                ))
-            ),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                FILL_VERTEX_WGSL,
+            ]),
             entry_point: "main",
             buffers: vec![
                 fill_vertex_layout(),
@@ -290,10 +279,10 @@ impl Shader for FillShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/fill.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

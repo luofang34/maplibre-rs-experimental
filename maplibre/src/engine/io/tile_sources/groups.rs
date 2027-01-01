@@ -1,16 +1,16 @@
 //! Filter layers before cloning their expression trees for tile workers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use super::{resolve_layer_source, SourceLayerGroup, SourceType, Style, StyleLayer, TileKind};
-use crate::style::source::GEOJSON_LAYER;
+use crate::{style::source::GEOJSON_LAYER, tcs::vec_map::VecMap};
 
 pub(crate) fn matching_groups(
     style: &Style,
     kind: TileKind,
     include: impl Fn(&StyleLayer, Option<&str>) -> bool,
 ) -> Vec<SourceLayerGroup> {
-    let mut groups: BTreeMap<Option<&str>, SourceLayerGroup> = BTreeMap::new();
+    let mut groups: VecMap<Option<&str>, SourceLayerGroup> = VecMap::new();
     for layer in style
         .layers
         .iter()
@@ -31,17 +31,19 @@ pub(crate) fn matching_groups(
         }
         // Unresolvable declarations use the default group and its zoom range.
         let declared = key.as_ref().and(declared);
-        let group = groups
-            .entry(key.as_ref().and(name))
-            .or_insert_with(|| SourceLayerGroup {
+        let group_key = key.as_ref().and(name);
+        groups.upsert_with(
+            group_key,
+            || SourceLayerGroup {
                 source_name: key,
                 source,
                 layers: Vec::new(),
                 min_zoom: declared.and_then(|s| kind.min_zoom_of(s)),
                 max_zoom: declared.and_then(|s| kind.max_zoom_of(s)),
                 bounds: declared.and_then(|s| kind.bounds_of(s)),
-            });
-        push_layer(group, layer);
+            },
+            |group| push_layer(group, layer),
+        );
     }
     groups.into_values().collect()
 }

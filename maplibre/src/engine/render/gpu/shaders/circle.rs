@@ -110,16 +110,13 @@ fn circle_alpha_blend() -> wgpu::BlendState {
 impl Shader for CircleShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/circle.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: vec![
                 circle_vertex_layout(),
@@ -132,10 +129,10 @@ impl Shader for CircleShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/circle.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

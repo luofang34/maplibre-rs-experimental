@@ -22,6 +22,7 @@ use crate::style::{
 };
 
 /// Total length of `path`'s segments in tile units.
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(in crate::layers::vector::tessellation) fn path_length(path: &Path) -> f32 {
     path.iter()
         .map(|event| match event {
@@ -50,6 +51,7 @@ fn corner_miter_ratio(u_in: [f32; 2], u_out: [f32; 2]) -> f32 {
 /// Returns `true` when `path` has at least one interior join and every join's miter ratio
 /// (`1 / sin(half_angle)`) is at or below `round_limit`, allowing `LineJoin::Round` to collapse to
 /// shallow miter joins with `StrokeOptions::with_miter_limit(round_limit)`.
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(crate) fn joins_within_round_limit(path: &Path, round_limit: f32) -> bool {
     if round_limit < 1.0 {
         return false;

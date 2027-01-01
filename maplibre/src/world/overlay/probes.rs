@@ -164,7 +164,7 @@ impl ProbeGpu {
         let module = crate::render::resource::create_shader_module_from_wgsl(
             device,
             Some("depth probes"),
-            source,
+            source.into(),
         );
         let pipeline = probe_render_pipeline(device, &pipeline_layout, &module);
         Self {

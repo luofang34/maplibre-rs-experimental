@@ -24,17 +24,14 @@ pub struct MeshShader {
     pub pass: MeshPass,
 }
 
-fn mesh_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-        )),
+fn mesh_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::PROJECTION_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/mesh.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
 fn mesh_vertex_layout() -> VertexBufferLayout {
@@ -131,16 +128,13 @@ impl MeshShader {
             ),
         };
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::SHADOW_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/mesh.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point,
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

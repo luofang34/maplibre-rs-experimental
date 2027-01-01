@@ -64,6 +64,10 @@ fn main() -> BuildResult {
         io::stdout().lock(),
         "cargo:rustc-check-cfg=cfg(web_sys_unstable_apis)"
     )?;
+    writeln!(
+        io::stdout().lock(),
+        "cargo:rustc-check-cfg=cfg(maplibre_wasm_opt_speed)"
+    )?;
     validate_project_wgsl_blocking()?;
     #[cfg(all(feature = "embed-static-tiles", not(target_arch = "wasm32")))]
     embed_tiles_statically_blocking()?;

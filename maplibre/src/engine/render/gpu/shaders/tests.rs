@@ -120,33 +120,20 @@ fn every_shader_spirv_roundtrips_with_strict_capabilities() {
     }
 }
 
-fn minify_wgsl_for_test(source: &str) -> String {
-    let mut out = String::new();
-    for raw_line in source.lines() {
-        let trimmed = raw_line
-            .split_once("//")
-            .map_or(raw_line, |(head, _)| head)
-            .trim();
-        if !trimmed.is_empty() {
-            out.push_str(trimmed);
-            out.push('\n');
-        }
-    }
-    out
-}
-
 #[test]
 fn every_shader_file_is_part_of_a_pipeline() {
     let stages = stages();
     let directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine/render/gpu/shaders");
+    let out_directory =
+        std::path::Path::new(env!("OUT_DIR")).join("wgsl/engine/render/gpu/shaders");
     for entry in std::fs::read_dir(&directory).expect("shader directory") {
         let path = entry.expect("entry").path();
         if path.extension().and_then(|extension| extension.to_str()) != Some("wgsl") {
             continue;
         }
-        let text = std::fs::read_to_string(&path).expect("shader");
-        let minified = minify_wgsl_for_test(&text);
+        let file_name = path.file_name().expect("shader filename");
+        let minified = std::fs::read_to_string(out_directory.join(file_name)).expect("minified");
         assert!(
             stages
                 .iter()

@@ -30,10 +30,10 @@ impl Shader for FlatTileMaskShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/tile_mask_flat.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -57,27 +57,21 @@ impl Shader for TileMaskShader {
         };
         VertexState {
             source: if self.debug_lines {
-                concat!(
-                    include_str!(concat!(
-                        env!("OUT_DIR"),
-                        "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                    )),
+                crate::render::resource::ShaderSource::Parts(&[
+                    super::parts::PROJECTION_WGSL,
                     include_str!(concat!(
                         env!("OUT_DIR"),
                         "/wgsl/engine/render/gpu/shaders/tile_debug.vertex.wgsl"
-                    ))
-                )
-            } else {
-                concat!(
-                    include_str!(concat!(
-                        env!("OUT_DIR"),
-                        "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
                     )),
+                ])
+            } else {
+                crate::render::resource::ShaderSource::Parts(&[
+                    super::parts::PROJECTION_WGSL,
                     include_str!(concat!(
                         env!("OUT_DIR"),
                         "/wgsl/engine/render/gpu/shaders/tile_mask.vertex.wgsl"
-                    ))
-                )
+                    )),
+                ])
             },
             entry_point: "main",
             buffers,
@@ -86,10 +80,10 @@ impl Shader for TileMaskShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/tile_mask.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

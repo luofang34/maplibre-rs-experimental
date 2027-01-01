@@ -32,16 +32,13 @@ pub struct RasterShader {
 impl Shader for RasterShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/raster.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: tile_texture_vertex_buffers(),
         }
@@ -49,10 +46,10 @@ impl Shader for RasterShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/raster.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -83,16 +80,13 @@ pub struct DemShader {
 impl Shader for DemShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/dem.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: tile_texture_vertex_buffers(),
         }
@@ -100,7 +94,7 @@ impl Shader for DemShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: match self.shading {
+            source: crate::render::resource::ShaderSource::Static(match self.shading {
                 DemShading::Hillshade => include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/hillshade.fragment.wgsl"
@@ -109,7 +103,7 @@ impl Shader for DemShader {
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/color_relief.fragment.wgsl"
                 )),
-            },
+            }),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

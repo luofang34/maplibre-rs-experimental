@@ -24,7 +24,7 @@ svg-sprites = ["maplibre/svg-sprites"]
 
 [dependencies]
 js-sys.workspace = true
-maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson", "experimental"] }
+maplibre = { path = "../../maplibre", default-features = false, features = ["raster", "geojson"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tracing-wasm = { workspace = true, optional = true }

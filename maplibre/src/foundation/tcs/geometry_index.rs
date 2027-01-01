@@ -8,7 +8,7 @@ mod lookup;
 mod mesh;
 mod processor;
 pub mod wire;
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use cgmath::{num_traits::Signed, Bounded};
 use geo::{prelude::*, Distance, Euclidean};
@@ -27,6 +27,7 @@ use crate::{
         InnerCoords, Quadkey, WorldCoords, WorldTileCoords, Zoom, ZoomLevel, EXTENT, TILE_SIZE,
     },
     style::expression::FeatureProperties,
+    tcs::vec_map::VecMap,
     util::math::bounds_from_points,
 };
 
@@ -38,7 +39,7 @@ struct StoredTileIndex {
 /// Query indexes keyed by canonical tile quadkeys; each tile has one replaceable entry for every
 /// source that contributed to it.
 pub struct GeometryIndex {
-    index: FxHashMap<Quadkey, BTreeMap<Option<String>, StoredTileIndex>>,
+    index: FxHashMap<Quadkey, VecMap<Option<String>, StoredTileIndex>>,
     coords_map: FxHashMap<Quadkey, WorldTileCoords>,
     total_bytes: usize,
 }

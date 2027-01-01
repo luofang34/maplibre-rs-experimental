@@ -37,6 +37,7 @@ impl PolygonEarcut {
     /// optional strictly interior non-crossing holes) whose fill matches `even_odd` (`false` =
     /// `FillRule::NonZero`, `true` = `FillRule::EvenOdd`). Returns `false` without modifying
     /// `buffer` when `lyon` should handle `path`.
+    #[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
     pub(crate) fn try_triangulate<I, F>(
         &mut self,
         path: &Path,
@@ -106,6 +107,7 @@ impl PolygonEarcut {
         true
     }
 
+    #[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
     fn extract_rings(&mut self, path: &Path) -> bool {
         self.rings.clear();
         let mut current: Vec<[f32; 2]> = Vec::new();

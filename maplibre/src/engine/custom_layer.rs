@@ -2,8 +2,6 @@
 
 #![deny(missing_docs)]
 
-use std::collections::BTreeMap;
-
 use crate::{
     coords::LatLon,
     render::{
@@ -12,7 +10,7 @@ use crate::{
         tracked_pass::TrackedRenderPass,
         upload_queue::UploadQueue,
     },
-    tcs::world::World,
+    tcs::{vec_map::VecMap, world::World},
 };
 
 /// Per-frame GPU and camera state passed to [`CustomStyleLayer::prepare`] and
@@ -125,7 +123,7 @@ impl Drop for RegisteredCustomLayer {
 /// Registry of host [`CustomStyleLayer`] implementations stored in `World::resources`.
 #[derive(Default)]
 pub struct CustomLayerRegistry {
-    pub(crate) layers: BTreeMap<String, RegisteredCustomLayer>,
+    pub(crate) layers: VecMap<String, RegisteredCustomLayer>,
 }
 
 impl std::fmt::Debug for CustomLayerRegistry {

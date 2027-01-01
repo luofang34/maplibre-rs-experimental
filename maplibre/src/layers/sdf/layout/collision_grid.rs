@@ -80,6 +80,7 @@ impl CollisionGrid {
         self.overlaps_where(rect, |cooperative| !cooperative)
     }
 
+    #[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
     fn overlaps_where(&self, rect: [f64; 4], blocks: impl Fn(bool) -> bool) -> bool {
         let Some((left, top, right, bottom)) = self.cell_bounds(rect) else {
             return false;
@@ -111,6 +112,7 @@ impl CollisionGrid {
         self.insert_as(rect, false);
     }
 
+    #[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
     pub fn insert_as(&mut self, rect: [f64; 4], cooperative: bool) {
         let Ok(index) = u32::try_from(self.boxes.len()) else {
             return;

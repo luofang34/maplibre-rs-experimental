@@ -124,7 +124,7 @@ fn overlay_render_pipeline(
         immediate_size: 0,
     });
     let module =
-        crate::render::resource::create_shader_module_from_wgsl(device, Some(label), SHADER);
+        crate::render::resource::create_shader_module_from_wgsl(device, Some(label), SHADER.into());
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),

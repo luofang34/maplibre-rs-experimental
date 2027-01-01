@@ -6,22 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type BuildResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+use maplibre_build_tools::wgsl::minify_wgsl;
 
-fn minify_wgsl(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
-    for raw_line in source.lines() {
-        let trimmed = raw_line
-            .split_once("//")
-            .map_or(raw_line, |(head, _)| head)
-            .trim();
-        if !trimmed.is_empty() {
-            out.push_str(trimmed);
-            out.push('\n');
-        }
-    }
-    out
-}
+type BuildResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn collect_wgsl_files(dir: &Path, out: &mut Vec<PathBuf>) -> BuildResult {
     for entry in fs::read_dir(dir)? {

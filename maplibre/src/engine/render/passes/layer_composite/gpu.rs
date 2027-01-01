@@ -66,7 +66,7 @@ impl LayerCompositePipelines {
         let shader = create_shader_module_from_wgsl(
             device,
             Some("layer composite"),
-            COMPOSITE_SHADER_SOURCE,
+            COMPOSITE_SHADER_SOURCE.into(),
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("layer composite"),

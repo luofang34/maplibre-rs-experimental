@@ -217,6 +217,7 @@ impl<'a> SideOwnerGrid<'a> {
     }
 }
 
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 fn fill_horizontal_side(
     result: &mut EdgeHeights,
     side: usize,
@@ -267,6 +268,7 @@ fn fill_horizontal_side(
     }
 }
 
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 fn fill_vertical_side(
     result: &mut EdgeHeights,
     side: usize,

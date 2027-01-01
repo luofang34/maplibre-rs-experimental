@@ -168,19 +168,23 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
             fill_shader.describe_vertex_compact_outlined(true),
         ),
     ] {
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
     }
     let opaque_fill_f = fill_shader.describe_fragment_opaque();
     stages.push((
         "fill opaque",
-        opaque_fill_f.source.to_owned(),
+        opaque_fill_f.source.to_wgsl().into_owned(),
         opaque_fill_f.entry_point,
     ));
     for (name, opaque) in [("fill clipped", false), ("fill opaque clipped", true)] {
         let clipped_fill_f = fill_shader.describe_fragment_clipped(opaque);
         stages.push((
             name,
-            clipped_fill_f.source.to_owned(),
+            clipped_fill_f.source.to_wgsl().into_owned(),
             clipped_fill_f.entry_point,
         ));
     }
@@ -188,13 +192,13 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
     let flat_symbol_v = symbol_shader.describe_vertex_for_globe(false);
     stages.push((
         "symbol flat",
-        flat_symbol_v.source.to_owned(),
+        flat_symbol_v.source.to_wgsl().into_owned(),
         flat_symbol_v.entry_point,
     ));
     let symbol_f = symbol_shader.describe_fragment();
     stages.push((
         "symbol flat",
-        symbol_f.source.to_owned(),
+        symbol_f.source.to_wgsl().into_owned(),
         symbol_f.entry_point,
     ));
     for (name, pass) in [
@@ -207,9 +211,17 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
     ] {
         let shader = FillExtrusionShader { format, pass };
         let vertex = shader.describe_vertex_for_globe(false);
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
         let fragment = shader.describe_fragment_for_globe(false);
-        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
+        stages.push((
+            name,
+            fragment.source.to_wgsl().into_owned(),
+            fragment.entry_point,
+        ));
     }
     for (name, pass, globe) in [
         ("fill extrusion compact depth", ExtrusionPass::Depth, true),
@@ -247,7 +259,11 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
     ] {
         let shader = FillExtrusionCompactShader { format, pass };
         let vertex = shader.describe_vertex_for_globe(globe);
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
     }
     for (name, pass) in [
         ("mesh opaque flat", MeshPass::Opaque),
@@ -256,9 +272,17 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
     ] {
         let mesh_shader = MeshShader { format, pass };
         let vertex = mesh_shader.describe_vertex_for_globe(false);
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
         let fragment = mesh_shader.describe_fragment_for_globe(false);
-        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
+        stages.push((
+            name,
+            fragment.source.to_wgsl().into_owned(),
+            fragment.entry_point,
+        ));
     }
 }
 
@@ -345,32 +369,29 @@ fn push_shadow_and_daylight_stages(stages: &mut Vec<Stage>) {
         ),
         ("shadow mesh", crate::render::shadow::mesh_shadow_wgsl()),
     ] {
-        stages.push((name, source.to_owned(), ""));
+        stages.push((name, source.to_wgsl().into_owned(), ""));
     }
     #[cfg(not(feature = "experimental"))]
     for (name, source) in [
         (
             "globe daylight vertex",
-            include_str!(concat!(
+            crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/globe_daylight.vertex.wgsl"
-            )),
+            ))),
         ),
         (
             "globe daylight fragment",
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/daylight.wgsl.part"
-                )),
+            crate::render::resource::ShaderSource::Parts(&[
+                crate::render::shaders::parts::DAYLIGHT_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/globe_daylight.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
         ),
     ] {
-        stages.push((name, source.to_owned(), ""));
+        stages.push((name, source.to_wgsl().into_owned(), ""));
     }
 }
 
@@ -404,9 +425,17 @@ pub(super) fn stages() -> Vec<Stage> {
         .chain(meshes)
     {
         let vertex = shader.describe_vertex();
-        stages.push((name, vertex.source.to_owned(), vertex.entry_point));
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
         let fragment = shader.describe_fragment();
-        stages.push((name, fragment.source.to_owned(), fragment.entry_point));
+        stages.push((
+            name,
+            fragment.source.to_wgsl().into_owned(),
+            fragment.entry_point,
+        ));
     }
     push_variant_stages(format, &mut stages);
     push_standalone_stages(&mut stages);

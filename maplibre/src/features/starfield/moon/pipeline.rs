@@ -21,16 +21,13 @@ struct MoonShader {
 impl Shader for MoonShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                crate::render::shaders::parts::PROJECTION_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/features/starfield/moon/moon.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: Vec::new(),
         }
@@ -38,10 +35,10 @@ impl Shader for MoonShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/features/starfield/moon/moon.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

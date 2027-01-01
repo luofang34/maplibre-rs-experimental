@@ -36,20 +36,14 @@ struct StarfieldShader {
 impl Shader for StarfieldShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/atmosphere_scattering.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                crate::render::shaders::parts::PROJECTION_WGSL,
+                crate::render::shaders::parts::ATMOSPHERE_SCATTERING_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/features/starfield/starfield.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: vec![VertexBufferLayout {
                 array_stride: std::mem::size_of::<StarInstance>() as u64,
@@ -72,10 +66,10 @@ impl Shader for StarfieldShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/features/starfield/starfield.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

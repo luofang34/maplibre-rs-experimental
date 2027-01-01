@@ -33,24 +33,12 @@ impl LineShader {
 impl Shader for LineShader {
     fn describe_vertex(&self) -> VertexState {
         line_vertex(
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line_flat.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
-                ))
-            ),
+            crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                super::parts::LINE_GROUND_WGSL,
+                super::parts::LINE_FLAT_WGSL,
+                super::parts::LINE_VERTEX_WGSL,
+            ]),
             tile_layout(),
         )
     }
@@ -58,10 +46,7 @@ impl Shader for LineShader {
     fn describe_fragment(&self) -> FragmentState {
         let mut frag = line_fragment(
             self.format,
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
-            )),
+            crate::render::resource::ShaderSource::Static(super::parts::LINE_FRAGMENT_WGSL),
         );
         if self.clipped {
             frag.entry_point = "main_clipped";
@@ -84,24 +69,21 @@ impl Shader for PlainLineShader {
     fn describe_vertex(&self) -> VertexState {
         if self.globe {
             line_vertex(
-                concat!(
-                    include_str!(concat!(
-                        env!("OUT_DIR"),
-                        "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                    )),
+                crate::render::resource::ShaderSource::Parts(&[
+                    super::parts::PROJECTION_WGSL,
                     include_str!(concat!(
                         env!("OUT_DIR"),
                         "/wgsl/engine/render/gpu/shaders/line_plain_globe.vertex.wgsl"
-                    ))
-                ),
+                    )),
+                ]),
                 plain_tile_layout(true),
             )
         } else {
             line_vertex(
-                include_str!(concat!(
+                crate::render::resource::ShaderSource::Static(include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/line_plain_flat.vertex.wgsl"
-                )),
+                ))),
                 plain_tile_layout(false),
             )
         }
@@ -110,10 +92,10 @@ impl Shader for PlainLineShader {
     fn describe_fragment(&self) -> FragmentState {
         let mut frag = line_fragment(
             self.format,
-            include_str!(concat!(
+            crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/line_plain.fragment.wgsl"
-            )),
+            ))),
         );
         if self.clipped && !self.globe {
             frag.entry_point = "main_clipped";
@@ -132,28 +114,13 @@ pub struct TerrainLineShader {
 impl Shader for TerrainLineShader {
     fn describe_vertex(&self) -> VertexState {
         line_vertex(
-            concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line_ground.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/terrain_surface.wgsl.part"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line_terrain.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/line.vertex.wgsl"
-                ))
-            ),
+            crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                super::parts::LINE_GROUND_WGSL,
+                super::parts::TERRAIN_SURFACE_WGSL,
+                super::parts::LINE_TERRAIN_WGSL,
+                super::parts::LINE_VERTEX_WGSL,
+            ]),
             tile_layout(),
         )
     }
@@ -161,17 +128,17 @@ impl Shader for TerrainLineShader {
     fn describe_fragment(&self) -> FragmentState {
         let mut frag = line_fragment(
             self.format,
-            include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
-            )),
+            crate::render::resource::ShaderSource::Static(super::parts::LINE_FRAGMENT_WGSL),
         );
         frag.entry_point = "main_clipped";
         frag
     }
 }
 
-fn line_vertex(source: &'static str, tiles: VertexBufferLayout) -> VertexState {
+fn line_vertex(
+    source: crate::render::resource::ShaderSource,
+    tiles: VertexBufferLayout,
+) -> VertexState {
     VertexState {
         source,
         entry_point: "main",
@@ -221,7 +188,10 @@ fn line_vertex(source: &'static str, tiles: VertexBufferLayout) -> VertexState {
     }
 }
 
-fn line_fragment(format: wgpu::TextureFormat, source: &'static str) -> FragmentState {
+fn line_fragment(
+    format: wgpu::TextureFormat,
+    source: crate::render::resource::ShaderSource,
+) -> FragmentState {
     FragmentState {
         source,
         entry_point: "main",

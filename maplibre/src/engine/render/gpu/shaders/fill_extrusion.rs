@@ -36,10 +36,10 @@ pub struct StencilClearShader {
 impl Shader for StencilClearShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/stencil_clear.vertex.wgsl"
-            )),
+            ))),
             entry_point: "main",
             buffers: Vec::new(),
         }
@@ -47,16 +47,10 @@ impl Shader for StencilClearShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-                ))
-            ),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::SHADOW_WGSL,
+                super::parts::FILL_EXTRUSION_FRAGMENT_WGSL,
+            ]),
             entry_point: "depth_flat",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,
@@ -75,88 +69,64 @@ pub struct FillExtrusionShader {
     pub pass: ExtrusionPass,
 }
 
-fn extrusion_globe_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-        )),
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
-        )),
+fn extrusion_globe_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::PROJECTION_WGSL,
+        super::parts::FILL_EXTRUSION_COMMON_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/fill_extrusion.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
-fn extrusion_flat_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
-        )),
+fn extrusion_flat_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::FILL_EXTRUSION_COMMON_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/fill_extrusion_flat.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
-fn extrusion_pattern_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-        )),
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
-        )),
+fn extrusion_pattern_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::PROJECTION_WGSL,
+        super::parts::FILL_EXTRUSION_COMMON_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/fill_extrusion_pattern.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
-fn extrusion_elevation_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-        )),
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
-        )),
+fn extrusion_elevation_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::PROJECTION_WGSL,
+        super::parts::FILL_EXTRUSION_COMMON_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
-fn extrusion_translucent_pattern_vertex_source() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-        )),
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/fill_extrusion_common.wgsl.part"
-        )),
+fn extrusion_translucent_pattern_vertex_source() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        super::parts::PROJECTION_WGSL,
+        super::parts::FILL_EXTRUSION_COMMON_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/fill_extrusion_translucent_pattern.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
-fn standard_vertex_stage(pass: ExtrusionPass, globe: bool) -> (&'static str, &'static str) {
+fn standard_vertex_stage(
+    pass: ExtrusionPass,
+    globe: bool,
+) -> (crate::render::resource::ShaderSource, &'static str) {
     match (pass, globe) {
         (ExtrusionPass::Depth, true) => (extrusion_globe_vertex_source(), "depth_main"),
         (ExtrusionPass::Depth, false) => (extrusion_flat_vertex_source(), "flat_depth_main"),
@@ -186,7 +156,10 @@ fn standard_vertex_stage(pass: ExtrusionPass, globe: bool) -> (&'static str, &'s
     }
 }
 
-fn compact_vertex_stage(pass: ExtrusionPass, globe: bool) -> (&'static str, &'static str) {
+fn compact_vertex_stage(
+    pass: ExtrusionPass,
+    globe: bool,
+) -> (crate::render::resource::ShaderSource, &'static str) {
     match (pass, globe) {
         (ExtrusionPass::Depth, true) => (extrusion_globe_vertex_source(), "compact_depth_main"),
         (ExtrusionPass::Depth, false) => {
@@ -343,26 +316,22 @@ impl FillExtrusionShader {
     /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
         let source = match self.pass {
-            ExtrusionPass::ElevationColor => include_str!(concat!(
-                env!("OUT_DIR"),
-                "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.fragment.wgsl"
-            )),
+            ExtrusionPass::ElevationColor => {
+                crate::render::resource::ShaderSource::Static(include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/wgsl/engine/render/gpu/shaders/fill_extrusion_elevation.fragment.wgsl"
+                )))
+            }
             ExtrusionPass::TranslucentPatternBack | ExtrusionPass::TranslucentPatternFront => {
-                include_str!(concat!(
+                crate::render::resource::ShaderSource::Static(include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/fill_extrusion_translucent_pattern.fragment.wgsl"
-                ))
+                )))
             }
-            _ => concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/shadow.wgsl.part"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
-                ))
-            ),
+            _ => crate::render::resource::ShaderSource::Parts(&[
+                super::parts::SHADOW_WGSL,
+                super::parts::FILL_EXTRUSION_FRAGMENT_WGSL,
+            ]),
         };
         FragmentState {
             source,

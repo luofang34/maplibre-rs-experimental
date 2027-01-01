@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use super::shader::{FragmentState, VertexState};
+use super::shader::{FragmentState, ShaderSource, VertexState};
 
 thread_local! {
     static ACTIVE_PIPELINES: RefCell<Option<Arc<Inner>>> = const { RefCell::new(None) };
@@ -61,7 +61,7 @@ impl std::fmt::Debug for Inner {
 
 #[derive(Default)]
 struct State {
-    shaders: HashMap<(wgpu::Device, &'static str), wgpu::ShaderModule>,
+    shaders: HashMap<(wgpu::Device, ShaderSource), wgpu::ShaderModule>,
     layouts: HashMap<(wgpu::Device, Vec<wgpu::BindGroupLayoutEntry>), wgpu::BindGroupLayout>,
     pipelines: HashMap<PipelineCacheKey, wgpu::RenderPipeline>,
 }
@@ -223,7 +223,7 @@ impl SharedPipelines {
         &self,
         device: &wgpu::Device,
         label: Option<&str>,
-        source: &'static str,
+        source: ShaderSource,
     ) -> wgpu::ShaderModule {
         let key = (device.clone(), source);
         let mut state = crate::util::sync::lock_unpoisoned(&self.0.state);
@@ -278,7 +278,7 @@ pub(crate) fn create_bind_group_layout_cached(
 pub(crate) fn create_shader_module_from_wgsl(
     device: &wgpu::Device,
     label: Option<&str>,
-    source: &'static str,
+    source: ShaderSource,
 ) -> wgpu::ShaderModule {
     if let Some(cache) = active_pipelines() {
         return cache.shader_module(device, label, source);

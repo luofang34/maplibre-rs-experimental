@@ -21,33 +21,30 @@ const SHADOW_DEPTH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
 };
 
 /// Returns the minified WGSL source for terrain shadow casting.
-pub(crate) fn terrain_shadow_wgsl() -> &'static str {
-    concat!(
-        include_str!(concat!(
-            env!("OUT_DIR"),
-            "/wgsl/engine/render/gpu/shaders/terrain_surface.wgsl.part"
-        )),
+pub(crate) fn terrain_shadow_wgsl() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Parts(&[
+        crate::render::shaders::parts::TERRAIN_SURFACE_WGSL,
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/shadow_terrain.vertex.wgsl"
-        ))
-    )
+        )),
+    ])
 }
 
 /// Returns the minified WGSL source for standard and compact extrusion shadow casting.
-pub(crate) fn extrusion_shadow_wgsl() -> &'static str {
-    include_str!(concat!(
+pub(crate) fn extrusion_shadow_wgsl() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Static(include_str!(concat!(
         env!("OUT_DIR"),
         "/wgsl/engine/render/gpu/shaders/shadow_extrusion.vertex.wgsl"
-    ))
+    )))
 }
 
 /// Returns the minified WGSL source for 3D landmark mesh shadow casting.
-pub(crate) fn mesh_shadow_wgsl() -> &'static str {
-    include_str!(concat!(
+pub(crate) fn mesh_shadow_wgsl() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Static(include_str!(concat!(
         env!("OUT_DIR"),
         "/wgsl/engine/render/gpu/shaders/shadow_mesh.vertex.wgsl"
-    ))
+    )))
 }
 
 /// Shader description for unskirted terrain shadow casting.

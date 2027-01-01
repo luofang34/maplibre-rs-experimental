@@ -73,6 +73,7 @@ pub(super) fn is_flat_extrusion(heights: ExtrusionHeights) -> bool {
         && (heights.height_next - heights.base_next).abs() <= 1e-4
 }
 
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(super) fn extrude_walls<I>(
     active_rings: &[Vec<[f32; 2]>],
     heights: ExtrusionHeights,

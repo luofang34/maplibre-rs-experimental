@@ -19,4 +19,5 @@ pub mod heap;
 pub mod pyramid;
 pub mod resources;
 pub mod tiles;
+pub mod vec_map;
 pub mod world;

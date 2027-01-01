@@ -1,5 +1,52 @@
 //! Owned vertex layouts and WGSL stage descriptions used to construct render pipelines.
 
+/// Static WGSL source stored either as one slice or deduplicated static parts joined on compile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShaderSource {
+    /// A single static WGSL source string.
+    Static(&'static str),
+    /// Ordered static WGSL fragments concatenated only when compiling a shader module.
+    Parts(&'static [&'static str]),
+}
+
+impl ShaderSource {
+    /// Materializes the full WGSL source string, borrowing directly for [`Self::Static`].
+    pub fn to_wgsl(&self) -> std::borrow::Cow<'static, str> {
+        match *self {
+            Self::Static(src) => std::borrow::Cow::Borrowed(src),
+            Self::Parts(parts) => {
+                let len = parts.iter().map(|part| part.len()).sum();
+                let mut joined = String::with_capacity(len);
+                for part in parts {
+                    joined.push_str(part);
+                }
+                std::borrow::Cow::Owned(joined)
+            }
+        }
+    }
+}
+
+impl From<&'static str> for ShaderSource {
+    fn from(value: &'static str) -> Self {
+        Self::Static(value)
+    }
+}
+
+impl From<&'static [&'static str]> for ShaderSource {
+    fn from(value: &'static [&'static str]) -> Self {
+        Self::Parts(value)
+    }
+}
+
+impl PartialEq<&str> for ShaderSource {
+    fn eq(&self, other: &&str) -> bool {
+        match *self {
+            Self::Static(src) => src == *other,
+            Self::Parts(_) => self.to_wgsl().as_ref() == *other,
+        }
+    }
+}
+
 /// Describes how the vertex buffer is interpreted.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VertexBufferLayout {
@@ -15,7 +62,7 @@ pub struct VertexBufferLayout {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FragmentState {
     /// WGSL source compiled when the pipeline is initialized.
-    pub source: &'static str,
+    pub source: ShaderSource,
     /// The name of the entry point in the compiled shader. There must be a
     /// function with this name in the shader.
     pub entry_point: &'static str,
@@ -27,7 +74,7 @@ pub struct FragmentState {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VertexState {
     /// WGSL source compiled when the pipeline is initialized.
-    pub source: &'static str,
+    pub source: ShaderSource,
     /// The name of the entry point in the compiled shader. There must be a
     /// function with this name in the shader.
     pub entry_point: &'static str,
@@ -59,11 +106,11 @@ pub struct RenderPipelineDescriptor {
 pub(super) fn create_shader_module_uncached(
     device: &wgpu::Device,
     label: Option<&str>,
-    source: &'static str,
+    source: ShaderSource,
 ) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label,
-        source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(source)),
+        source: wgpu::ShaderSource::Wgsl(source.to_wgsl()),
     })
 }
 
@@ -76,7 +123,7 @@ pub(super) fn create_shader_module_uncached(
 pub(super) fn create_shader_module_uncached(
     device: &wgpu::Device,
     label: Option<&str>,
-    _source: &'static str,
+    _source: ShaderSource,
 ) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label,

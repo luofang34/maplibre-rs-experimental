@@ -4,8 +4,8 @@ import inlineWorker from 'esbuild-plugin-inline-worker';
 import yargs from "yargs";
 import process from "process";
 import {spawnSync} from "child_process"
-import {existsSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from "fs";
-import {dirname} from "path";
+import {copyFileSync, existsSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from "fs";
+import {dirname, resolve} from "path";
 import {fileURLToPath} from "url";
 import {resolveWebBuildFeatures, wasmTargetConfig} from "./build-flags.mjs";
 
@@ -44,6 +44,10 @@ let argv = yargs(process.argv.slice(2))
         type: 'boolean',
         description: 'Enable runtime SVG sprite rasterization (disable with --no-svg-sprites)'
     })
+    .option('keep-names-dir', {
+        type: 'string',
+        description: 'Directory to write post-wasm-opt .wasm files with function names preserved for size profiling'
+    })
     .option('esm', {
         type: 'boolean',
         description: 'Enable esm'
@@ -63,6 +67,7 @@ let iife = argv.iife;
 let cjs = argv.cjs;
 let release = argv.release;
 let multithreaded = argv.multithreaded;
+let keepNamesDir = argv.keepNamesDir ? resolve(argv.keepNamesDir) : null;
 let arenaTelemetry = Boolean(argv.arenaTelemetry);
 let slim = Boolean(argv.slim);
 let mlt = argv.mlt;
@@ -187,6 +192,7 @@ const wasmPack = () => {
 
     const {webFeatures, workerFeatures} = resolveWebBuildFeatures({
         webgl: Boolean(webgl),
+        multithreaded: Boolean(multithreaded),
         arenaTelemetry,
         slim,
         mlt,
@@ -321,17 +327,7 @@ const wasmPack = () => {
 
     if (release) {
         console.log("Running wasm-opt")
-        const optArgs = (inputPath, tmpPath, optLevel = "-Oz") => [
-            "exec",
-            "wasm-opt", "--",
-            inputPath,
-            "-o", tmpPath,
-            optLevel,
-            "--converge",
-            "--strip-target-features",
-            "--one-caller-inline-max-function-size=20",
-            "--strip-debug",
-            "--strip-producers",
+        const enableFlags = [
             "--enable-bulk-memory",
             "--enable-mutable-globals",
             "--enable-nontrapping-float-to-int",
@@ -339,29 +335,60 @@ const wasmPack = () => {
             "--enable-simd",
             ...(multithreaded ? ["--enable-threads"] : ["--low-memory-unused", "--zero-filled-memory"]),
         ];
-
-        const tmpWasm = `${outDirectory}/maplibre_bg.wasm.${process.pid}.tmp`;
-        let wasmOpt = spawnTool(
-            'npm',
-            optArgs(`${outDirectory}/maplibre_bg.wasm`, tmpWasm, "-Oz"),
-        );
-        if (wasmOpt.status !== 0) {
-            rmSync(tmpWasm, {force: true});
-            throw new Error("Failed to execute wasm-opt")
-        }
-        renameSync(tmpWasm, `${outDirectory}/maplibre_bg.wasm`);
-
-        if (!multithreaded) {
-            const tmpWorkerWasm = `${outDirectory}/maplibre_tile_worker_bg.wasm.${process.pid}.tmp`;
-            let workerOpt = spawnTool(
-                'npm',
-                optArgs(`${outDirectory}/maplibre_tile_worker_bg.wasm`, tmpWorkerWasm, "-O2"),
-            );
-            if (workerOpt.status !== 0) {
-                rmSync(tmpWorkerWasm, {force: true});
-                throw new Error("Failed to execute wasm-opt for maplibre_tile_worker_bg.wasm")
+        const optArgs = (inputPath, tmpPath, optLevel = "-Oz") => [
+            "exec",
+            "wasm-opt", "--",
+            inputPath,
+            "-o", tmpPath,
+            optLevel,
+            "--converge",
+            ...(keepNamesDir ? [] : ["--strip-target-features"]),
+            "--one-caller-inline-max-function-size=20",
+            "--skip-pass=merge-similar-functions",
+            "--reorder-functions-by-name",
+            keepNamesDir ? "-g" : "--strip-debug",
+            "--strip-producers",
+            ...enableFlags,
+        ];
+        const stripArgs = (inputPath, tmpPath) => [
+            "exec",
+            "wasm-opt", "--",
+            inputPath,
+            "-o", tmpPath,
+            "--strip-debug",
+            "--strip-producers",
+            "--strip-target-features",
+            "--enable-reference-types",
+            "--enable-multivalue",
+            ...enableFlags,
+        ];
+        const runWasmOpt = (fileName, optLevel) => {
+            const targetPath = `${outDirectory}/${fileName}`;
+            const tmpWasm = `${targetPath}.${process.pid}.tmp`;
+            const wasmOpt = spawnTool('npm', optArgs(targetPath, tmpWasm, optLevel));
+            if (wasmOpt.status !== 0) {
+                rmSync(tmpWasm, {force: true});
+                throw new Error(`Failed to execute wasm-opt for ${fileName}`);
             }
-            renameSync(tmpWorkerWasm, `${outDirectory}/maplibre_tile_worker_bg.wasm`);
+            if (keepNamesDir) {
+                mkdirSync(keepNamesDir, {recursive: true});
+                copyFileSync(tmpWasm, `${keepNamesDir}/${fileName}`);
+                const strippedTmp = `${targetPath}.${process.pid}.stripped.tmp`;
+                const stripOpt = spawnTool('npm', stripArgs(tmpWasm, strippedTmp));
+                rmSync(tmpWasm, {force: true});
+                if (stripOpt.status !== 0) {
+                    rmSync(strippedTmp, {force: true});
+                    throw new Error(`Failed to strip ${fileName} after saving named copy`);
+                }
+                renameSync(strippedTmp, targetPath);
+            } else {
+                renameSync(tmpWasm, targetPath);
+            }
+        };
+
+        runWasmOpt("maplibre_bg.wasm", "-Oz");
+        if (!multithreaded) {
+            runWasmOpt("maplibre_tile_worker_bg.wasm", "-Oz");
         }
 
         const postOptTests = spawnTool('node', [

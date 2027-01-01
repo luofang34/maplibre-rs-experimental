@@ -189,6 +189,7 @@ pub(super) fn coverage_to_sdf_fields(
     clippy::indexing_slicing,
     reason = "2D EDT scratch buffers are sized from checked width * height and max(width, height)"
 )]
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 fn edt_2d(grid: &mut [f32], width: usize, height: usize, buffers: &mut EdtBuffers) {
     let Some(total) = width.checked_mul(height) else {
         return;

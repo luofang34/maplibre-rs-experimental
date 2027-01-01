@@ -16,6 +16,7 @@ use crate::style::expression::{
 };
 
 impl Expression {
+    #[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
     pub(super) fn eval_leaf_or_feature(
         &self,
         context: &EvaluationContext<'_>,

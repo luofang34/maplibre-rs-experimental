@@ -21,20 +21,14 @@ impl SymbolShader {
 impl Shader for SymbolShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/projection.vertex.wgsl"
-                )),
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/symbol_uniforms.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                super::parts::SYMBOL_UNIFORMS_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/sdf.vertex.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             buffers: vec![
                 VertexBufferLayout {
@@ -66,16 +60,13 @@ impl Shader for SymbolShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/symbol_uniforms.wgsl"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                super::parts::SYMBOL_UNIFORMS_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/sdf.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             targets: vec![Some(wgpu::ColorTargetState {
                 format: self.format,

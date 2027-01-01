@@ -143,7 +143,8 @@ fn create_mipmap_pipeline(
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/mipmap.vertex.wgsl"
-        )),
+        ))
+        .into(),
     );
     let fragment = crate::render::resource::create_shader_module_from_wgsl(
         device,
@@ -151,7 +152,8 @@ fn create_mipmap_pipeline(
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/engine/render/gpu/shaders/mipmap.fragment.wgsl"
-        )),
+        ))
+        .into(),
     );
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mipmap"),

@@ -4,56 +4,56 @@
     "webgpu": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 3856769,
-          "gzipBytes": 1379028
+          "rawBytes": 3154304,
+          "gzipBytes": 1152354
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 2457648,
-          "gzipBytes": 932602
+          "rawBytes": 1682950,
+          "gzipBytes": 643927
         },
         "module.js": {
-          "rawBytes": 243992,
-          "gzipBytes": 70174
+          "rawBytes": 244108,
+          "gzipBytes": 69992
         }
       },
-      "totalRawBytes": 6558409,
-      "totalGzipBytes": 2381804
+      "totalRawBytes": 5081362,
+      "totalGzipBytes": 1866273
     },
     "webgl": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 5245976,
-          "gzipBytes": 1907244
+          "rawBytes": 4501304,
+          "gzipBytes": 1637464
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 2457648,
-          "gzipBytes": 932602
+          "rawBytes": 1682950,
+          "gzipBytes": 643927
         },
         "module.js": {
-          "rawBytes": 224170,
-          "gzipBytes": 59525
+          "rawBytes": 224259,
+          "gzipBytes": 59423
         }
       },
-      "totalRawBytes": 7927794,
-      "totalGzipBytes": 2899371
+      "totalRawBytes": 6408513,
+      "totalGzipBytes": 2340814
     },
     "webgl-mt": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 6250552,
-          "gzipBytes": 2364337
+          "rawBytes": 5423015,
+          "gzipBytes": 1957713
         },
         "assets/maplibre_tile_worker_bg.wasm": {
           "rawBytes": 8,
           "gzipBytes": 28
         },
         "module.js": {
-          "rawBytes": 202086,
-          "gzipBytes": 53339
+          "rawBytes": 202170,
+          "gzipBytes": 53277
         }
       },
-      "totalRawBytes": 6452646,
-      "totalGzipBytes": 2417704
+      "totalRawBytes": 5625193,
+      "totalGzipBytes": 2011018
     }
   }
 }

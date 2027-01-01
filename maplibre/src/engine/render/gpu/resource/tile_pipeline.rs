@@ -142,7 +142,7 @@ fn counting_overdraw(fragment: FragmentState) -> FragmentState {
         operation: wgpu::BlendOperation::Add,
     };
     FragmentState {
-        source: OVERDRAW_FRAGMENT,
+        source: super::ShaderSource::Static(OVERDRAW_FRAGMENT),
         entry_point: "main",
         targets: fragment
             .targets

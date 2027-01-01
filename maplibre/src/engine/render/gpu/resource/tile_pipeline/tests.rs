@@ -3,7 +3,7 @@ use crate::render::resource::FragmentState;
 
 fn stage(write_mask: wgpu::ColorWrites) -> FragmentState {
     FragmentState {
-        source: "shading",
+        source: "shading".into(),
         entry_point: "shade",
         targets: vec![Some(wgpu::ColorTargetState {
             format: wgpu::TextureFormat::Rgba8Unorm,

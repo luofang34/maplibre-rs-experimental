@@ -1,7 +1,7 @@
 //! Cross-platform in-memory [`OfflineStore`] implementation.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -13,7 +13,7 @@ use super::{
         OfflineRegionId, OfflineRegionStatus, OfflineRegionSummary, OfflineStore, OfflineStoreError,
     },
 };
-use crate::io::source_client::ResourceKind;
+use crate::{io::source_client::ResourceKind, tcs::vec_map::VecMap};
 
 struct MemRegion {
     definition: OfflineRegionDefinition,
@@ -35,7 +35,7 @@ struct MemoryState {
     clock: u64,
     max_ambient_bytes: u64,
     tile_count_limit: Option<u64>,
-    regions: BTreeMap<OfflineRegionId, MemRegion>,
+    regions: VecMap<OfflineRegionId, MemRegion>,
     resources: HashMap<String, MemResource>,
 }
 
@@ -46,7 +46,7 @@ impl Default for MemoryState {
             clock: 0,
             max_ambient_bytes: 32 * 1024 * 1024,
             tile_count_limit: None,
-            regions: BTreeMap::new(),
+            regions: VecMap::new(),
             resources: HashMap::new(),
         }
     }

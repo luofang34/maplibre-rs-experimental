@@ -2,7 +2,7 @@
 
 #![deny(missing_docs)]
 
-pub use maplibre_tcs::{disjoint, pyramid, resources};
+pub use maplibre_tcs::{disjoint, pyramid, resources, vec_map};
 
 pub mod frame_input;
 pub mod geometry_index;

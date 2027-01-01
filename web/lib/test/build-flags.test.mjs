@@ -2,8 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resolveWebBuildFeatures } from "../build-flags.mjs";
 
-test("resolveWebBuildFeatures keeps full optional features by default", () => {
+test("resolveWebBuildFeatures keeps mlt in worker and svg-sprites in main by default on ST", () => {
     const resolved = resolveWebBuildFeatures();
+    assert.deepEqual(resolved.webFeatures, [
+        "renderer",
+        "webgpu",
+        "pmtiles",
+        "svg-sprites",
+    ]);
+    assert.deepEqual(resolved.workerFeatures, ["mlt", "pmtiles"]);
+    assert.deepEqual(resolved.optional, {
+        mlt: true,
+        pmtiles: true,
+        svgSprites: true,
+    });
+});
+
+test("resolveWebBuildFeatures includes mlt in webFeatures on multithreaded builds", () => {
+    const resolved = resolveWebBuildFeatures({ multithreaded: true });
     assert.deepEqual(resolved.webFeatures, [
         "renderer",
         "webgpu",
@@ -11,12 +27,7 @@ test("resolveWebBuildFeatures keeps full optional features by default", () => {
         "pmtiles",
         "svg-sprites",
     ]);
-    assert.deepEqual(resolved.workerFeatures, ["mlt", "pmtiles", "svg-sprites"]);
-    assert.deepEqual(resolved.optional, {
-        mlt: true,
-        pmtiles: true,
-        svgSprites: true,
-    });
+    assert.deepEqual(resolved.workerFeatures, ["mlt", "pmtiles"]);
 });
 
 test("resolveWebBuildFeatures supports webgl, arena-telemetry, and individual feature opt-outs", () => {

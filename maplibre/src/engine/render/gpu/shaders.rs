@@ -8,6 +8,7 @@ mod fill_extrusion;
 mod heatmap;
 mod line;
 mod mesh;
+pub(crate) mod parts;
 mod symbol;
 mod terrain;
 mod texture;

@@ -20,6 +20,7 @@ use crate::style::{
 /// Evaluates `filter` against `layer.features` without cloning or mutating `layer`, reusing
 /// `shared_props` when available (or one scratch map otherwise) and returning matching feature
 /// indices in layer order.
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(crate) fn select_filtered_features(
     layer: &tile::Layer,
     filter: &Filter,
@@ -98,6 +99,7 @@ pub(crate) fn source_ids_for_slice(
 /// Streams `layer` (or only `selected` feature indices) into `processor` by shared reference
 /// without cloning `tile::Layer` or its features. When `skip_properties` is `true`, tag-table
 /// decoding is bypassed because the processor already holds shared `Arc<FeatureProperties>`.
+#[cfg_attr(maplibre_wasm_opt_speed, optimize(speed))]
 pub(crate) fn process_mvt_slice(
     layer: &tile::Layer,
     selected: Option<&[usize]>,

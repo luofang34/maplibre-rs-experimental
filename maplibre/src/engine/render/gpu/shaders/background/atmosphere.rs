@@ -190,10 +190,10 @@ fn premultiplied_color_target(format: wgpu::TextureFormat) -> Vec<Option<wgpu::C
 impl Shader for SkyShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/sky.vertex.wgsl"
-            )),
+            ))),
             entry_point: "main",
             buffers: vec![VertexBufferLayout {
                 array_stride: std::mem::size_of::<SkyLayerMetadata>() as u64,
@@ -205,10 +205,10 @@ impl Shader for SkyShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/sky.fragment.wgsl"
-            )),
+            ))),
             entry_point: "main",
             targets: premultiplied_color_target(self.format),
         }
@@ -224,10 +224,10 @@ pub struct AtmosphereShader {
 impl Shader for AtmosphereShader {
     fn describe_vertex(&self) -> VertexState {
         VertexState {
-            source: include_str!(concat!(
+            source: crate::render::resource::ShaderSource::Static(include_str!(concat!(
                 env!("OUT_DIR"),
                 "/wgsl/engine/render/gpu/shaders/atmosphere.vertex.wgsl"
-            )),
+            ))),
             entry_point: "main",
             buffers: atmosphere_buffers(),
         }
@@ -235,16 +235,13 @@ impl Shader for AtmosphereShader {
 
     fn describe_fragment(&self) -> FragmentState {
         FragmentState {
-            source: concat!(
-                include_str!(concat!(
-                    env!("OUT_DIR"),
-                    "/wgsl/engine/render/gpu/shaders/atmosphere_scattering.wgsl.part"
-                )),
+            source: crate::render::resource::ShaderSource::Parts(&[
+                crate::render::shaders::parts::ATMOSPHERE_SCATTERING_WGSL,
                 include_str!(concat!(
                     env!("OUT_DIR"),
                     "/wgsl/engine/render/gpu/shaders/atmosphere.fragment.wgsl"
-                ))
-            ),
+                )),
+            ]),
             entry_point: "main",
             // The scattering shader emits premultiplied RGB, matching GL JS's
             // ColorMode.alphaBlended (`ONE`, `ONE_MINUS_SRC_ALPHA`).
