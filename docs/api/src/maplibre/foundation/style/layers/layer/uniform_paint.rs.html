@@ -3,7 +3,7 @@
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span><span class="kw">crate</span>::style::layer::{classify::per_feature_pattern, LayerPaint, StyleLayer, StyleProperty};
 <a href=#4 id=4 data-nosnippet>4</a>
 <a href=#5 id=5 data-nosnippet>5</a><span class="doccomment">/// Whether uniform color for `style_layer` rides inside
-<a href=#6 id=6 data-nosnippet>6</a>/// [`ShaderLayerMetadata::uniform_color`](crate::render::shaders::ShaderLayerMetadata::uniform_color)
+<a href=#6 id=6 data-nosnippet>6</a>/// [`ShaderLayerMetadata`](crate::render::shaders::ShaderLayerMetadata) uniform colour slot (`@location(8)`)
 <a href=#7 id=7 data-nosnippet>7</a>/// instead of binding a separate feature-metadata buffer at Slot 3.
 <a href=#8 id=8 data-nosnippet>8</a></span><span class="attr">#[inline]
 <a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>uses_layer_metadata_uniform_color(style_layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {

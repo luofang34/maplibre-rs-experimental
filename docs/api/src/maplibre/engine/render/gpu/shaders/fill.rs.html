@@ -80,7 +80,7 @@
 <a href=#80 id=80 data-nosnippet>80</a>    }
 <a href=#81 id=81 data-nosnippet>81</a>
 <a href=#82 id=82 data-nosnippet>82</a>    <span class="doccomment">/// Returns the standard 16-byte uniform-color vertex descriptor selecting between
-<a href=#83 id=83 data-nosnippet>83</a>    /// `ShaderLayerMetadata::uniform_color` (fill) and `stroke_color` (outline) per vertex.
+<a href=#83 id=83 data-nosnippet>83</a>    /// `FillLayerMetadata::uniform_color` (fill) and `outline_color` (outline) per vertex.
 <a href=#84 id=84 data-nosnippet>84</a>    </span><span class="kw">pub fn </span>describe_vertex_uniform_for_globe(<span class="kw-2">&amp;</span><span class="self">self</span>, globe: bool) -&gt; VertexState {
 <a href=#85 id=85 data-nosnippet>85</a>        <span class="kw">let </span><span class="kw-2">mut </span>state = <span class="self">self</span>.describe_vertex_for_globe(globe);
 <a href=#86 id=86 data-nosnippet>86</a>        state.entry_point = <span class="string">"main_uniform"</span>;
@@ -204,16 +204,16 @@
 <a href=#204 id=204 data-nosnippet>204</a>
 <a href=#205 id=205 data-nosnippet>205</a><span class="kw">fn </span>fill_compact_layer_layout() -&gt; VertexBufferLayout {
 <a href=#206 id=206 data-nosnippet>206</a>    VertexBufferLayout {
-<a href=#207 id=207 data-nosnippet>207</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::ShaderLayerMetadata&gt;() <span class="kw">as </span>u64,
+<a href=#207 id=207 data-nosnippet>207</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::FillLayerMetadata&gt;() <span class="kw">as </span>u64,
 <a href=#208 id=208 data-nosnippet>208</a>        step_mode: wgpu::VertexStepMode::Instance,
 <a href=#209 id=209 data-nosnippet>209</a>        attributes: <span class="macro">vec!</span>[
 <a href=#210 id=210 data-nosnippet>210</a>            attribute(
-<a href=#211 id=211 data-nosnippet>211</a>                <span class="number">2 </span>* wgpu::VertexFormat::Float32.size(),
+<a href=#211 id=211 data-nosnippet>211</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, translate) <span class="kw">as </span>u64,
 <a href=#212 id=212 data-nosnippet>212</a>                wgpu::VertexFormat::Float32x2,
 <a href=#213 id=213 data-nosnippet>213</a>                <span class="number">15</span>,
 <a href=#214 id=214 data-nosnippet>214</a>            ),
 <a href=#215 id=215 data-nosnippet>215</a>            attribute(
-<a href=#216 id=216 data-nosnippet>216</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::ShaderLayerMetadata, uniform_color) <span class="kw">as </span>u64,
+<a href=#216 id=216 data-nosnippet>216</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, uniform_color) <span class="kw">as </span>u64,
 <a href=#217 id=217 data-nosnippet>217</a>                wgpu::VertexFormat::Float32x4,
 <a href=#218 id=218 data-nosnippet>218</a>                <span class="number">8</span>,
 <a href=#219 id=219 data-nosnippet>219</a>            ),
@@ -223,21 +223,21 @@
 <a href=#223 id=223 data-nosnippet>223</a>
 <a href=#224 id=224 data-nosnippet>224</a><span class="kw">fn </span>fill_compact_outlined_layer_layout() -&gt; VertexBufferLayout {
 <a href=#225 id=225 data-nosnippet>225</a>    VertexBufferLayout {
-<a href=#226 id=226 data-nosnippet>226</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::ShaderLayerMetadata&gt;() <span class="kw">as </span>u64,
+<a href=#226 id=226 data-nosnippet>226</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::FillLayerMetadata&gt;() <span class="kw">as </span>u64,
 <a href=#227 id=227 data-nosnippet>227</a>        step_mode: wgpu::VertexStepMode::Instance,
 <a href=#228 id=228 data-nosnippet>228</a>        attributes: <span class="macro">vec!</span>[
 <a href=#229 id=229 data-nosnippet>229</a>            attribute(
-<a href=#230 id=230 data-nosnippet>230</a>                <span class="number">2 </span>* wgpu::VertexFormat::Float32.size(),
+<a href=#230 id=230 data-nosnippet>230</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, translate) <span class="kw">as </span>u64,
 <a href=#231 id=231 data-nosnippet>231</a>                wgpu::VertexFormat::Float32x2,
 <a href=#232 id=232 data-nosnippet>232</a>                <span class="number">15</span>,
 <a href=#233 id=233 data-nosnippet>233</a>            ),
 <a href=#234 id=234 data-nosnippet>234</a>            attribute(
-<a href=#235 id=235 data-nosnippet>235</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::ShaderLayerMetadata, uniform_color) <span class="kw">as </span>u64,
+<a href=#235 id=235 data-nosnippet>235</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, uniform_color) <span class="kw">as </span>u64,
 <a href=#236 id=236 data-nosnippet>236</a>                wgpu::VertexFormat::Float32x4,
 <a href=#237 id=237 data-nosnippet>237</a>                <span class="number">8</span>,
 <a href=#238 id=238 data-nosnippet>238</a>            ),
 <a href=#239 id=239 data-nosnippet>239</a>            attribute(
-<a href=#240 id=240 data-nosnippet>240</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::ShaderLayerMetadata, stroke_color) <span class="kw">as </span>u64,
+<a href=#240 id=240 data-nosnippet>240</a>                <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, outline_color) <span class="kw">as </span>u64,
 <a href=#241 id=241 data-nosnippet>241</a>                wgpu::VertexFormat::Float32x4,
 <a href=#242 id=242 data-nosnippet>242</a>                <span class="number">10</span>,
 <a href=#243 id=243 data-nosnippet>243</a>            ),
@@ -247,10 +247,10 @@
 <a href=#247 id=247 data-nosnippet>247</a>
 <a href=#248 id=248 data-nosnippet>248</a><span class="kw">fn </span>fill_layer_layout() -&gt; VertexBufferLayout {
 <a href=#249 id=249 data-nosnippet>249</a>    VertexBufferLayout {
-<a href=#250 id=250 data-nosnippet>250</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::ShaderLayerMetadata&gt;() <span class="kw">as </span>u64,
+<a href=#250 id=250 data-nosnippet>250</a>        array_stride: std::mem::size_of::&lt;<span class="kw">super</span>::FillLayerMetadata&gt;() <span class="kw">as </span>u64,
 <a href=#251 id=251 data-nosnippet>251</a>        step_mode: wgpu::VertexStepMode::Instance,
 <a href=#252 id=252 data-nosnippet>252</a>        attributes: <span class="macro">vec!</span>[attribute(
-<a href=#253 id=253 data-nosnippet>253</a>            <span class="number">2 </span>* wgpu::VertexFormat::Float32.size(),
+<a href=#253 id=253 data-nosnippet>253</a>            <span class="macro">std::mem::offset_of!</span>(<span class="kw">super</span>::FillLayerMetadata, translate) <span class="kw">as </span>u64,
 <a href=#254 id=254 data-nosnippet>254</a>            wgpu::VertexFormat::Float32x2,
 <a href=#255 id=255 data-nosnippet>255</a>            <span class="number">15</span>,
 <a href=#256 id=256 data-nosnippet>256</a>        )],

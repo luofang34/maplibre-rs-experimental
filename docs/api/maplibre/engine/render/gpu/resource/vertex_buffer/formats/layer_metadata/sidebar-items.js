@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["CircleLayerMetadata","ExtrusionLayerMetadata","FillLayerMetadata","HeatmapLayerMetadata","LineLayerMetadata","MeshLayerMetadata","ShaderLayerMetadata"]};

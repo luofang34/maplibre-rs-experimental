@@ -2,7 +2,7 @@
 <a href=#2 id=2 data-nosnippet>2</a>//! metadata exposed.
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use super</span>::{
-<a href=#5 id=5 data-nosnippet>5</a>    f32_to_f16_bits, FillShaderFeatureMetadata, GpuShaderVertex, Shader, ShaderLayerMetadata,
+<a href=#5 id=5 data-nosnippet>5</a>    f32_to_f16_bits, CircleLayerMetadata, FillShaderFeatureMetadata, GpuShaderVertex, Shader,
 <a href=#6 id=6 data-nosnippet>6</a>    ShaderTileMetadata,
 <a href=#7 id=7 data-nosnippet>7</a>};
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::render::resource::{FragmentState, VertexBufferLayout, VertexState};
@@ -216,32 +216,32 @@
 <a href=#216 id=216 data-nosnippet>216</a>    <span class="kw">let </span><span class="kw-2">mut </span>attributes = Vec::with_capacity(<span class="number">4</span>);
 <a href=#217 id=217 data-nosnippet>217</a>    <span class="kw">if </span>include_stroke {
 <a href=#218 id=218 data-nosnippet>218</a>        attributes.push(wgpu::VertexAttribute {
-<a href=#219 id=219 data-nosnippet>219</a>            offset: <span class="macro">std::mem::offset_of!</span>(ShaderLayerMetadata, stroke_color) <span class="kw">as </span>u64,
+<a href=#219 id=219 data-nosnippet>219</a>            offset: <span class="macro">std::mem::offset_of!</span>(CircleLayerMetadata, stroke_color) <span class="kw">as </span>u64,
 <a href=#220 id=220 data-nosnippet>220</a>            format: wgpu::VertexFormat::Float32x4,
 <a href=#221 id=221 data-nosnippet>221</a>            shader_location: <span class="number">3</span>,
 <a href=#222 id=222 data-nosnippet>222</a>        });
 <a href=#223 id=223 data-nosnippet>223</a>    }
 <a href=#224 id=224 data-nosnippet>224</a>    <span class="kw">if </span>include_zero_dyn_radius {
 <a href=#225 id=225 data-nosnippet>225</a>        attributes.push(wgpu::VertexAttribute {
-<a href=#226 id=226 data-nosnippet>226</a>            offset: (<span class="macro">std::mem::offset_of!</span>(ShaderLayerMetadata, circle_params) + <span class="number">12</span>) <span class="kw">as </span>u64,
+<a href=#226 id=226 data-nosnippet>226</a>            offset: <span class="macro">std::mem::offset_of!</span>(CircleLayerMetadata, zero_dyn_radius) <span class="kw">as </span>u64,
 <a href=#227 id=227 data-nosnippet>227</a>            format: wgpu::VertexFormat::Uint32,
 <a href=#228 id=228 data-nosnippet>228</a>            shader_location: <span class="number">15</span>,
 <a href=#229 id=229 data-nosnippet>229</a>        });
 <a href=#230 id=230 data-nosnippet>230</a>    }
 <a href=#231 id=231 data-nosnippet>231</a>    attributes.extend([
 <a href=#232 id=232 data-nosnippet>232</a>        wgpu::VertexAttribute {
-<a href=#233 id=233 data-nosnippet>233</a>            offset: <span class="macro">std::mem::offset_of!</span>(ShaderLayerMetadata, circle_params) <span class="kw">as </span>u64,
+<a href=#233 id=233 data-nosnippet>233</a>            offset: <span class="macro">std::mem::offset_of!</span>(CircleLayerMetadata, circle_params) <span class="kw">as </span>u64,
 <a href=#234 id=234 data-nosnippet>234</a>            format: wgpu::VertexFormat::Float32x4,
 <a href=#235 id=235 data-nosnippet>235</a>            shader_location: <span class="number">13</span>,
 <a href=#236 id=236 data-nosnippet>236</a>        },
 <a href=#237 id=237 data-nosnippet>237</a>        wgpu::VertexAttribute {
-<a href=#238 id=238 data-nosnippet>238</a>            offset: <span class="macro">std::mem::offset_of!</span>(ShaderLayerMetadata, circle_flags) <span class="kw">as </span>u64,
+<a href=#238 id=238 data-nosnippet>238</a>            offset: <span class="macro">std::mem::offset_of!</span>(CircleLayerMetadata, circle_flags) <span class="kw">as </span>u64,
 <a href=#239 id=239 data-nosnippet>239</a>            format: wgpu::VertexFormat::Float32x4,
 <a href=#240 id=240 data-nosnippet>240</a>            shader_location: <span class="number">14</span>,
 <a href=#241 id=241 data-nosnippet>241</a>        },
 <a href=#242 id=242 data-nosnippet>242</a>    ]);
 <a href=#243 id=243 data-nosnippet>243</a>    VertexBufferLayout {
-<a href=#244 id=244 data-nosnippet>244</a>        array_stride: std::mem::size_of::&lt;ShaderLayerMetadata&gt;() <span class="kw">as </span>u64,
+<a href=#244 id=244 data-nosnippet>244</a>        array_stride: std::mem::size_of::&lt;CircleLayerMetadata&gt;() <span class="kw">as </span>u64,
 <a href=#245 id=245 data-nosnippet>245</a>        step_mode: wgpu::VertexStepMode::Instance,
 <a href=#246 id=246 data-nosnippet>246</a>        attributes,
 <a href=#247 id=247 data-nosnippet>247</a>    }

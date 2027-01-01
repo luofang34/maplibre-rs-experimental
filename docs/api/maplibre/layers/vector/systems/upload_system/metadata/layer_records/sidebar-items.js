@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_layer_metadata","circle_layer_metadata","default_extrusion_layer_metadata","extrusion_layer_metadata","fill_layer_metadata","line_layer_metadata"]};
