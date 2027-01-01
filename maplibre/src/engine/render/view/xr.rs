@@ -118,6 +118,7 @@ impl ScenePlacement {
 }
 
 #[cfg(test)]
+#[path = "xr/tests/near_map.rs"]
 pub(crate) mod near_map;
 
 #[cfg(test)]

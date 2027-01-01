@@ -285,7 +285,7 @@ fn bind_vector_tile_buffers<'w>(
         pass,
         entry,
         ((!entry.compact_format().is_compact()).then_some(3), whole),
-    );
+    )?;
     let tile_view_pattern_buffer = source_shape.buffer_range()?;
     pass.set_vertex_buffer(
         1,
@@ -295,7 +295,7 @@ fn bind_vector_tile_buffers<'w>(
     pass.set_vertex_buffer(
         2,
         buffer_pool
-            .metadata_for(entry)
+            .metadata_for(entry)?
             .slice(entry.layer_metadata_buffer_range()),
     );
     Some((first, base_vertex, instances))

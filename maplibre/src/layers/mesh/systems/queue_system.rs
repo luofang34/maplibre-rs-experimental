@@ -216,6 +216,13 @@ fn collect_candidates(
                 if !cache.seen_candidates.insert(key) {
                     continue;
                 }
+                let (Some(v_buf), Some(i_buf), Some(m_buf)) = (
+                    pool.vertices_for(entry),
+                    pool.indices_for(entry),
+                    pool.metadata_for(entry),
+                ) else {
+                    continue;
+                };
                 cache.candidates.push(CandidateMesh {
                     wrap: shape.wrap,
                     coords,
@@ -224,10 +231,10 @@ fn collect_candidates(
                     entry_slot: u16::try_from(slot_idx).unwrap_or(UNSET_ENTRY_SLOT),
                     source_shape,
                     is_translucent: mesh_entry_is_translucent(&entry.style_layer, style_zoom),
-                    v_buf_addr: std::ptr::from_ref(pool.vertices_for(entry)) as usize,
-                    i_buf_addr: std::ptr::from_ref(pool.indices_for(entry)) as usize,
+                    v_buf_addr: std::ptr::from_ref(v_buf) as usize,
+                    i_buf_addr: std::ptr::from_ref(i_buf) as usize,
                     index_u16: entry.is_u16_indices(),
-                    meta_buf_addr: std::ptr::from_ref(pool.metadata_for(entry)) as usize,
+                    meta_buf_addr: std::ptr::from_ref(m_buf) as usize,
                     meta_offset: entry.layer_metadata_buffer_range().start,
                     first_index: entry.whole_buffer_indices().start,
                     base_vertex: entry.base_vertex(),

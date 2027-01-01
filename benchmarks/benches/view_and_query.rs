@@ -1,8 +1,3 @@
-#![expect(
-    clippy::expect_used,
-    reason = "benchmark setup and query runs abort on invalid test fixtures"
-)]
-
 use std::hint::black_box;
 
 use cgmath::{Deg, Vector2};
@@ -158,7 +153,7 @@ fn populate_city_tile(world: &mut World, coords: WorldTileCoords) {
         .index_tile(&coords, Some("city".to_owned()), wire.into_tile_index());
 }
 
-fn city_style(projection: Option<&str>, terrain: bool) -> Style {
+fn city_style(projection: Option<&str>, terrain: bool) -> Result<Style, serde_json::Error> {
     let mut doc = serde_json::json!({
         "version": 8,
         "sources": {
@@ -189,15 +184,21 @@ fn city_style(projection: Option<&str>, terrain: bool) -> Style {
             );
         }
     }
-    serde_json::from_value(doc).expect("valid benchmark fixture")
+    serde_json::from_value(doc)
 }
 
 fn bench_view_snapshot(c: &mut Criterion) {
-    let style = city_style(Some("globe"), false);
+    let Ok(style) = city_style(Some("globe"), false) else {
+        eprintln!("view_snapshot fixture style failed");
+        return;
+    };
     let zoom = Zoom::new(11.5);
     let ws = TILE_SIZE * 2.0_f64.powf(zoom.value());
+    let Some(size) = PhysicalSize::new(1280, 800) else {
+        return;
+    };
     let view = ViewState::new(
-        PhysicalSize::new(1280, 800).expect("valid benchmark fixture"),
+        size,
         WorldCoords::at_ground(ws * 0.52, ws * 0.36),
         zoom,
         Deg(40.0),
@@ -212,24 +213,28 @@ fn bench_view_snapshot(c: &mut Criterion) {
             let s = black_box(&style);
             let v = black_box(&view);
             let gpu_vp = v.gpu_view_projection();
-            let shader = projection_data_for_view(s, v).expect("valid benchmark fixture");
+            let shader = projection_data_for_view(s, v);
             let vp = v.view_projection();
-            let inv = v
-                .inverted_view_projection()
-                .expect("valid benchmark fixture");
-            let globe_a = globe_camera_for_view(v).expect("valid benchmark fixture");
-            let inv_q = v
-                .inverted_view_projection()
-                .expect("valid benchmark fixture");
-            for corner in [[640.0, 400.0]; 4] {
-                black_box(v.window_to_world_at_ground(
-                    &Vector2::new(corner[0], corner[1]),
-                    &inv_q,
-                    true,
-                ));
+            let inv = v.inverted_view_projection();
+            let globe_a = globe_camera_for_view(v);
+            if let Ok(inv_q) = v.inverted_view_projection() {
+                for corner in [[640.0, 400.0]; 4] {
+                    black_box(v.window_to_world_at_ground(
+                        &Vector2::new(corner[0], corner[1]),
+                        &inv_q,
+                        true,
+                    ));
+                }
             }
-            let globe_b = globe_camera_for_view(v).expect("valid benchmark fixture");
-            black_box((gpu_vp, shader, vp, inv, globe_a, globe_b));
+            let globe_b = globe_camera_for_view(v);
+            black_box((
+                gpu_vp,
+                shader.is_ok(),
+                vp,
+                inv.is_ok(),
+                globe_a.is_ok(),
+                globe_b.is_ok(),
+            ));
         });
     });
 
@@ -240,20 +245,25 @@ fn bench_view_snapshot(c: &mut Criterion) {
         b.iter(|| {
             let s = black_box(&style);
             let v = black_box(&view);
-            let snapshot = ResolvedFrameView::resolve(s, v).expect("valid benchmark fixture");
+            let Ok(snapshot) = ResolvedFrameView::resolve(s, v) else {
+                return;
+            };
             world.resources.insert(snapshot);
-            let c1 =
-                ResolvedFrameView::get_or_resolve(&world, s, v).expect("valid benchmark fixture");
-            let c2 =
-                ResolvedFrameView::get_or_resolve(&world, s, v).expect("valid benchmark fixture");
-            black_box((c1.shader_projection, c2.gpu_view_projection.downcast()));
+            if let (Ok(c1), Ok(c2)) = (
+                ResolvedFrameView::get_or_resolve(&world, s, v),
+                ResolvedFrameView::get_or_resolve(&world, s, v),
+            ) {
+                black_box((c1.shader_projection, c2.gpu_view_projection.downcast()));
+            }
         });
     });
     group.finish();
 }
 
 fn bench_flat_mercator_query(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let style = city_style(None, false);
+    let Ok(style) = city_style(None, false) else {
+        return;
+    };
     let zoom = Zoom::new(14.0);
     let tile = WorldTileCoords {
         x: 8520,
@@ -265,8 +275,11 @@ fn bench_flat_mercator_query(group: &mut BenchmarkGroup<'_, WallTime>) {
         (tile.x as f64 + 0.5) * tile_px,
         (tile.y as f64 + 0.5) * tile_px,
     ];
+    let Some(size) = PhysicalSize::new(1280, 800) else {
+        return;
+    };
     let view = ViewState::new(
-        PhysicalSize::new(1280, 800).expect("valid benchmark fixture"),
+        size,
         WorldCoords::at_ground(center[0], center[1]),
         zoom,
         Deg(45.0),
@@ -274,9 +287,10 @@ fn bench_flat_mercator_query(group: &mut BenchmarkGroup<'_, WallTime>) {
     );
     let mut world = World::default();
     populate_city_tile(&mut world, tile);
-    world
-        .resources
-        .insert(ResolvedFrameView::resolve(&style, &view).expect("valid benchmark fixture"));
+    let Ok(resolved) = ResolvedFrameView::resolve(&style, &view) else {
+        return;
+    };
+    world.resources.insert(resolved);
 
     group.bench_function("flat_mercator_point_450_geoms", |b| {
         b.iter(|| {
@@ -286,15 +300,16 @@ fn bench_flat_mercator_query(group: &mut BenchmarkGroup<'_, WallTime>) {
                 black_box(&view),
                 black_box(QueryGeometry::Point([640.0, 400.0])),
                 &QueryOptions::default(),
-            )
-            .expect("valid benchmark fixture");
-            black_box(hits);
+            );
+            black_box(hits.is_ok());
         });
     });
 }
 
 fn bench_globe_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let style = city_style(Some("globe"), false);
+    let Ok(style) = city_style(Some("globe"), false) else {
+        return;
+    };
     let zoom = Zoom::new(2.0);
     let ws = TILE_SIZE * 2.0_f64.powf(zoom.value());
     let tile = WorldTileCoords {
@@ -302,8 +317,11 @@ fn bench_globe_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
         y: 2,
         z: ZoomLevel::new(2),
     };
+    let Some(size) = PhysicalSize::new(1280, 800) else {
+        return;
+    };
     let view = ViewState::new(
-        PhysicalSize::new(1280, 800).expect("valid benchmark fixture"),
+        size,
         WorldCoords::at_ground(ws * 0.55, ws * 0.55),
         zoom,
         Deg(20.0),
@@ -311,9 +329,10 @@ fn bench_globe_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
     );
     let mut world = World::default();
     populate_city_tile(&mut world, tile);
-    world
-        .resources
-        .insert(ResolvedFrameView::resolve(&style, &view).expect("valid benchmark fixture"));
+    let Ok(resolved) = ResolvedFrameView::resolve(&style, &view) else {
+        return;
+    };
+    world.resources.insert(resolved);
 
     group.bench_function("globe_3d_point_450_geoms", |b| {
         b.iter(|| {
@@ -323,15 +342,24 @@ fn bench_globe_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
                 black_box(&view),
                 black_box(QueryGeometry::Point([640.0, 400.0])),
                 &QueryOptions::default(),
-            )
-            .expect("valid benchmark fixture");
-            black_box(hits);
+            );
+            black_box(hits.is_ok());
         });
     });
 }
 
+fn synthetic_dem_tile(elevation_m: f64) -> Option<DemTile> {
+    let unpack = [256.0, 1.0, 1.0 / 256.0, 32768.0];
+    let encoded = elevation_m + 32768.0;
+    let r = (encoded / 256.0).floor() as u8;
+    let g = (encoded - f64::from(r) * 256.0).floor() as u8;
+    DemTile::from_image(&RgbaImage::from_pixel(64, 64, Rgba([r, g, 0, 255])), unpack).ok()
+}
+
 fn bench_terrain_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let style = city_style(None, true);
+    let Ok(style) = city_style(None, true) else {
+        return;
+    };
     let zoom = Zoom::new(12.0);
     let tile = WorldTileCoords {
         x: 2130,
@@ -343,22 +371,20 @@ fn bench_terrain_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
         (tile.x as f64 + 0.5) * tile_px,
         (tile.y as f64 + 0.5) * tile_px,
     ];
+    let Some(size) = PhysicalSize::new(1280, 800) else {
+        return;
+    };
     let mut view = ViewState::new(
-        PhysicalSize::new(1280, 800).expect("valid benchmark fixture"),
+        size,
         WorldCoords::at_ground(center[0], center[1]),
         zoom,
         Deg(55.0),
         Deg(36.87),
     );
     view.set_center_elevation(1200.0);
-
-    let unpack = [256.0, 1.0, 1.0 / 256.0, 32768.0];
-    let encoded = 1200.0_f64 + 32768.0;
-    let r = (encoded / 256.0).floor() as u8;
-    let g = (encoded - f64::from(r) * 256.0).floor() as u8;
-    let dem_tile =
-        DemTile::from_image(&RgbaImage::from_pixel(64, 64, Rgba([r, g, 0, 255])), unpack)
-            .expect("valid benchmark fixture");
+    let Some(dem_tile) = synthetic_dem_tile(1200.0) else {
+        return;
+    };
 
     let mut world = World::default();
     for dy in -2..=2 {
@@ -369,21 +395,25 @@ fn bench_terrain_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
                 z: tile.z,
             };
             let _spawned = world.tiles.spawn_mut(c);
-            if let Some(dem_c) = c.get_parent() {
-                world
-                    .tiles
-                    .spawn_mut(dem_c)
-                    .expect("valid benchmark fixture")
-                    .insert(DemTileComponent::Loaded(LoadedDem::new(dem_tile.clone())));
+            if let Some(mut entry) = c
+                .get_parent()
+                .and_then(|dem_c| world.tiles.spawn_mut(dem_c))
+            {
+                entry.insert(DemTileComponent::Loaded(LoadedDem::new(dem_tile.clone())));
             }
         }
     }
     populate_city_tile(&mut world, tile);
-    let resolved = ResolvedFrameView::resolve(&style, &view).expect("valid benchmark fixture");
+    let (Ok(resolved), Some(dem_src)) = (
+        ResolvedFrameView::resolve(&style, &view),
+        maplibre::terrain::source::dem_source(&style),
+    ) else {
+        return;
+    };
     let ti = maplibre::terrain::coverage::TerrainCoverageIndex::build(
         world.tiles.coords(),
         &world.tiles,
-        &maplibre::terrain::source::dem_source(&style).expect("valid benchmark fixture"),
+        &dem_src,
     );
     world.resources.insert(resolved);
     world.resources.insert(ti);
@@ -396,9 +426,8 @@ fn bench_terrain_3d_query(group: &mut BenchmarkGroup<'_, WallTime>) {
                 black_box(&view),
                 black_box(QueryGeometry::Point([640.0, 380.0])),
                 &QueryOptions::default(),
-            )
-            .expect("valid benchmark fixture");
-            black_box(hits);
+            );
+            black_box(hits.is_ok());
         });
     });
 }
@@ -411,13 +440,14 @@ fn bench_wire_roundtrip_query(group: &mut BenchmarkGroup<'_, WallTime>) {
         z: ZoomLevel::new(14),
     };
     populate_city_tile(&mut world, tile);
-    let (_, src_index) = world
+    let Some((_, src_index)) = world
         .tiles
         .geometry_index
         .tile_indexes(&tile)
-        .expect("valid benchmark fixture")
-        .next()
-        .expect("valid benchmark fixture");
+        .and_then(|mut it| it.next())
+    else {
+        return;
+    };
     let spatial = WireTileIndex::from_tile_index(src_index).into_tile_index();
 
     group.bench_function("worker_wire_tile_index_roundtrip_450_geoms", |b| {

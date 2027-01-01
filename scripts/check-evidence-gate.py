@@ -55,8 +55,6 @@ def is_test_rs(rel: str) -> bool:
         return True
     if "tests" in parts or "benches" in parts or "examples" in parts:
         return True
-    if rel.startswith("maplibre/src/headless/map/suites/tests/"):
-        return True
     return False
 
 

@@ -56,26 +56,4 @@ impl HeadlessMap {
 }
 
 #[cfg(test)]
-mod bright_moon;
-#[cfg(test)]
-mod daylight;
-#[cfg(test)]
-mod eclipse;
-#[cfg(test)]
-mod eye_ground;
-#[cfg(test)]
-mod globe_daylight;
-#[cfg(test)]
-mod globe_sky;
-#[cfg(test)]
-mod host_atmosphere;
-#[cfg(test)]
-mod look_up;
-#[cfg(test)]
-mod lunar_eclipse;
-#[cfg(test)]
-mod moon;
-#[cfg(test)]
-mod starfield;
-#[cfg(test)]
-mod sun;
+mod tests;

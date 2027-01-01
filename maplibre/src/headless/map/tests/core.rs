@@ -326,23 +326,12 @@ fn geojson_symbol_layers_produce_symbol_buckets() {
     );
 }
 
-#[path = "tests/camera_fields.rs"]
 mod camera_fields;
-
-#[path = "tests/navigation.rs"]
+mod globe_orbit;
+mod lod_hysteresis;
 mod navigation;
 
-#[path = "tests/lod_hysteresis.rs"]
-mod lod_hysteresis;
-
-#[path = "tests/long_jump.rs"]
-mod long_jump;
-
-#[path = "tests/globe_orbit.rs"]
-mod globe_orbit;
-
 #[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
-#[path = "tests/mesh_pixels.rs"]
 mod mesh_pixels;
 
 #[cfg(all(
@@ -350,19 +339,12 @@ mod mesh_pixels;
     feature = "geojson",
     feature = "thread-safe-futures"
 ))]
-#[path = "tests/custom_layers.rs"]
 mod custom_layers;
 
 #[cfg(feature = "headless")]
-#[path = "tests/camera_flight.rs"]
 mod camera_flight;
 
 #[cfg(feature = "headless")]
-#[path = "tests/ground_queries.rs"]
-mod ground_queries;
-
-#[cfg(feature = "headless")]
-#[path = "tests/dem_uniforms.rs"]
 mod dem_uniforms;
 
 #[cfg(feature = "headless")]

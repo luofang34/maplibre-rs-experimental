@@ -429,4 +429,5 @@ pub(crate) use spikes::sample_metres;
 mod tests;
 
 #[cfg(test)]
+#[path = "dem/tests/gpu_readback.rs"]
 pub(crate) mod gpu_readback;

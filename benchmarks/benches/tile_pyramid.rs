@@ -1,8 +1,3 @@
-#![expect(
-    clippy::expect_used,
-    reason = "benchmark tile fixture construction aborts on invalid coordinates"
-)]
-
 use std::{collections::BTreeMap, hint::black_box};
 
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -173,8 +168,9 @@ fn bench_component_pyramid_iteration(c: &mut Criterion) {
     let mut world = World::default();
     for i in 0..512_i32 {
         let c_tile = coords(1000 + (i % 32), 1400 + (i / 32), 14);
-        let mut entry = world.tiles.spawn_mut(c_tile).expect("valid tile");
-        entry.insert(BenchVectorMarker);
+        if let Some(mut entry) = world.tiles.spawn_mut(c_tile) {
+            entry.insert(BenchVectorMarker);
+        }
         if i % 64 == 0 {
             let dem_c = coords(60 + (i / 64), 80, 10);
             if let Some(mut dem_entry) = world.tiles.spawn_mut(dem_c) {

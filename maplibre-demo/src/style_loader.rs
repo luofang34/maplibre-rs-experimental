@@ -90,6 +90,7 @@ fn read_style_document(spec: &str) -> Result<(String, Option<String>), Box<dyn s
             let loader = SharedLoader::new(ReqwestHttpClient::new(Some(cache_dir)));
             loader.fetch(&owned).await.map_err(|err| err.describe())
         })
+        .map_err(|err| format!("cannot start Tokio runtime for '{spec}': {err}"))?
         .map_err(|msg| format!("cannot fetch style '{spec}': {msg}"))?;
         let text = String::from_utf8(bytes)
             .map_err(|err| format!("style '{spec}' is not valid UTF-8: {err}"))?;

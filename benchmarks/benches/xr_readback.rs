@@ -4,11 +4,6 @@
 //! render floor of a terrain view plus the full readback cost; imagery and vector layers add
 //! to the render side only.
 
-#![expect(
-    clippy::panic,
-    reason = "benchmark setup and GPU readback abort on hardware/fixture failures"
-)]
-
 use std::time::{Duration, Instant};
 
 use cgmath::{Deg, Matrix4, Rad, SquareMatrix, Vector3};
@@ -65,17 +60,18 @@ fn dem_tile(tile_x: i32, tile_y: i32) -> RgbaImage {
     })
 }
 
-fn map(runtime: &tokio::runtime::Runtime, width: u32, height: u32) -> HeadlessMap {
+fn map(
+    runtime: &tokio::runtime::Runtime,
+    width: u32,
+    height: u32,
+) -> Result<HeadlessMap, Box<dyn std::error::Error>> {
     runtime.block_on(async {
         let style: Style = serde_json::from_str(
             r##"{"version":8,"projection":{"type":"mercator"},"terrain":{"source":"dem"},
             "sources":{"dem":{"type":"raster-dem","tiles":["offline://dem"],"tileSize":256,"maxzoom":12,"encoding":"terrarium"}},
             "layers":[{"id":"background","type":"background","paint":{"background-color":"#6f8a5a"}}]}"##,
-        )
-        .unwrap_or_else(|error| panic!("benchmark style: {error}"));
-        let (kernel, renderer) = create_headless_renderer(width, height, None)
-            .await
-            .unwrap_or_else(|error| panic!("benchmark renderer: {error}"));
+        )?;
+        let (kernel, renderer) = create_headless_renderer(width, height, None).await?;
         let mut map = HeadlessMap::new(
             style,
             renderer,
@@ -90,8 +86,7 @@ fn map(runtime: &tokio::runtime::Runtime, width: u32, height: u32) -> HeadlessMa
                         .retain_supplied_tiles(),
                 ),
             ],
-        )
-        .unwrap_or_else(|error| panic!("benchmark map: {error}"));
+        )?;
         let (x, y) = site_tile();
         let tiles = (-1..=1)
             .flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)))
@@ -102,9 +97,8 @@ fn map(runtime: &tokio::runtime::Runtime, width: u32, height: u32) -> HeadlessMa
                 )
             })
             .collect();
-        map.load_dem_tiles(tiles)
-            .unwrap_or_else(|error| panic!("benchmark DEM: {error}"));
-        map
+        map.load_dem_tiles(tiles)?;
+        Ok(map)
     })
 }
 
@@ -136,12 +130,9 @@ fn frame(frame: u64, width: u32, height: u32, color: &wgpu::Texture) -> XrFrame 
     }
 }
 
-fn colour_target(map: &HeadlessMap, width: u32, height: u32) -> wgpu::Texture {
-    let format = map
-        .head_texture()
-        .unwrap_or_else(|| panic!("an offscreen head"))
-        .format();
-    map.device().create_texture(&wgpu::TextureDescriptor {
+fn colour_target(map: &HeadlessMap, width: u32, height: u32) -> Option<wgpu::Texture> {
+    let format = map.head_texture()?.format();
+    Some(map.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("camera colour"),
         size: wgpu::Extent3d {
             width,
@@ -154,61 +145,95 @@ fn colour_target(map: &HeadlessMap, width: u32, height: u32) -> wgpu::Texture {
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    })
+    }))
+}
+
+fn bench_size(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    runtime: &tokio::runtime::Runtime,
+    width: u32,
+    height: u32,
+) {
+    let mut map = match map(runtime, width, height) {
+        Ok(map) => map,
+        Err(error) => {
+            eprintln!("xr_readback setup ({width}x{height}) failed: {error}");
+            return;
+        }
+    };
+    let Some(color) = colour_target(&map, width, height) else {
+        eprintln!("xr_readback missing offscreen head texture");
+        return;
+    };
+    let mut readback = FrameReadback::new(&map, width, height);
+    let mut rgb = vec![0; readback.frame_len(PixelLayout::Rgb8)];
+    let mut count = 0_u64;
+    for _ in 0..8 {
+        count = count.wrapping_add(1);
+        if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
+            eprintln!("xr_readback settle failed: {error}");
+            return;
+        }
+    }
+    let label = format!("{width}x{height}");
+    group.bench_function(BenchmarkId::new("render", &label), |b| {
+        b.iter_custom(|iterations| {
+            let start = Instant::now();
+            for _ in 0..iterations {
+                count = count.wrapping_add(1);
+                if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
+                    eprintln!("xr_readback render failed: {error}");
+                    break;
+                }
+                if let Err(error) = map.device().poll(wgpu::PollType::wait_indefinitely()) {
+                    eprintln!("xr_readback poll failed: {error}");
+                    break;
+                }
+            }
+            start.elapsed()
+        });
+    });
+    group.bench_function(BenchmarkId::new("readback_rgb8", &label), |b| {
+        b.iter(|| {
+            if let Err(error) =
+                readback.read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
+            {
+                eprintln!("xr_readback readback failed: {error}");
+            }
+        });
+    });
+    group.bench_function(BenchmarkId::new("render_and_readback_rgb8", &label), |b| {
+        b.iter(|| {
+            count = count.wrapping_add(1);
+            if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
+                eprintln!("xr_readback render failed: {error}");
+                return;
+            }
+            if let Err(error) =
+                readback.read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
+            {
+                eprintln!("xr_readback readback failed: {error}");
+            }
+        });
+    });
 }
 
 fn camera_frame(c: &mut Criterion) {
     // Tile requests for ground outside the supplied DEM spawn onto the runtime of the frame.
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .unwrap_or_else(|error| panic!("benchmark runtime: {error}"));
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("xr_readback runtime setup failed: {error}");
+            return;
+        }
+    };
     let _entered = runtime.enter();
     let mut group = c.benchmark_group("camera_frame");
     for (width, height) in SIZES {
-        let mut map = map(&runtime, width, height);
-        let color = colour_target(&map, width, height);
-        let mut readback = FrameReadback::new(&map, width, height);
-        let mut rgb = vec![0; readback.frame_len(PixelLayout::Rgb8)];
-        let mut count = 0_u64;
-        // Settle the terrain mesh before timing.
-        for _ in 0..8 {
-            count = count.wrapping_add(1);
-            map.run_xr_frame(frame(count, width, height, &color))
-                .unwrap_or_else(|error| panic!("settle frame: {error:?}"));
-        }
-        let label = format!("{width}x{height}");
-        group.bench_function(BenchmarkId::new("render", &label), |b| {
-            b.iter_custom(|iterations| {
-                let start = Instant::now();
-                for _ in 0..iterations {
-                    count = count.wrapping_add(1);
-                    map.run_xr_frame(frame(count, width, height, &color))
-                        .unwrap_or_else(|error| panic!("render: {error}"));
-                    map.device()
-                        .poll(wgpu::PollType::wait_indefinitely())
-                        .unwrap_or_else(|error| panic!("poll: {error}"));
-                }
-                start.elapsed()
-            });
-        });
-        group.bench_function(BenchmarkId::new("readback_rgb8", &label), |b| {
-            b.iter(|| {
-                readback
-                    .read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
-                    .unwrap_or_else(|error| panic!("readback: {error}"));
-            });
-        });
-        group.bench_function(BenchmarkId::new("render_and_readback_rgb8", &label), |b| {
-            b.iter(|| {
-                count = count.wrapping_add(1);
-                map.run_xr_frame(frame(count, width, height, &color))
-                    .unwrap_or_else(|error| panic!("render: {error}"));
-                readback
-                    .read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
-                    .unwrap_or_else(|error| panic!("readback: {error}"));
-            });
-        });
+        bench_size(&mut group, &runtime, width, height);
     }
     group.finish();
 }

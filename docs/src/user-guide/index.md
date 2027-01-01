@@ -26,7 +26,7 @@ const STYLE_URL: &str = "https://demotiles.maplibre.org/style.json";
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut style: Style = maplibre::platform::run_multithreaded(async {
         reqwest::get(STYLE_URL).await?.json().await
-    })?;
+    })??;
     style.center = Some([-74.006, 40.7128]);
     style.zoom = Some(11.0);
     for (index, layer) in style.layers.iter_mut().enumerate() {

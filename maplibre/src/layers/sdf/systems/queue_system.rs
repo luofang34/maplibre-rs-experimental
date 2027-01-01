@@ -109,7 +109,8 @@ pub fn queue_system(
     Ok(())
 }
 
-#[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
+#[cfg(test)]
+#[cfg(all(feature = "headless", feature = "thread-safe-futures"))]
 mod tests {
     use bytemuck::Zeroable;
 

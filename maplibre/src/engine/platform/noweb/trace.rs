@@ -2,17 +2,15 @@
 
 /// Installs a Tracy layer as the process-wide tracing subscriber.
 ///
-/// # Panics
-/// Panics if a global subscriber is already installed.
+/// Logs a warning and leaves the existing subscriber intact if a global subscriber is already
+/// installed.
 #[cfg(feature = "trace")]
-#[expect(
-    clippy::expect_used,
-    reason = "process-wide subscriber installer panics if already initialized"
-)]
 pub fn enable_tracing() {
     use tracing_subscriber::{layer::SubscriberExt, Registry};
 
     let subscriber = Registry::default().with(tracing_tracy::TracyLayer::default());
 
-    tracing::subscriber::set_global_default(subscriber).expect("setting default subscriber failed");
+    if let Err(error) = tracing::subscriber::set_global_default(subscriber) {
+        log::warn!("failed to install global Tracy tracing subscriber: {error}");
+    }
 }

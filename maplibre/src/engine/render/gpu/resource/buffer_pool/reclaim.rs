@@ -154,62 +154,62 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     }
 
     /// Backing vertex buffer of `entry`'s vertex slab.
-    pub fn vertices_for(&self, entry: &IndexEntry) -> &B {
-        &self.vertex_slab_of(entry.vertex_page).vertices.inner
+    pub fn vertices_for(&self, entry: &IndexEntry) -> Option<&B> {
+        Some(&self.vertex_slab_of(entry.vertex_page)?.vertices.inner)
     }
 
     /// Backing index buffer of `entry`'s index slab (`u16` or native `u32`).
-    pub fn indices_for(&self, entry: &IndexEntry) -> &B {
+    pub fn indices_for(&self, entry: &IndexEntry) -> Option<&B> {
         if entry.index_u16 {
-            &self.index_u16_slab_of(entry.index_page).buffer.inner
+            Some(&self.index_u16_slab_of(entry.index_page)?.buffer.inner)
         } else {
-            &self.index_native_slab_of(entry.index_page).buffer.inner
+            Some(&self.index_native_slab_of(entry.index_page)?.buffer.inner)
         }
     }
 
     /// Backing layer-metadata buffer of `entry`'s layer slab.
-    pub fn metadata_for(&self, entry: &IndexEntry) -> &B {
-        &self.layer_slab_of(entry.layer_page).buffer.inner
+    pub fn metadata_for(&self, entry: &IndexEntry) -> Option<&B> {
+        Some(&self.layer_slab_of(entry.layer_page)?.buffer.inner)
     }
 
     /// Backing feature-metadata buffer of `entry` (either paired inside its vertex slab or standalone).
-    pub fn feature_metadata_for(&self, entry: &IndexEntry) -> &B {
+    pub fn feature_metadata_for(&self, entry: &IndexEntry) -> Option<&B> {
         match entry.fm_kind {
             FmStorageKind::Paired => {
-                if let Some(fm) = &self.vertex_slab_of(entry.vertex_page).paired_fm {
-                    &fm.inner
+                if let Some(fm) = &self.vertex_slab_of(entry.vertex_page)?.paired_fm {
+                    Some(&fm.inner)
                 } else {
-                    &self.feature_slab_of(entry.feature_page).buffer.inner
+                    Some(&self.feature_slab_of(entry.feature_page)?.buffer.inner)
                 }
             }
             FmStorageKind::Standalone | FmStorageKind::None => {
-                &self.feature_slab_of(entry.feature_page).buffer.inner
+                Some(&self.feature_slab_of(entry.feature_page)?.buffer.inner)
             }
         }
     }
 
     #[inline]
-    pub(super) fn vertex_slab_of(&self, page: u16) -> &VertexSlab<B> {
+    pub(super) fn vertex_slab_of(&self, page: u16) -> Option<&VertexSlab<B>> {
         live_slab(&self.vertex_slabs, page)
     }
 
     #[inline]
-    pub(super) fn index_u16_slab_of(&self, page: u16) -> &BufferSlab<B> {
+    pub(super) fn index_u16_slab_of(&self, page: u16) -> Option<&BufferSlab<B>> {
         live_slab(&self.index_u16_slabs, page)
     }
 
     #[inline]
-    pub(super) fn index_native_slab_of(&self, page: u16) -> &BufferSlab<B> {
+    pub(super) fn index_native_slab_of(&self, page: u16) -> Option<&BufferSlab<B>> {
         live_slab(&self.index_native_slabs, page)
     }
 
     #[inline]
-    pub(super) fn layer_slab_of(&self, page: u16) -> &BufferSlab<B> {
+    pub(super) fn layer_slab_of(&self, page: u16) -> Option<&BufferSlab<B>> {
         live_slab(&self.layer_slabs, page)
     }
 
     #[inline]
-    pub(super) fn feature_slab_of(&self, page: u16) -> &BufferSlab<B> {
+    pub(super) fn feature_slab_of(&self, page: u16) -> Option<&BufferSlab<B>> {
         live_slab(&self.feature_slabs, page)
     }
 

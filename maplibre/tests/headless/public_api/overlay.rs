@@ -1,6 +1,7 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![cfg(not(target_arch = "wasm32"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use crate::{
+use maplibre::{
     background::BackgroundPlugin,
     headless::{create_headless_renderer_with_settings, map::HeadlessMap, HeadlessPlugin},
     map::RenderPlugin,

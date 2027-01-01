@@ -244,6 +244,7 @@ fn exposed_background_below_a_rolled_horizon_keeps_sky_coverage() {
     })
 }
 
+#[path = "tests/ocean.rs"]
 mod ocean;
 
 #[test]

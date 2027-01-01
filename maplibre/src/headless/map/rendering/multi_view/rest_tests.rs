@@ -2,7 +2,7 @@
 //! image.
 #![allow(clippy::expect_used, clippy::panic)]
 
-mod hidden_views;
+mod hidden_views_tests;
 
 use std::time::Duration;
 

@@ -155,5 +155,5 @@ fn clear_drape_white(map: &HeadlessMap, texture: &wgpu::Texture) {
     map.queue().submit([encoder.finish()]);
 }
 
-#[path = "caps.rs"]
+#[path = "tests/caps.rs"]
 mod caps;

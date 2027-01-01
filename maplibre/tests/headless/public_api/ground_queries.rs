@@ -1,6 +1,7 @@
+#![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::expect_used, clippy::panic)]
 
-use crate::{
+use maplibre::{
     coords::LatLon,
     headless::{create_headless_renderer, map::HeadlessMap},
     map::RenderPlugin,

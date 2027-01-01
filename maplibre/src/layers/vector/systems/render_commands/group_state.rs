@@ -75,19 +75,19 @@ impl VectorGroupState {
                 self.last_stencil = Some(reference);
             }
         }
-        let (first, base_vertex) = res.buffer_pool.bind_layer_cached(
+        let Some((first, base_vertex)) = res.buffer_pool.bind_layer_cached(
             pass,
             entry,
             (feature_slot, res.whole),
             &mut self.slabs,
-        );
+        ) else {
+            return false;
+        };
+        let Some(meta_buf) = res.buffer_pool.metadata_for(entry) else {
+            return false;
+        };
         pass.set_vertex_buffer(1, res.tile_view_pattern.buffer().slice(tvp_range));
-        pass.set_vertex_buffer(
-            2,
-            res.buffer_pool
-                .metadata_for(entry)
-                .slice(entry.layer_metadata_buffer_range()),
-        );
+        pass.set_vertex_buffer(2, meta_buf.slice(entry.layer_metadata_buffer_range()));
         draw_vector_tile_runs(
             res.world,
             res.buffer_pool,

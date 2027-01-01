@@ -12,7 +12,7 @@ enum DemEntry {
 
 /// Lazy store of raw `256x256` RGBA8 Terrarium tiles encoded to PNG on first HTTP fetch.
 #[derive(Clone, Default)]
-pub(in crate::headless::map::suites::symbol_worker) struct DemStore(Arc<Mutex<Vec<DemEntry>>>);
+pub(in crate::headless::map::tests::symbol_worker) struct DemStore(Arc<Mutex<Vec<DemEntry>>>);
 
 impl DemStore {
     fn serve(&self, prefix: String, rgba: Vec<u8>) {
@@ -22,7 +22,7 @@ impl DemStore {
             .push(DemEntry::Pending { prefix, rgba });
     }
 
-    pub(in crate::headless::map::suites::symbol_worker) fn fetch(
+    pub(in crate::headless::map::tests::symbol_worker) fn fetch(
         &self,
         url: &str,
     ) -> Option<Vec<u8>> {

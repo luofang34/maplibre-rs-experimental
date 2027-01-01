@@ -31,9 +31,10 @@ mod processed;
 mod rendering;
 mod state;
 #[cfg(test)]
-mod suites;
-#[cfg(test)]
+#[path = "map/tests/test_async.rs"]
 pub(crate) mod test_async;
+#[cfg(test)]
+mod tests;
 
 pub use error::HeadlessMapOperationError;
 pub use multi_view::{
@@ -51,7 +52,7 @@ pub use rendering::{
     multi_view, readback, reference, terrain_patch::TerrainPatchSnapshot, xr::XrFrameError,
 };
 #[cfg(test)]
-pub(crate) use suites::symbol_worker;
+pub(crate) use tests::symbol_worker;
 
 pub use crate::io::tile_json::resolve_tile_json_sources;
 

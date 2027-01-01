@@ -52,14 +52,10 @@ pub fn native_http_client<P: Into<std::path::PathBuf>>(cache_path: Option<P>) ->
 /// The runtime is dropped before this function returns; detached work must finish before
 /// the supplied future if its results are required.
 ///
-/// # Panics
-/// Panics if runtime creation fails or if called from within an asynchronous runtime.
-#[expect(
-    clippy::expect_used,
-    reason = "synchronous entry point panics if Tokio runtime fails to initialize"
-)]
-pub fn run_multithreaded<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_multi_thread()
+/// # Errors
+/// Returns an [`std::io::Error`] if the Tokio runtime cannot be constructed.
+pub fn run_multithreaded<F: Future>(future: F) -> std::io::Result<F::Output> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(2)
         .enable_io()
@@ -75,9 +71,8 @@ pub fn run_multithreaded<F: Future>(future: F) -> F::Output {
 
             log::info!("Worker thread started")
         })
-        .build()
-        .expect("failed to build Tokio runtime")
-        .block_on(future)
+        .build()?;
+    Ok(runtime.block_on(future))
 }
 
 /// Drives `future` to completion on a current-thread Tokio runtime with I/O and timers enabled.

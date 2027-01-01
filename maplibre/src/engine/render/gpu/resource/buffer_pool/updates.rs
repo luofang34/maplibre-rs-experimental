@@ -33,7 +33,9 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             );
             return;
         }
-        queue.write_buffer(self.vertices_for(entry), entry.buffer_vertices.start, bytes);
+        if let Some(buf) = self.vertices_for(entry) {
+            queue.write_buffer(buf, entry.buffer_vertices.start, bytes);
+        }
     }
 
     /// Rewrites a layer's per-layer paint metadata in place.
@@ -58,14 +60,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             return;
         }
 
-        if let Some(slice) =
-            bytemuck::cast_slice(&[layer_metadata]).get(..aligned_layer_metadata_bytes as usize)
-        {
-            queue.write_buffer(
-                self.metadata_for(entry),
-                entry.buffer_layer_metadata.start,
-                slice,
-            );
+        if let (Some(buf), Some(slice)) = (
+            self.metadata_for(entry),
+            bytemuck::cast_slice(&[layer_metadata]).get(..aligned_layer_metadata_bytes as usize),
+        ) {
+            queue.write_buffer(buf, entry.buffer_layer_metadata.start, slice);
         }
     }
 
@@ -97,14 +96,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             return;
         }
 
-        if let Some(slice) =
-            bytemuck::cast_slice(feature_metadata).get(..aligned_feature_metadata_bytes as usize)
-        {
-            queue.write_buffer(
-                self.feature_metadata_for(entry),
-                entry.buffer_feature_metadata.start,
-                slice,
-            );
+        if let (Some(buf), Some(slice)) = (
+            self.feature_metadata_for(entry),
+            bytemuck::cast_slice(feature_metadata).get(..aligned_feature_metadata_bytes as usize),
+        ) {
+            queue.write_buffer(buf, entry.buffer_feature_metadata.start, slice);
         }
     }
 
@@ -142,11 +138,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             );
             return;
         }
-        queue.write_buffer(
-            self.feature_metadata_for(entry),
-            entry.buffer_feature_metadata.start + offset,
-            bytemuck::cast_slice(slice),
-        );
+        if let Some(buf) = self.feature_metadata_for(entry) {
+            queue.write_buffer(
+                buf,
+                entry.buffer_feature_metadata.start + offset,
+                bytemuck::cast_slice(slice),
+            );
+        }
     }
 
     /// Rewrites all feature metadata slots of `entry` with a single uniform `value` without heap scratch.
@@ -160,13 +158,15 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         if count == 0 {
             return;
         }
-        Self::write_repeated_feature_metadata(
-            queue,
-            self.feature_metadata_for(entry),
-            entry.buffer_feature_metadata.start,
-            value,
-            count,
-        );
+        if let Some(buf) = self.feature_metadata_for(entry) {
+            Self::write_repeated_feature_metadata(
+                queue,
+                buf,
+                entry.buffer_feature_metadata.start,
+                value,
+                count,
+            );
+        }
     }
 
     /// Rewrites a layer's indices in place, downcasting `u32 -> u16` when `entry` resides in a
@@ -191,11 +191,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             if u16_buf.len() < padded {
                 u16_buf.push(0);
             }
-            queue.write_buffer(
-                self.indices_for(entry),
-                entry.buffer_indices.start,
-                bytemuck::cast_slice(&u16_buf),
-            );
+            if let Some(buf) = self.indices_for(entry) {
+                queue.write_buffer(
+                    buf,
+                    entry.buffer_indices.start,
+                    bytemuck::cast_slice(&u16_buf),
+                );
+            }
             return;
         }
 
@@ -213,11 +215,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         if bytes == 0 {
             return;
         }
-        queue.write_buffer(
-            self.indices_for(entry),
-            entry.buffer_indices.start,
-            bytemuck::cast_slice(indices),
-        );
+        if let Some(buf) = self.indices_for(entry) {
+            queue.write_buffer(
+                buf,
+                entry.buffer_indices.start,
+                bytemuck::cast_slice(indices),
+            );
+        }
     }
 
     /// Updates the cached [`StyleLayer`] on every resident allocation of `style_layer.id` whose

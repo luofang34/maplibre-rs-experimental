@@ -126,8 +126,10 @@ impl MeshGroupState {
         pass: &mut TrackedRenderPass<'w>,
         pool: &'w MeshBufferPool,
         entry: &IndexEntry,
-    ) {
-        let buf = pool.metadata_for(entry);
+    ) -> bool {
+        let Some(buf) = pool.metadata_for(entry) else {
+            return false;
+        };
         let addr = std::ptr::from_ref(buf) as usize;
         let range = entry.layer_metadata_buffer_range();
         let state = MetaBindState::PoolSlice(addr, range.clone());
@@ -135,6 +137,7 @@ impl MeshGroupState {
             pass.set_vertex_buffer(2, buf.slice(range));
             self.last_meta = Some(state);
         }
+        true
     }
 
     fn bind_meta_broadcast<'w>(
@@ -230,27 +233,26 @@ fn try_dispatch_indirect_batch<'w>(
         return false;
     };
     let globe = res.projection.is_globe_active(first.projection);
-    let Some(selected) = res
-        .pipeline
-        .for_globe(globe)
-        .and_then(|mode| select_pipeline(mode, kind))
-    else {
-        return false;
-    };
-    let Some(first_entry) =
+    let (Some(selected), Some(first_entry)) = (
+        res.pipeline
+            .for_globe(globe)
+            .and_then(|mode| select_pipeline(mode, kind)),
         res.pool
             .as_ref()
-            .resolve_entry(first.tile.coords, first.style_layer, first.entry_slot)
-    else {
+            .resolve_entry(first.tile.coords, first.style_layer, first.entry_slot),
+    ) else {
         return false;
     };
     if !batch_entries_compatible(res.pool, items, first, first_entry, batch) {
         return false;
     }
     state.bind_pipeline_and_proj(pass, selected, first.projection, res.projection);
-    let _ = res
+    let Some(_) = res
         .pool
-        .bind_layer_cached(pass, first_entry, (Some(3), true), &mut state.slabs);
+        .bind_layer_cached(pass, first_entry, (Some(3), true), &mut state.slabs)
+    else {
+        return false;
+    };
     if let Some(key) = batch.broadcast_key {
         if !state.bind_meta_broadcast(pass, indirect, key) {
             return false;
@@ -261,7 +263,9 @@ fn try_dispatch_indirect_batch<'w>(
             return false;
         };
         state.bind_tvp_slice(pass, res.tile_view_pattern, tvp_range);
-        state.bind_meta_pool(pass, res.pool, first_entry);
+        if !state.bind_meta_pool(pass, res.pool, first_entry) {
+            return false;
+        }
     }
     pass.multi_draw_indexed_indirect(&indirect.buffer, batch.indirect_offset, batch.args_count);
     true
@@ -282,9 +286,16 @@ fn batch_entries_compatible(
     if !whole_ok(first_entry) {
         return false;
     }
-    let v_ref = pool.vertices_for(first_entry);
-    let i_ref = pool.indices_for(first_entry);
-    let m_ref = pool.metadata_for(first_entry);
+    let entry_buffers = |e: &IndexEntry| {
+        Some((
+            pool.vertices_for(e)?,
+            pool.indices_for(e)?,
+            pool.metadata_for(e)?,
+        ))
+    };
+    let Some((v_ref, i_ref, m_ref)) = entry_buffers(first_entry) else {
+        return false;
+    };
     let m_off = first_entry.layer_metadata_buffer_range().start;
     let i_u16 = first_entry.is_u16_indices();
     let first_inst = first.source_shape.instance_index();
@@ -301,10 +312,13 @@ fn batch_entries_compatible(
         else {
             return false;
         };
+        let Some((v_cur, i_cur, m_cur)) = entry_buffers(entry) else {
+            return false;
+        };
         if !whole_ok(entry)
-            || !std::ptr::eq(pool.vertices_for(entry), v_ref)
-            || !std::ptr::eq(pool.indices_for(entry), i_ref)
-            || !std::ptr::eq(pool.metadata_for(entry), m_ref)
+            || !std::ptr::eq(v_cur, v_ref)
+            || !std::ptr::eq(i_cur, i_ref)
+            || !std::ptr::eq(m_cur, m_ref)
             || entry.layer_metadata_buffer_range().start != m_off
             || entry.is_u16_indices() != i_u16
             || entry.indices_range().is_empty()
@@ -395,11 +409,16 @@ fn draw_single_mesh_item<'w>(
         return;
     };
     state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection);
-    let (first, base_vertex) =
+    let Some((first, base_vertex)) =
         res.pool
-            .bind_layer_cached(pass, entry, (Some(3), res.whole), &mut state.slabs);
+            .bind_layer_cached(pass, entry, (Some(3), res.whole), &mut state.slabs)
+    else {
+        return;
+    };
     state.bind_tvp_slice(pass, res.tile_view_pattern, tvp_range);
-    state.bind_meta_pool(pass, res.pool, entry);
+    if !state.bind_meta_pool(pass, res.pool, entry) {
+        return;
+    }
     let (start, end) = match item.run {
         Some(run) if run.end != u32::MAX => (run.start.min(usable), run.end.min(usable)),
         _ => (0, usable),

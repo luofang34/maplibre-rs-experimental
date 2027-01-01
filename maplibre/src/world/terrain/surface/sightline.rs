@@ -403,6 +403,7 @@ fn mercator_y_to_latitude(y: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "sightline/tests/synthetic.rs"]
 pub(crate) mod synthetic;
 #[cfg(test)]
 mod tests;

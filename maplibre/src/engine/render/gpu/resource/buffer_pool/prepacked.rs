@@ -78,11 +78,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     ) {
         if let Some((pre, pre_format)) = prepacked_verts {
             if pre_format == entry.compact_format {
-                queue.write_buffer(
-                    &self.vertex_slab_of(entry.vertex_page).vertices.inner,
-                    entry.buffer_vertices.start,
-                    bytemuck::cast_slice(pre),
-                );
+                if let Some(slab) = self.vertex_slab_of(entry.vertex_page) {
+                    queue.write_buffer(
+                        &slab.vertices.inner,
+                        entry.buffer_vertices.start,
+                        bytemuck::cast_slice(pre),
+                    );
+                }
                 return;
             }
             if pre_format.is_compact() && !entry.compact_format.is_compact() {
@@ -99,11 +101,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                     }
                     CompactVertexFormat::Standard => {}
                 }
-                queue.write_buffer(
-                    &self.vertex_slab_of(entry.vertex_page).vertices.inner,
-                    entry.buffer_vertices.start,
-                    bytemuck::cast_slice(&unpacked),
-                );
+                if let Some(slab) = self.vertex_slab_of(entry.vertex_page) {
+                    queue.write_buffer(
+                        &slab.vertices.inner,
+                        entry.buffer_vertices.start,
+                        bytemuck::cast_slice(&unpacked),
+                    );
+                }
                 return;
             }
         }
@@ -114,11 +118,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             source_vertices,
             &mut scratch,
         );
-        queue.write_buffer(
-            &self.vertex_slab_of(entry.vertex_page).vertices.inner,
-            entry.buffer_vertices.start,
-            bytes_to_write,
-        );
+        if let Some(slab) = self.vertex_slab_of(entry.vertex_page) {
+            queue.write_buffer(
+                &slab.vertices.inner,
+                entry.buffer_vertices.start,
+                bytes_to_write,
+            );
+        }
         if scratch.capacity() > 4_096 {
             scratch.clear();
             scratch.shrink_to(0);
@@ -148,11 +154,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                             .then(|| u16s.get(..padded))
                             .flatten()
                         {
-                            queue.write_buffer(
-                                self.indices_for(entry),
-                                entry.buffer_indices.start,
-                                bytemuck::cast_slice(padded_slice),
-                            );
+                            if let Some(buf) = self.indices_for(entry) {
+                                queue.write_buffer(
+                                    buf,
+                                    entry.buffer_indices.start,
+                                    bytemuck::cast_slice(padded_slice),
+                                );
+                            }
                         } else {
                             self.u16_index_scratch.clear();
                             self.u16_index_scratch.reserve(padded);
@@ -160,11 +168,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                             if self.u16_index_scratch.len() < padded {
                                 self.u16_index_scratch.push(0);
                             }
-                            queue.write_buffer(
-                                self.indices_for(entry),
-                                entry.buffer_indices.start,
-                                bytemuck::cast_slice(&self.u16_index_scratch),
-                            );
+                            if let Some(buf) = self.indices_for(entry) {
+                                queue.write_buffer(
+                                    buf,
+                                    entry.buffer_indices.start,
+                                    bytemuck::cast_slice(&self.u16_index_scratch),
+                                );
+                            }
                             self.u16_index_scratch.clear();
                             if self.u16_index_scratch.capacity() > 8_192 {
                                 self.u16_index_scratch.shrink_to(8_192);
@@ -172,11 +182,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                         }
                     } else {
                         let wide: Vec<u32> = usable_u16s.iter().copied().map(u32::from).collect();
-                        queue.write_buffer(
-                            self.indices_for(entry),
-                            entry.buffer_indices.start,
-                            bytemuck::cast_slice(&wide),
-                        );
+                        if let Some(buf) = self.indices_for(entry) {
+                            queue.write_buffer(
+                                buf,
+                                entry.buffer_indices.start,
+                                bytemuck::cast_slice(&wide),
+                            );
+                        }
                     }
                     return;
                 }
@@ -268,23 +280,25 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                     self.u16_index_scratch.push(0);
                 }
             }
-            let buf = &self.index_u16_slab_of(entry.index_page).buffer.inner;
-            queue.write_buffer(
-                buf,
-                entry.buffer_indices.start,
-                bytemuck::cast_slice(&self.u16_index_scratch),
-            );
+            if let Some(slab) = self.index_u16_slab_of(entry.index_page) {
+                queue.write_buffer(
+                    &slab.buffer.inner,
+                    entry.buffer_indices.start,
+                    bytemuck::cast_slice(&self.u16_index_scratch),
+                );
+            }
             if self.u16_index_scratch.capacity() > 8_192 {
                 self.u16_index_scratch.clear();
                 self.u16_index_scratch.shrink_to(0);
             }
         } else {
-            let buf = &self.index_native_slab_of(entry.index_page).buffer.inner;
-            queue.write_buffer(
-                buf,
-                entry.buffer_indices.start,
-                bytemuck::cast_slice(indices),
-            );
+            if let Some(slab) = self.index_native_slab_of(entry.index_page) {
+                queue.write_buffer(
+                    &slab.buffer.inner,
+                    entry.buffer_indices.start,
+                    bytemuck::cast_slice(indices),
+                );
+            }
         }
     }
 

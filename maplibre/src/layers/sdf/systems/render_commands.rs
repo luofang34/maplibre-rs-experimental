@@ -95,24 +95,34 @@ fn draw_entry_quads<'w>(
         .and_then(|r| r.get(item.tile.coords, item.style_layer, entry.allocation_id()));
     if let Some(runs) = runs {
         if whole {
-            let first = res
+            let Some(first) = res
                 .pool
-                .bind_instanced_layer_cached(pass, entry, (1, true), slabs);
+                .bind_instanced_layer_cached(pass, entry, (1, true), slabs)
+            else {
+                return;
+            };
             for run in runs {
                 pass.draw(0..6, first + run.start..first + run.end);
             }
         } else {
             slabs.reset();
             for run in runs {
-                res.pool
-                    .bind_instanced_slice(pass, entry, 1, run.start..run.end);
+                if !res
+                    .pool
+                    .bind_instanced_slice(pass, entry, 1, run.start..run.end)
+                {
+                    return;
+                }
                 pass.draw(0..6, 0..run.end - run.start);
             }
         }
     } else {
-        let first = res
+        let Some(first) = res
             .pool
-            .bind_instanced_layer_cached(pass, entry, (1, whole), slabs);
+            .bind_instanced_layer_cached(pass, entry, (1, whole), slabs)
+        else {
+            return;
+        };
         pass.draw(0..6, first..first + quad_count);
     }
 }

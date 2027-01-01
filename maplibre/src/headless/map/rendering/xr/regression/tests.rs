@@ -365,4 +365,5 @@ fn run_input_and_requests(
     Ok(())
 }
 
+#[path = "tests/binned_phase.rs"]
 mod binned_phase;

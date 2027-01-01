@@ -202,7 +202,7 @@ pub fn run_bench(opts: &BenchOptions) -> Result<(), Box<dyn std::error::Error>> 
             out.push(s6::run_s6_scenario(width, height, frames, timeout_secs).await?);
         }
         Ok::<Vec<ScenarioReport>, Box<dyn std::error::Error>>(out)
-    })?;
+    })??;
 
     if opts.json {
         let values: Vec<serde_json::Value> = reports.iter().map(ScenarioReport::to_json).collect();

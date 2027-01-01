@@ -341,12 +341,15 @@ fn draw_pool_casters<'w, Q: Queue<wgpu::Buffer>, V: PoolVertex, I: Pod, TM: Pod,
         if entry.indices_range().is_empty() {
             continue;
         }
+        let Some(meta_slab) = pool.metadata_for(entry) else {
+            continue;
+        };
         let (pipeline, vtx_stride, feature_slot) = select(draw);
         pass.set_pipeline(pipeline);
         let off = u64::from(draw.meta_index) * meta_stride;
         pass.set_vertex_buffer(1, meta_buf.slice(off..off + meta_stride));
         let meta_range = entry.layer_metadata_buffer_range();
-        pass.set_vertex_buffer(2, pool.metadata_for(entry).slice(meta_range));
+        pass.set_vertex_buffer(2, meta_slab.slice(meta_range));
         bind_and_draw_indexed(pass, pool, entry, vtx_stride, feature_slot);
     }
 }
@@ -358,13 +361,24 @@ fn bind_and_draw_indexed<'w, Q: Queue<wgpu::Buffer>, V: PoolVertex, I: Pod, TM: 
     vtx_stride: u64,
     feature_slot: Option<u32>,
 ) {
+    let (Some(idx_buf), Some(vtx_buf)) = (pool.indices_for(entry), pool.vertices_for(entry)) else {
+        return;
+    };
+    let fm_buf = if feature_slot.is_some() {
+        let Some(buf) = pool.feature_metadata_for(entry) else {
+            return;
+        };
+        Some(buf)
+    } else {
+        None
+    };
     let fmt = if entry.is_u16_indices() {
         wgpu::IndexFormat::Uint16
     } else {
         crate::render::INDEX_FORMAT
     };
     let idx_range = entry.indices_buffer_range();
-    pass.set_index_buffer(pool.indices_for(entry).slice(idx_range), fmt);
+    pass.set_index_buffer(idx_buf.slice(idx_range), fmt);
     let vtx_range = entry.vertices_buffer_range();
     let fm_range = entry.feature_metadata_buffer_range();
     if let Some(chunks) = entry.u16_chunks() {
@@ -373,22 +387,19 @@ fn bind_and_draw_indexed<'w, Q: Queue<wgpu::Buffer>, V: PoolVertex, I: Pod, TM: 
             let v0 = vtx_range
                 .start
                 .saturating_add(u64::from(*vtx_off) * vtx_stride);
-            pass.set_vertex_buffer(0, pool.vertices_for(entry).slice(v0..vtx_range.end));
-            if let Some(slot) = feature_slot {
+            pass.set_vertex_buffer(0, vtx_buf.slice(v0..vtx_range.end));
+            if let (Some(slot), Some(buf)) = (feature_slot, fm_buf) {
                 let f0 = fm_range
                     .start
                     .saturating_add(u64::from(*vtx_off) * fm_stride);
-                pass.set_vertex_buffer(
-                    slot,
-                    pool.feature_metadata_for(entry).slice(f0..fm_range.end),
-                );
+                pass.set_vertex_buffer(slot, buf.slice(f0..fm_range.end));
             }
             pass.draw_indexed(local.start..local.end, 0, 0..1);
         }
     } else {
-        pass.set_vertex_buffer(0, pool.vertices_for(entry).slice(vtx_range));
-        if let Some(slot) = feature_slot {
-            pass.set_vertex_buffer(slot, pool.feature_metadata_for(entry).slice(fm_range));
+        pass.set_vertex_buffer(0, vtx_buf.slice(vtx_range));
+        if let (Some(slot), Some(buf)) = (feature_slot, fm_buf) {
+            pass.set_vertex_buffer(slot, buf.slice(fm_range));
         }
         pass.draw_indexed(0..entry.indices_range().len() as u32, 0, 0..1);
     }

@@ -263,6 +263,21 @@ name = "line_dasharray_zoom"
 path = "tests/headless/line_dasharray_zoom.rs"
 required-features = ["headless", "geojson"]
 
+[[test]]
+name = "ground_queries"
+path = "tests/headless/public_api/ground_queries.rs"
+required-features = ["headless"]
+
+[[test]]
+name = "long_jump"
+path = "tests/headless/public_api/long_jump.rs"
+required-features = ["headless"]
+
+[[test]]
+name = "overlay"
+path = "tests/headless/public_api/overlay.rs"
+required-features = ["headless", "experimental"]
+
 [build-dependencies]
 maplibre-build-tools = { path = "../maplibre-build-tools", version = "0.1.0" }
 prost-build = "0.14.4"

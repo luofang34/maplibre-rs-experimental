@@ -246,11 +246,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         }
         self.write_geometry_indices(queue, entry, upload.geometry, plan.req.index_bytes);
         if plan.req.layer_bytes > 0 && entry.layer_page != NO_SLAB {
-            queue.write_buffer(
-                self.metadata_for(entry),
-                entry.buffer_layer_metadata.start,
-                bytemuck::bytes_of(&upload.layer_metadata),
-            );
+            if let Some(buf) = self.metadata_for(entry) {
+                queue.write_buffer(
+                    buf,
+                    entry.buffer_layer_metadata.start,
+                    bytemuck::bytes_of(&upload.layer_metadata),
+                );
+            }
         }
         if plan.req.feature_bytes > 0 {
             if entry.fm_kind == FmStorageKind::Paired {
@@ -264,11 +266,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                         .max(entry.buffer_feature_metadata.end);
                 }
             }
-            queue.write_buffer(
-                self.feature_metadata_for(entry),
-                entry.buffer_feature_metadata.start,
-                bytemuck::cast_slice(upload.feature_metadata),
-            );
+            if let Some(buf) = self.feature_metadata_for(entry) {
+                queue.write_buffer(
+                    buf,
+                    entry.buffer_feature_metadata.start,
+                    bytemuck::cast_slice(upload.feature_metadata),
+                );
+            }
         }
     }
 

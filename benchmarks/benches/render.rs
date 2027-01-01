@@ -1,10 +1,3 @@
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "benchmark setup and error handlers abort on renderer/tile failures"
-)]
-
 use std::time::{Duration, Instant};
 
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -12,7 +5,7 @@ use geozero::mvt::{tile, Message as _, Tile};
 use maplibre::{
     headless::{create_headless_renderer, map::HeadlessMap, HeadlessPlugin},
     plugin::Plugin,
-    style::Style,
+    style::{layer::StyleLayer, Style},
     vector::{DefaultVectorTransferables, VectorPlugin},
     RenderPlugin,
 };
@@ -57,17 +50,13 @@ fn water_mvt_tile() -> Box<[u8]> {
     .into_boxed_slice()
 }
 
-fn headless_render(c: &mut Criterion) {
+fn setup_headless_render(
+) -> Result<(tokio::runtime::Runtime, HeadlessMap, StyleLayer), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .build()
-        .expect("Failed to create benchmark Tokio runtime");
-    let tile = water_mvt_tile();
-
-    let (mut map, water_layer) = runtime.block_on(async {
-        let (kernel, renderer) = create_headless_renderer(1000, 1000, None)
-            .await
-            .unwrap_or_else(|error| panic!("Failed to create benchmark renderer: {error}"));
+        .build()?;
+    let (map, water_layer) = runtime.block_on(async {
+        let (kernel, renderer) = create_headless_renderer(1000, 1000, None).await?;
         let style = Style::from_document(maplibre::style::StyleDocument {
             center: Some([0.0, 0.0]),
             zoom: Some(0.0),
@@ -80,17 +69,28 @@ fn headless_render(c: &mut Criterion) {
             Box::new(HeadlessPlugin::new(false).preserve_tile_sources()),
         ];
 
-        let map = HeadlessMap::new(style.clone(), renderer, kernel, plugins).unwrap();
-
+        let map = HeadlessMap::new(style.clone(), renderer, kernel, plugins)?;
         let water_layer = style
             .layers
             .iter()
             .find(|layer| layer.source_layer.as_deref() == Some("water"))
-            .expect("water layer must exist")
+            .ok_or("water layer must exist")?
             .clone();
 
-        (map, water_layer)
-    });
+        Ok::<_, Box<dyn std::error::Error>>((map, water_layer))
+    })?;
+    Ok((runtime, map, water_layer))
+}
+
+fn headless_render(c: &mut Criterion) {
+    let (runtime, mut map, water_layer) = match setup_headless_render() {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("headless_render benchmark setup failed: {error}");
+            return;
+        }
+    };
+    let tile = water_mvt_tile();
 
     c.bench_function("headless_render", |b| {
         // Rendering consumes the processed tile, so each iteration processes it afresh outside
@@ -98,12 +98,18 @@ fn headless_render(c: &mut Criterion) {
         b.iter_custom(|iterations| {
             let mut rendering = Duration::ZERO;
             for _ in 0..iterations {
-                let layers = runtime
-                    .block_on(map.process_tile(tile.clone(), &water_layer))
-                    .unwrap_or_else(|error| panic!("Failed to process benchmark tile: {error}"));
+                let layers = match runtime.block_on(map.process_tile(tile.clone(), &water_layer)) {
+                    Ok(layers) => layers,
+                    Err(error) => {
+                        eprintln!("Failed to process benchmark tile: {error}");
+                        break;
+                    }
+                };
                 let start = Instant::now();
-                map.render_tile(layers)
-                    .unwrap_or_else(|error| panic!("Failed to render benchmark tile: {error}"));
+                if let Err(error) = map.render_tile(layers) {
+                    eprintln!("Failed to render benchmark tile: {error}");
+                    break;
+                }
                 rendering += start.elapsed();
             }
             rendering

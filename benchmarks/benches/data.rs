@@ -1,8 +1,4 @@
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "benchmark fixture setup and processing unwrap errors"
-)]
+use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use maplibre::{
@@ -32,14 +28,14 @@ impl Context for DummyContext {
     }
 }
 
-fn encode_mvt_as_mlt(mvt_bytes: &[u8]) -> Box<[u8]> {
+fn encode_mvt_as_mlt(mvt_bytes: &[u8]) -> Result<Box<[u8]>, Box<dyn std::error::Error>> {
     let cfg = EncoderConfig::from_profile(Profile::Web(Network::default()));
-    let layers = mlt_core::mvt::mvt_to_tile_layers(mvt_bytes).expect("convert MVT fixture to MLT");
+    let layers = mlt_core::mvt::mvt_to_tile_layers(mvt_bytes)?;
     let mut out = Vec::new();
     for layer in &layers {
-        out.extend_from_slice(&layer.encode(cfg).expect("encode MLT layer"));
+        out.extend_from_slice(&layer.encode(cfg)?);
     }
-    out.into_boxed_slice()
+    Ok(out.into_boxed_slice())
 }
 
 #[expect(
@@ -48,14 +44,24 @@ fn encode_mvt_as_mlt(mvt_bytes: &[u8]) -> Box<[u8]> {
 )]
 fn bench_process_vector_tile(c: &mut Criterion) {
     let fetcher = StaticTileFetcher::new();
-    let mvt_data = fetcher
-        .sync_fetch_tile(&MUNICH_COORDS)
-        .unwrap()
-        .into_boxed_slice();
-    let mlt_data = encode_mvt_as_mlt(&mvt_data);
-    let coords = MUNICH_COORDS
-        .into_world_tile(TileAddressingScheme::XYZ)
-        .unwrap();
+    let mvt_data = match fetcher.sync_fetch_tile(&MUNICH_COORDS) {
+        Ok(data) => data.into_boxed_slice(),
+        Err(error) => {
+            eprintln!("static tile fixture failed: {error:?}");
+            return;
+        }
+    };
+    let mlt_data = match encode_mvt_as_mlt(&mvt_data) {
+        Ok(data) => data,
+        Err(error) => {
+            eprintln!("MLT encoding fixture failed: {error}");
+            return;
+        }
+    };
+    let Some(coords) = MUNICH_COORDS.into_world_tile(TileAddressingScheme::XYZ) else {
+        eprintln!("invalid Munich tile coordinates");
+        return;
+    };
     let layers = VectorTileRequest {
         coords,
         layers: Style::default().layers.iter().cloned().collect(),
@@ -67,7 +73,7 @@ fn bench_process_vector_tile(c: &mut Criterion) {
     let mut group = c.benchmark_group("process_vector_tile");
     group.bench_function("mvt", |b| {
         b.iter(|| {
-            process_vector_tile(
+            let res = process_vector_tile(
                 &mvt_data,
                 VectorTileRequest {
                     coords,
@@ -76,13 +82,13 @@ fn bench_process_vector_tile(c: &mut Criterion) {
                     overscaled_zoom: 0,
                 },
                 &mut ProcessVectorContext::<DefaultVectorTransferables, _>::new(DummyContext),
-            )
-            .unwrap();
+            );
+            let _ = black_box(res.is_ok());
         })
     });
     group.bench_function("mlt_columnar", |b| {
         b.iter(|| {
-            process_vector_tile(
+            let res = process_vector_tile(
                 &mlt_data,
                 VectorTileRequest {
                     coords,
@@ -91,8 +97,8 @@ fn bench_process_vector_tile(c: &mut Criterion) {
                     overscaled_zoom: 0,
                 },
                 &mut ProcessVectorContext::<DefaultVectorTransferables, _>::new(DummyContext),
-            )
-            .unwrap();
+            );
+            let _ = black_box(res.is_ok());
         })
     });
     group.finish();

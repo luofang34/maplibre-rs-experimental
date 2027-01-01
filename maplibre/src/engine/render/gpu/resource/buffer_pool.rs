@@ -463,15 +463,13 @@ impl<Q, B, V: PoolVertex, I, TM, FM> Drop for BufferPool<Q, B, V, I, TM, FM> {
     }
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "live IndexEntry always references an allocated slab"
-)]
-fn live_slab<T>(slabs: &[Option<T>], page: u16) -> &T {
-    slabs
-        .get(usize::from(page))
-        .and_then(Option::as_ref)
-        .expect("live IndexEntry always references an allocated slab")
+fn live_slab<T>(slabs: &[Option<T>], page: u16) -> Option<&T> {
+    let slab = slabs.get(usize::from(page)).and_then(Option::as_ref);
+    debug_assert!(
+        slab.is_some(),
+        "live IndexEntry always references an allocated slab"
+    );
+    slab
 }
 
 /// Sentinel slot index indicating that an item is not backed by a [`RingIndex`] entry.

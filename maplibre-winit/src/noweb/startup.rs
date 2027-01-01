@@ -106,6 +106,9 @@ pub enum HeadedMapError {
     /// The window closed before renderer initialization completed.
     #[error("event loop closed before map initialization completed")]
     ClosedBeforeReady,
+    /// The native Tokio runtime could not be created.
+    #[error("failed to create native Tokio runtime")]
+    Runtime(#[from] std::io::Error),
 }
 
 /// Opens a native window and runs its map until the event loop exits.
@@ -185,7 +188,7 @@ pub fn run_headed_map_with<P: Into<PathBuf>>(
             }
             WinitApplicationError::ClosedBeforeReady => HeadedMapError::ClosedBeforeReady,
         })
-    })
+    })?
 }
 
 fn cache_directory(path: Option<&PathBuf>) -> Result<Option<String>, HeadedMapError> {

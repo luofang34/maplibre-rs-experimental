@@ -272,7 +272,7 @@ fn run_snapshot_command(args: &SnapshotArgs) -> Result<(), Box<dyn std::error::E
             out_path: &args.out,
         })
         .await
-    })
+    })?
 }
 
 #[cfg(feature = "headless")]
@@ -312,7 +312,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             max,
         } => maplibre::platform::run_multithreaded(async {
             headless::run_headless(*tile_size, *min, *max).await
-        }),
+        })?,
         #[cfg(feature = "headless")]
         Commands::Snapshot(args) => run_snapshot_command(args),
         #[cfg(feature = "headless")]

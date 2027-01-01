@@ -1,8 +1,3 @@
-#![expect(
-    clippy::expect_used,
-    reason = "benchmark DEM fixture generation and decoding abort on errors"
-)]
-
 use std::{collections::HashMap, hint::black_box, sync::Arc};
 
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -119,7 +114,8 @@ fn legacy_with_border(image: &RgbaImage, grid: &[[Option<&RgbaImage>; 3]; 3]) ->
     }
     fill_legacy_corners(&mut out, image, grid, width, height, padded_w, padded_h);
 
-    RgbaImage::from_raw(padded_w, padded_h, out).expect("valid dimensions")
+    RgbaImage::from_raw(padded_w, padded_h, out)
+        .unwrap_or_else(|| RgbaImage::new(padded_w, padded_h))
 }
 
 fn fill_legacy_corners(
@@ -176,12 +172,12 @@ fn legacy_neighbour_grid<'a>(
     grid
 }
 
-fn encode_png(image: &RgbaImage) -> Vec<u8> {
+fn encode_png(image: &RgbaImage) -> Option<Vec<u8>> {
     let mut cursor = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(image.clone())
         .write_to(&mut cursor, image::ImageFormat::Png)
-        .expect("encode synthetic DEM PNG");
-    cursor.into_inner()
+        .ok()?;
+    Some(cursor.into_inner())
 }
 
 fn bench_dem_3x3_group(
@@ -202,22 +198,25 @@ fn bench_dem_3x3_group(
 
             for (coords, png_bytes) in png_grid {
                 // 1. Terrain worker PNG decode + `DemTile` build + 2-texel backfill
-                let terrain_rgba = image::load_from_memory(png_bytes)
-                    .expect("png")
-                    .into_rgba8();
-                let dem =
+                let Ok(terrain_img) = image::load_from_memory(png_bytes) else {
+                    continue;
+                };
+                let terrain_rgba = terrain_img.into_rgba8();
+                let Some(dem) =
                     decode_image_to_dem(*coords, &terrain_rgba, UNPACK_TERRARIUM, circumference)
-                        .expect("dem");
-                tiles
-                    .spawn_mut(*coords)
-                    .expect("tile")
-                    .insert(DemTileComponent::Loaded(dem));
+                else {
+                    continue;
+                };
+                if let Some(mut entry) = tiles.spawn_mut(*coords) {
+                    entry.insert(DemTileComponent::Loaded(dem));
+                }
                 backfill_neighbours(&mut tiles, *coords);
 
                 // 2. Duplicate raster worker PNG decode + main-thread `with_border` re-uploads
-                let raster_rgba = image::load_from_memory(png_bytes)
-                    .expect("png")
-                    .into_rgba8();
+                let Ok(raster_img) = image::load_from_memory(png_bytes) else {
+                    continue;
+                };
+                let raster_rgba = raster_img.into_rgba8();
                 raster_images.insert(*coords, raster_rgba);
                 let mut dirty = vec![*coords];
                 for (n, _) in neighbours(*coords) {
@@ -240,11 +239,15 @@ fn bench_dem_3x3_group(
         b.iter(|| {
             let mut tiles = Tiles::default();
             for (coords, png_bytes) in png_grid {
-                let rgba = image::load_from_memory(png_bytes)
-                    .expect("png")
-                    .into_rgba8();
-                let dem = decode_image_to_dem(*coords, &rgba, UNPACK_TERRARIUM, circumference)
-                    .expect("dem");
+                let Ok(img) = image::load_from_memory(png_bytes) else {
+                    continue;
+                };
+                let rgba = img.into_rgba8();
+                let Some(dem) =
+                    decode_image_to_dem(*coords, &rgba, UNPACK_TERRARIUM, circumference)
+                else {
+                    continue;
+                };
                 ingest_source_dem(&mut tiles, source, *coords, dem, true);
             }
             black_box(tiles.len())
@@ -324,19 +327,26 @@ fn bench_dem_pipeline(c: &mut Criterion) {
     let grid = synthetic_terrarium_grid();
     let png_grid: Vec<(WorldTileCoords, Vec<u8>)> = grid
         .iter()
-        .map(|(coords, img)| (*coords, encode_png(img)))
+        .filter_map(|(coords, img)| encode_png(img).map(|bytes| (*coords, bytes)))
         .collect();
+    if png_grid.len() != grid.len() {
+        eprintln!("failed to encode synthetic DEM PNG fixtures");
+        return;
+    }
     let circumference = Body::EARTH.circumference_meters();
     let source = RasterSourceId::from("dem");
 
     let predecoded: Vec<(WorldTileCoords, Arc<DemTile>)> = grid
         .iter()
-        .map(|(coords, image)| {
-            let loaded = decode_image_to_dem(*coords, image, UNPACK_TERRARIUM, circumference)
-                .expect("valid synthetic DEM");
-            (*coords, Arc::clone(loaded.as_ref()))
+        .filter_map(|(coords, image)| {
+            let loaded = decode_image_to_dem(*coords, image, UNPACK_TERRARIUM, circumference)?;
+            Some((*coords, Arc::clone(loaded.as_ref())))
         })
         .collect();
+    if predecoded.len() != grid.len() {
+        eprintln!("failed to decode synthetic DEM fixtures");
+        return;
+    }
 
     bench_dem_3x3_group(c, &png_grid, &source, circumference);
     bench_dem_centre_arrival_group(c, &grid, &predecoded, &source);

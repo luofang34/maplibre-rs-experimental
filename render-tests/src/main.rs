@@ -275,6 +275,7 @@ fn run() -> Result<bool, String> {
         };
 
     run_multithreaded(run_tests(options, tests, existing_ignores))
+        .map_err(|err| format!("failed to build Tokio runtime: {err}"))?
 }
 
 fn log_case_outcome(

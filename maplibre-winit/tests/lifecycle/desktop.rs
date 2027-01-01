@@ -74,7 +74,8 @@ pub(super) fn run() {
     };
     maplibre::platform::run_multithreaded(async {
         events.run_app(&mut driver).expect("desktop callbacks");
-    });
+    })
+    .expect("desktop Tokio runtime");
     assert!(
         driver.complete,
         "lifecycle guard reached its final rendered frame"

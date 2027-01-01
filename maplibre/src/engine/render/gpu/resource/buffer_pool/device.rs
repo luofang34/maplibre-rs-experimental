@@ -111,7 +111,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         pass: &mut P,
         entry: &IndexEntry,
         (feature_slot, whole): (Option<u32>, bool),
-    ) -> (u32, i32) {
+    ) -> Option<(u32, i32)> {
         let mut cache = SlabBindCache::default();
         self.bind_layer_cached(pass, entry, (feature_slot, whole), &mut cache)
     }
@@ -121,17 +121,18 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         pass: &mut P,
         entry: &IndexEntry,
         cache: &mut SlabBindCache,
-    ) {
+    ) -> Option<()> {
         let key = (entry.index_page, entry.index_u16);
         if cache.whole_idx != Some(key) {
-            cache.whole_idx = Some(key);
             let format = if entry.index_u16 {
                 wgpu::IndexFormat::Uint16
             } else {
                 crate::render::INDEX_FORMAT
             };
-            pass.set_index_buffer(self.indices_for(entry).slice(..), format);
+            pass.set_index_buffer(self.indices_for(entry)?.slice(..), format);
+            cache.whole_idx = Some(key);
         }
+        Some(())
     }
 
     /// Binds a layer's indices, vertices and optional feature metadata using `cache` to elide
@@ -142,26 +143,26 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         entry: &IndexEntry,
         (feature_slot, whole): (Option<u32>, bool),
         cache: &mut SlabBindCache,
-    ) -> (u32, i32) {
-        let v_slab = self.vertex_slab_of(entry.vertex_page);
+    ) -> Option<(u32, i32)> {
+        let v_slab = self.vertex_slab_of(entry.vertex_page)?;
         if entry.is_uniform_feature_metadata() {
             if let Some(slot) = feature_slot {
                 let fm_range = entry.feature_metadata_buffer_range();
                 if !fm_range.is_empty() {
                     cache.whole_fm = None;
-                    pass.set_vertex_buffer(slot, self.feature_metadata_for(entry).slice(fm_range));
+                    pass.set_vertex_buffer(slot, self.feature_metadata_for(entry)?.slice(fm_range));
                 }
             }
             if whole {
-                self.bind_cached_whole_idx(pass, entry, cache);
+                self.bind_cached_whole_idx(pass, entry, cache)?;
                 if cache.whole_vtx != Some(entry.vertex_page) {
                     cache.whole_vtx = Some(entry.vertex_page);
                     pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
                 }
-                return (entry.whole_buffer_indices().start, entry.base_vertex());
+                return Some((entry.whole_buffer_indices().start, entry.base_vertex()));
             }
         } else if whole && entry.has_paired_fm() && !entry.is_dual_feature_metadata() {
-            self.bind_cached_whole_idx(pass, entry, cache);
+            self.bind_cached_whole_idx(pass, entry, cache)?;
             if cache.whole_vtx != Some(entry.vertex_page) {
                 cache.whole_vtx = Some(entry.vertex_page);
                 pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
@@ -170,7 +171,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
                 let (fm_buf, fm_key) = match &v_slab.paired_fm {
                     Some(fm) => (&fm.inner, (entry.vertex_page, true)),
                     None => (
-                        &self.feature_slab_of(entry.feature_page).buffer.inner,
+                        &self.feature_slab_of(entry.feature_page)?.buffer.inner,
                         (entry.feature_page, false),
                     ),
                 };
@@ -179,12 +180,12 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
                     pass.set_vertex_buffer(slot, fm_buf.slice(..));
                 }
             }
-            return (entry.whole_buffer_indices().start, entry.base_vertex());
+            return Some((entry.whole_buffer_indices().start, entry.base_vertex()));
         }
         cache.whole_vtx = None;
         cache.whole_fm = None;
         let first = if whole {
-            self.bind_cached_whole_idx(pass, entry, cache);
+            self.bind_cached_whole_idx(pass, entry, cache)?;
             entry.whole_buffer_indices().start
         } else {
             cache.whole_idx = None;
@@ -194,7 +195,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
                 crate::render::INDEX_FORMAT
             };
             pass.set_index_buffer(
-                self.indices_for(entry).slice(entry.indices_buffer_range()),
+                self.indices_for(entry)?.slice(entry.indices_buffer_range()),
                 format,
             );
             0
@@ -206,11 +207,11 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         if let Some(slot) = feature_slot.filter(|_| !entry.is_uniform_feature_metadata()) {
             pass.set_vertex_buffer(
                 slot,
-                self.feature_metadata_for(entry)
+                self.feature_metadata_for(entry)?
                     .slice(entry.buffer_feature_metadata.start..),
             );
         }
-        (first, 0)
+        Some((first, 0))
     }
 
     /// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
@@ -222,8 +223,8 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         entry: &IndexEntry,
         (fm_slot, whole): (u32, bool),
         cache: &mut SlabBindCache,
-    ) -> u32 {
-        let v_slab = self.vertex_slab_of(entry.vertex_page);
+    ) -> Option<u32> {
+        let v_slab = self.vertex_slab_of(entry.vertex_page)?;
         if whole && entry.has_paired_fm() {
             if cache.whole_vtx != Some(entry.vertex_page) {
                 cache.whole_vtx = Some(entry.vertex_page);
@@ -232,7 +233,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
             let (fm_buf, fm_key) = match &v_slab.paired_fm {
                 Some(fm) => (&fm.inner, (entry.vertex_page, true)),
                 None => (
-                    &self.feature_slab_of(entry.feature_page).buffer.inner,
+                    &self.feature_slab_of(entry.feature_page)?.buffer.inner,
                     (entry.feature_page, false),
                 ),
             };
@@ -240,7 +241,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
                 cache.whole_fm = Some(fm_key);
                 pass.set_vertex_buffer(fm_slot, fm_buf.slice(..));
             }
-            return entry.first_vertex;
+            return Some(entry.first_vertex);
         }
         cache.whole_vtx = None;
         cache.whole_fm = None;
@@ -250,10 +251,10 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         );
         pass.set_vertex_buffer(
             fm_slot,
-            self.feature_metadata_for(entry)
+            self.feature_metadata_for(entry)?
                 .slice(entry.feature_metadata_buffer_range()),
         );
-        0
+        Some(0)
     }
 
     /// Binds a sub-range of instanced elements (`quad_range`) for WebGL2 (`!whole`) draws.
@@ -263,7 +264,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         entry: &IndexEntry,
         fm_slot: u32,
         quad_range: std::ops::Range<u32>,
-    ) {
+    ) -> bool {
         let v_stride = size_of::<V::Gpu>() as u64;
         let fm_stride = size_of::<FM>() as u64;
         let v_start = entry.buffer_vertices.start + u64::from(quad_range.start) * v_stride;
@@ -271,12 +272,15 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         let fm_start =
             entry.buffer_feature_metadata.start + u64::from(quad_range.start) * fm_stride;
         let fm_end = entry.buffer_feature_metadata.start + u64::from(quad_range.end) * fm_stride;
-        let v_slab = self.vertex_slab_of(entry.vertex_page);
+        let Some(v_slab) = self.vertex_slab_of(entry.vertex_page) else {
+            return false;
+        };
+        let Some(fm_buf) = self.feature_metadata_for(entry) else {
+            return false;
+        };
         pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(v_start..v_end));
-        pass.set_vertex_buffer(
-            fm_slot,
-            self.feature_metadata_for(entry).slice(fm_start..fm_end),
-        );
+        pass.set_vertex_buffer(fm_slot, fm_buf.slice(fm_start..fm_end));
+        true
     }
 }
 

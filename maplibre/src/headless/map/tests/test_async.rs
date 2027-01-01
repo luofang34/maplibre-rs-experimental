@@ -77,7 +77,7 @@ pub(super) fn run_async_multi_thread<F: Future>(future: F) -> F::Output {
     let _slot = GpuTestSlot::enter();
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
     {
-        crate::platform::run_multithreaded(future)
+        crate::platform::run_multithreaded(future).expect("failed to build Tokio runtime")
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-io")))]
     {
