@@ -51,7 +51,7 @@
 <a href=#51 id=51 data-nosnippet>51</a>    has_icon_text_fit: bool,
 <a href=#52 id=52 data-nosnippet>52</a>    constant_rules: <span class="prelude-ty">Option</span>&lt;rules::PlacementRules&gt;,
 <a href=#53 id=53 data-nosnippet>53</a>    visibility_policy: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw">crate</span>::sdf::visibility::SymbolVisibility&gt;,
-<a href=#54 id=54 data-nosnippet>54</a>    shelf_volumes: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>volume_fit::ShelfVolumeIndex&gt;,
+<a href=#54 id=54 data-nosnippet>54</a>    volume_filter: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw">dyn </span><span class="kw">super</span>::volume_filter::CollisionVolumeFilter&gt;,
 <a href=#55 id=55 data-nosnippet>55</a>    repeat_distance: f64,
 <a href=#56 id=56 data-nosnippet>56</a>}
 <a href=#57 id=57 data-nosnippet>57</a>
@@ -354,8 +354,8 @@
 <a href=#354 id=354 data-nosnippet>354</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.uniforms,
 <a href=#355 id=355 data-nosnippet>355</a>                text_shift,
 <a href=#356 id=356 data-nosnippet>356</a>            );
-<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">let </span>volume_blocked = <span class="self">self</span>.shelf_volumes.is_some_and(|idx| {
-<a href=#358 id=358 data-nosnippet>358</a>            idx.blocks_any(
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">let </span>volume_blocked = <span class="self">self</span>.volume_filter.is_some_and(|filter| {
+<a href=#358 id=358 data-nosnippet>358</a>            filter.blocks_candidate(
 <a href=#359 id=359 data-nosnippet>359</a>                layer,
 <a href=#360 id=360 data-nosnippet>360</a>                <span class="self">self</span>.style_layer_id,
 <a href=#361 id=361 data-nosnippet>361</a>                feature,

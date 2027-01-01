@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"static":["DEFAULT_VOLUMETRIC_LAYER_POLICY"],"struct":["DefaultVolumetricLayerPolicy","VolumetricLayerPolicyHook"],"trait":["VolumetricLayerPolicy"]};

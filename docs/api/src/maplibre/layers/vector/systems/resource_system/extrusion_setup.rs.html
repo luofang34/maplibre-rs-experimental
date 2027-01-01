@@ -395,11 +395,16 @@
 <a href=#395 id=395 data-nosnippet>395</a>    }
 <a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">let </span>pattern_view =
 <a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">crate</span>::vector::translucent_pattern::TranslucentPatternView::from_view_state(view_state);
-<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(pattern_res) = world
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span>barrier = world
 <a href=#399 id=399 data-nosnippet>399</a>        .resources
-<a href=#400 id=400 data-nosnippet>400</a>        .get_mut::&lt;<span class="kw">crate</span>::vector::translucent_pattern::TranslucentPatternResources&gt;(
-<a href=#401 id=401 data-nosnippet>401</a>    ) {
-<a href=#402 id=402 data-nosnippet>402</a>        pattern_res.update(device, queue, style, style_zoom, pattern_view);
-<a href=#403 id=403 data-nosnippet>403</a>    }
-<a href=#404 id=404 data-nosnippet>404</a>}
+<a href=#400 id=400 data-nosnippet>400</a>        .get::&lt;<span class="kw">crate</span>::vector::TranslucentBarrierHook&gt;()
+<a href=#401 id=401 data-nosnippet>401</a>        .map(|hook| hook.<span class="number">0</span>.barrier_uniforms(style))
+<a href=#402 id=402 data-nosnippet>402</a>        .unwrap_or_default();
+<a href=#403 id=403 data-nosnippet>403</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(pattern_res) = world
+<a href=#404 id=404 data-nosnippet>404</a>        .resources
+<a href=#405 id=405 data-nosnippet>405</a>        .get_mut::&lt;<span class="kw">crate</span>::vector::translucent_pattern::TranslucentPatternResources&gt;(
+<a href=#406 id=406 data-nosnippet>406</a>    ) {
+<a href=#407 id=407 data-nosnippet>407</a>        pattern_res.update(device, queue, style, style_zoom, pattern_view, barrier);
+<a href=#408 id=408 data-nosnippet>408</a>    }
+<a href=#409 id=409 data-nosnippet>409</a>}
 </code></pre></div></section></main></body></html>

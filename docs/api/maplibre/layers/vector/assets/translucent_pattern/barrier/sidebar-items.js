@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["global_state_f32"],"struct":["AirspaceBarrierProvider","TranslucentBarrierHook","TranslucentBarrierUniforms"],"trait":["TranslucentBarrierProvider"]};

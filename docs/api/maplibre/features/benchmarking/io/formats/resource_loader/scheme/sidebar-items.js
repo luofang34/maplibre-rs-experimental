@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["default_scheme_handlers"],"trait":["ResourceSchemeHandler"]};
