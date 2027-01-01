@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["create_shader_module_uncached"],"struct":["FragmentState","RenderPipelineDescriptor","VertexBufferLayout","VertexState"]};
+window.SIDEBAR_ITEMS = {"enum":["ShaderSource"],"fn":["create_shader_module_uncached"],"struct":["FragmentState","RenderPipelineDescriptor","VertexBufferLayout","VertexState"]};

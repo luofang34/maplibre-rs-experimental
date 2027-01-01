@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["disjoint","frame_input","geometry_index","memory_budget","paint_zoom","property_interner","pyramid","resources","tile_epochs","tile_window","tiles","world"]};
+window.SIDEBAR_ITEMS = {"mod":["disjoint","frame_input","geometry_index","memory_budget","paint_zoom","property_interner","pyramid","resources","tile_epochs","tile_window","tiles","vec_map","world"]};
