@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["PipelineSetup","VectorPipelineNeeds"]};
+window.SIDEBAR_ITEMS = {"fn":["fill_fragment"],"struct":["PipelineSetup","VectorPipelineNeeds"]};

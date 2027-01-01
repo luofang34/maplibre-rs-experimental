@@ -164,37 +164,66 @@
 <a href=#164 id=164 data-nosnippet>164</a>    style.layers.iter().any(|layer| layer.paint.is_some())
 <a href=#165 id=165 data-nosnippet>165</a>}
 <a href=#166 id=166 data-nosnippet>166</a>
-<a href=#167 id=167 data-nosnippet>167</a><span class="doccomment">/// Skips redundant `overscaled_zoom` re-layouts on already-committed `maxzoom` tiles during
-<a href=#168 id=168 data-nosnippet>168</a>/// rapid wheel/pinch zoom so destination zoom performs one clean re-layout when motion slows.
-<a href=#169 id=169 data-nosnippet>169</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>should_defer_overscaled_relayout(
-<a href=#170 id=170 data-nosnippet>170</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
-<a href=#171 id=171 data-nosnippet>171</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
-<a href=#172 id=172 data-nosnippet>172</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
-<a href=#173 id=173 data-nosnippet>173</a>    (rapid_zoom, max_zoom, magnifies, overscaled_zoom, pixel_ratio): (
-<a href=#174 id=174 data-nosnippet>174</a>        bool,
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="prelude-ty">Option</span>&lt;u8&gt;,
-<a href=#176 id=176 data-nosnippet>176</a>        bool,
-<a href=#177 id=177 data-nosnippet>177</a>        u8,
-<a href=#178 id=178 data-nosnippet>178</a>        f32,
-<a href=#179 id=179 data-nosnippet>179</a>    ),
-<a href=#180 id=180 data-nosnippet>180</a>) -&gt; bool {
-<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">if </span>!rapid_zoom || !magnifies {
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#183 id=183 data-nosnippet>183</a>    }
-<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(max_z) = max_zoom <span class="kw">else </span>{
-<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#186 id=186 data-nosnippet>186</a>    };
-<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">if </span>u8::from(coords.z) &lt; max_z || overscaled_zoom &lt; max_z {
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#189 id=189 data-nosnippet>189</a>    }
-<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords) <span class="kw">else </span>{
-<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#192 id=192 data-nosnippet>192</a>    };
-<a href=#193 id=193 data-nosnippet>193</a>    tile.done
-<a href=#194 id=194 data-nosnippet>194</a>        &amp;&amp; !tile.failed
-<a href=#195 id=195 data-nosnippet>195</a>        &amp;&amp; tile.overscaled_zoom &gt;= max_z
-<a href=#196 id=196 data-nosnippet>196</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
-<a href=#197 id=197 data-nosnippet>197</a>        &amp;&amp; !tile_retry::due(world, coords, RequestKind::Vector)
-<a href=#198 id=198 data-nosnippet>198</a>        &amp;&amp; !style.has_active_transitions()
-<a href=#199 id=199 data-nosnippet>199</a>}
+<a href=#167 id=167 data-nosnippet>167</a><span class="doccomment">/// Computes and caches style-wide facts used per frame by `vector_request`.
+<a href=#168 id=168 data-nosnippet>168</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>derived_style_facts(
+<a href=#169 id=169 data-nosnippet>169</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#170 id=170 data-nosnippet>170</a>) -&gt; <span class="kw">crate</span>::style::revision::DerivedStyleFacts {
+<a href=#171 id=171 data-nosnippet>171</a>    style.cached_derived_facts(|style| <span class="kw">crate</span>::style::revision::DerivedStyleFacts {
+<a href=#172 id=172 data-nosnippet>172</a>        depends_on_overscaling: depends_on_overscaling(style),
+<a href=#173 id=173 data-nosnippet>173</a>        elevated_headroom_meters: <span class="kw">crate</span>::render::projection::style_elevated_headroom_meters(style),
+<a href=#174 id=174 data-nosnippet>174</a>        has_visible_symbol_layer: style
+<a href=#175 id=175 data-nosnippet>175</a>            .layers
+<a href=#176 id=176 data-nosnippet>176</a>            .iter()
+<a href=#177 id=177 data-nosnippet>177</a>            .any(|l| !l.is_hidden() &amp;&amp; l.type_ == <span class="string">"symbol"</span>),
+<a href=#178 id=178 data-nosnippet>178</a>        has_zoom_filter: style.layers.iter().any(|layer| {
+<a href=#179 id=179 data-nosnippet>179</a>            !layer.is_hidden()
+<a href=#180 id=180 data-nosnippet>180</a>                &amp;&amp; <span class="kw">crate</span>::style::mutation::from_vector_tiles(layer)
+<a href=#181 id=181 data-nosnippet>181</a>                &amp;&amp; layer.filter.as_ref().is_some_and(json_filter_uses_zoom)
+<a href=#182 id=182 data-nosnippet>182</a>        }),
+<a href=#183 id=183 data-nosnippet>183</a>    })
+<a href=#184 id=184 data-nosnippet>184</a>}
+<a href=#185 id=185 data-nosnippet>185</a>
+<a href=#186 id=186 data-nosnippet>186</a><span class="kw">fn </span>json_filter_uses_zoom(value: <span class="kw-2">&amp;</span>serde_json::Value) -&gt; bool {
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">match </span>value {
+<a href=#188 id=188 data-nosnippet>188</a>        serde_json::Value::Array(items) =&gt; {
+<a href=#189 id=189 data-nosnippet>189</a>            <span class="macro">matches!</span>(items.as_slice(), [serde_json::Value::String(s)] <span class="kw">if </span>s == <span class="string">"zoom"</span>)
+<a href=#190 id=190 data-nosnippet>190</a>                || items.iter().any(json_filter_uses_zoom)
+<a href=#191 id=191 data-nosnippet>191</a>        }
+<a href=#192 id=192 data-nosnippet>192</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#193 id=193 data-nosnippet>193</a>    }
+<a href=#194 id=194 data-nosnippet>194</a>}
+<a href=#195 id=195 data-nosnippet>195</a>
+<a href=#196 id=196 data-nosnippet>196</a><span class="doccomment">/// Skips redundant `overscaled_zoom` re-layouts on already-committed `maxzoom` tiles during
+<a href=#197 id=197 data-nosnippet>197</a>/// rapid wheel/pinch zoom so destination zoom performs one clean re-layout when motion slows.
+<a href=#198 id=198 data-nosnippet>198</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>should_defer_overscaled_relayout(
+<a href=#199 id=199 data-nosnippet>199</a>    world: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::tcs::world::World,
+<a href=#200 id=200 data-nosnippet>200</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#201 id=201 data-nosnippet>201</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#202 id=202 data-nosnippet>202</a>    (rapid_zoom, max_zoom, magnifies, overscaled_zoom, pixel_ratio): (
+<a href=#203 id=203 data-nosnippet>203</a>        bool,
+<a href=#204 id=204 data-nosnippet>204</a>        <span class="prelude-ty">Option</span>&lt;u8&gt;,
+<a href=#205 id=205 data-nosnippet>205</a>        bool,
+<a href=#206 id=206 data-nosnippet>206</a>        u8,
+<a href=#207 id=207 data-nosnippet>207</a>        f32,
+<a href=#208 id=208 data-nosnippet>208</a>    ),
+<a href=#209 id=209 data-nosnippet>209</a>) -&gt; bool {
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="kw">if </span>!rapid_zoom || !magnifies {
+<a href=#211 id=211 data-nosnippet>211</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#212 id=212 data-nosnippet>212</a>    }
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(max_z) = max_zoom <span class="kw">else </span>{
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#215 id=215 data-nosnippet>215</a>    };
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="kw">if </span>u8::from(coords.z) &lt; max_z || overscaled_zoom &lt; max_z {
+<a href=#217 id=217 data-nosnippet>217</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#218 id=218 data-nosnippet>218</a>    }
+<a href=#219 id=219 data-nosnippet>219</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = world.tiles.query::&lt;<span class="kw-2">&amp;</span>VectorLayerBucketComponent&gt;(coords) <span class="kw">else </span>{
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#221 id=221 data-nosnippet>221</a>    };
+<a href=#222 id=222 data-nosnippet>222</a>    tile.done
+<a href=#223 id=223 data-nosnippet>223</a>        &amp;&amp; !tile.failed
+<a href=#224 id=224 data-nosnippet>224</a>        &amp;&amp; tile.overscaled_zoom &gt;= max_z
+<a href=#225 id=225 data-nosnippet>225</a>        &amp;&amp; !<span class="kw">crate</span>::sdf::provided::drawn_for_another_ratio(world, coords, pixel_ratio)
+<a href=#226 id=226 data-nosnippet>226</a>        &amp;&amp; !tile_retry::due(world, coords, RequestKind::Vector)
+<a href=#227 id=227 data-nosnippet>227</a>        &amp;&amp; !style.has_active_transitions()
+<a href=#228 id=228 data-nosnippet>228</a>}
 </code></pre></div></section></main></body></html>

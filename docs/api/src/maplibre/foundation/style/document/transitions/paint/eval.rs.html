@@ -213,4 +213,24 @@
 <a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span>override_opacity = transitions.and_then(|t| t.get(layer.layer_id(), prop));
 <a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">crate</span>::style::layer::uniform_paint::uniform_color_with_opacity(layer, zoom, override_opacity)
 <a href=#215 id=215 data-nosnippet>215</a>}
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a><span class="doccomment">/// Evaluates the uniform RGBA outline color for a `fill` layer at `zoom`, applying active
+<a href=#218 id=218 data-nosnippet>218</a>/// `fill-opacity` transitions when present.
+<a href=#219 id=219 data-nosnippet>219</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>uniform_outline_color_with_transitions(
+<a href=#220 id=220 data-nosnippet>220</a>    layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#221 id=221 data-nosnippet>221</a>    zoom: f64,
+<a href=#222 id=222 data-nosnippet>222</a>    transitions: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">super</span>::PaintTransitionState&gt;,
+<a href=#223 id=223 data-nosnippet>223</a>) -&gt; <span class="prelude-ty">Option</span>&lt;[f32; <span class="number">4</span>]&gt; {
+<a href=#224 id=224 data-nosnippet>224</a>    <span class="kw">let </span>override_opacity = <span class="kw">match </span>layer.paint.as_ref() {
+<a href=#225 id=225 data-nosnippet>225</a>        <span class="prelude-val">Some</span>(LayerPaint::Fill(<span class="kw">_</span>)) =&gt; {
+<a href=#226 id=226 data-nosnippet>226</a>            transitions.and_then(|t| t.get(layer.layer_id(), TrackedPaintProp::FillOpacity))
+<a href=#227 id=227 data-nosnippet>227</a>        }
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#229 id=229 data-nosnippet>229</a>    };
+<a href=#230 id=230 data-nosnippet>230</a>    <span class="kw">crate</span>::style::layer::uniform_paint::uniform_outline_color_with_opacity(
+<a href=#231 id=231 data-nosnippet>231</a>        layer,
+<a href=#232 id=232 data-nosnippet>232</a>        zoom,
+<a href=#233 id=233 data-nosnippet>233</a>        override_opacity,
+<a href=#234 id=234 data-nosnippet>234</a>    )
+<a href=#235 id=235 data-nosnippet>235</a>}
 </code></pre></div></section></main></body></html>

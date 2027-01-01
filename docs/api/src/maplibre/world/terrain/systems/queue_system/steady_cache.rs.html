@@ -15,7 +15,7 @@
 <a href=#15 id=15 data-nosnippet>15</a>    terrain::resources::{TerrainDraw, TerrainResources, TerrainTileUniforms, UNIFORM_STRIDE},
 <a href=#16 id=16 data-nosnippet>16</a>};
 <a href=#17 id=17 data-nosnippet>17</a>
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">const </span>MAX_COALESCE_FRAMES: u8 = <span class="number">4</span>;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">const </span>MAX_COALESCE_FRAMES: u8 = <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) { <span class="number">6 </span>} <span class="kw">else </span>{ <span class="number">4 </span>};
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">const </span>MAX_STATIC_CACHE_ENTRIES: usize = <span class="kw">if </span><span class="macro">cfg!</span>(target_arch = <span class="string">"wasm32"</span>) {
 <a href=#20 id=20 data-nosnippet>20</a>    <span class="number">512
 <a href=#21 id=21 data-nosnippet>21</a></span>} <span class="kw">else </span>{
@@ -444,7 +444,7 @@
 <a href=#444 id=444 data-nosnippet>444</a>    <span class="attr">#[test]
 <a href=#445 id=445 data-nosnippet>445</a>    </span><span class="kw">fn </span>drape_coalesce_defers_at_most_four_moving_frames_and_resets_when_settled() {
 <a href=#446 id=446 data-nosnippet>446</a>        <span class="kw">let </span><span class="kw-2">mut </span>state = DrapeCoalesceState::default();
-<a href=#447 id=447 data-nosnippet>447</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">4 </span>{
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="kw">super</span>::MAX_COALESCE_FRAMES {
 <a href=#448 id=448 data-nosnippet>448</a>            <span class="macro">assert!</span>(state.should_defer_changed(<span class="bool-val">true</span>, <span class="bool-val">true</span>));
 <a href=#449 id=449 data-nosnippet>449</a>        }
 <a href=#450 id=450 data-nosnippet>450</a>        <span class="macro">assert!</span>(!state.should_defer_changed(<span class="bool-val">true</span>, <span class="bool-val">true</span>));

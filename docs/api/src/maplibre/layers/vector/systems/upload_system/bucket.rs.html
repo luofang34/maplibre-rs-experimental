@@ -368,7 +368,7 @@
 <a href=#368 id=368 data-nosnippet>368</a>            <span class="prelude-val">Some</span>(<span class="kw">crate</span>::style::layer::LayerPaint::Fill(f)) <span class="kw">if </span>f.fill_pattern.is_some()
 <a href=#369 id=369 data-nosnippet>369</a>        )
 <a href=#370 id=370 data-nosnippet>370</a>        &amp;&amp; <span class="kw">if let </span><span class="prelude-val">Some</span>(color) = uniform {
-<a href=#371 id=371 data-nosnippet>371</a>            color[<span class="number">3</span>] &gt;= <span class="number">1.0
+<a href=#371 id=371 data-nosnippet>371</a>            color[<span class="number">3</span>] &gt;= <span class="number">1.0 </span>&amp;&amp; layer_metadata.stroke_color[<span class="number">3</span>] &gt;= <span class="number">1.0
 <a href=#372 id=372 data-nosnippet>372</a>        </span>} <span class="kw">else </span>{
 <a href=#373 id=373 data-nosnippet>373</a>            !feature_metadata.is_empty() &amp;&amp; feature_metadata.iter().all(|fm| fm.color[<span class="number">3</span>] == <span class="number">255</span>)
 <a href=#374 id=374 data-nosnippet>374</a>        };

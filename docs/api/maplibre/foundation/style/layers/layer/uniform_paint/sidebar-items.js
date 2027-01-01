@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["pattern_color","uniform_color","uniform_color_with_opacity","uses_layer_metadata_uniform_color"]};
+window.SIDEBAR_ITEMS = {"fn":["pattern_color","uniform_color","uniform_color_with_opacity","uniform_outline_color_with_opacity","uses_layer_metadata_uniform_color"]};

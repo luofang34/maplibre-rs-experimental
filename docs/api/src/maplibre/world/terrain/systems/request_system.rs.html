@@ -140,11 +140,11 @@
 <a href=#140 id=140 data-nosnippet>140</a>            dem.tile_size,
 <a href=#141 id=141 data-nosnippet>141</a>            multi.as_ref(),
 <a href=#142 id=142 data-nosnippet>142</a>        );
-<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span>has_shadow_casters = world
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span>missing_shadow_casters = world
 <a href=#144 id=144 data-nosnippet>144</a>            .resources
 <a href=#145 id=145 data-nosnippet>145</a>            .get::&lt;<span class="kw">crate</span>::render::shadow::ShadowCasterTiles&gt;()
-<a href=#146 id=146 data-nosnippet>146</a>            .is_some_and(|c| !c.<span class="number">0</span>.is_empty());
-<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">if </span>!has_shadow_casters
+<a href=#146 id=146 data-nosnippet>146</a>            .is_some_and(|c| c.<span class="number">0</span>.iter().any(|t| !<span class="self">self</span>.scratch.requested.contains(t)));
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">if </span>!missing_shadow_casters
 <a href=#148 id=148 data-nosnippet>148</a>            &amp;&amp; memo_key
 <a href=#149 id=149 data-nosnippet>149</a>                .as_ref()
 <a href=#150 id=150 data-nosnippet>150</a>                .is_some_and(|key| <span class="self">self</span>.memo.try_reuse(world, key))
