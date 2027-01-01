@@ -113,8 +113,7 @@ fn convert_polyline(src: &MaplibreVisionOSTrackPolyline) -> Option<TrackPolyline
 }
 
 fn convert_marker(src: &MaplibreVisionOSTrackMarker) -> Option<TrackMarker> {
-    if !src.latitude.is_finite() || !src.longitude.is_finite() || !src.altitude_meters.is_finite()
-    {
+    if !src.latitude.is_finite() || !src.longitude.is_finite() || !src.altitude_meters.is_finite() {
         return None;
     }
     Some(TrackMarker {
@@ -265,10 +264,30 @@ mod tests {
         let sun0 = [1.0_f64, 0.0, 0.0];
         let sun1 = [1.0_f64, 0.0002, 0.0];
         unsafe {
-            maplibre_visionos_set_sky(map, true, sun0.as_ptr(), 0.27, false, ptr::null(), 0.0, 0.25, true);
+            maplibre_visionos_set_sky(
+                map,
+                true,
+                sun0.as_ptr(),
+                0.27,
+                false,
+                ptr::null(),
+                0.0,
+                0.25,
+                true,
+            );
             assert!(!maplibre_visionos_render_globe_pose(map, &pose, 2.0).is_null());
             assert!(!maplibre_visionos_needs_redraw(map));
-            maplibre_visionos_set_sky(map, true, sun1.as_ptr(), 0.27, false, ptr::null(), 0.0, 0.25, true);
+            maplibre_visionos_set_sky(
+                map,
+                true,
+                sun1.as_ptr(),
+                0.27,
+                false,
+                ptr::null(),
+                0.0,
+                0.25,
+                true,
+            );
             assert!(!maplibre_visionos_needs_redraw(map));
         }
 

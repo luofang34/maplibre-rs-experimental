@@ -13,7 +13,15 @@ fn mutate_style_property<F>(
     apply: F,
 ) -> bool
 where
-    F: FnOnce(&mut maplibre::style::Style, &str, &str, serde_json::Value) -> Result<maplibre::style::mutation::StyleChange, maplibre::style::mutation::StyleMutationError>,
+    F: FnOnce(
+        &mut maplibre::style::Style,
+        &str,
+        &str,
+        serde_json::Value,
+    ) -> Result<
+        maplibre::style::mutation::StyleChange,
+        maplibre::style::mutation::StyleMutationError,
+    >,
 {
     let (Some(handle), Some(layer_id), Some(property_name), Some(value_json)) = (
         // SAFETY: the caller passes a live map or NULL.
@@ -117,7 +125,9 @@ pub unsafe extern "C" fn maplibre_visionos_set_global_state_number(
         return false;
     };
     let _runtime = handle.runtime.enter();
-    handle.map.set_global_state(key, serde_json::Value::from(value));
+    handle
+        .map
+        .set_global_state(key, serde_json::Value::from(value));
     true
 }
 

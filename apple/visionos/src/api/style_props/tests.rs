@@ -9,8 +9,10 @@ use maplibre::{
     style::{layer::LayerPaint, Style},
 };
 
-use super::super::MaplibreVisionOSMap;
-use super::{maplibre_visionos_set_layout_property, maplibre_visionos_set_paint_property};
+use super::{
+    super::MaplibreVisionOSMap, maplibre_visionos_set_layout_property,
+    maplibre_visionos_set_paint_property,
+};
 
 fn test_relief_map() -> MaplibreVisionOSMap {
     let runtime = tokio::runtime::Builder::new_multi_thread()

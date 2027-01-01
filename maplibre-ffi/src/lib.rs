@@ -50,7 +50,7 @@ pub use types::{
 };
 
 /// Retains every exported C ABI function pointer so downstream `staticlib` crates (such as
-/// `apple`) do not dead-strip re-exported `maplibre_*` symbols during archive linking.
+/// `maplibre-mobile` and `maplibre-android`) do not dead-strip re-exported `maplibre_*` symbols during archive linking.
 #[inline(never)]
 pub fn retain_c_abi_symbols() -> usize {
     let symbols: [usize; 27] = [

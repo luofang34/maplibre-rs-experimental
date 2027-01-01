@@ -5,11 +5,13 @@ use super::{
 
 mod anchor;
 mod camera_motion;
+mod drag_orbit;
 mod globe_pose;
 mod padding;
 mod placement;
 use anchor::{solve_anchor_to_screen, AnchorCamera};
 pub use camera_motion::*;
+pub use drag_orbit::maplibre_visionos_drag_orbit;
 pub use globe_pose::*;
 use placement::scene_placement;
 pub use placement::{MAPLIBRE_VISIONOS_SYMBOL_UP_GROUND, MAPLIBRE_VISIONOS_SYMBOL_UP_TOWARD};
@@ -107,47 +109,10 @@ pub unsafe extern "C" fn maplibre_visionos_render_frame(
     };
     // SAFETY: as above, `eyes` holds `eye_count` eyes.
     let eyes = unsafe { std::slice::from_raw_parts(eyes, eye_count as usize) };
-    let mut frame_eyes = Vec::with_capacity(eyes.len());
-    for eye in eyes {
-        if eye.world_from_eye.is_null() || eye.tangents.is_null() {
-            return ptr::null();
-        }
-        // SAFETY: as above, the matrix holds 16 floats and the tangents 4.
-        let (world_from_eye, tangents) = unsafe {
-            (
-                std::slice::from_raw_parts(eye.world_from_eye, 16),
-                std::slice::from_raw_parts(eye.tangents, 4),
-            )
-        };
-        let near = f64::from(eye.near);
-        // A compositor that reprojects reports no far plane. The flat map's plane reaches the
-        // far plane, and the sky starts at the horizon, so the far plane sits close enough to
-        // the horizon that the gap between the two stays under a pixel.
-        let far = if eye.far.is_finite() && eye.far > eye.near {
-            f64::from(eye.far)
-        } else {
-            near * FAR_OVER_NEAR
-        };
-        // SAFETY: the caller keeps the textures alive for the call.
-        let (color, depth) = unsafe {
-            (
-                import_color_texture(handle.map.device(), eye.color_texture),
-                import_depth_texture(handle.map.device(), eye.depth_texture),
-            )
-        };
-        frame_eyes.push(XrEye {
-            world_from_eye: column_major(world_from_eye),
-            frustum: EyeFrustum {
-                left: f64::from(tangents[0]),
-                right: f64::from(tangents[1]),
-                top: f64::from(tangents[2]),
-                bottom: f64::from(tangents[3]),
-                near,
-                far,
-            },
-            target: EyeTarget { color, depth },
-        });
-    }
+    // SAFETY: caller keeps all eye matrices, tangents, and textures alive for the call.
+    let Some(frame_eyes) = (unsafe { build_xr_eyes(handle.map.device(), eyes) }) else {
+        return ptr::null();
+    };
     // SAFETY: as above; a null prefetch means no flight is in progress.
     let prefetch = match unsafe { prefetch.as_ref() } {
         Some(ahead) if !ahead.world_from_scene.is_null() => {
@@ -179,19 +144,7 @@ pub unsafe extern "C" fn maplibre_visionos_render_frame(
         }
     }
     handle.frames = handle.frames.wrapping_add(1);
-    // Where the map looks, now and then, so a host can check its placement.
-    if handle.frames == 1 || handle.frames % 300 == 0 {
-        let view_state = handle.map.view_state();
-        let center = view_state.external_view().anchor.position;
-        tracing::info!(
-            frame = handle.frames,
-            zoom = view_state.zoom().value(),
-            center_latitude = center.latitude,
-            center_longitude = center.longitude,
-            pitch = view_state.camera().get_pitch().0.to_degrees(),
-            "map view"
-        );
-    }
+    log_frame_view(handle);
     // The host copies and presents on the map's own queue, in order after these draws, so no
     // wait is needed here; polling only runs the callbacks of finished work.
     if let Err(error) = handle.map.device().poll(wgpu::PollType::Poll) {
@@ -395,108 +348,62 @@ pub unsafe extern "C" fn maplibre_visionos_move_anchor_to_screen(
     true
 }
 
-/// Incremental globe pan from `(from_x, from_y)` to `(to_x, to_y)` supporting empty-space drags
-/// outside the planetary limb, cross-limb hyperbolic trackball drags, North-Up pole-dialing when
-/// `north_locked` is `true`, and unrestricted pole-crossing `FreeGlobe` rotation when `false`.
-///
-/// # Safety
-///
-/// `map` must be valid or null; output pointers must be valid writable `f64` pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn maplibre_visionos_drag_orbit(
-    map: *mut MaplibreVisionOSMap,
-    from_x: f64,
-    from_y: f64,
-    to_x: f64,
-    to_y: f64,
-    zoom: f64,
-    pitch_deg: f64,
-    bearing_deg: f64,
-    north_locked: bool,
-    out_center_lat: *mut f64,
-    out_center_lon: *mut f64,
-    out_bearing_deg: *mut f64,
-) -> bool {
-    let Some(handle) = (unsafe { map.as_mut() }) else {
-        return false;
-    };
-    handle.invalidate_camera_cache();
-    if out_center_lat.is_null() || out_center_lon.is_null() || out_bearing_deg.is_null() {
-        return false;
-    }
-    handle.map.clear_external_view();
-    handle
-        .map
-        .set_navigation_mode(maplibre::render::view_state::NavigationMode::FreeGlobe)
-        .ok();
-    handle
-        .map
-        .jump_to(maplibre::render::view_state::CameraOptions {
-            zoom: Some(zoom),
-            pitch: Some(Deg(pitch_deg)),
-            bearing: Some(Deg(if north_locked { 0.0 } else { bearing_deg })),
-            roll: Some(Deg(0.0)),
-            ..maplibre::render::view_state::CameraOptions::default()
-        })
-        .ok();
-    let from_px = cgmath::Point2::new(from_x, from_y);
-    let to_px = cgmath::Point2::new(to_x, to_y);
-    let saved_dist = handle
-        .map
-        .view_state()
-        .globe_pose()
-        .map(|p| (p.distance_meters, p.target_elevation_meters));
-    let moved = if north_locked {
-        let Ok(camera) =
-            maplibre::render::projection::globe_camera_for_view(handle.map.view_state())
-        else {
-            return false;
-        };
-        let center_px =
-            camera.location_to_screen(camera.center(), handle.map.view_state().center_elevation());
-        if let Some(update) = maplibre::projection::globe::interaction::pan_camera_by_pixels(
-            &camera,
-            to_px,
-            center_px,
-            to_px - from_px,
-        ) {
-            let ok = handle
-                .map
-                .jump_to(maplibre::render::view_state::CameraOptions {
-                    center: Some(update.center),
-                    pitch: Some(Deg(pitch_deg)),
-                    bearing: Some(Deg(0.0)),
-                    roll: Some(Deg(0.0)),
-                    ..maplibre::render::view_state::CameraOptions::default()
-                })
-                .is_ok();
-            if ok
-                && let Some((dist, elev)) = saved_dist
-                && let Some(mut pose) = handle.map.view_state().globe_pose()
-            {
-                pose.distance_meters = dist;
-                pose.target_elevation_meters = elev;
-                handle.map.restore_globe_pose(pose).ok();
-            }
-            ok
-        } else {
-            false
+unsafe fn build_xr_eyes(device: &wgpu::Device, eyes: &[MaplibreVisionOSEye]) -> Option<Vec<XrEye>> {
+    let mut frame_eyes = Vec::with_capacity(eyes.len());
+    for eye in eyes {
+        if eye.world_from_eye.is_null() || eye.tangents.is_null() {
+            return None;
         }
-    } else {
-        handle.map.drag_globe(from_px, to_px)
-    };
-    let Some(pose) = handle.map.view_state().pose_view() else {
-        return false;
-    };
-    // SAFETY: null checks performed above; caller owns the output scalars.
-    unsafe {
-        *out_center_lat = pose.center.latitude;
-        *out_center_lon = pose.center.longitude;
-        *out_bearing_deg = if north_locked {
-            0.0
-        } else {
-            pose.bearing_degrees
+        // SAFETY: caller guarantees the matrix holds 16 floats and the tangents 4.
+        let (world_from_eye, tangents) = unsafe {
+            (
+                std::slice::from_raw_parts(eye.world_from_eye, 16),
+                std::slice::from_raw_parts(eye.tangents, 4),
+            )
         };
+        let near = f64::from(eye.near);
+        // A compositor that reprojects reports no far plane. The flat map's plane reaches the
+        // far plane, and the sky starts at the horizon, so the far plane sits close enough to
+        // the horizon that the gap between the two stays under a pixel.
+        let far = if eye.far.is_finite() && eye.far > eye.near {
+            f64::from(eye.far)
+        } else {
+            near * FAR_OVER_NEAR
+        };
+        // SAFETY: the caller keeps the textures alive for the call.
+        let (color, depth) = unsafe {
+            (
+                import_color_texture(device, eye.color_texture),
+                import_depth_texture(device, eye.depth_texture),
+            )
+        };
+        frame_eyes.push(XrEye {
+            world_from_eye: column_major(world_from_eye),
+            frustum: EyeFrustum {
+                left: f64::from(tangents[0]),
+                right: f64::from(tangents[1]),
+                top: f64::from(tangents[2]),
+                bottom: f64::from(tangents[3]),
+                near,
+                far,
+            },
+            target: EyeTarget { color, depth },
+        });
     }
-    moved
+    Some(frame_eyes)
+}
+
+fn log_frame_view(handle: &MaplibreVisionOSMap) {
+    if handle.frames == 1 || handle.frames % 300 == 0 {
+        let view_state = handle.map.view_state();
+        let center = view_state.external_view().anchor.position;
+        tracing::info!(
+            frame = handle.frames,
+            zoom = view_state.zoom().value(),
+            center_latitude = center.latitude,
+            center_longitude = center.longitude,
+            pitch = view_state.camera().get_pitch().0.to_degrees(),
+            "map view"
+        );
+    }
 }

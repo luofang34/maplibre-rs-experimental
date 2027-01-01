@@ -5,75 +5,41 @@ on:
 
 jobs:
   library-apple:
+    name: Build MapLibreKit & maplibre-mobile
     runs-on: macos-15
-    strategy:
-      matrix:
-        name:
-          - fat-aarch64-x86_64-apple-darwin
-          - aarch64-apple-ios
-          - aarch64-apple-ios-sim
-        include:
-          - name: fat-aarch64-x86_64-apple-darwin # (xcodebuild-archive  "arm64" "macOS") (xcodebuild-archive-fat "arm64" "macOS" "x86_64")
-            target: aarch64-apple-darwin
-            arch: arm64
-            platform: macOS
-            fat-target: x86_64-apple-darwin
-            fat-arch: x86_64
-          - name: aarch64-apple-ios # xcodebuild-clean (xcodebuild-archive  "arm64" "iOS")
-            target: aarch64-apple-ios
-            arch: arm64
-            platform: iOS
-          - name: aarch64-apple-ios-sim # (xcodebuild-archive  "arm64" "iOS Simulator")
-            target: aarch64-apple-ios-sim
-            arch: arm64
-            platform: iOS Simulator
-    name: Build ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup
         uses: ./.github/actions/setup
         with:
-          targets: ${{ matrix.target }} ${{ matrix.fat-target }}
+          targets: aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
       - name: Install Dependencies
         uses: ./.github/actions/install-system-dependencies
       - name: Swift Version
         shell: bash
         run: swift --version
-      - name: XCode Version
+      - name: Xcode Version
         shell: bash
         run: xcodebuild -version
-      - name: Build
+      - name: Clippy maplibre-ffi & maplibre-mobile
         shell: bash
-        run: just xcodebuild-archive ${{ matrix.arch }} "${{ matrix.platform }}"
-      - name: Build fat
-        if: ${{ matrix.fat-arch }}
+        run: |
+          cargo clippy -p maplibre-ffi -p maplibre-mobile --target aarch64-apple-darwin -- -D warnings
+          cargo clippy -p maplibre-ffi -p maplibre-mobile --target aarch64-apple-ios -- -D warnings
+          cargo clippy -p maplibre-ffi -p maplibre-mobile --target aarch64-apple-ios-sim -- -D warnings
+      - name: Test maplibre-ffi & maplibre-mobile
         shell: bash
-        run: just xcodebuild-archive-fat ${{ matrix.arch }} "${{ matrix.platform }}" ${{ matrix.fat-arch }}
+        run: cargo test -p maplibre-ffi -p maplibre-mobile
+      - name: Build MapLibreMobileFFI.xcframework
+        shell: bash
+        run: ./scripts/build-maplibrekit-xcframework.sh
+      - name: Build & Test MapLibreKit
+        shell: bash
+        run: cd apple/MapLibreKit && swift build && swift test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.name }}
-          path: apple/build/*.xcarchive
-      - name: Check
-        shell: bash
-        run: just check apple ${{ matrix.target }}
-      - name: Test
-        if: ${{ matrix.arch == 'x86_64' }} # TODO: We can only test on x86_64, this is current limitation
-        shell: bash
-        env:
-          MTL_SHADER_VALIDATION: "1"
-          MTL_DEBUG_LAYER: "1"
-        run: just test apple ${{ matrix.target }}
-      - name: Check fat
-        if: ${{ matrix.fat-target }}
-        shell: bash
-        run: just check apple ${{ matrix.fat-target }}
-      - name: Test fat
-        if: ${{ matrix.fat-target && matrix.fat-arch == 'x86_64' }} # TODO: We can only test on x86_64, this is current limitation
-        shell: bash
-        env:
-          MTL_SHADER_VALIDATION: "1"
-          MTL_DEBUG_LAYER: "1"
-        run: just check apple ${{ matrix.fat-target }}
+          name: MapLibreMobileFFI.xcframework
+          path: apple/build/MapLibreMobileFFI.xcframework
 
   build-visionos:
     name: Check & Lint visionOS
@@ -106,52 +72,3 @@ jobs:
         run: |
           cargo +"$VISIONOS_TOOLCHAIN" clippy --manifest-path apple/visionos/Cargo.toml \
             -Z build-std=std,panic_abort --target aarch64-apple-visionos-sim --all-targets -- -D warnings
-
-  library-apple-test-xcode-project:
-    name: Test XCode project
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup
-        uses: ./.github/actions/setup
-        with:
-          targets: aarch64-apple-ios
-      - name: Install Dependencies
-        uses: ./.github/actions/install-system-dependencies
-      - name: Build Example (iOS)
-        shell: bash
-        run: cd apple/xcode && xcodebuild -scheme "example (iOS)" -arch arm64 -sdk iphoneos build CODE_SIGNING_ALLOWED=NO
-
-  library-apple-bundle:
-    name: Bundle
-    runs-on: macos-15
-    needs:
-      - library-apple
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup
-        uses: ./.github/actions/setup
-      - name: Download fat-aarch64-x86_64-apple-darwin
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: fat-aarch64-x86_64-apple-darwin
-          path: apple/build/
-      - name: Download aarch64-apple-ios
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: aarch64-apple-ios
-          path: apple/build/
-      - name: Download aarch64-apple-ios-sim
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: aarch64-apple-ios-sim
-          path: apple/build/
-      - name: Bundle
-        shell: bash
-        run: just xcodebuild-xcframework
-      - name: Build Swift Package (arm64)
-        shell: bash
-        run: cd apple/MapLibreRs && swift build -v --arch=arm64 --scratch-path .build-arm64
-      - name: Build Swift Package (x86_64)
-        shell: bash
-        run: cd apple/MapLibreRs && swift build -v --arch=x86_64 --scratch-path .build-x86_64

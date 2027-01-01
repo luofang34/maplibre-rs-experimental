@@ -220,7 +220,6 @@ WGSL_MAX_LINES = 500
 WGSL_EXCLUDE_PREFIXES = (
     "target/",
     "node_modules/",
-    "apple/visionos/MapLibreVision/IndicateOverlay/vendor/",
 )
 
 

@@ -22,24 +22,15 @@ pub type PlatformAndroidApp = maplibre_winit::android_activity::AndroidApp;
 #[cfg(not(target_os = "android"))]
 pub type PlatformAndroidApp = ();
 
-/// Errors produced by the Android embeddable SDK and JNI bindings.
+/// Errors produced when configuring or launching a headed Android map.
 #[derive(Debug, Error)]
 pub enum AndroidSdkError {
     /// Underlying map engine or argument validation failed.
     #[error(transparent)]
     Ffi(#[from] FfiError),
-    /// JNI environment call failed.
-    #[error(transparent)]
-    Jni(#[from] jni::errors::Error),
     /// Windowed map startup failed.
     #[error(transparent)]
     Headed(#[from] HeadedMapError),
-    /// A required Java string or array reference was `null`.
-    #[error("required JNI argument `{0}` was null")]
-    NullArgument(&'static str),
-    /// A `0` or unaligned native map handle was passed across JNI.
-    #[error("invalid or destroyed NativeMap handle")]
-    InvalidHandle,
 }
 
 /// Configuration for launching a windowed Android map via [`run_android_map`].

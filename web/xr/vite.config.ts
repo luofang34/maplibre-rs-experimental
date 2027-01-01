@@ -2,11 +2,11 @@ import { defineConfig, type Plugin } from 'vite';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const native = new URL('../../apple/visionos/MapLibreVision/MapLibreVision/', import.meta.url);
+const native = new URL('../../test-data/xr-fixtures/', import.meta.url);
 const assets = new Map([
   ['terrain-style.json', new URL('style.json', native)],
-  ['innsbruck-approach.json', new URL('Resources/innsbruck-approach.json', native)],
-  ['mach-loop.json', new URL('Resources/mach-loop.json', native)],
+  ['innsbruck-approach.json', new URL('innsbruck-approach.json', native)],
+  ['mach-loop.json', new URL('mach-loop.json', native)],
 ]);
 
 function sharedAssets(): Plugin {

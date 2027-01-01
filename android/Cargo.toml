@@ -15,7 +15,6 @@ authors.workspace = true
 maplibre = { path = "../maplibre", features = ["headless", "thread-safe-futures"] }
 maplibre-ffi = { path = "../maplibre-ffi" }
 maplibre-winit = { path = "../maplibre-winit", version = "0.1.0" }
-bytemuck.workspace = true
 env_logger.workspace = true
 tracing = { workspace = true, features = ["log"] }
 log.workspace = true

@@ -57,16 +57,12 @@ fn every_crate_declares_the_licenses_of_its_code() {
             "{member} inherits the workspace license"
         );
     }
-    for crate_only_in_fork in [
-        "apple/visionos/Cargo.toml",
-        "apple/visionos/MapLibreVision/IndicateOverlay/bridge/Cargo.toml",
-    ] {
-        assert_eq!(
-            cargo_license(&read(crate_only_in_fork)).as_deref(),
-            Some(FORK_ONLY),
-            "{crate_only_in_fork}"
-        );
-    }
+    let crate_only_in_fork = "apple/visionos/Cargo.toml";
+    assert_eq!(
+        cargo_license(&read(crate_only_in_fork)).as_deref(),
+        Some(FORK_ONLY),
+        "{crate_only_in_fork}"
+    );
 }
 
 #[test]

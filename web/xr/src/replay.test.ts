@@ -35,7 +35,7 @@ test('decoder rejects malformed, unordered and impossible observations', () => {
 });
 test('shared native recordings validate without schema translation', () => {
   for (const name of ['innsbruck-approach', 'mach-loop']) {
-    const source = new URL(`../../../apple/visionos/MapLibreVision/MapLibreVision/Resources/${name}.json`, import.meta.url);
+    const source = new URL(`../../../test-data/xr-fixtures/${name}.json`, import.meta.url);
     const track = decodeTrack(readFileSync(source, 'utf8'));
     assert.ok(track.observations.length > 10); assert.ok(sample(track, 0)); assert.ok(segments(track).length);
   }

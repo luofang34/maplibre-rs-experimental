@@ -57,35 +57,10 @@ pub(super) fn solve_anchor_to_screen(
         if !map.drag_globe(under, target_px) {
             break;
         }
-        if hold_bearing {
-            let Some(pose) = map.view_state().pose_view() else {
-                break;
-            };
-            let bearing_jump = (pose.bearing_degrees - bearing_deg).rem_euclid(360.0);
-            if north_locked && (90.0..=270.0).contains(&bearing_jump) {
-                map.restore_globe_pose(saved_pose).ok();
-                return None;
-            }
-            let lat = if north_locked {
-                pose.center
-                    .latitude
-                    .clamp(-85.051_128_779_8, 85.051_128_779_8)
-            } else {
-                pose.center.latitude
-            };
-            map.jump_to(maplibre::render::view_state::CameraOptions {
-                center: Some(LatLon::new(lat, pose.center.longitude)),
-                pitch: Some(Deg(pitch_deg)),
-                bearing: Some(Deg(bearing_deg)),
-                roll: Some(Deg(0.0)),
-                ..maplibre::render::view_state::CameraOptions::default()
-            })
-            .ok();
-            if let Some(mut restored) = map.view_state().globe_pose() {
-                restored.distance_meters = saved_pose.distance_meters;
-                restored.target_elevation_meters = saved_pose.target_elevation_meters;
-                map.restore_globe_pose(restored).ok();
-            }
+        if hold_bearing
+            && !restore_anchor_bearing(map, saved_pose, pitch_deg, bearing_deg, north_locked)
+        {
+            return None;
         }
     }
     let end_cam = maplibre::render::projection::globe_camera_for_view(map.view_state()).ok()?;
@@ -103,4 +78,42 @@ pub(super) fn solve_anchor_to_screen(
         pose.bearing_degrees
     };
     Some((pose.center.latitude, pose.center.longitude, out_bearing))
+}
+
+fn restore_anchor_bearing(
+    map: &mut HeadlessMap,
+    saved_pose: maplibre::render::view_state::GlobePose,
+    pitch_deg: f64,
+    bearing_deg: f64,
+    north_locked: bool,
+) -> bool {
+    let Some(pose) = map.view_state().pose_view() else {
+        return true;
+    };
+    let bearing_jump = (pose.bearing_degrees - bearing_deg).rem_euclid(360.0);
+    if north_locked && (90.0..=270.0).contains(&bearing_jump) {
+        map.restore_globe_pose(saved_pose).ok();
+        return false;
+    }
+    let lat = if north_locked {
+        pose.center
+            .latitude
+            .clamp(-85.051_128_779_8, 85.051_128_779_8)
+    } else {
+        pose.center.latitude
+    };
+    map.jump_to(maplibre::render::view_state::CameraOptions {
+        center: Some(LatLon::new(lat, pose.center.longitude)),
+        pitch: Some(Deg(pitch_deg)),
+        bearing: Some(Deg(bearing_deg)),
+        roll: Some(Deg(0.0)),
+        ..maplibre::render::view_state::CameraOptions::default()
+    })
+    .ok();
+    if let Some(mut restored) = map.view_state().globe_pose() {
+        restored.distance_meters = saved_pose.distance_meters;
+        restored.target_elevation_meters = saved_pose.target_elevation_meters;
+        map.restore_globe_pose(restored).ok();
+    }
+    true
 }

@@ -54,7 +54,8 @@ fixup: nightly-toolchain
     env "AR_x86_64-linux-android=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" "CC_x86_64-linux-android=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android30-clang" RUSTUP_TOOLCHAIN=$NIGHTLY_TOOLCHAIN cargo clippy --allow-dirty --no-deps -p maplibre-winit --target x86_64-linux-android --fix
     env "AR_x86_64-linux-android=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" "CC_x86_64-linux-android=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android30-clang" RUSTUP_TOOLCHAIN=$NIGHTLY_TOOLCHAIN cargo clippy --allow-dirty --no-deps -p maplibre-android --target x86_64-linux-android --fix
     # macOS/iOS
-    RUSTFLAGS="--cfg no_pendantic_os_check" cargo clippy --allow-dirty --no-deps -p apple --fix
+    cargo clippy --allow-dirty --no-deps -p maplibre-ffi --fix
+    cargo clippy --allow-dirty --no-deps -p maplibre-mobile --fix
     # TODO check maplibre and maplibre-winit for apple targets
 
 check PROJECT ARCH: stable-install-clippy
@@ -131,65 +132,19 @@ print-android-env:
     echo "ANDROID_SDK_ROOT: $ANDROID_SDK_ROOT"
     echo "ANDROID_NDK_ROOT: $ANDROID_NDK_ROOT"
 
-INNER_FRAMEWORK_PATH := "Products/Library/Frameworks/maplibre_rs.framework"
-XC_FRAMEWORK_DIRECTORY := "./apple/MapLibreRs/"
-export XC_FRAMEWORK_PATH := "./apple/MapLibreRs/MapLibreRs.xcframework"
-PROJECT_DIR := "./apple/xcode/maplibre-rs.xcodeproj"
-BINARY_NAME := "maplibre_rs"
-BUILD_DIR := "./apple/build"
-
 ensure-apple-toolchain: stable-toolchain (stable-targets "aarch64-apple-darwin" "x86_64-apple-darwin" "aarch64-apple-ios" "aarch64-apple-ios-sim")
 
-xcodebuild-archive ARCH PLATFORM: ensure-apple-toolchain
-    xcodebuild ARCHS="{{ ARCH }}" archive -project "{{ PROJECT_DIR }}" \
-                                      -scheme "maplibre-rs" \
-                                      -destination "generic/platform={{ PLATFORM }}" \
-                                      -archivePath "{{ BUILD_DIR }}/{{ ARCH }}-apple-{{ PLATFORM }}"
+build-maplibrekit-xcframework:
+    ./scripts/build-maplibrekit-xcframework.sh
 
-# language=bash
-xcodebuild-archive-fat EXISTING_ARCH EXISTING_PLATFORM ARCH: (xcodebuild-archive ARCH EXISTING_PLATFORM)
-    #!/usr/bin/env bash
-    set -euxo pipefail
-    archive="{{ BUILD_DIR }}/{{ ARCH }}-apple-{{ EXISTING_PLATFORM }}.xcarchive"
-    existing_archive="{{ BUILD_DIR }}/{{ EXISTING_ARCH }}-apple-{{ EXISTING_PLATFORM }}.xcarchive"
-    fat_archive="{{ BUILD_DIR }}/{{ EXISTING_ARCH }}-{{ ARCH }}-apple-{{ EXISTING_PLATFORM }}.xcarchive"
-
-    cp -R "$existing_archive" "$fat_archive"
-    inner="$archive/{{ INNER_FRAMEWORK_PATH }}"
-    existing_inner="$existing_archive/{{ INNER_FRAMEWORK_PATH }}"
-    fat_inner="$fat_archive/{{ INNER_FRAMEWORK_PATH }}"
-
-    target_binary="$fat_inner/$(readlink -n "$fat_inner/{{ BINARY_NAME }}")"
-    lipo -create  "$existing_inner/{{ BINARY_NAME }}" \
-                  "$inner/{{ BINARY_NAME }}" \
-                  -output "$target_binary"
-    cp -R $inner/Modules/{{ BINARY_NAME }}.swiftmodule/* \
-          "$fat_inner/Modules/{{ BINARY_NAME }}.swiftmodule/"
+test-maplibrekit:
+    cd apple/MapLibreKit && swift test
 
 # visionOS is a tier 3 target; apple/visionos pins the nightly that builds std from source.
 check-visionos:
     cd apple/visionos && cargo check --target aarch64-apple-visionos-sim
     cd apple/visionos && cargo check --target aarch64-apple-visionos
     cd apple/visionos && cargo clippy --all-targets -- -D warnings
-
-xcodebuild-clean:
-    rm -rf {{ BUILD_DIR }}/*.xcarchive
-    rm -rf {{ XC_FRAMEWORK_DIRECTORY }}/*.xcframework
-
-# language=bash
-xcodebuild-xcframework:
-    #!/usr/bin/env bash
-    set -euxo pipefail
-    tuples=(
-      "arm64,iOS"
-      "arm64,iOS Simulator"
-      "arm64-x86_64,macOS"
-    )
-    framework_args=$(for i in "${tuples[@]}"; do IFS=","; set -- $i; echo -n "-framework \"{{ BUILD_DIR }}/$1-apple-$2.xcarchive/{{ INNER_FRAMEWORK_PATH }}\" "; done)
-    echo "framework_args: $framework_args"
-    echo "XC_FRAMEWORK_PATH: $XC_FRAMEWORK_PATH"
-    echo "$framework_args" | xargs xcodebuild -create-xcframework -output "$XC_FRAMEWORK_PATH"
-    cat "$XC_FRAMEWORK_PATH/Info.plist"
 
 book-serve:
     cd docs && ./generate-summary.sh && mdbook serve

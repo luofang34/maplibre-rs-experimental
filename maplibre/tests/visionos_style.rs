@@ -7,10 +7,8 @@ use maplibre::style::{
 };
 
 fn style() -> Style {
-    serde_json::from_str(include_str!(
-        "../../apple/visionos/MapLibreVision/MapLibreVision/style.json"
-    ))
-    .expect("application style")
+    serde_json::from_str(include_str!("../../test-data/xr-fixtures/style.json"))
+        .expect("application style")
 }
 
 fn roads<'a>(style: &'a Style, class: &str, brunnel: &str, level: f64) -> Vec<&'a StyleLayer> {

@@ -5,9 +5,6 @@
 //! texture and returns it for the host to copy into the compositor's drawable, and writes
 //! the eye's depth straight into the compositor's depth texture.
 
-// C and Metal interop require explicit raw-pointer contracts.
-#![allow(unsafe_code)]
-
 mod api;
 mod celestial;
 mod images;

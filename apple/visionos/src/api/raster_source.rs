@@ -2,9 +2,9 @@
 
 use std::ffi::c_char;
 
-use maplibre::style::{Style, source::Source};
+use maplibre::style::{source::Source, Style};
 
-use super::{MaplibreVisionOSMap, c_str};
+use super::{c_str, MaplibreVisionOSMap};
 
 /// Replaces the definition of raster source `source_name` by `source_json`, a raster source as a
 /// style declares it. Its tiles are fetched again and keep their pictures until the new ones are

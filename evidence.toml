@@ -6,7 +6,6 @@ name = "maplibre-rs-experimental"
 exclude_paths = [
     "target/**",
     "docs/**",
-    "apple/visionos/**",
     "web/lib/src/wasm/**",
     "web/**/dist/**",
     "web/**/node_modules/**",
@@ -26,7 +25,6 @@ in_scope = [
     "maplibre-winit",
     "maplibre-ffi",
     "maplibre-mobile",
-    "apple",
     "maplibre-android",
     "maplibre-demo",
     "benchmarks",
@@ -56,7 +54,6 @@ crates = [
     "maplibre-winit",
     "maplibre-ffi",
     "maplibre-mobile",
-    "apple",
     "maplibre-android",
 ]
 allow_same_layer = true
@@ -283,7 +280,6 @@ maplibre-coords = { proptest_count = 4 }
 maplibre = { proptest_count = 12 }
 
 [floors.per_crate_ceilings]
-apple = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 benchmarks = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 maplibre-android = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
@@ -300,9 +296,6 @@ web = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 web-tile-worker = { unwrap = 0, expect = 0, panic = 0, todo = 0, unimplemented = 0 }
 
 [floors.per_file_ceilings]
-"apple/src/config.rs" = { unwrap = 0, expect = 0, panic = 0 }
-"apple/src/ffi.rs" = { unwrap = 0, expect = 0, panic = 0 }
-"apple/src/lib.rs" = { unwrap = 0, expect = 0, panic = 0 }
 "benchmarks/src/lib.rs" = { unwrap = 0, expect = 0, panic = 0 }
 
 [verify]

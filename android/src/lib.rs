@@ -1,5 +1,5 @@
-//! Embeddable Android SDK, JNI `MapLibreSdk` / `NativeMap` bindings, C ABI re-exports, and
-//! `NativeActivity` demo entrypoints.
+//! Android `NativeActivity` demo entrypoint, configurable headed options, and `maplibre_ffi`
+//! C ABI re-exports.
 
 #![cfg_attr(
     not(test),
@@ -18,16 +18,11 @@ use jni::{objects::JClass, EnvUnowned};
 use log::Level;
 pub use maplibre_ffi::*;
 
-mod jni_api;
-mod jni_helpers;
 mod options;
-mod sdk;
 #[cfg(test)]
 mod tests;
 
-pub use jni_api::*;
 pub use options::{run_android_map, AndroidMapOptions, AndroidSdkError, PlatformAndroidApp};
-pub use sdk::NativeMap;
 
 #[cfg(not(any(no_pendantic_os_check, target_os = "android")))]
 compile_error!("android works only on android.");

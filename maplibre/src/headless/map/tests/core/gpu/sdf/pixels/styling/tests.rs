@@ -82,7 +82,7 @@ async fn zero_width_halo_does_not_tint_antialiased_text_edges() {
 
 fn application_label(id: &str, zoom: f64) -> Style {
     let app: Style = serde_json::from_str(include_str!(
-        "../../../../../../../../../../apple/visionos/MapLibreVision/MapLibreVision/style.json"
+        "../../../../../../../../../../test-data/xr-fixtures/style.json"
     ))
     .expect("application style");
     let layer = app

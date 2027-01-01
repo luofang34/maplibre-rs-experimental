@@ -16,7 +16,6 @@ members = [
     "maplibre-demo",
     "maplibre-ffi",
     "android",
-    "apple",
     "web",
     "benchmarks",
     "render-tests",
