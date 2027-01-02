@@ -1,4 +1,7 @@
-//! Build-time WGSL comment & whitespace minifier writing shaders into `$OUT_DIR/wgsl/`.
+//! Writes the shaders, minified, into `$OUT_DIR/wgsl/`.
+//!
+//! Every target and profile gets the same text, so native tests and debug builds run exactly the
+//! shaders that the browser downloads.
 
 use std::{
     env, fs, io,
