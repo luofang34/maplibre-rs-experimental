@@ -57,9 +57,7 @@ pub(crate) fn decode_columnar_parsed<'a>(
         if let Some(z_axis) = geom.z_axis() {
             let mode = match z_axis.mode {
                 mlt_core::HeightMode::Absolute => crate::io::vector_tile::MeshHeightMode::Absolute,
-                mlt_core::HeightMode::RelativeToGround => {
-                    crate::io::vector_tile::MeshHeightMode::Ground
-                }
+                mlt_core::HeightMode::Ground => crate::io::vector_tile::MeshHeightMode::Ground,
             };
             (Some(mode), 10_f64.powi(i32::from(z_axis.step.exponent())))
         } else {

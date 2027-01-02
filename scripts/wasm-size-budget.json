@@ -8,16 +8,16 @@
           "gzipBytes": 1152354
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1682950,
-          "gzipBytes": 643927
+          "rawBytes": 2040810,
+          "gzipBytes": 695574
         },
         "module.js": {
           "rawBytes": 244108,
           "gzipBytes": 69992
         }
       },
-      "totalRawBytes": 5081362,
-      "totalGzipBytes": 1866273
+      "totalRawBytes": 5439222,
+      "totalGzipBytes": 1917920
     },
     "webgl": {
       "artifacts": {
@@ -26,22 +26,22 @@
           "gzipBytes": 1637464
         },
         "assets/maplibre_tile_worker_bg.wasm": {
-          "rawBytes": 1682950,
-          "gzipBytes": 643927
+          "rawBytes": 2040810,
+          "gzipBytes": 695574
         },
         "module.js": {
           "rawBytes": 224259,
           "gzipBytes": 59423
         }
       },
-      "totalRawBytes": 6408513,
-      "totalGzipBytes": 2340814
+      "totalRawBytes": 6766373,
+      "totalGzipBytes": 2392461
     },
     "webgl-mt": {
       "artifacts": {
         "assets/maplibre_bg.wasm": {
-          "rawBytes": 5423015,
-          "gzipBytes": 1957713
+          "rawBytes": 5793435,
+          "gzipBytes": 2009697
         },
         "assets/maplibre_tile_worker_bg.wasm": {
           "rawBytes": 8,
@@ -52,8 +52,8 @@
           "gzipBytes": 53277
         }
       },
-      "totalRawBytes": 5625193,
-      "totalGzipBytes": 2011018
+      "totalRawBytes": 5995613,
+      "totalGzipBytes": 2063002
     }
   }
 }

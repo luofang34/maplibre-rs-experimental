@@ -41,7 +41,7 @@ fn sharp_box_splits_corners_and_matches_extrusion_light_map_axes() {
     builder
         .set_meshes(ZAxis {
             step: ZStep::new(0).expect("1m step"),
-            mode: HeightMode::RelativeToGround,
+            mode: HeightMode::Ground,
         })
         .expect("set_meshes");
     let part_col = builder

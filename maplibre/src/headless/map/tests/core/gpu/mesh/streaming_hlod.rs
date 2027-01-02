@@ -371,7 +371,7 @@ impl HttpClient for MiniCityClient {
     async fn fetch(&self, url: &str) -> Result<Vec<u8>, SourceFetchError> {
         if let Some((z, _, _)) = parse_xyz(url, ".mlt") {
             let grid = if z >= 15 { 6 } else { 4 };
-            return encode_grid(grid, HeightMode::RelativeToGround, true)
+            return encode_grid(grid, HeightMode::Ground, true)
                 .map_err(|e| SourceFetchError::temporary(std::io::Error::other(e)));
         }
         let Some((z, x, y)) = parse_xyz(url, ".png") else {
