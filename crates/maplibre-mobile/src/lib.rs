@@ -3,9 +3,11 @@
 #![deny(missing_docs)]
 
 mod controller;
+mod image_provider;
 mod types;
 
 pub use controller::MapController;
+pub use image_provider::{MobileImageProvider, ProvidedImageOutcome, ProvidedSpriteImage};
 pub use types::{
     CameraPose, EdgePadding, GeoBounds, GeoPoint, MapConfig, MapProjection, MobileMapError,
     ViewportSize,
