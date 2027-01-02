@@ -385,6 +385,8 @@ mod isolation_tests;
 #[cfg(all(test, feature = "experimental"))]
 mod pending_drapes_tests;
 #[cfg(all(test, feature = "experimental"))]
+mod planned_raster_tests;
+#[cfg(all(test, feature = "experimental"))]
 mod rest_tests;
 #[cfg(all(test, feature = "experimental"))]
 mod shared_assets_tests;

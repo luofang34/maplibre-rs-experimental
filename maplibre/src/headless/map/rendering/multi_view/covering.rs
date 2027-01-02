@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::{CoveringPolicy, SlotState, SlotView, ViewSlotEntry, ViewSlotId};
 use crate::{
@@ -15,8 +15,8 @@ use crate::{
     projection::ProjectionType,
     render::{
         eye_covering::{
-            raster_source_regions, DrapeView, FrameLodHistory, MultiViewExtractCovering,
-            RasterCoverings, SharedCovering, SlotResidencyFloor,
+            raster_source_regions, sync_raster_history, DrapeView, FrameLodHistory,
+            MultiViewExtractCovering, RasterCoverings, SharedCovering, SlotResidencyFloor,
         },
         projection::{terrain_region, view_region_for_projection},
         tile_view_pattern::DEFAULT_TILE_SIZE,
@@ -397,22 +397,18 @@ pub(super) fn record_slot_post_render(
         .cloned()
         .unwrap_or_default();
 
+    let mut raster = std::mem::take(&mut slot_state.lod_history.raster);
+    sync_raster_history(
+        &mut raster,
+        shared.as_ref().map_or(&[], |covering| covering.as_ref()),
+    );
     slot_state.lod_history = FrameLodHistory {
         view: crate::projection::lod_history::LodHistory::new(
             shared.as_ref().and_then(|s| s.tiles()).unwrap_or(&[]),
         ),
-        raster: shared
-            .as_ref()
-            .map(|s| {
-                let _ = s;
-                FxHashMap::default()
-            })
-            .unwrap_or_default(),
+        raster,
         terrain: crate::projection::lod_history::LodHistory::new(&surface_tiles.0),
     };
-    if let Some(current_history) = world.resources.get::<FrameLodHistory>() {
-        let _ = current_history;
-    }
     slot_state.stereo_snapshot = Some(StereoSnapshot {
         shared,
         surface_tiles,
