@@ -11,6 +11,11 @@ impl HeadlessMap {
         view_state.set_center_altitude(meters);
     }
 
+    /// Lifts a flat-map camera above sea level before DEM tiles load, matching GL JS initial load.
+    pub fn keep_camera_above_sea_level(&mut self) -> bool {
+        crate::terrain::interaction::keep_camera_above_sea_level(&mut self.map_context.view_state)
+    }
+
     /// Runs the shared navigation controls for `dt`, as the winit host does each frame: on first
     /// use it captures the home camera, then applies HUD actions, North-Lock and settle
     /// animations, and publishes the state [`crate::hud::NavigationHudPlugin`] draws. Marks the

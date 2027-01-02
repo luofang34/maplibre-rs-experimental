@@ -156,7 +156,7 @@ fn lod_context(view_state: &ViewState, requested_zoom: f64, world_size: f64) -> 
             LodContext::from_positions(
                 Point2::new(eye.x / world_size, eye.y / world_size),
                 Point2::new(center.x / world_size, center.y / world_size),
-                (eye.z - view_state.center_elevation()) * view_state.pixels_per_meter()
+                (eye.z - view_state.center_elevation()).abs() * view_state.pixels_per_meter()
                     / world_size,
                 view_state.field_of_view().0.to_degrees(),
                 requested_zoom,

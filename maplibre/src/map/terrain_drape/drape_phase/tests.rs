@@ -77,3 +77,34 @@ fn polar_globe_drape_keeps_uniform_screen_width_across_latitudes() {
         );
     }
 }
+
+#[test]
+fn draped_fill_zoom_factor_scales_from_width_zoom() {
+    let drape_coords = WorldTileCoords {
+        x: 9,
+        y: 35,
+        z: ZoomLevel::from(7_u8),
+    };
+    let source_coords = WorldTileCoords {
+        x: 18,
+        y: 70,
+        z: ZoomLevel::from(8_u8),
+    };
+    let spec = TargetSpec {
+        absent_sources: Vec::new(),
+        coords: drape_coords,
+        shapes: vec![ShapeSpec {
+            view_complete: false,
+            source: source_coords,
+            is_vector: true,
+            vector_layers: vec![],
+            raster_layers: vec![],
+            empty_raster_source: None,
+        }],
+    };
+    let width_zoom = Zoom::new(9.0);
+    let (metadata, _) = drape_metadata_sized(&[spec], &[true], &[512], 4, width_zoom, 0.0);
+    let expected = width_zoom.scale_to_zoom_level(source_coords.z) as f32;
+    assert!((metadata[0].zoom_factor - expected).abs() < 1e-6);
+    assert!((metadata[0].zoom_factor - 0.5).abs() < 1e-6);
+}

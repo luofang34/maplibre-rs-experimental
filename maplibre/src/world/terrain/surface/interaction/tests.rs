@@ -431,3 +431,34 @@ fn recalculating_when_new_terrain_rises_above_camera_altitude_preserves_zoom_and
         "pitch stays at 70.0",
     );
 }
+
+#[test]
+fn keep_camera_above_sea_level_lifts_below_horizon_camera() {
+    let mut below = view(13.0, 60.0);
+    below.set_max_pitch(Deg(180.0));
+    below.camera_mut().set_pitch(Deg(95.0));
+    below.set_center_elevation(0.0);
+    let (_, alt_before) = camera_ground_position(&below);
+    assert!(alt_before < 0.0);
+
+    assert!(super::keep_camera_above_sea_level(&mut below));
+    let (_, alt_after) = camera_ground_position(&below);
+    assert_close(alt_after, 0.0, 1e-6, "eye lifted to sea level");
+    assert_close(
+        below.camera().get_pitch().0.to_degrees(),
+        90.0,
+        1e-6,
+        "pitch leveled at 90 degrees",
+    );
+    assert!(!super::keep_camera_above_sea_level(&mut below));
+
+    let mut above = view(13.0, 60.0);
+    above.set_center_elevation(0.0);
+    assert!(!super::keep_camera_above_sea_level(&mut above));
+    assert_close(
+        above.camera().get_pitch().0.to_degrees(),
+        60.0,
+        1e-9,
+        "above-sea-level pitch untouched",
+    );
+}

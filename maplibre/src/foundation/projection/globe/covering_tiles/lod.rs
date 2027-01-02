@@ -131,6 +131,7 @@ impl LodContext {
         field_of_view_degrees: f64,
         requested_zoom: f64,
     ) -> Self {
+        let distance_z = distance_z.abs();
         let distance_to_center_2d = (center.x - camera.x).hypot(center.y - camera.y);
         Self {
             camera,
@@ -351,7 +352,13 @@ impl PitchTerms {
         // field narrower than the normal one sees less ground and needs no more restraint.
         let behavior =
             pitch_tile_loading_behavior(field_of_view_degrees.max(NORMAL_FIELD_OF_VIEW_DEGREES));
-        let center_pitch = (distance_to_tile_z / distance_to_center_3d).acos();
+        let center_pitch = if distance_to_center_3d <= 0.0 {
+            0.0
+        } else {
+            (distance_to_tile_z.abs() / distance_to_center_3d)
+                .clamp(0.0, 1.0)
+                .acos()
+        };
         let half_fov = (field_of_view_degrees * 0.5).to_radians();
         let tile_count_correction = if center_pitch <= 1e-6 {
             0.0
@@ -380,12 +387,15 @@ impl PitchTerms {
         distance_to_tile_z: f64,
         distance_to_center_3d: f64,
     ) -> f64 {
-        let tile_pitch = (distance_to_tile_2d / distance_to_tile_z).atan();
+        if distance_to_center_3d <= 0.0 {
+            return requested_center_zoom;
+        }
+        let tile_pitch = distance_to_tile_2d.atan2(distance_to_tile_z.abs());
         let distance_to_tile_3d = distance_to_tile_2d.hypot(distance_to_tile_z);
         let distance_scale = distance_to_center_3d / distance_to_tile_3d / self.half_fov_cos_floor;
         requested_center_zoom
             + distance_scale.log2()
-            + self.behavior * tile_pitch.cos().log2() * 0.5
+            + self.behavior * tile_pitch.cos().max(0.0).log2() * 0.5
             - self.tile_count_correction
     }
 }

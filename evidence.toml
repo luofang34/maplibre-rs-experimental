@@ -274,7 +274,7 @@ delta_ceilings = { new_library_panics = 0, new_unwraps = 0, new_dead_code_allows
 name = "render-tests-ignores"
 path = "render-tests/ignores.json"
 json_pointer = "/ignores"
-max = 49
+max = 37
 
 [floors.per_crate]
 maplibre-coords = { proptest_count = 4 }

@@ -81,7 +81,9 @@ pub(super) fn drape_metadata_sized(
             target_slots.push(Some(metadata.len()));
             metadata.push(ShaderTileMetadata {
                 transform: transform.into(),
-                zoom_factor: texture_zoom.scale_to_zoom_level(shape.source.z) as f32,
+                // `fill_flat.vertex.wgsl` extrudes `fill-antialias` outlines by `3.0 * zoom_factor`
+                // tile units; scaling from `width_zoom` keeps them at screen-pixel scale across LODs.
+                zoom_factor: width_zoom.scale_to_zoom_level(shape.source.z) as f32,
                 viewport_width: drape_size as f32,
                 viewport_height: drape_size as f32,
                 tile_mercator_coords: tile_mercator_coordinates(
@@ -259,24 +261,15 @@ fn push_shape_items(
     }
 }
 
-/// Color the drape textures start from: the constant background paint, a neutral cartographic
-/// terrain tone when terrain is active without a background layer, or transparent.
+/// Color the drape textures start from: the constant background paint, or transparent when no
+/// visible background layer is present.
 pub(super) fn background_clear_color(style: &Style) -> wgpu::Color {
     let Some(layer) = style
         .layers
         .iter()
         .find(|layer| layer.type_ == "background" && !layer.is_hidden())
     else {
-        return if style.terrain.is_some() {
-            wgpu::Color {
-                r: 0.91,
-                g: 0.89,
-                b: 0.85,
-                a: 1.0,
-            }
-        } else {
-            wgpu::Color::TRANSPARENT
-        };
+        return wgpu::Color::TRANSPARENT;
     };
     if crate::vector::pattern::names_missing_image(
         layer.paint.as_ref(),
@@ -298,9 +291,31 @@ pub(super) fn background_clear_color(style: &Style) -> wgpu::Color {
         .unwrap_or(wgpu::Color::TRANSPARENT)
 }
 
+/// Base surface color for procedural relief mode: the visible background layer's color, a neutral
+/// cartographic terrain tone when terrain is active without a background layer, or transparent.
+pub(super) fn procedural_surface_color(style: &Style) -> wgpu::Color {
+    if style
+        .layers
+        .iter()
+        .any(|layer| layer.type_ == "background" && !layer.is_hidden())
+    {
+        return background_clear_color(style);
+    }
+    if style.terrain.is_some() {
+        wgpu::Color {
+            r: 0.91,
+            g: 0.89,
+            b: 0.85,
+            a: 1.0,
+        }
+    } else {
+        wgpu::Color::TRANSPARENT
+    }
+}
+
 #[cfg(test)]
 mod background_pattern_tests {
-    use super::background_clear_color;
+    use super::{background_clear_color, procedural_surface_color};
     use crate::style::Style;
 
     #[test]
@@ -322,6 +337,48 @@ mod background_pattern_tests {
         }))
         .unwrap_or_else(|_| Style::empty());
         assert_eq!(background_clear_color(&style), wgpu::Color::TRANSPARENT);
+    }
+
+    #[test]
+    fn terrain_without_background_clears_transparent_and_keeps_procedural_tone() {
+        let style: Style = serde_json::from_value(serde_json::json!({
+            "version": 8,
+            "sources": {
+                "dem": { "type": "raster-dem", "tiles": ["https://example.test/{z}/{x}/{y}.png"] }
+            },
+            "terrain": { "source": "dem" },
+            "layers": []
+        }))
+        .unwrap_or_else(|_| Style::empty());
+        assert_eq!(background_clear_color(&style), wgpu::Color::TRANSPARENT);
+        assert_eq!(
+            procedural_surface_color(&style),
+            wgpu::Color {
+                r: 0.91,
+                g: 0.89,
+                b: 0.85,
+                a: 1.0,
+            }
+        );
+
+        let with_bg: Style = serde_json::from_value(serde_json::json!({
+            "version": 8,
+            "sources": {
+                "dem": { "type": "raster-dem", "tiles": ["https://example.test/{z}/{x}/{y}.png"] }
+            },
+            "terrain": { "source": "dem" },
+            "layers": [{
+                "id": "bg",
+                "type": "background",
+                "paint": { "background-color": "#00ff00" }
+            }]
+        }))
+        .unwrap_or_else(|_| Style::empty());
+        assert_eq!(
+            procedural_surface_color(&with_bg),
+            background_clear_color(&with_bg)
+        );
+        assert_eq!(procedural_surface_color(&with_bg).g, 1.0);
     }
 
     #[test]

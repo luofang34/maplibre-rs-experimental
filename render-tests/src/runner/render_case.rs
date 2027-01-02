@@ -457,6 +457,9 @@ async fn create_map(style: &Style, meta: &TestMeta) -> Result<HeadlessMap, Strin
     if let Some(max_pitch) = meta.max_pitch {
         map.set_max_pitch(cgmath::Deg(max_pitch));
     }
+    if style.terrain.is_some() && style.center_altitude.is_none() {
+        map.keep_camera_above_sea_level();
+    }
     Ok(map)
 }
 

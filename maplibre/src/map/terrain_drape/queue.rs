@@ -1,7 +1,7 @@
 //! Builds the drape targets and terrain draws for the current frame.
 
 use super::{
-    drape_phase::{background_clear_color, encode_drapes},
+    drape_phase::{encode_drapes, procedural_surface_color},
     drape_prepare::{prepare_drapes, PreparedDrapes},
     frame::{hide_draped_layers, set_frame},
     prepare_uniforms::{prepare_tiles_into, surface_context},
@@ -164,7 +164,7 @@ pub(crate) fn queue_system(
             DrapePhase::default(),
             coords,
             sources,
-            background_clear_color(style),
+            procedural_surface_color(style),
         )
     } else {
         let specs = target_specs_arc(style, view_state, world)?;

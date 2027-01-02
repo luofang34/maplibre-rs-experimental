@@ -177,6 +177,23 @@ pub fn clamp_pitch_above_terrain_keeping_zoom(
     true
 }
 
+/// Lifts a flat-map camera above sea level (`altitude == 0.0`) at constant horizontal position
+/// when its eye starts underground or below sea level before DEM tiles load.
+pub fn keep_camera_above_sea_level(view_state: &mut ViewState) -> bool {
+    if globe::globe_pose(view_state).is_some() {
+        return false;
+    }
+    let (_, altitude) = camera_ground_position(view_state);
+    if !altitude.is_finite() || altitude >= 0.0 {
+        return false;
+    }
+    let prev_zoom = view_state.zoom().value();
+    let prev_pitch = view_state.camera().get_pitch().0;
+    lift_eye_at_constant_xy(view_state, 0.0);
+    (view_state.zoom().value() - prev_zoom).abs() > 1e-9
+        || (view_state.camera().get_pitch().0 - prev_pitch).abs() > 1e-9
+}
+
 /// Lifts the camera above the terrain under its 5-point near-clip footprint by reconciling pitch
 /// and zoom while keeping the orbit center in place. Returns whether the camera moved.
 pub fn keep_camera_above_terrain(style: &Style, view_state: &mut ViewState, world: &World) -> bool {
@@ -187,8 +204,11 @@ pub fn keep_camera_above_terrain(style: &Style, view_state: &mut ViewState, worl
         return globe::keep_globe_camera_above_terrain(view_state, world);
     }
     let Some(index) = world.resources.get::<TerrainCoverageIndex>() else {
-        return false;
+        return keep_camera_above_sea_level(view_state);
     };
+    if index.is_empty() {
+        return keep_camera_above_sea_level(view_state);
+    }
     let mut moved = false;
     for _ in 0..MAX_CLEARANCE_PASSES {
         let Some((altitude, max_ground, required)) =

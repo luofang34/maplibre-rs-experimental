@@ -339,16 +339,20 @@ fn tile_zoom_from_scratch(
     };
     let pitch_behavior =
         pitch_tile_loading_behavior(field_of_view_degrees.max(NORMAL_FIELD_DEGREES));
-    let center_pitch = (distance_to_tile_z / distance_to_center_3d).acos();
+    let center_pitch = (distance_to_tile_z.abs() / distance_to_center_3d)
+        .clamp(0.0, 1.0)
+        .acos();
     let half_fov = (field_of_view_degrees * 0.5).to_radians();
     let tile_count_pitch_zero = 2.0 * integral_cos_power(pitch_behavior - 1.0, 0.0, half_fov);
     let highest_pitch = (center_pitch + half_fov).min(MAX_MERCATOR_HORIZON_DEGREES.to_radians());
     let lowest_pitch = (center_pitch - half_fov).min(highest_pitch);
     let tile_count = integral_cos_power(pitch_behavior - 1.0, lowest_pitch, highest_pitch);
-    let tile_pitch = (distance_to_tile_2d / distance_to_tile_z).atan();
+    let tile_pitch = distance_to_tile_2d.atan2(distance_to_tile_z.abs());
     let distance_to_tile_3d = distance_to_tile_2d.hypot(distance_to_tile_z);
     let distance_scale = distance_to_center_3d / distance_to_tile_3d / 0.5_f64.max(half_fov.cos());
-    requested_center_zoom + distance_scale.log2() + pitch_behavior * tile_pitch.cos().log2() * 0.5
+    requested_center_zoom
+        + distance_scale.log2()
+        + pitch_behavior * tile_pitch.cos().max(0.0).log2() * 0.5
         - (tile_count / tile_count_pitch_zero / TILE_COUNT_MAX_MIN_RATIO)
             .max(1.0)
             .log2()
@@ -389,4 +393,63 @@ fn the_view_terms_worked_out_once_give_every_tile_its_zoom_exactly() {
             }
         }
     }
+}
+
+#[test]
+fn level_camera_lod_avoids_nan_at_pitch_ninety() {
+    let center = Point2::new(0.5, 0.5);
+    let camera = Point2::new(0.5, 0.5 + 1e-3);
+    let lod = LodContext::from_positions(camera, center, 0.0, NORMAL_FIELD_DEGREES, 13.0).planar();
+    let cam_tile = TileCoords {
+        x: (camera.x * 8192.0) as u32,
+        y: (camera.y * 8192.0) as u32,
+        z: ZoomLevel::new(13),
+    };
+    let far_tile = TileCoords {
+        x: cam_tile.x,
+        y: cam_tile.y - 1,
+        z: ZoomLevel::new(13),
+    };
+    let cam_desired = lod.desired_zoom(cam_tile);
+    assert!(
+        !cam_desired.is_nan() && cam_desired >= 13.0,
+        "camera tile desired zoom should be non-NaN >= 13, got {cam_desired}"
+    );
+    assert_eq!(
+        u8::from(lod.zoom_for_tile(cam_tile, ZoomRounding::Floor)),
+        u8::from(ZoomLevel::new((super::MAX_ZOOM - 1) as u8))
+    );
+    let far_desired = lod.desired_zoom(far_tile);
+    assert!(
+        !far_desired.is_nan() && far_desired < 0.0,
+        "horizontal off-tile desired zoom should be non-NaN < 0, got {far_desired}"
+    );
+    assert_eq!(
+        u8::from(lod.zoom_for_tile(far_tile, ZoomRounding::Floor)),
+        0
+    );
+}
+
+#[test]
+fn above_horizon_signed_height_matches_absolute_height() {
+    let center = Point2::new(0.532_014, 0.350_317);
+    let camera = Point2::new(0.532_014, 0.350_499);
+    let dz = 1.5e-5;
+    let positive =
+        LodContext::from_positions(camera, center, dz, NORMAL_FIELD_DEGREES, 14.0).planar();
+    let negative =
+        LodContext::from_positions(camera, center, -dz, NORMAL_FIELD_DEGREES, 14.0).planar();
+    let tile = TileCoords {
+        x: 4358,
+        y: 2870,
+        z: ZoomLevel::new(13),
+    };
+    assert_eq!(
+        negative.desired_zoom(tile).to_bits(),
+        positive.desired_zoom(tile).to_bits()
+    );
+    assert_eq!(
+        negative.zoom_for_tile(tile, ZoomRounding::Round),
+        positive.zoom_for_tile(tile, ZoomRounding::Round)
+    );
 }

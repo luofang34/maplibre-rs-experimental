@@ -256,7 +256,8 @@ mod clearance;
 mod flat_gestures;
 pub mod globe;
 pub use clearance::{
-    clamp_pitch_above_terrain_keeping_zoom, keep_camera_above_terrain, terrain_eye_clearance_meters,
+    clamp_pitch_above_terrain_keeping_zoom, keep_camera_above_sea_level, keep_camera_above_terrain,
+    terrain_eye_clearance_meters,
 };
 pub use flat_gestures::{pan_mercator_by_pixels, set_location_at_pixel, zoom_mercator_around};
 
