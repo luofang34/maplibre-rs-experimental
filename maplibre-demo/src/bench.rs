@@ -3,7 +3,6 @@
 
 use std::{
     collections::BTreeMap,
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -18,8 +17,12 @@ use crate::{
     style_loader::{load_style, BundledStyle},
 };
 
+mod process;
 mod s6;
 mod s6_tiles;
+pub mod scene;
+
+use process::{mib_text, resident_mib};
 
 const LIBERTY_STYLE_URL: &str = "https://tiles.openfreemap.org/styles/liberty";
 
@@ -90,7 +93,8 @@ pub struct ScenarioReport {
     pub cold_first_frame_ms: f64,
     pub warmup_frames: usize,
     pub idle_redraws: usize,
-    pub rss_mib: f64,
+    /// `None` where the system does not tell.
+    pub rss_mib: Option<f64>,
     pub still: PhaseMetrics,
     pub pan_throughput: PhaseMetrics,
     pub zoom_sweep: PhaseMetrics,
@@ -210,8 +214,13 @@ pub fn run_bench(opts: &BenchOptions) -> Result<(), Box<dyn std::error::Error>> 
     } else {
         for r in &reports {
             println!(
-                "=== {} ({}) | cold={:.1}ms warmup={}f | idle_redraws={} | rss={:.1} MiB ===",
-                r.id, r.name, r.cold_first_frame_ms, r.warmup_frames, r.idle_redraws, r.rss_mib
+                "=== {} ({}) | cold={:.1}ms warmup={}f | idle_redraws={} | rss={} MiB ===",
+                r.id,
+                r.name,
+                r.cold_first_frame_ms,
+                r.warmup_frames,
+                r.idle_redraws,
+                mib_text(r.rss_mib)
             );
             for (label, m) in [
                 ("Still", &r.still),
@@ -325,7 +334,7 @@ async fn run_single_scenario(
         cold_first_frame_ms,
         warmup_frames,
         idle_redraws,
-        rss_mib: current_rss_mib(),
+        rss_mib: resident_mib(),
         still,
         pan_throughput,
         zoom_sweep,
@@ -383,16 +392,4 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     }
     let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
     sorted.get(idx).copied().unwrap_or(0.0)
-}
-
-fn current_rss_mib() -> f64 {
-    let pid = std::process::id().to_string();
-    let Ok(out) = Command::new("ps").args(["-o", "rss=", "-p", &pid]).output() else {
-        return 0.0;
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse::<f64>()
-        .map(|kib| kib / 1024.0)
-        .unwrap_or(0.0)
 }

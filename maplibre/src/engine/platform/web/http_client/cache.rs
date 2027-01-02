@@ -17,11 +17,7 @@ use crate::io::source_client::{ByteRange, CachePolicy};
 /// Persistent browser Cache Storage bucket name for cached tiles and metadata.
 pub const BROWSER_TILE_CACHE_NAME: &str = "maplibre-rs-tiles-v1";
 
-/// Default 2 MiB cap for the shared in-memory browser LRU byte cache (backed by Cache Storage).
-#[cfg(target_feature = "atomics")]
-pub const BROWSER_MEMORY_CACHE_CAP_BYTES: usize = 1024 * 1024;
-/// Default 1 MiB cap for the in-memory browser LRU byte cache (backed by persistent Cache Storage).
-#[cfg(not(target_feature = "atomics"))]
+/// Default cap of the in-memory browser LRU byte cache (backed by persistent Cache Storage).
 pub const BROWSER_MEMORY_CACHE_CAP_BYTES: usize = 1024 * 1024;
 #[cfg(target_feature = "atomics")]
 const BROWSER_MEMORY_CACHE_MAX_ITEM_BYTES: usize = 256 * 1024;

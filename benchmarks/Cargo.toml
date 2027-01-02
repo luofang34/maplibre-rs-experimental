@@ -21,6 +21,7 @@ bench = false
 maplibre = { path = "../maplibre", features = ["headless", "raster", "embed-static-tiles", "thread-safe-futures"] }
 
 [dev-dependencies]
+async-trait.workspace = true
 cgmath.workspace = true
 criterion.workspace = true
 geozero.workspace = true
@@ -32,6 +33,10 @@ wgpu.workspace = true
 
 [[bench]]
 name = "render"
+harness = false
+
+[[bench]]
+name = "map_scene"
 harness = false
 
 [[bench]]

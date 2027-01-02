@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     comparison::Difference,
-    paths::{filter_tests, workspace_tests_dir},
+    paths::{collect_tests, filter_tests, fixture_id, workspace_tests_dir},
     report::{copy_fixture_artifacts, ensure_artifact_dir, write_lifecycle_json, FixtureTelemetry},
     runner::render_case::FrameCleanupGuard,
     CaseKind, TestOutcome, TestResult,
@@ -190,7 +190,23 @@ fn checked_in_ignores_json_loads_and_matches_existing_fixtures() {
     let ignores_path = manifest_dir.join("ignores.json");
     let tests_root = manifest_dir.join("src/tests");
     let file = IgnoreFile::load(&ignores_path).expect("valid render-tests/ignores.json");
-    assert_eq!(file.baseline.ignored, file.ignores.len());
+    let outcomes: Vec<TestOutcome> = collect_tests(&tests_root)
+        .iter()
+        .map(|test_dir| {
+            let id = fixture_id(test_dir, &tests_root);
+            let result = if file.ignores.contains_key(&id) {
+                TestResult::Fail(high_diff())
+            } else {
+                TestResult::Pass(zero_diff())
+            };
+            sample_outcome(&id, CaseKind::of(test_dir), result)
+        })
+        .collect();
+    assert_eq!(
+        file.baseline,
+        build_updated_ignores(&outcomes, Some(&file)).baseline,
+        "the counts in ignores.json are those of the fixtures"
+    );
     for id in file.ignores.keys() {
         let style_path = tests_root.join(id).join("style.json");
         assert!(

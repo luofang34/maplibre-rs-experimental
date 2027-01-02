@@ -1,0 +1,20 @@
+name: Benchmark main
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Every push is compared with the one before it, so a newer push must not cancel a comparison
+# under way: what that push slowed down would then belong to no run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run-benchmarks:
+    uses: ./.github/workflows/run-benchmarks.yml

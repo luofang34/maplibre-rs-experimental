@@ -52,4 +52,23 @@ struct MapLibreKitTests {
         try controller.setProjection(projection: .globe)
         try controller.stepFrame(dtSeconds: 0.016)
     }
+
+    @Test("MapLibreDamping matches Apple Maps 125 ms pan deceleration and FlightDeck spring curves")
+    func dampingPhysicsCurves() {
+        #expect(MapLibreDamping.appleSnapSpringEase(0.0) == 0.0)
+        #expect(MapLibreDamping.appleSnapSpringEase(1.0) == 1.0)
+        #expect(MapLibreDamping.appleSnapSpringEase(0.42) > 1.0)
+
+        let (dx0, dy0) = MapLibreDamping.panCoastOffset(vx: 1000.0, vy: 0.0, elapsed: 0.0)
+        #expect(dx0 == 0.0 && dy0 == 0.0)
+        let (dxHalf, _) = MapLibreDamping.panCoastOffset(vx: 1000.0, vy: 0.0, elapsed: MapLibreDamping.panHalfLifeSeconds)
+        let fullReach = 1000.0 * MapLibreDamping.panTimeConstantSeconds
+        #expect(abs(dxHalf - fullReach * 0.5) < 1e-6)
+        #expect(!MapLibreDamping.panCoastAtRest(vx: 1000.0, vy: 0.0, elapsed: 0.1))
+        #expect(MapLibreDamping.panCoastAtRest(vx: 1000.0, vy: 0.0, elapsed: 2.0))
+
+        #expect(MapLibreDamping.maxAllowedPitch(forZoom: 2.0) == 0.0)
+        #expect(MapLibreDamping.maxAllowedPitch(forZoom: 6.0) == 75.0)
+        #expect(abs(MapLibreDamping.shortestSignedAngleDeg(from: 355.0, to: 5.0) - 10.0) < 1e-9)
+    }
 }

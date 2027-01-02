@@ -108,6 +108,17 @@ pub struct GeoPoint {
     pub longitude: f64,
 }
 
+/// Raycasted 3D ground anchor on the globe or loaded DEM terrain surface.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct GroundAnchor {
+    /// Anchor latitude in degrees.
+    pub latitude: f64,
+    /// Anchor longitude in degrees.
+    pub longitude: f64,
+    /// Anchor ground elevation in meters.
+    pub elevation_meters: f64,
+}
+
 /// Geographic bounding box in WGS84 degrees.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct GeoBounds {
@@ -132,6 +143,72 @@ pub struct EdgePadding {
     pub bottom: f64,
     /// Left inset in logical pixels.
     pub left: f64,
+}
+
+/// Outcome of advancing one VSync tick of the Rust camera motion state machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MotionStepOutcome {
+    /// Whether the camera moved during this tick.
+    pub moved: bool,
+    /// Whether any coast or spring/cubic ramp remains active.
+    pub active: bool,
+    /// When `true`, a bearing snap finished with north-lock re-engaged.
+    pub locked_north: bool,
+}
+
+impl From<maplibre_ffi::MotionStepOutcome> for MotionStepOutcome {
+    fn from(value: maplibre_ffi::MotionStepOutcome) -> Self {
+        Self {
+            moved: value.moved,
+            active: value.active,
+            locked_north: value.locked_north,
+        }
+    }
+}
+
+/// Shared north-lock deadzone and snap-back thresholds for gesture recognizers.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct NorthLockConfig {
+    /// Two-finger rotation twist (radians) required to unlock north-up lock (`~5.2°`).
+    pub break_radians: f64,
+    /// Bearing distance from north (°) that snaps back when rotation started locked.
+    pub snap_threshold_locked_deg: f64,
+    /// Bearing distance from north (°) that snaps back when rotation started unlocked.
+    pub snap_threshold_unlocked_deg: f64,
+}
+
+impl From<maplibre_ffi::NorthLockConfig> for NorthLockConfig {
+    fn from(value: maplibre_ffi::NorthLockConfig) -> Self {
+        Self {
+            break_radians: value.break_radians,
+            snap_threshold_locked_deg: value.snap_threshold_locked_deg,
+            snap_threshold_unlocked_deg: value.snap_threshold_unlocked_deg,
+        }
+    }
+}
+
+/// Formatted compass heading metadata derived from camera bearing.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CompassHeadingInfo {
+    /// Normalized bearing in `[0, 360)`.
+    pub normalized_deg: f64,
+    /// Whether the map is rotated meaningfully away from north (`> 0.5°`).
+    pub is_rotated: bool,
+    /// Short cardinal label (`"N"`, `"NE"`, `"E"`, etc.).
+    pub cardinal: String,
+    /// Spoken accessibility phrase (e.g., `"45 degrees northeast"`).
+    pub spoken: String,
+}
+
+impl From<maplibre_ffi::CompassHeadingInfo> for CompassHeadingInfo {
+    fn from(value: maplibre_ffi::CompassHeadingInfo) -> Self {
+        Self {
+            normalized_deg: value.normalized_deg,
+            is_rotated: value.is_rotated,
+            cardinal: value.cardinal,
+            spoken: value.spoken,
+        }
+    }
 }
 
 /// Error returned across the UniFFI mobile SDK boundary.

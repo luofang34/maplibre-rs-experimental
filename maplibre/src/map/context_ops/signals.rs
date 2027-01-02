@@ -91,6 +91,8 @@ impl MapContext {
 
     /// Changes whenever a frame draws the camera somewhere other than the frame before, from a
     /// gesture, a jump or a move; a host watching the camera compares it with the one it saw.
+    /// Each view slot is compared with its own last frame, and a frame in which several slots
+    /// moved is one change.
     pub fn camera_revision(&self) -> u64 {
         self.world
             .resources

@@ -87,7 +87,7 @@ fn headless_render(c: &mut Criterion) {
         Ok(state) => state,
         Err(error) => {
             eprintln!("headless_render benchmark setup failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let tile = water_mvt_tile();
@@ -102,13 +102,13 @@ fn headless_render(c: &mut Criterion) {
                     Ok(layers) => layers,
                     Err(error) => {
                         eprintln!("Failed to process benchmark tile: {error}");
-                        break;
+                        std::process::exit(1);
                     }
                 };
                 let start = Instant::now();
                 if let Err(error) = map.render_tile(layers) {
                     eprintln!("Failed to render benchmark tile: {error}");
-                    break;
+                    std::process::exit(1);
                 }
                 rendering += start.elapsed();
             }

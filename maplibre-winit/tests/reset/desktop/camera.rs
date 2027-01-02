@@ -216,8 +216,8 @@ fn assert_current_size(map: &Map<Environment>) {
     let Eventually::Initialized(depth) = &context.renderer.resources.depth_texture else {
         panic!("the resumed schedule must allocate frame attachments");
     };
-    assert_eq!(depth.texture.width(), size.width());
-    assert_eq!(depth.texture.height(), size.height());
+    assert_eq!(depth.texture().width(), size.width());
+    assert_eq!(depth.texture().height(), size.height());
 }
 
 fn assert_view(map: &Map<Environment>, expected: &ViewState) {

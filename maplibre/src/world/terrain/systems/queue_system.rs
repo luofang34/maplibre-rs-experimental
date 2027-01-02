@@ -36,7 +36,8 @@ pub struct DrapeBudget {
     /// Drapes per frame while a host's eye drives the map.
     pub per_eye_frame: usize,
     /// GPU time a frame spends on drapes while the camera moves; the drapes past it keep their
-    /// previous or an ancestor's texture until a later frame.
+    /// previous or an ancestor's texture until a later frame. In a frame of several views each
+    /// view has this time, also a still one while another moves.
     pub moving_time: std::time::Duration,
 }
 

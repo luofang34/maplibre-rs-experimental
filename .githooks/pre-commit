@@ -1,5 +1,13 @@
 #!/usr/bin/env sh
 set -eu
+if rustup run nightly rustfmt --version >/dev/null 2>&1; then
+    RUSTUP_TOOLCHAIN=nightly cargo fmt -- --check >/dev/null || {
+        echo "The code is not formatted. Run: RUSTUP_TOOLCHAIN=nightly cargo fmt" >&2
+        exit 1
+    }
+else
+    echo "Skipped the format check, which needs: rustup toolchain install nightly -c rustfmt" >&2
+fi
 if command -v cargo-evidence >/dev/null 2>&1 && cargo evidence gate --help >/dev/null 2>&1; then
     cargo evidence gate --format=jsonl
 else

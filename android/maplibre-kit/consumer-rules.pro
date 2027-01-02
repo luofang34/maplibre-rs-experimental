@@ -1,0 +1,3 @@
+-keep class uniffi.maplibre_mobile.** { *; }
+-keep class org.maplibre_rs.mobile.AndroidSurfaceBridge { *; }
+-keep class com.sun.jna.** { *; }

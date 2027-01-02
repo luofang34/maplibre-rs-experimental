@@ -177,6 +177,16 @@ impl RasterResources {
             .map(|texture| texture.extent().width)
     }
 
+    /// Bytes of the imagery textures held at `coords`, over every source. Height textures are
+    /// shared and belong to [`GpuDemPool`](crate::terrain::GpuDemPool), which counts them.
+    pub(crate) fn tile_imagery_bytes(&self, coords: WorldTileCoords) -> usize {
+        self.bound_textures
+            .values()
+            .filter_map(|textures| textures.get(coords)?.2.as_ref())
+            .map(Texture::texel_bytes)
+            .sum()
+    }
+
     /// Drops every source binding at these coordinates.
     pub fn remove_texture(&mut self, coords: WorldTileCoords) {
         for textures in self.bound_textures.values_mut() {

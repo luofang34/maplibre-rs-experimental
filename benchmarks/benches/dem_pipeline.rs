@@ -331,7 +331,7 @@ fn bench_dem_pipeline(c: &mut Criterion) {
         .collect();
     if png_grid.len() != grid.len() {
         eprintln!("failed to encode synthetic DEM PNG fixtures");
-        return;
+        std::process::exit(1);
     }
     let circumference = Body::EARTH.circumference_meters();
     let source = RasterSourceId::from("dem");
@@ -345,7 +345,7 @@ fn bench_dem_pipeline(c: &mut Criterion) {
         .collect();
     if predecoded.len() != grid.len() {
         eprintln!("failed to decode synthetic DEM fixtures");
-        return;
+        std::process::exit(1);
     }
 
     bench_dem_3x3_group(c, &png_grid, &source, circumference);

@@ -88,6 +88,12 @@ Specs:
 Articles:
 
 * [Signed distance function](https://en.wikipedia.org/wiki/Signed_distance_function)
+* [Drawing Text with Signed Distance Fields in Mapbox GL](https://blog.mapbox.com/drawing-text-with-signed-distance-fields-in-mapbox-gl-b0933af6f817)
+* [Text rendering in Mapbox GL Native](https://github.com/mapbox/mapbox-gl-native/wiki/Text-Rendering)
+* Overviews of the methods: [a blog post](https://aras-p.info/blog/2017/02/15/Font-Rendering-is-Getting-Interesting/), [an answer on Stack Overflow](https://stackoverflow.com/a/5278471) and [a thesis](https://lup.lub.lu.se/luur/download?func=downloadFile&recordOId=9024910&fileOId=9024911)
+* [GPU text rendering with vector textures](https://wdobbie.com/post/gpu-text-rendering-with-vector-textures/)
+* [GPU-Centered Font Rendering Directly from Glyph Outlines](https://jcgt.org/published/0006/02/02/), the method of the Slug library
+* [16x AA font rendering using coverage masks](https://superluminal.eu/16x-aa-font-rendering-using-coverage-masks-part-iii/)
 
 Projects:
 
@@ -98,6 +104,9 @@ Projects:
 * [pbf_font_tools](https://github.com/stadiamaps/pbf_font_tools)
 * [Multi-channel signed distance field generator](https://github.com/Chlumsky/msdfgen)
   * [MSDF font atlas generator ](https://github.com/Chlumsky/msdf-atlas-gen)
+* [ttf2mesh: glyphs as triangle meshes](https://github.com/fetisov/ttf2mesh)
+* [gllabel: text with vector textures](https://github.com/azsn/gllabel)
+* [Slug library](https://sluglibrary.com/) and an open [implementation of its method](https://github.com/mightycow/Sluggish)
 
 ## Tessellation
 

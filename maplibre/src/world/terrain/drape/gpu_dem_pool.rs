@@ -158,9 +158,7 @@ impl GpuDemPool {
     pub fn texture_bytes(&self) -> usize {
         self.textures
             .values()
-            .map(|entry| {
-                (entry.texture.extent().width * entry.texture.extent().height * 4) as usize
-            })
+            .map(|entry| entry.texture.texel_bytes())
             .sum()
     }
 

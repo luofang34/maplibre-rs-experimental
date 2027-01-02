@@ -164,9 +164,7 @@ impl PolarMap {
     async fn frames(&mut self, view: View, count: usize) {
         for _ in 0..count {
             self.frame(view);
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(&self.map).await;
         }
     }
 
