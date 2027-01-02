@@ -112,6 +112,21 @@ pub struct RenderResources {
     /// Persistent single-sample `Depth32Float` texture populated via `DEPTH_COPY` when
     /// [`RendererSettings::depth_readout`] is enabled on an offscreen target.
     pub depth_readout_texture: Eventually<Texture>,
+    /// What these attachments were last prepared for; `None` until the prepare stage ran.
+    pub(crate) prepared_for: Option<AttachmentKey>,
+}
+
+/// The target and settings a view's attachments and pipelines are prepared for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AttachmentKey {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) depth_msaa: u32,
+    pub(crate) depth_usage_bits: u32,
+    pub(crate) depth_readout: bool,
+    pub(crate) has_eye_depth_target: bool,
+    pub(crate) want_flat: bool,
+    pub(crate) want_globe: bool,
 }
 
 #[deny(missing_docs)]
@@ -124,6 +139,7 @@ impl RenderResources {
             multisampling_texture: Default::default(),
             eye_depth_target: None,
             depth_readout_texture: Default::default(),
+            prepared_for: None,
             surface,
         }
     }
