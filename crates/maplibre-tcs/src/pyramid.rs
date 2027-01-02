@@ -1,7 +1,7 @@
 //! Hierarchical tile pyramid with `O(1)` zoom-level bitmasks and contiguous Morton subtrees.
 //!
 //! Modeled after `maplibre-native` `TilePyramid` and `maplibre-gl-js` `SourceCache`, adapted to
-//! Rust with per-zoom-level MSB-first 64-bit Morton [`BTreeMap`]s and a 32-bit `zoom_mask`.
+//! Rust with per-zoom-level MSB-first 64-bit Morton [`VecMap`]s and a 32-bit `zoom_mask`.
 //! Because standard Morton interleaving places every descendant of `(x, y, z)` at level `z + d`
 //! inside one exact contiguous key range `[base ..= base | ((1 << 2d) - 1)]`, ancestor walks skip
 //! empty levels in `O(1)` via bit-scans and descendant subtree checks avoid probing `4^d` missing
@@ -9,10 +9,10 @@
 
 mod cover;
 
-use std::collections::BTreeMap;
-
 pub use cover::PyramidCover;
 use maplibre_coords::{WorldTileCoords, MAX_ZOOM, ZOOM_BOUNDS};
+
+use crate::vec_map::VecMap;
 
 /// Interleaves 32-bit `x` (even bits) and `y` (odd bits) MSB-first into a 64-bit Morton key.
 #[inline]
@@ -72,7 +72,7 @@ pub(crate) struct PyramidEntry<T> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct PyramidIndex {
-    pub(crate) levels: [BTreeMap<u64, u32>; MAX_ZOOM],
+    pub(crate) levels: [VecMap<u64, u32>; MAX_ZOOM],
     pub(crate) zoom_mask: u32,
     pub(crate) len: usize,
     pub(crate) clock: u64,
@@ -81,7 +81,7 @@ pub(crate) struct PyramidIndex {
 impl PyramidIndex {
     pub(crate) const fn new() -> Self {
         Self {
-            levels: [const { BTreeMap::new() }; MAX_ZOOM],
+            levels: [const { VecMap::new() }; MAX_ZOOM],
             zoom_mask: 0,
             len: 0,
             clock: 0,
