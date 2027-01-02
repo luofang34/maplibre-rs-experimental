@@ -266,6 +266,11 @@ impl RingIndex {
         self.order.is_empty()
     }
 
+    /// Whether the allocation is still resident. An id is never given to a second allocation.
+    pub(crate) fn holds(&self, allocation_id: u64) -> bool {
+        self.order.contains_key(&allocation_id)
+    }
+
     /// Oldest resident allocation in FIFO upload order.
     pub fn front(&self) -> Option<&IndexEntry> {
         let (&alloc_id, &coords) = self.order.first_key_value()?;

@@ -305,3 +305,46 @@ fn the_vertex_shader_blends_the_cap_as_the_cpu_does() {
     let ramp_end = 1.0 - (1.0 - super::POLAR_CAP_BLEND_SPAN).sqrt();
     assert!((blend(ramp_end) - 1.0).abs() < 1e-12);
 }
+
+/// Every tile draws the grid and its skirts whole, and the cap of each pole its row touches.
+/// The vertex shader folds the other caps onto the tile's edge, so leaving them out changes
+/// no pixel.
+#[test]
+fn a_tile_draws_its_surface_and_the_caps_of_the_poles_it_touches() {
+    let mesh = create_terrain_mesh(8);
+    assert_eq!(mesh.ranges.index_count() as usize, mesh.indices.len());
+    for (coords, north, south) in [
+        ((0, 0, 0_u8), true, true),
+        ((1, 0, 1), true, false),
+        ((1, 1, 1), false, true),
+        ((3, 0, 3), true, false),
+        ((3, 1, 3), false, false),
+        ((3, 6, 3), false, false),
+        ((3, 7, 3), false, true),
+        ((0, i32::MAX - 1, 31), false, false),
+        ((0, i32::MAX, 31), false, true),
+    ] {
+        let (x, y, z) = coords;
+        let (surface, far_cap) = mesh.ranges.drawn_by((x, y, z.into()).into());
+        let drawn = |index: u32| {
+            surface.contains(&index) || far_cap.as_ref().is_some_and(|cap| cap.contains(&index))
+        };
+        for (triangle, corners) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+            let rows = corners.map(|index| i32::from(mesh.vertices[index as usize].y));
+            let expected = if rows.iter().any(|&row| row < 0) {
+                north
+            } else if rows.iter().any(|&row| row > EXTENT_SINT) {
+                south
+            } else {
+                true
+            };
+            for corner in 0..3 {
+                assert_eq!(
+                    drawn(3 * triangle as u32 + corner),
+                    expected,
+                    "triangle {triangle} with rows {rows:?} of tile {coords:?}"
+                );
+            }
+        }
+    }
+}

@@ -13,7 +13,7 @@ use crate::coords::WorldTileCoords;
 /// Default `raster-fade-duration` in milliseconds per the MapLibre Style Specification.
 pub const DEFAULT_RASTER_FADE_DURATION_MS: u32 = 300;
 
-/// The departing tiles of each raster source, by source name.
+/// The departing tiles of each raster source in one view, by source name.
 #[derive(Default)]
 pub struct RasterCrossFade {
     sources: HashMap<String, DepartingTiles>,

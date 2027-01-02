@@ -1,6 +1,6 @@
 //! Lays a tile's labels out again once the provided images they name have answers.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use rustc_hash::FxHashSet as HashSet;
 
@@ -15,6 +15,7 @@ use crate::{
         provided::{ProvidedImagesReport, ProvidedImagesState},
     },
     style::Style,
+    tcs::vec_map::VecMap,
     vector::{
         process_vector::process_decoded_vector_tile_with_assets,
         transferables::VectorTransferables, ProcessVectorContext, ProcessVectorError,
@@ -46,7 +47,7 @@ pub(super) struct TileImages {
     pixel_ratio: f32,
     partial: bool,
     /// Every provided name the labels ask for, per source.
-    by_source: BTreeMap<String, HashSet<String>>,
+    by_source: VecMap<String, HashSet<String>>,
     /// The sources whose labels lack some.
     waiting: Vec<Symbols>,
 }
@@ -63,7 +64,7 @@ impl TileImages {
             attempt,
             pixel_ratio,
             partial,
-            by_source: BTreeMap::new(),
+            by_source: VecMap::new(),
             waiting: Vec::new(),
         }
     }
@@ -75,9 +76,9 @@ impl TileImages {
         };
         if !symbols.provided.is_empty() {
             self.by_source
-                .entry(symbols.source_name.clone())
-                .or_default()
-                .extend(symbols.provided.iter().cloned());
+                .upsert_with(symbols.source_name.clone(), HashSet::default, |names| {
+                    names.extend(symbols.provided.iter().cloned());
+                });
         }
         if !symbols.awaiting.is_empty() {
             self.waiting.push(symbols);

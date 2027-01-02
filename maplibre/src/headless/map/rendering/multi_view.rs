@@ -178,7 +178,7 @@ struct MultiViewRegistry {
 
 impl HeadlessMap {
     /// Registers a new lightweight viewport slot owning its own `(width, height)` attachments,
-    /// LOD history, and optional overlay / depth-probe state.
+    /// LOD history, raster fades, and optional overlay / depth-probe state.
     pub fn register_view_slot(&mut self, config: ViewSlotConfig) -> ViewSlotId {
         let surface = Surface::from_slot_size(
             &self.map_context.renderer.device,
@@ -380,6 +380,8 @@ mod drape_resize_tests;
 mod frame_stats_tests;
 #[cfg(test)]
 mod hud_tests;
+#[cfg(test)]
+mod isolation_tests;
 #[cfg(all(test, feature = "experimental"))]
 mod pending_drapes_tests;
 #[cfg(all(test, feature = "experimental"))]
