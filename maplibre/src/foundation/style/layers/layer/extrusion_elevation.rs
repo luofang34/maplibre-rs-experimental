@@ -292,4 +292,28 @@ mod tests {
         assert!(!gen_ramp.is_empty());
         assert!(gen_ramp.len() <= MAX_RAMP_STOPS);
     }
+
+    #[test]
+    fn a_crowded_ramp_drops_samples_between_thresholds_but_no_threshold() {
+        let thresholds = || (1..=20u8).map(|band| (f64::from(band) * 10.0, band));
+        let mut bands = vec![serde_json::json!("case")];
+        for (threshold, band) in thresholds().rev() {
+            bands.push(serde_json::json!([">=", ["elevation"], threshold]));
+            bands.push(serde_json::json!(format!("rgb({band}, 0, 0)")));
+        }
+        bands.push(serde_json::json!("rgb(0, 0, 0)"));
+        let ramp = parse_paint(serde_json::json!({ "fill-extrusion-color": bands }))
+            .elevation_ramp_at(14.0);
+
+        assert_eq!(ramp.len(), MAX_RAMP_STOPS);
+        assert!(ramp.is_sorted_by(|(low, _), (high, _)| low < high));
+        let red_at = |elevation: f64| {
+            let stop = ramp.iter().find(|(e, _)| *e == elevation as f32);
+            stop.map(|(_, color)| (color[0] * 255.0).round() as u8)
+        };
+        for (threshold, band) in thresholds() {
+            assert_eq!(red_at(threshold - 1e-3), Some(band - 1));
+            assert_eq!(red_at(threshold), Some(band));
+        }
+    }
 }

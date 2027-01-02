@@ -86,6 +86,29 @@ fn invalid_shader_returns_its_path_and_parser_error() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn a_local_hiding_a_used_module_name_is_a_minifier_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    const HIDING: &str =
+        "const shade = 0.5; fn f() -> f32 { let shade = shade * 2.0; return shade; }";
+    let minify_error = |source: &str| -> io::Result<_> {
+        let fixture = WgslFixture::new()?;
+        let path = fixture.write("hiding.wgsl", source)?;
+        match super::validate_directory_blocking(&fixture.root, &mut Vec::new()) {
+            Err(super::WgslError::Minified { path: p, source }) if p == path => Ok(source),
+            other => panic!("expected a minifier error, got {other:?}"),
+        }
+    };
+    let invalid = minify_error(HIDING)?;
+    assert!(matches!(
+        invalid.as_deref(),
+        Some(super::WgslError::Parse { .. })
+    ));
+    let other_meaning = minify_error(&format!("const a = 3.0; {HIDING}"))?;
+    assert!(other_meaning.is_none());
+    Ok(())
+}
+
+#[test]
 fn missing_directory_returns_a_walk_error() {
     let result = super::validate_directory_blocking(
         Path::new("/nonexistent-shader-source-directory"),
@@ -114,5 +137,45 @@ fn rewritten_shaders_differ_by_what_they_do_but_not_by_local_names() -> Result<(
         rewritten("fn f(a:f32,b:f32)->f32{let c=a*0.5;return c-a;}")?,
         original
     );
+    Ok(())
+}
+
+#[test]
+fn a_derivative_that_some_pixels_skip_is_an_error_about_the_file_that_skips_it(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = WgslFixture::new()?;
+    fixture.write(
+        "shadow.wgsl.part",
+        "fn shadow(depth: f32) -> f32 { return fwidth(depth); }\n",
+    )?;
+    fixture.write(
+        "line.wgsl",
+        "// @include shadow.wgsl.part
+        @fragment fn main(@location(0) flag: f32) -> @location(0) vec4<f32> {
+            if flag > 0.5 { return vec4<f32>(shadow(flag)); }
+            return vec4<f32>(1.0);
+        }",
+    )?;
+    let error = super::validate_directory_blocking(&fixture.root, &mut Vec::new())
+        .expect_err("some pixels skip the derivative")
+        .to_string();
+    for part in ["line.wgsl", "`fwidth(depth); }` in main -> shadow"] {
+        assert!(error.contains(part), "{part} is missing from: {error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_shader_may_switch_the_check_of_derivatives_off() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = WgslFixture::new()?;
+    fixture.write(
+        "line.wgsl",
+        "@diagnostic(off, derivative_uniformity)
+        @fragment fn main(@location(0) flag: f32) -> @location(0) vec4<f32> {
+            if flag > 0.5 { return vec4<f32>(fwidth(flag)); }
+            return vec4<f32>(1.0);
+        }",
+    )?;
+    super::validate_directory_blocking(&fixture.root, &mut Vec::new())?;
     Ok(())
 }

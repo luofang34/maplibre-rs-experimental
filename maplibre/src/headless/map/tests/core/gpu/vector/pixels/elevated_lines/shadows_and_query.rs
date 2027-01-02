@@ -2,7 +2,7 @@
 
 use super::{
     base_style, build_map, dem_image, encode_mz3d, render_twice, tile_center, tile_ll, tile_z15,
-    upload_raw_tile_layers, TestResult, SIZE,
+    upload_pillar, upload_raw_tile_layers, TestResult, SIZE,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -79,6 +79,57 @@ fn map_aligned_elevated_line_casts_shadow_and_viewport_does_not() -> TestResult 
         assert!(
             (e_vp - w_vp).abs() < 5.0,
             "viewport-aligned line must not cast shadow: w={w_vp:.1} e={e_vp:.1}"
+        );
+        Ok(())
+    })
+}
+
+async fn render_line_behind_pillar(alignment: &str) -> TestResult<Vec<u8>> {
+    let coords = tile_z15();
+    let style = base_style(
+        tile_center(coords),
+        0.0,
+        Some((270.0, 60.0)),
+        1.0,
+        "#e0e0e0",
+        vec![
+            serde_json::json!({
+                "id": "line", "type": "line", "source": "raised",
+                "layout": {"line-pitch-alignment": alignment},
+                "paint": {"line-color": "#22cc66", "line-width": 14}
+            }),
+            serde_json::json!({
+                "id": "unused", "type": "line", "source": "raised", "source-layer": "unused"
+            }),
+            serde_json::json!({
+                "id": "pillar", "type": "fill-extrusion", "source": "pillars",
+                "paint": {"fill-extrusion-height": ["get", "h"]}
+            }),
+        ],
+    )?;
+    let mut map = build_map(style, 0.0).await?;
+    map.set_shadow_config(SHADOW_CFG);
+    let [w_lon, w_lat] = tile_ll(coords, 800.0, 2048.0);
+    let [e_lon, e_lat] = tile_ll(coords, 3200.0, 2048.0);
+    let mz3d = encode_mz3d(
+        coords,
+        GeoJsonHeightMode::Absolute,
+        &[[w_lon, w_lat, 8.0], [e_lon, e_lat, 8.0]],
+    )?;
+    upload_raw_tile_layers(&mut map, coords, &mz3d, &["line"])?;
+    upload_pillar(&mut map, coords, 90.0)?;
+    render_twice(&mut map)
+}
+
+#[test]
+fn a_shadow_darkens_a_map_aligned_elevated_line_and_not_a_viewport_aligned_one() -> TestResult {
+    futures::executor::block_on(async {
+        let in_shadow = |px: &[u8]| mean_luma(px, 16..24, 62..66);
+        let map_luma = in_shadow(&render_line_behind_pillar("map").await?);
+        let viewport_luma = in_shadow(&render_line_behind_pillar("viewport").await?);
+        assert!(
+            map_luma < 60.0 && viewport_luma > 100.0,
+            "only the map-aligned line must darken: map={map_luma:.1} viewport={viewport_luma:.1}"
         );
         Ok(())
     })

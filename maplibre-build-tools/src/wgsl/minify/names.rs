@@ -26,6 +26,9 @@ pub(super) fn shorten_types(source: &str) -> String {
 
 /// Renames the parameters and local variables of every function to one or two characters.
 /// Names other source files or the pipeline may refer to keep their spelling.
+///
+/// Scopes are not tracked: where a function also uses the module-level name that a local one
+/// hides, both are renamed. Validation rejects such a shader.
 pub(super) fn shorten_locals(minified: &str) -> String {
     let tokens = tokens(minified);
     let mut out = String::with_capacity(minified.len());

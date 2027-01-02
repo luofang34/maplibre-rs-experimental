@@ -137,7 +137,8 @@ struct WirePayload {
 }
 
 impl WHATWGFetchHttpClient {
-    /// Creates a browser HTTP client with the default 32 MiB in-memory LRU cache.
+    /// Creates a browser HTTP client whose in-memory LRU cache holds
+    /// [`cache::BROWSER_MEMORY_CACHE_CAP_BYTES`].
     pub fn new() -> Self {
         Self::default()
     }
