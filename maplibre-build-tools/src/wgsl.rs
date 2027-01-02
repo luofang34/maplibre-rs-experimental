@@ -56,11 +56,18 @@ pub enum WgslError {
         #[source]
         source: back::wgsl::Error,
     },
-    /// The minified shader does something else than its source.
-    #[error("minifying shader {} changed its meaning", path.display())]
+    /// The minified shader does something else than its source, or is not valid.
+    #[error(
+        "minifying shader {} changed its meaning: a function may use a module-level name that \
+         one of its parameters or variables also has; rename the local one",
+        path.display()
+    )]
     Minified {
         /// Shader entry path.
         path: PathBuf,
+        /// Why the minified shader is not valid, if it is not. Spans refer to the minified text.
+        #[source]
+        source: Option<Box<WgslError>>,
     },
     /// Cargo did not supply a usable manifest directory.
     #[error("reading CARGO_MANIFEST_DIR: {0}")]
@@ -78,11 +85,16 @@ fn validate_wgsl(validator: &mut Validator, path: &Path) -> Result<(), WgslError
         path: path.into(),
         source,
     })?;
-    let minified = minify_wgsl(&shader);
-    if rewritten(validator, path, &shader)? != rewritten(validator, path, &minified)? {
-        return Err(WgslError::Minified { path: path.into() });
-    }
-    Ok(())
+    let original = rewritten(validator, path, &shader)?;
+    let source = match rewritten(validator, path, &minify_wgsl(&shader)) {
+        Ok(minified) if minified == original => return Ok(()),
+        Ok(_) => None,
+        Err(source) => Some(Box::new(source)),
+    };
+    Err(WgslError::Minified {
+        path: path.into(),
+        source,
+    })
 }
 
 /// The shader as naga writes it once it is valid, without the names of parameters and variables.

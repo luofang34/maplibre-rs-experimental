@@ -86,6 +86,29 @@ fn invalid_shader_returns_its_path_and_parser_error() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn a_local_hiding_a_used_module_name_is_a_minifier_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    const HIDING: &str =
+        "const shade = 0.5; fn f() -> f32 { let shade = shade * 2.0; return shade; }";
+    let minify_error = |source: &str| -> io::Result<_> {
+        let fixture = WgslFixture::new()?;
+        let path = fixture.write("hiding.wgsl", source)?;
+        match super::validate_directory_blocking(&fixture.root, &mut Vec::new()) {
+            Err(super::WgslError::Minified { path: p, source }) if p == path => Ok(source),
+            other => panic!("expected a minifier error, got {other:?}"),
+        }
+    };
+    let invalid = minify_error(HIDING)?;
+    assert!(matches!(
+        invalid.as_deref(),
+        Some(super::WgslError::Parse { .. })
+    ));
+    let other_meaning = minify_error(&format!("const a = 3.0; {HIDING}"))?;
+    assert!(other_meaning.is_none());
+    Ok(())
+}
+
+#[test]
 fn missing_directory_returns_a_walk_error() {
     let result = super::validate_directory_blocking(
         Path::new("/nonexistent-shader-source-directory"),
