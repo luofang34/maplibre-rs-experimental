@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     render::resource::share_gpu,
-    terrain::mesh::{create_terrain_mesh, TERRAIN_MESH_SIZE},
+    terrain::mesh::{create_terrain_mesh, TerrainMeshRanges, TERRAIN_MESH_SIZE},
 };
 
 fn uniform_buffer_layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -172,7 +172,11 @@ impl TerrainResources {
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for draw in &self.draws {
             pass.set_bind_group(1, draw.bind_group.as_ref(), &[draw.uniform_offset]);
-            pass.draw_indexed(0..self.index_count(), 0, 0..1);
+            let (surface, far_cap) = self.mesh_ranges.drawn_by(draw.coords);
+            pass.draw_indexed(surface, 0, 0..1);
+            if let Some(cap) = far_cap {
+                pass.draw_indexed(cap, 0, 0..1);
+            }
         }
     }
 
@@ -311,7 +315,7 @@ pub(crate) fn install_shadow_caster_hook(world: &mut crate::tcs::world::World) {
 pub(super) struct TerrainGpuInit {
     pub(super) vertex_buffer: wgpu::Buffer,
     pub(super) index_buffer: wgpu::Buffer,
-    pub(super) index_count: u32,
+    pub(super) mesh_ranges: TerrainMeshRanges,
     pub(super) uniform_buffer: wgpu::Buffer,
     pub(super) sampler: wgpu::Sampler,
     pub(super) empty_dem: Texture,
@@ -377,7 +381,7 @@ pub(super) fn create_shared_gpu_resources(
     TerrainGpuInit {
         vertex_buffer,
         index_buffer,
-        index_count: mesh.indices.len() as u32,
+        mesh_ranges: mesh.ranges,
         uniform_buffer,
         sampler,
         empty_dem,
