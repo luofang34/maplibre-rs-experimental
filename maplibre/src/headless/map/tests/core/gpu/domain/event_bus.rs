@@ -57,9 +57,7 @@ async fn build_headless_map(style_json: serde_json::Value) -> HeadlessMap {
 async fn step_frame(map: &mut HeadlessMap) {
     map.frame_input_mut().timestamp += std::time::Duration::from_millis(16);
     map.run_frame().expect("frame succeeds");
-    for _ in 0..8 {
-        tokio::task::yield_now().await;
-    }
+    crate::headless::map::test_async::finish_worker_calls(map).await;
 }
 
 #[tokio::test]

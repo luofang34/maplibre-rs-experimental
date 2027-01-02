@@ -207,10 +207,11 @@ fn overlay_line_climbs_a_facing_slope_and_hides_behind_its_crest() {
         else {
             return;
         };
-        // Up the face as on the plain, every row between the ends holds the line's full width.
+        // Up the face as on the plain, every row between the ends holds the line's full width. A
+        // half-covered pixel reads back as 127 or 128 of 255, as the adapter rounds.
         let thin: Vec<(usize, f64)> = (top + 1..bottom)
             .map(|row| (row, width(row, 0..32)))
-            .filter(|(_, width)| *width < 1.5)
+            .filter(|(_, width)| *width < 1.5 - 1.0 / 255.0)
             .collect();
         assert!(
             thin.is_empty(),
