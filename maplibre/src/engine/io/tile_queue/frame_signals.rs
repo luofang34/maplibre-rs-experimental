@@ -103,8 +103,7 @@ impl FrameStats {
 
     /// Adds what the views drawn before this one in the same host frame cost, so a host that
     /// draws several views in one call reads the cost of the call and not of its last view.
-    /// Draw calls are already counted across views, and the GPU time stays that of the
-    /// latest pass measured.
+    /// The GPU time stays that of the latest pass measured.
     #[cfg(feature = "headless")]
     pub(crate) fn add_earlier_views(&mut self, earlier: &FrameStats) {
         for (stage, spent) in &earlier.stages {
@@ -117,6 +116,7 @@ impl FrameStats {
         self.upload_bytes = self.upload_bytes.saturating_add(earlier.upload_bytes);
         self.drape_redraws = self.drape_redraws.saturating_add(earlier.drape_redraws);
         self.prefetch_drapes = self.prefetch_drapes.saturating_add(earlier.prefetch_drapes);
+        self.draws = self.draws.saturating_add(earlier.draws);
     }
 }
 
