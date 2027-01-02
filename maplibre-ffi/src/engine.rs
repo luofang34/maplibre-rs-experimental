@@ -69,7 +69,10 @@ pub struct MapEngine {
     motion: Arc<Mutex<motion::CameraMotionState>>,
     #[cfg_attr(
         not(target_os = "android"),
-        expect(dead_code, reason = "Used only when presenting to an Android ANativeWindow")
+        expect(
+            dead_code,
+            reason = "Used only when presenting to an Android ANativeWindow"
+        )
     )]
     android_surface: Arc<Mutex<android_surface::PresenterSlot>>,
 }

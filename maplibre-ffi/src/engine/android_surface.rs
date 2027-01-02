@@ -8,10 +8,12 @@ use crate::types::FfiError;
 mod impl_android {
     use std::{ffi::c_void, ptr::NonNull};
 
-    use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle};
+    use maplibre::headless::map::HeadlessMap;
+    use raw_window_handle::{
+        AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
+    };
 
     use super::FfiError;
-    use maplibre::headless::map::HeadlessMap;
 
     const BLIT_WGSL: &str = r#"
 struct VsOut {
@@ -131,25 +133,28 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let dst_view = frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = renderer.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("android-blit-bg"),
-                layout: &self.bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&src_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
-            let mut encoder = renderer
+            let bind_group = renderer
                 .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("android-blit-encoder"),
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("android-blit-bg"),
+                    layout: &self.bind_group_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
                 });
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("android-blit-encoder"),
+                    });
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("android-blit-pass"),
@@ -272,6 +277,7 @@ impl MapEngine {
         pixel_ratio: f64,
     ) -> Result<(), FfiError> {
         use std::sync::atomic::Ordering;
+
         use maplibre::window::PhysicalSize;
 
         let Some(size) = PhysicalSize::new(width, height) else {
@@ -287,8 +293,12 @@ impl MapEngine {
             map.set_pixel_ratio(ratio);
             map.resize(size);
             packed.store(super::pack_size(width, height), Ordering::Release);
-            let attached =
-                impl_android::AndroidSurfacePresenter::attach(map, native_window_ptr, width, height)?;
+            let attached = impl_android::AndroidSurfacePresenter::attach(
+                map,
+                native_window_ptr,
+                width,
+                height,
+            )?;
             let mut slot = presenter
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());

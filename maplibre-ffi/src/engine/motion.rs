@@ -4,8 +4,6 @@
 mod curves;
 
 use cgmath::Point2;
-use maplibre::headless::map::HeadlessMap;
-
 pub use curves::{
     compass_heading, max_allowed_pitch, normalize_degrees, north_lock_config,
     shortest_signed_angle_deg, CompassHeadingInfo, MotionStepOutcome, NorthLockConfig,
@@ -15,6 +13,7 @@ use curves::{
     MAX_GESTURE_ZOOM, MAX_PAN_COAST_SPEED_PX, MIN_GESTURE_ZOOM, MIN_PAN_COAST_SPEED_PX,
     ZOOM_TAU_SECS,
 };
+use maplibre::headless::map::HeadlessMap;
 
 use super::{camera, globe_pose, MapEngine};
 use crate::types::FfiError;
@@ -132,8 +131,10 @@ impl CameraMotionState {
             return false;
         };
         let elapsed = (now - z_coast.start_time).max(0.0);
-        let total = (z_coast.velocity_zoom_per_sec * ZOOM_TAU_SECS * (1.0 - (-elapsed / ZOOM_TAU_SECS).exp()))
-            .clamp(-1.2, 1.2);
+        let total = (z_coast.velocity_zoom_per_sec
+            * ZOOM_TAU_SECS
+            * (1.0 - (-elapsed / ZOOM_TAU_SECS).exp()))
+        .clamp(-1.2, 1.2);
         let delta = total - z_coast.applied_zoom;
         let mut moved = false;
         if delta.abs() > 1e-4 {
@@ -319,9 +320,15 @@ impl MapEngine {
         anchor_y: f64,
         total_delta_zoom: f64,
     ) {
-        if ![now_secs, duration_secs, anchor_x, anchor_y, total_delta_zoom]
-            .iter()
-            .all(|v| v.is_finite())
+        if ![
+            now_secs,
+            duration_secs,
+            anchor_x,
+            anchor_y,
+            total_delta_zoom,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
         {
             return;
         }
