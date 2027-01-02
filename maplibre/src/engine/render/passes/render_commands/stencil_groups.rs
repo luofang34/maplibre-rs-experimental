@@ -156,7 +156,10 @@ fn above_symbols_with_masks<'w>(
 }
 
 pub(crate) fn same_layer(left: &LayerItem, right: &LayerItem) -> bool {
-    left.index == right.index && left.style_layer == right.style_layer
+    left.index == right.index
+        && left.style_layer == right.style_layer
+        && (left.draw_kind == LayerDrawKind::LineDepth)
+            == (right.draw_kind == LayerDrawKind::LineDepth)
 }
 
 /// Computes the union of `PassFrameRefs::DOMAIN_*` bits required to draw `items`.
@@ -171,6 +174,7 @@ pub(crate) fn layer_items_ref_domains(items: &[LayerItem], mut domains: u8) -> u
                 PassFrameRefs::DOMAIN_VECTOR | PassFrameRefs::DOMAIN_TERRAIN
             }
             LayerDrawKind::VectorFill
+            | LayerDrawKind::LineDepth
             | LayerDrawKind::VectorCircle
             | LayerDrawKind::VectorPattern
             | LayerDrawKind::ExtrusionDepth

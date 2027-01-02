@@ -25,6 +25,7 @@ pub(crate) fn index_mlt_bytes(
     };
     let mut decoder = Decoder::default();
     let mut index = IndexProcessor::new();
+    let mut extra_3d = Vec::new();
     for layer in raw_layers {
         let Ok(Some(DecodedMltLayer::Vector(col))) = decode_mlt_layer(layer, &mut decoder) else {
             continue;
@@ -55,6 +56,10 @@ pub(crate) fn index_mlt_bytes(
         } else {
             col.base_props.clone()
         };
+        if col.height_mode.is_some() {
+            super::mlt::z_stream::append_mlt_3d_query_geometries(&col, None, &props, &mut extra_3d);
+            continue;
+        }
         index.begin_layer(name, col.ids.clone());
         index.configure_layer(LayerIndexConfig {
             coordinate_scale: col.extent_scale,
@@ -65,7 +70,9 @@ pub(crate) fn index_mlt_bytes(
             tracing::warn!(layer = %name, ?error, "skipping MLT query index for layer");
         }
     }
-    index.get_geometries()
+    let mut all = index.get_geometries();
+    all.extend(extra_3d);
+    all
 }
 
 pub(crate) fn visit_mlt_features(

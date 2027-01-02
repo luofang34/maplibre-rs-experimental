@@ -153,3 +153,43 @@ fn line_margin_pixels(paint: &LinePaint, zoom: f64) -> f64 {
         .any(|property| !property.is_feature_constant());
     half_width + offset.abs() + if varies { BY_FEATURE } else { 0.0 }
 }
+
+/// Whether any candidate can project above the ground plane, requiring a camera-to-query search
+/// footprint rather than just the surface pixel footprint.
+pub(super) fn needs_3d_footprint(
+    world: &crate::tcs::world::World,
+    style: &crate::style::Style,
+    candidates: &[Candidate<'_>],
+) -> bool {
+    let pool_has_spatial_lines = matches!(
+        world
+            .resources
+            .get::<crate::render::eventually::Eventually<crate::vector::VectorBufferPool>>(),
+        Some(crate::render::eventually::Eventually::Initialized(pool))
+            if pool.has_any_spatial_lines()
+    );
+    candidates.iter().any(|candidate| {
+        if matches!(candidate.layer.type_.as_str(), "fill-extrusion" | "mesh") {
+            return true;
+        }
+        if candidate.layer.type_ != "line" {
+            return false;
+        }
+        pool_has_spatial_lines
+            || matches!(
+                &candidate.layer.paint,
+                Some(LayerPaint::Line(p)) if p.line_elevation.is_some()
+            )
+            || candidate
+                .layer
+                .source
+                .as_deref()
+                .and_then(|s| style.sources.get(s))
+                .is_some_and(|s| {
+                    matches!(
+                        s,
+                        crate::style::source::Source::GeoJson(g) if g.height_mode.is_some()
+                    )
+                })
+    })
+}

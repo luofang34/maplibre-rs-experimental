@@ -308,6 +308,8 @@ pub(super) struct VectorQueueScratch {
     pub(super) extrusion_clears: Vec<LayerItem>,
     pub(super) translucent_fronts: Vec<LayerItem>,
     pub(super) translucent_clears: Vec<LayerItem>,
+    pub(super) elevated_line_depths: Vec<LayerItem>,
+    pub(super) line_depth_group_ends: FxHashMap<StyleLayerId, u32>,
     cached_phases: Option<CachedVectorPhases>,
 }
 
@@ -344,6 +346,7 @@ impl VectorQueueScratch {
         if style_changed {
             self.last_style_zoom_bits = None;
             self.valid_zoom_interval = None;
+            self.line_depth_group_ends = super::raised_depth::compute_group_ends(style);
         } else if trans_idle && self.last_style_zoom_bits == Some(zoom_bits) {
             return self.layer_state_digest;
         } else if trans_idle

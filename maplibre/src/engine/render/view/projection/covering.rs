@@ -462,6 +462,7 @@ fn union_regions(
 mod anchor;
 mod elevation;
 pub(crate) mod eye_detail;
+pub mod height_bounds;
 mod mercator;
 pub(crate) mod mercator_tiles;
 #[cfg(test)]

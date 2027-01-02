@@ -21,7 +21,9 @@ pub(super) fn can_release_cpu_geometry(
     let is_polar_row = bucket.coords.y <= 0 || bucket.coords.y >= edge_y;
     let allow_row = z > 0 && !(has_dem_source && is_polar_row && style_layer.type_ == "fill");
     allow_row
-        && (!has_dem_source || crate::vector::structures::kind(style_layer).is_none())
+        && (!has_dem_source
+            || (crate::vector::structures::kind(style_layer).is_none()
+                && bucket.buffer.spatial_line_heights() != 2))
         && style_layer
             .paint
             .as_ref()

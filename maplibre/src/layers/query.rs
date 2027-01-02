@@ -26,6 +26,7 @@ mod ground;
 mod occlusion;
 mod order;
 mod overzoomed;
+mod raised_line;
 mod surface;
 mod tiles;
 

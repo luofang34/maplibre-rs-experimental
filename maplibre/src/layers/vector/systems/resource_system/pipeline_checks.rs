@@ -102,6 +102,12 @@ pub(super) fn collect_prepared_flags(
             &mut flags,
         );
     }
+    if matches!(
+        world.resources.get::<Eventually<VectorBufferPool>>(),
+        Some(Initialized(pool)) if pool.has_any_spatial_lines()
+    ) {
+        flags.needs_elevated_lines = true;
+    }
     flags
 }
 
@@ -293,7 +299,8 @@ fn line_pipeline_needed(
                 && (!setup_needs.flat_lines
                     || (lp.flat.is_some() && lp.flat_unmasked.is_some()))
                 && (!setup_needs.terrain_lines || (lp.structure.is_some() && lp.terrain.is_some()))
-                && (!setup_needs.elevated_lines || lp.elevated.is_some())
+                && (!setup_needs.elevated_lines
+                    || (lp.elevated.is_some() && lp.elevated_depth.is_some()))
         )
 }
 

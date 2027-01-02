@@ -114,6 +114,7 @@ pub(super) fn geometry_hit(
     match geometry {
         ExactGeometry::Point(point) => hit(*point),
         ExactGeometry::LineString(line) => line.points().any(hit),
+        ExactGeometry::LineString3d(line) => line.coords.points().any(hit),
         ExactGeometry::Polygon(polygon) => std::iter::once(polygon.exterior())
             .chain(polygon.interiors())
             .any(|ring| ring.points().any(hit)),
@@ -139,6 +140,7 @@ pub(super) fn heatmap_hit(
     match geometry {
         ExactGeometry::Point(point) => reaches(*point),
         ExactGeometry::LineString(line) => line.points().any(reaches),
+        ExactGeometry::LineString3d(line) => line.coords.points().any(reaches),
         ExactGeometry::Polygon(polygon) => std::iter::once(polygon.exterior())
             .chain(polygon.interiors())
             .any(|ring| ring.points().any(reaches)),

@@ -158,3 +158,55 @@ pub(super) fn feature_color_layout() -> VertexBufferLayout {
         attributes: vec![attribute(0, wgpu::VertexFormat::Unorm8x4, 8)],
     }
 }
+
+pub(super) fn caster_line_tile_meta_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<TileCasterMeta>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: vec![
+            attribute(
+                std::mem::offset_of!(TileCasterMeta, tile_merc) as u64,
+                wgpu::VertexFormat::Float32x4,
+                2,
+            ),
+            attribute(
+                std::mem::offset_of!(TileCasterMeta, line_units_per_px) as u64,
+                wgpu::VertexFormat::Float32,
+                11,
+            ),
+        ],
+    }
+}
+
+pub(super) fn line_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
+    use crate::render::shaders::LineLayerMetadata;
+    let mut attributes = vec![
+        attribute(
+            std::mem::offset_of!(LineLayerMetadata, line_width) as u64,
+            wgpu::VertexFormat::Float32,
+            13,
+        ),
+        attribute(
+            std::mem::offset_of!(LineLayerMetadata, translate) as u64,
+            wgpu::VertexFormat::Float32x2,
+            15,
+        ),
+        attribute(
+            std::mem::offset_of!(LineLayerMetadata, line_params) as u64,
+            wgpu::VertexFormat::Float32x4,
+            3,
+        ),
+    ];
+    if include_uniform_color {
+        attributes.push(attribute(
+            std::mem::offset_of!(LineLayerMetadata, uniform_color) as u64,
+            wgpu::VertexFormat::Float32x4,
+            8,
+        ));
+    }
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<LineLayerMetadata>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
+    }
+}

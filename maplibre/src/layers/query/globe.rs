@@ -237,6 +237,7 @@ pub(super) fn visible_in_screen_box(
     if layer_type == "line" {
         return match &geometry.exact {
             ExactGeometry::LineString(line) => ring_hits_line(line, false),
+            ExactGeometry::LineString3d(line) => ring_hits_line(&line.coords, false),
             ExactGeometry::Polygon(poly) => {
                 ring_hits_line(poly.exterior(), true)
                     || poly.interiors().iter().any(|r| ring_hits_line(r, true))
@@ -256,6 +257,7 @@ pub(super) fn visible_in_screen_box(
         return match &geometry.exact {
             ExactGeometry::Point(pt) => pt_hits(pt.x(), pt.y()),
             ExactGeometry::LineString(line) => line.coords().any(|c| pt_hits(c.x, c.y)),
+            ExactGeometry::LineString3d(line) => line.coords.coords().any(|c| pt_hits(c.x, c.y)),
             ExactGeometry::Polygon(poly) => std::iter::once(poly.exterior())
                 .chain(poly.interiors())
                 .any(|ring| ring.coords().any(|c| pt_hits(c.x, c.y))),
@@ -272,6 +274,7 @@ pub(super) fn visible_in_screen_box(
             project_win(wp).is_some_and(|win| screen.reaches(win, reach))
         }
         ExactGeometry::LineString(line) => ring_hits_line(line, false),
+        ExactGeometry::LineString3d(line) => ring_hits_line(&line.coords, false),
         ExactGeometry::Mesh(_) => false,
         ExactGeometry::Polygon(poly) => {
             let project_ring = |ring: &LineString<f64>| {

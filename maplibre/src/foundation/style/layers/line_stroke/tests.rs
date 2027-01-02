@@ -20,6 +20,7 @@ fn the_stroke_reads_cap_join_and_miter_limit_from_the_layout() {
             join: LineJoin::Bevel,
             miter_limit: 5.0,
             round_limit: 1.6,
+            pitch_alignment: None,
         }
     );
 }
@@ -64,6 +65,46 @@ fn line_round_limit_supports_zoom_expressions_and_retessellation_mutation() {
         change.redraw_tiles,
         "line-round-limit layout change must redraw tiles"
     );
+}
+
+#[test]
+fn pitch_alignment_accepts_standard_and_mlnrs_names_with_legacy_fallback() {
+    let layer: StyleLayer = serde_json::from_value(serde_json::json!({
+        "id": "flight",
+        "type": "line",
+        "source": "s",
+        "layout": { "org.maplibre.mlnrs:line-pitch-alignment": "viewport" }
+    }))
+    .expect("layer");
+    let stroke = LineStroke::of_layer(&layer);
+    assert_eq!(stroke.pitch_alignment, Some(LinePitchAlignment::Viewport));
+    assert_eq!(
+        stroke.resolved_pitch_alignment(false),
+        LinePitchAlignment::Viewport
+    );
+
+    let default_stroke = LineStroke::default();
+    assert_eq!(
+        default_stroke.resolved_pitch_alignment(false),
+        LinePitchAlignment::Map
+    );
+    assert_eq!(
+        default_stroke.resolved_pitch_alignment(true),
+        LinePitchAlignment::Viewport
+    );
+
+    assert!(LineStroke::accepts(
+        "line-pitch-alignment",
+        &serde_json::json!("map")
+    ));
+    assert!(LineStroke::accepts(
+        "org.maplibre.mlnrs:line-pitch-alignment",
+        &serde_json::json!("viewport")
+    ));
+    assert!(!LineStroke::accepts(
+        "line-pitch-alignment",
+        &serde_json::json!("auto")
+    ));
 }
 
 #[test]

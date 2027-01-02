@@ -206,6 +206,50 @@ fn encode_flat_line_words(
     [w0, w1, w2, w3]
 }
 
+const ELEV_LINEAR_MAX_M: f32 = 14_000.0;
+const ELEV_LINEAR_MAX_RAW: u32 = 60_000;
+const ELEV_TAIL_MAX_T: u32 = 5_535;
+const CLIMB_SENTINEL_TAG: u32 = 0xBF00_0000;
+const CLIMB_SENTINEL_MASK: u32 = 0xFF80_0000;
+
+/// Encodes an elevation in metres into a 16-bit integer: exact `0.25 m` steps across
+/// `-1000..=14000 m`, transitioning to a quadratic tail up to `1,600+ km` for high orbits.
+#[inline]
+pub(crate) fn pack_spatial_elevation_u16(elevation_m: f32) -> u32 {
+    if !elevation_m.is_finite() || elevation_m <= ELEV_LINEAR_MAX_M {
+        ((elevation_m.max(-1000.0) + 1000.0).clamp(0.0, 15_000.0) * 4.0).round() as u32
+    } else {
+        let excess = elevation_m - ELEV_LINEAR_MAX_M;
+        let t = ((-10.0 + (100.0 + 0.2 * excess).sqrt()) / 0.1)
+            .round()
+            .clamp(0.0, ELEV_TAIL_MAX_T as f32) as u32;
+        ELEV_LINEAR_MAX_RAW + t
+    }
+}
+
+/// Decodes a 16-bit packed spatial elevation back to metres.
+#[inline]
+#[cfg(test)]
+pub(crate) fn unpack_spatial_elevation_u16(raw: u32) -> f32 {
+    if raw <= ELEV_LINEAR_MAX_RAW {
+        raw as f32 * 0.25 - 1000.0
+    } else {
+        let t = (raw.min(65_535) - ELEV_LINEAR_MAX_RAW) as f32;
+        ELEV_LINEAR_MAX_M + 10.0 * t + 0.05 * t * t
+    }
+}
+
+/// Packs a segment climb pitch angle (`-pi/2..=pi/2`) into a normal negative `edge_distance` tag
+/// so `encode_spatial_line_words` stores it in `w3[8..19]` when per-feature style is absent.
+#[inline]
+pub(crate) fn pack_climb_sentinel(climb_rad: f32) -> f32 {
+    let clamped = climb_rad.clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+    let q10 = ((clamped / std::f32::consts::PI + 0.5) * 1023.0)
+        .round()
+        .clamp(0.0, 1023.0) as u32;
+    f32::from_bits(CLIMB_SENTINEL_TAG | (1_u32 << 10) | q10)
+}
+
 #[inline]
 fn encode_spatial_line_words(
     position: [f32; 2],
@@ -218,13 +262,20 @@ fn encode_spatial_line_words(
     let w0 = pack_tile_pos_q2(position);
     let w1 = pack_f16_pair(normal[0], normal[1]);
     let dist_u24 = quantize_line_distance_u24(distance);
-    let (per_feature, width_q4, offset_q3) = unpack_line_style_bits(edge_distance);
+    let raw_edge = edge_distance.to_bits();
+    let is_climb = (raw_edge & CLIMB_SENTINEL_MASK) == CLIMB_SENTINEL_TAG;
+    let (per_feature, style_bits_mid) = if is_climb {
+        let q10 = raw_edge & 0x3ff;
+        (false, (q10 << 8) | (1_u32 << 18))
+    } else {
+        let (pf, width_q4, offset_q3) = unpack_line_style_bits(edge_distance);
+        (pf, (offset_q3 << 8) | (width_q4 << 18))
+    };
     let neg_side = (corner_code - corner_code.floor()) > 0.25;
-    let elev_u16 = ((elevation + 1000.0).clamp(0.0, 16383.75) * 4.0).round() as u32 & 0xffff;
+    let elev_u16 = pack_spatial_elevation_u16(elevation) & 0xffff;
     let w2 = dist_u24 | (((elev_u16 >> 8) & 0xff) << 24);
     let w3 = (elev_u16 & 0xff)
-        | (offset_q3 << 8)
-        | (width_q4 << 18)
+        | style_bits_mid
         | (u32::from(per_feature) << 29)
         | (u32::from(neg_side) << 30)
         | (1_u32 << 31);

@@ -115,9 +115,12 @@ mod geometry_tags;
 #[cfg(feature = "mlt")]
 mod mlt_tessellate;
 mod processing;
+mod raised_3d;
 mod shared_geometry;
 #[cfg(feature = "mlt")]
-pub(crate) use mlt_tessellate::process_mlt_tile_with_assets;
+pub(crate) use mlt_tessellate::{
+    process_mlt_tile_with_assets, process_mlt_tile_with_assets_rescaled,
+};
 #[cfg(feature = "mlt")]
 pub(crate) use processing::{
     process_layer as process_layer_from_mvt, tessellator as build_zero_tessellator,
@@ -129,6 +132,15 @@ pub(crate) fn process_vector_tile_with_assets<T: VectorTransferables, C: Context
     context: &mut ProcessVectorContext<T, C>,
     atlas: std::sync::Arc<crate::sdf::assets::SymbolAtlas>,
 ) -> Result<(), ProcessVectorError> {
+    if crate::io::vector_tile::raised_3d::is_raised_3d(data) {
+        let tile = crate::io::vector_tile::raised_3d::decode_raised_3d(data).map_err(|msg| {
+            ProcessVectorError::Decoding {
+                coords: tile_request.coords,
+                source: std::io::Error::new(std::io::ErrorKind::InvalidData, msg).into(),
+            }
+        })?;
+        return raised_3d::process_raised_3d_tile_with_assets(&tile, tile_request, context, atlas);
+    }
     #[cfg(feature = "mlt")]
     if !looks_like_mvt(data) && super::mlt::is_valid_mlt(data) {
         return process_mlt_tile_with_assets(data, tile_request, context, atlas);
@@ -161,9 +173,12 @@ pub(crate) fn process_decoded_vector_tile_with_assets<T: VectorTransferables, C:
         DecodedVectorTile::Mvt(tile) => {
             process_mvt_tile_with_assets(tile, tile_request, context, atlas)
         }
+        DecodedVectorTile::Raised3d(raised) => {
+            raised_3d::process_raised_3d_tile_with_assets(raised, tile_request, context, atlas)
+        }
         #[cfg(feature = "mlt")]
-        DecodedVectorTile::Mlt(bytes) => {
-            process_mlt_tile_with_assets(bytes, tile_request, context, atlas)
+        DecodedVectorTile::Mlt(bytes, rescale) => {
+            process_mlt_tile_with_assets_rescaled(bytes, tile_request, context, atlas, *rescale)
         }
     }
 }
@@ -406,7 +421,7 @@ impl<T: VectorTransferables, C: Context> ProcessVectorContext<T, C> {
             style,
             !feature_sort_keys.is_empty(),
             buffer.shared_geometry_key().is_some(),
-        );
+        ) && !(self.has_dem_source && buffer.spatial_line_heights() == 2);
         let msg = T::LayerTessellated::build_from_with_paint_typed(
             crate::vector::transferables::TessellatedLayerPayload {
                 coords: *coords,

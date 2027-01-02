@@ -274,7 +274,7 @@ impl StyleLayerScan {
             }
             "line" => {
                 if matches!(
-                    crate::vector::structures::kind(layer),
+                    crate::vector::structures::kind_in_style(layer, _style),
                     Some(crate::vector::structures::StructureKind::ElevatedLine)
                 ) {
                     self.needs_elevated_lines = true;

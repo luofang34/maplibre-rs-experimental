@@ -146,6 +146,9 @@ pub(super) fn upload_bucket(
         return handle_upload_error(input.bucket.coords, error);
     }
 
+    let spatial_mode = buffer
+        .spatial_line_heights()
+        .max(input.bucket.buffer.spatial_line_heights());
     finalize_uploaded_bucket(
         buffer_pool,
         &input,
@@ -156,6 +159,7 @@ pub(super) fn upload_bucket(
             sort_runs,
             layer_metadata,
             dynamic_seq,
+            spatial_mode,
         },
         scratch.dyn_points,
     )
@@ -336,6 +340,7 @@ struct BucketFinalizeMeta<'a> {
     sort_runs: Option<crate::vector::resource::SortRuns>,
     layer_metadata: ShaderLayerMetadata,
     dynamic_seq: Option<u64>,
+    spatial_mode: u8,
 }
 
 fn finalize_uploaded_bucket(
@@ -351,11 +356,15 @@ fn finalize_uploaded_bucket(
         sort_runs,
         layer_metadata,
         dynamic_seq,
+        spatial_mode,
     } = meta;
     let coords = input.bucket.coords;
     buffer_pool.set_pattern_runs(coords, &input.style_layer.id, runs);
     buffer_pool.set_sort_runs(coords, &input.style_layer.id, sort_runs);
     buffer_pool.set_layer_evaluated_zoom(coords, &input.style_layer.id, input.paint.zoom);
+    if spatial_mode != 0 {
+        buffer_pool.set_layer_spatial_line_heights(coords, &input.style_layer.id, spatial_mode);
+    }
     let opaque_fill = input.style_layer.type_ == "fill"
         && !matches!(
             input.style_layer.paint.as_ref(),

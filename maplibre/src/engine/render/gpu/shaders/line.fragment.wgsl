@@ -24,6 +24,7 @@ struct FragmentInput {
     @location(10) blur: f32,
     @location(11) @interpolate(flat) floor_width: f32,
     @location(12) tile_bounds: vec4<f32>,
+    @location(13) @interpolate(flat) shadow_tile_merc: vec4<f32>,
 };
 
 struct Output {

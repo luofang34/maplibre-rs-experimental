@@ -38,3 +38,23 @@ pub(crate) fn decode_mlt_layer<'a>(
         _ => Ok(None),
     }
 }
+
+/// Returns `true` when any MLT v2 (`Tag02`) non-mesh layer in `data` carries a `z_axis` stream.
+pub(crate) fn mlt_has_z_axis(data: &[u8]) -> bool {
+    let Ok(layers) = mlt_core::Parser::default().parse_layers(data) else {
+        return false;
+    };
+    let mut decoder = Decoder::default();
+    for layer in layers {
+        let Layer::Tag02(layer02) = layer else {
+            continue;
+        };
+        if let Ok(parsed02) = layer02.decode_all(&mut decoder) {
+            let geom = parsed02.layer().geometry_values();
+            if geom.layout() != GeometryLayout::Meshes && geom.z_axis().is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}

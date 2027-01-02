@@ -37,6 +37,14 @@ fn project_tile_up_from_surface(
     return blend_clip(flat, globe, transition);
 }
 
+fn decode_spatial_elevation(u: u32) -> f32 {
+    if u <= 60000u {
+        return f32(u) * 0.25 - 1000.0;
+    }
+    let t = f32(u - 60000u);
+    return 14000.0 + t * (10.0 + 0.05 * t);
+}
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) v_color: vec4<f32>,
@@ -51,9 +59,10 @@ struct VertexOutput {
     @location(9) across: f32,
     @location(10) blur: f32,
     @location(11) @interpolate(flat) floor_width: f32,
-    // Positions in the bound terrain tile and in the clip region of the line's tile, scaled to
-    // tile units; a line on the terrain draws only where both lie inside.
+    // Positions in the bound terrain tile and in the clip region of the line's tile, or
+    // `(shadow_pos_xy.x, shadow_pos_xy.y, elevation, receive_shadow_flag)` for spatial lines.
     @location(12) tile_bounds: vec4<f32>,
+    @location(13) @interpolate(flat) shadow_tile_merc: vec4<f32>,
 };
 
 struct DashUniforms {
@@ -98,7 +107,9 @@ fn main(
     let w3 = v_meta.y;
     let style_flags = u32(line_style.w + 0.5);
     let is_gradient = (style_flags & 1u) != 0u;
-    let elevated_line = (style_flags & 2u) != 0u;
+    let viewport_aligned = (style_flags & 2u) != 0u;
+    let perspective_viewport = (style_flags & 4u) != 0u;
+    let receive_shadows = (style_flags & 8u) != 0u;
     let spatial = (w3 >> 31u) != 0u;
     let negative_side = ((w3 >> 30u) & 1u) != 0u;
     let per_feature = ((w3 >> 29u) & 1u) != 0u;
@@ -124,7 +135,7 @@ fn main(
     let transform = mat4x4<f32>(translate1, translate2, translate3, translate4);
 
     let elev_u16 = (w3 & 0xffu) | (((v_meta.x >> 24u) & 0xffu) << 8u);
-    let spatial_elevation = f32(elev_u16) * 0.25 - 1000.0;
+    let spatial_elevation = decode_spatial_elevation(elev_u16);
     let ground = line_ground(pos_2d, tile_mercator_coords);
     let elevation = select(select(0.0, spatial_elevation, spatial), ground.elevation, ground.on_terrain);
     let position_3d = vec3<f32>(pos_2d, elevation);
@@ -153,22 +164,14 @@ fn main(
         center = transform * vec4<f32>(position_3d, 1.0);
         tangent = transform * vec4<f32>(normal, 0.0, 0.0);
     }
-    // The offset moves both edges of the line the same way: the sign of the side undoes the
-    // opposite directions of their extrusions.
     let side = select(1.0, -1.0, negative_side);
-    // A join vertex carries the miter or bevel offset as a normal longer or shorter than one,
-    // and both the half-width outset and the polyline offset travel along that join normal so
-    // offset corners stay parallel to their adjoining segments without inside pinches or clipped
-    // outside miters. Cap the offset's miter multiplier to prevent unbounded concave spikes.
     let extent = length(normal);
     let miter = max(extent, 1.0);
     let offset_miter = min(miter, 4.0);
     let moved = outset * miter + side * line_offset * offset_miter;
     var flat_tile_pos = vec2<f32>(2048.0);
-    if spatial && elevated_line {
-        // Elevated 3D paths (`line-elevation`) keep crisp screen-pixel widths at all pitches and
-        // when viewed from above, eye level, or below by rotating the projected path tangent 90°
-        // in screen pixels (without flipping across the horizontal plane's horizon).
+    var shadow_pos_xy = pos_2d;
+    if spatial && viewport_aligned {
         var east: vec4<f32>;
         var south: vec4<f32>;
         if is_globe {
@@ -183,23 +186,46 @@ fn main(
         let east_px = (east.xy * w - center.xy * east.w) / (w * w) * half_viewport;
         let south_px = (south.xy * w - center.xy * south.w) / (w * w) * half_viewport;
         let unit_n = normal / max(extent, 1e-6);
-        let tangent_px = east_px * (-unit_n.y) + south_px * unit_n.x;
+        let horiz_px = east_px * (-unit_n.y) + south_px * unit_n.x;
+        let has_climb = !per_feature && ((w3 >> 18u) & 1u) != 0u;
+        var tangent_px = horiz_px;
+        if has_climb {
+            let climb_q10 = (w3 >> 8u) & 0x3ffu;
+            let climb_rad = (f32(climb_q10) / 1023.0 - 0.5) * 3.141592653589793;
+            let cos_c = cos(climb_rad);
+            let sin_c = sin(climb_rad);
+            let up = project_tile_up_from_surface(sp.surface, transform);
+            let up_px = (up.xy * w - center.xy * up.w) / (w * w) * half_viewport;
+            let cos_lat = select(
+                max(globe_circumference_ratio_at_tile_y(pos_2d.y, tile_mercator_coords), 0.08627),
+                max(sp.cos_lat, 0.08627),
+                is_globe,
+            );
+            let meters_per_tile_unit = 40075016.68557849 * cos_lat * tile_mercator_coords.z;
+            tangent_px = cos_c * horiz_px - (sin_c * side) * (up_px * meters_per_tile_unit);
+        }
         let perp_px = vec2<f32>(-tangent_px.y, tangent_px.x);
         let perp_len = length(perp_px);
         let direction = select(vec2<f32>(1.0, 0.0), perp_px / max(perp_len, 1e-12), perp_len > 1e-9);
-        center = vec4<f32>(center.xy + direction * moved / half_viewport * center.w, center.zw);
+        let w_scale = select(
+            1.0,
+            clamp(projection.transition_and_padding.y / max(center.w, 1e-6), 0.125, 8.0),
+            perspective_viewport,
+        );
+        center = vec4<f32>(center.xy + direction * (moved * w_scale) / half_viewport * center.w, center.zw);
+        if is_globe {
+            center.z = max(center.z, center.w * 1e-6);
+        }
         center.z += max(abs(center.z), 1e-8) * 5e-5;
     } else if spatial {
-        // Decks share the map-space width of adjoining draped roads, including foreshortening.
-        // Casing and deck share the centerline tangent plane. Independently projecting
-        // different widths onto a curved sphere gives them intersecting depth surfaces.
-        center += tangent * (moved * line_scale.y / max(extent, 1e-6));
-        // A small terrain bias keeps sampled road endpoints above the shared surface.
+        let map_scale = moved * line_scale.y / max(extent, 1e-6);
+        shadow_pos_xy = pos_2d + normal * map_scale;
+        center += tangent * map_scale;
+        if is_globe {
+            center.z = max(center.z, center.w * 1e-6);
+        }
         center.z += max(abs(center.z), 1e-8) * 2e-5;
     } else if ground.on_terrain {
-        // The edges lie the line's width in pixels from its centre on the screen, however far
-        // away the ground is. The tangents follow the slope of the surface, so the edges stay
-        // square to the line where it climbs.
         let up = project_tile_up_from_surface(sp.surface, transform);
         var east: vec4<f32>;
         var south: vec4<f32>;
@@ -215,11 +241,8 @@ fn main(
         let half_viewport = viewport * 0.5;
         let direction = screen_normal(center, east, south, normal, half_viewport);
         center = vec4<f32>(center.xy + direction * moved / half_viewport * center.w, center.zw);
-        // The centre lies on the mesh, but the ground under a pixel-wide edge may rise toward
-        // the eye; a bias of a fraction of the distance keeps the line above it.
         center = terrain_overlay_depth(center);
     } else {
-        // The extrusion lies on the map, so it shrinks with distance as the ground does.
         var line_units = line_scale.y;
         if is_globe {
             line_units *= project_symbol_scale_from_cos_lat(sp.cos_lat);
@@ -238,9 +261,6 @@ fn main(
     }
 
     let dash_scale = line_scale.y;
-
-    // Scale dashes by `line-floorwidth` evaluated at `zoom.floor()` (`extra.x >= 0.0`), or the
-    // tile-zoom per-feature width when `line-width` is data-driven (`extra.x < 0.0`).
     let floor_width = select(dash_period.extra.x, base_line_width, dash_period.extra.x < 0.0);
     let floor_width_px = floor_width * line_scale.x * drape_lat_scale;
     var dash = vec2<f32>(
@@ -260,31 +280,33 @@ fn main(
         );
         progress = path_dist / grad_len;
     }
+    let bounds_out = select(
+        select(
+            vec4<f32>(2048.0, 2048.0, flat_tile_pos.x, flat_tile_pos.y),
+            vec4<f32>(shadow_pos_xy.x, shadow_pos_xy.y, elevation, select(0.0, 1.0, receive_shadows && !is_globe)),
+            spatial,
+        ),
+        vec4<f32>(
+            ground.terrain_position,
+            (position - clip_region.xy) * 4096.0 / (clip_region.zw - clip_region.xy),
+        ),
+        ground.on_terrain,
+    );
     return VertexOutput(
         center,
         color,
         normal / max(extent, 1.0),
         vec2<f32>(outset, inset),
-        // A deck and a line on the terrain keep a one-pixel feather; zero lets a line on the map
-        // scale its feather with how much it has narrowed, as GL JS's gamma scale does.
         select(0.0, 1.0, spatial || ground.on_terrain),
         horizon_distance,
         position.x,
         clip_antimeridian,
         dash,
-        // A gradient layer carries the 24-bit fixed-point length of the line in `color.xyz`.
         progress,
-        // Which side of the line the vertex is on: the elevation sentinel of a stroke encodes it.
         select(1.0, -1.0, negative_side) * min(extent, 1.0),
         blur_width,
         floor_width,
-        select(
-            vec4<f32>(2048.0, 2048.0, flat_tile_pos.x, flat_tile_pos.y),
-            vec4<f32>(
-                ground.terrain_position,
-                (position - clip_region.xy) * 4096.0 / (clip_region.zw - clip_region.xy),
-            ),
-            ground.on_terrain,
-        ),
+        bounds_out,
+        tile_mercator_coords,
     );
 }

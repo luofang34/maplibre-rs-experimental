@@ -185,7 +185,8 @@ pub(super) fn apply_gpu_vertex_updates(
         }
         if has_dem
             && style.layers.iter().any(|layer| {
-                layer.id == layer_id && crate::vector::structures::kind(layer).is_some()
+                layer.id == layer_id
+                    && crate::vector::structures::kind_in_style(layer, style).is_some()
             })
         {
             spatial_purges.entry(coords).or_default().push(layer_id);

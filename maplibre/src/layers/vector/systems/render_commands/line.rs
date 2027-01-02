@@ -36,11 +36,9 @@ impl RenderCommand<LayerItem> for SetLineTilePipeline {
         let dashes = super::resolve_line_dashes(refs, world);
         if !bind_line_pipeline(
             pipeline,
-            projection_resources,
-            dashes,
-            item,
-            entry,
-            mode,
+            (projection_resources, dashes),
+            (item, entry, mode),
+            world,
             pass,
         ) {
             return RenderCommandResult::Failure;
@@ -51,11 +49,16 @@ impl RenderCommand<LayerItem> for SetLineTilePipeline {
 
 fn bind_line_pipeline<'w>(
     pipeline: &'w LinePipeline,
-    projection_resources: &'w ProjectionGpuResources,
-    dashes: Option<&'w crate::vector::line_dash::LineDashResources>,
-    item: &LayerItem,
-    entry: Option<&crate::vector::resource::IndexEntry>,
-    mode: LineMode,
+    (projection_resources, dashes): (
+        &'w ProjectionGpuResources,
+        Option<&'w crate::vector::line_dash::LineDashResources>,
+    ),
+    (item, entry, mode): (
+        &LayerItem,
+        Option<&crate::vector::resource::IndexEntry>,
+        LineMode,
+    ),
+    world: &'w World,
     pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
 ) -> bool {
     let (chosen, needs_dash_group) = match mode {
@@ -107,6 +110,17 @@ fn bind_line_pipeline<'w>(
         };
         let is_drape = pass.as_ref().as_ref().is_some_and(PassFrameRefs::is_drape);
         pass.set_bind_group(1, dashes.binding_for_pass(item.style_layer, is_drape), &[]);
+    }
+    if matches!(mode, LineMode::Elevated | LineMode::Structure) {
+        let shadow = pass
+            .as_ref()
+            .as_ref()
+            .and_then(PassFrameRefs::shadow_resources)
+            .or_else(|| crate::render::pass_refs::initialized(world));
+        let Some(shadow) = shadow else {
+            return false;
+        };
+        pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
     }
     true
 }
@@ -164,6 +178,28 @@ impl RenderCommand<LayerItem> for DrawLineTiles {
             std::slice::from_ref(item),
             pass,
             crate::render::render_phase::LayerDrawKind::VectorLine,
+        ) {
+            RenderCommandResult::Success
+        } else {
+            RenderCommandResult::Failure
+        }
+    }
+}
+
+/// Writes opaque elevated line depth at the end of a contiguous line run before 3D extrusions.
+pub struct DrawElevatedLineDepth;
+
+impl RenderCommand<LayerItem> for DrawElevatedLineDepth {
+    fn render<'w>(
+        world: &'w World,
+        item: &LayerItem,
+        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        if super::try_draw_vector_group_with_kind(
+            world,
+            std::slice::from_ref(item),
+            pass,
+            crate::render::render_phase::LayerDrawKind::LineDepth,
         ) {
             RenderCommandResult::Success
         } else {
@@ -230,4 +266,37 @@ fn draw_line_prepared<'w>(
         return RenderCommandResult::Failure;
     }
     RenderCommandResult::Success
+}
+
+pub(super) fn dispatch_line_depth_group<'w>(
+    res: &super::group_state::VectorGroupResources<'w>,
+    group: &[LayerItem],
+    state: &mut super::group_state::VectorGroupState,
+    pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
+) -> bool {
+    let refs = pass.as_ref().as_ref();
+    let Some(pipeline) = super::resolve_line_pipeline(refs, res.world) else {
+        return false;
+    };
+    let Some(pair) = pipeline.elevated_depth.as_ref() else {
+        return false;
+    };
+    let Some(dashes) = super::resolve_line_dashes(refs, res.world) else {
+        return false;
+    };
+    let is_drape = refs.is_some_and(PassFrameRefs::is_drape);
+    let mut last_layer = None;
+    for item in group {
+        let Some(entry) = super::group_state::valid_entry(res.buffer_pool, item) else {
+            continue;
+        };
+        if last_layer != Some(item.style_layer) {
+            pass.set_bind_group(1, dashes.binding_for_pass(item.style_layer, is_drape), &[]);
+            last_layer = Some(item.style_layer);
+        }
+        let selected = pair.select(entry.is_uniform_feature_metadata());
+        state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
+        let _ = state.draw_entry(res, item, entry, pass, (Some(3), true));
+    }
+    true
 }

@@ -394,6 +394,9 @@ pub(super) fn line_mode_for_entry(
     entry: Option<&crate::vector::resource::IndexEntry>,
     terrain_active: bool,
 ) -> LineMode {
+    if entry.is_some_and(crate::vector::resource::IndexEntry::has_spatial_line_heights) {
+        return LineMode::Elevated;
+    }
     let kind = entry.and_then(|entry| crate::vector::structures::kind(&entry.style_layer));
     if matches!(
         kind,

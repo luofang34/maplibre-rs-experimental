@@ -376,4 +376,24 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
     pub fn set_layer_opaque_color(&mut self, coords: WorldTileCoords, id: &str, opaque: bool) {
         self.set_layer_opaque_color_by_id(coords, crate::style::StyleLayerId::intern(id), opaque);
     }
+
+    /// Records the spatial line height mode (`0 = flat, 1 = absolute, 2 = ground`) for a layer.
+    pub fn set_layer_spatial_line_heights(&mut self, coords: WorldTileCoords, id: &str, mode: u8) {
+        let target_id = crate::style::StyleLayerId::intern(id);
+        if let Some(layers) = self.index.get_layers_mut(coords) {
+            for entry in layers {
+                if entry.style_layer_id == target_id && entry.spatial_line_heights != mode {
+                    entry.spatial_line_heights = mode;
+                }
+            }
+        }
+    }
+
+    /// Returns `true` when any resident tile entry carries 3D spatial line elevations.
+    pub fn has_any_spatial_lines(&self) -> bool {
+        self.index
+            .iter()
+            .flatten()
+            .any(IndexEntry::has_spatial_line_heights)
+    }
 }

@@ -63,6 +63,9 @@ impl IndexedGeometry<f64> {
         let exact = match &self.exact {
             ExactGeometry::Polygon(polygon) => ExactGeometry::Polygon(polygon.map_coords(map)),
             ExactGeometry::LineString(line) => ExactGeometry::LineString(line.map_coords(map)),
+            ExactGeometry::LineString3d(line) => {
+                ExactGeometry::LineString3d(line.rescaled(scale, offset))
+            }
             ExactGeometry::Point(point) => ExactGeometry::Point(point.map_coords(map)),
             ExactGeometry::Mesh(mesh) => ExactGeometry::Mesh(mesh.rescaled(scale, offset)),
         };
@@ -104,6 +107,11 @@ impl IndexedGeometry<f64> {
                     })
                     .collect()
             }
+            ExactGeometry::LineString3d(line) => line
+                .clipped_runs(area)
+                .into_iter()
+                .filter_map(|run| Self::from_linestring_3d(run, meta.clone()))
+                .collect(),
             ExactGeometry::Mesh(mesh) => {
                 let (lo, hi) = (self.bounds.lower(), self.bounds.upper());
                 let (amin, amax) = (area.min(), area.max());

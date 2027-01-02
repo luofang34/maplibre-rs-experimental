@@ -63,6 +63,8 @@ pub struct RenderBundleGenerations {
     pub extrusion_elevation: u64,
     /// Bumped when translucent extrusion pattern bind groups change.
     pub translucent_pattern: u64,
+    /// Bumped when directional shadow receiver bind groups are rebuilt.
+    pub shadow_receiver: u64,
 }
 
 /// Target attachment format and sample count encoded into a [`wgpu::RenderBundle`].

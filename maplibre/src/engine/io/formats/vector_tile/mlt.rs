@@ -4,6 +4,7 @@ pub(crate) mod mesh;
 pub(crate) mod prop_intern;
 pub(crate) mod stream;
 pub(crate) mod v2;
+pub(crate) mod z_stream;
 
 #[cfg(test)]
 mod tests;

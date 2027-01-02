@@ -106,6 +106,17 @@ fn parse_raster_dem_source(map: &Map<String, Value>) -> Result<RasterDemSource, 
     })
 }
 
+fn parse_height_mode(
+    map: &Map<String, Value>,
+) -> Result<Option<super::GeoJsonHeightMode>, serde_json::Error> {
+    match json_opt_str(map, "heightMode")? {
+        None => Ok(None),
+        Some(raw) => super::GeoJsonHeightMode::from_str_value(raw)
+            .map(Some)
+            .ok_or_else(|| field_err("heightMode", "expected \"ground\" or \"absolute\"")),
+    }
+}
+
 fn parse_geojson_source(map: &Map<String, Value>) -> Result<GeoJsonSource, serde_json::Error> {
     let Some(data_val) = map.get("data") else {
         return Err(missing_field_err("data"));
@@ -119,6 +130,7 @@ fn parse_geojson_source(map: &Map<String, Value>) -> Result<GeoJsonSource, serde
         buffer: json_opt_u32(map, "buffer")?,
         tolerance: json_opt_f64(map, "tolerance")?,
         line_metrics: json_bool_or(map, "lineMetrics", false)?,
+        height_mode: parse_height_mode(map)?,
         minzoom: json_opt_u8(map, "minzoom")?,
         promote_id,
         generate_id: json_bool_or(map, "generateId", false)?,

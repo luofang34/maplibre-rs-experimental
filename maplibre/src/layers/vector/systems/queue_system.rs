@@ -16,18 +16,15 @@ use crate::{
     schedule::system::{SystemError, SystemResult},
     tcs::tiles::Tile,
     vector::{
-        render_commands::{
-            DrawCircleTiles, DrawExtrusionColor, DrawExtrusionDepth, DrawExtrusionElevationColor,
-            DrawExtrusionPatternColor, DrawExtrusionTranslucentBack, DrawExtrusionTranslucentFront,
-            DrawExtrusionTranslucentPatternBack, DrawExtrusionTranslucentPatternFront,
-            DrawLineTiles, DrawPatternTiles, DrawVectorTiles,
-        },
+        render_commands::{DrawCircleTiles, DrawLineTiles, DrawPatternTiles, DrawVectorTiles},
         VectorBufferPool,
     },
 };
 
 mod atomic_cover;
+mod extrusion_item;
 mod phase_cache;
+mod raised_depth;
 
 pub fn queue_system(
     MapContext {
@@ -145,6 +142,8 @@ pub fn queue_system(
         extrusion_clears,
         translucent_fronts,
         translucent_clears,
+        elevated_line_depths,
+        line_depth_group_ends,
         ..
     } = scratch;
     cover_3d.clear();
@@ -172,6 +171,7 @@ pub fn queue_system(
     extrusion_clears.clear();
     translucent_fronts.clear();
     translucent_clears.clear();
+    elevated_line_depths.clear();
     queued_unclipped_3d.clear();
     queued_overlay_lines.clear();
     for view_tile in tile_view_pattern.iter() {
@@ -231,7 +231,11 @@ pub fn queue_system(
                             .style_layer
                             .minzoom
                             .is_none_or(|min| min <= 0.0 || style_zoom >= min));
-                    if (skip_draped && drapeable_layers.contains(&layer_entry.style_layer_id))
+                    let is_dynamic_spatial_line = layer_entry.style_layer.type_ == "line"
+                        && layer_entry.has_spatial_line_heights();
+                    if (skip_draped
+                        && !is_dynamic_spatial_line
+                        && drapeable_layers.contains(&layer_entry.style_layer_id))
                         || zero_opacity_layers.contains(&layer_entry.style_layer_id)
                         || missing_image_layers.contains(&layer_entry.style_layer_id)
                         || pitch_hidden.contains(&layer_entry.style_layer_id)
@@ -243,6 +247,7 @@ pub fn queue_system(
                     let entry_slot = u16::try_from(slot_idx).unwrap_or(UNSET_ENTRY_SLOT);
                     let is_translucent = translucent_extrusion_layers.contains(&layer_id);
                     let is_fine_first = unclipped_fine_first_layers.contains(&layer_id);
+                    let is_spatial_line = is_fine_first || is_dynamic_spatial_line;
                     let is_terrain_overlay = skip_draped && overlay_line_layers.contains(&layer_id);
                     let shape_key = (
                         source_shape.wrap,
@@ -260,24 +265,26 @@ pub fn queue_system(
                             *coords,
                             source_shape.coords(),
                         );
-                    let skip_unclipped = if is_translucent || is_fine_first {
-                        !in_overscale
-                            || sibling_blocked
-                            || !cover_3d.draws(shape_key)
-                            || !queued_unclipped_3d.insert(shape_key)
-                    } else if is_terrain_overlay {
-                        !in_overscale
-                            || sibling_blocked
-                            || !atomic_cover::admit_overlay_line(
-                                queued_overlay_lines,
+                    let skip_unclipped = raised_depth::should_skip_unclipped(
+                        raised_depth::UnclippedAdmit {
+                            is_translucent,
+                            is_fine_first,
+                            is_dynamic_spatial_line,
+                            is_terrain_overlay,
+                            in_overscale,
+                            sibling_blocked,
+                            shape_key,
+                            overlay_key: (
                                 source_shape.wrap,
                                 source_shape.coords(),
                                 source_shape.within_tile(),
                                 layer_entry.style_layer.index,
-                            )
-                    } else {
-                        false
-                    };
+                            ),
+                        },
+                        cover_3d,
+                        queued_unclipped_3d,
+                        queued_overlay_lines,
+                    );
                     if skip_unclipped {
                         continue;
                     }
@@ -290,7 +297,7 @@ pub fn queue_system(
                         styled_line_layers,
                     );
                     let mask_group = if is_translucent
-                        || is_fine_first
+                        || is_spatial_line
                         || is_terrain_overlay
                         || unmasked_2d_flat
                     {
@@ -304,101 +311,50 @@ pub fn queue_system(
                     ) = match layer_entry.style_layer.type_.as_str() {
                         // The heatmap plugin draws these into a density target instead.
                         "heatmap" => continue,
-                        "line" => (
-                            &DrawState::<LayerItem, DrawLineTiles>::INSTANCE,
-                            LayerDrawKind::VectorLine,
-                        ),
+                        "line" => {
+                            if is_spatial_line {
+                                raised_depth::push_if_grouped(
+                                    line_depth_group_ends,
+                                    layer_id,
+                                    entry_slot,
+                                    layer_entry.coords,
+                                    shape_data,
+                                    elevated_line_depths,
+                                );
+                            }
+                            (
+                                &DrawState::<LayerItem, DrawLineTiles>::INSTANCE,
+                                LayerDrawKind::VectorLine,
+                            )
+                        }
                         "circle" => (
                             &DrawState::<LayerItem, DrawCircleTiles>::INSTANCE,
                             LayerDrawKind::VectorCircle,
                         ),
-                        "fill-extrusion" if translucent_extrusion_layers.contains(&layer_id) => {
-                            let is_pat = translucent_pattern_layers.contains(&layer_id);
-                            let (front_fn, front_kind): (&'static dyn crate::render::render_phase::Draw<LayerItem>, LayerDrawKind) = if is_pat {
-                                (&DrawState::<LayerItem, DrawExtrusionTranslucentPatternFront>::INSTANCE, LayerDrawKind::ExtrusionTranslucentPatternFront)
-                            } else {
-                                (&DrawState::<LayerItem, DrawExtrusionTranslucentFront>::INSTANCE, LayerDrawKind::ExtrusionTranslucentFront)
-                            };
-                            translucent_fronts.push(LayerItem {
-                                projection: ProjectionBinding::View,
-                                draw_function: front_fn,
-                                index: layer_entry.style_layer.index,
-                                generate_borders: false,
-                                style_layer: layer_id,
-                                entry_slot,
-                                tile: Tile { coords: layer_entry.coords },
-                                source_shape: shape_data,
-                                mask_group: MaskGroup::Unmasked,
-                                draw_kind: front_kind,
-                                run: None,
-                            });
-                            if is_pat {
-                                atomic_cover::push_stencil_clear(
-                                    translucent_clears,
-                                    layer_entry.style_layer.index,
-                                    layer_id,
-                                    layer_entry.coords,
-                                    shape_data,
-                                    MaskGroup::Unmasked,
-                                );
-                            }
-                            if matches!(layer_entry.style_layer.paint.as_ref(), Some(crate::style::layer::LayerPaint::FillExtrusion(p)) if p.is_interior_mask()) {
-                                continue;
-                            }
-                            if is_pat {
-                                (&DrawState::<LayerItem, DrawExtrusionTranslucentPatternBack>::INSTANCE, LayerDrawKind::ExtrusionTranslucentPatternBack)
-                            } else {
-                                (&DrawState::<LayerItem, DrawExtrusionTranslucentBack>::INSTANCE, LayerDrawKind::ExtrusionTranslucentBack)
-                            }
-                        }
                         "fill-extrusion" => {
-                            ensure_mask(mask_phase);
-                            atomic_cover::push_stencil_clear(
+                            if !translucent_extrusion_layers.contains(&layer_id) {
+                                ensure_mask(mask_phase);
+                            }
+                            let mut sets = extrusion_item::ExtrusionSets {
+                                translucent: translucent_extrusion_layers,
+                                translucent_pattern: translucent_pattern_layers,
+                                pattern: pattern_layers,
+                                elevation: elevation_extrusion_layers,
+                                extrusion_colors,
                                 extrusion_clears,
-                                layer_entry.style_layer.index,
-                                layer_id,
-                                layer_entry.coords,
-                                shape_data,
-                                MaskGroup::Vector,
-                            );
-                            let (color, color_kind): (
-                                &'static dyn crate::render::render_phase::Draw<LayerItem>,
-                                LayerDrawKind,
-                            ) = if pattern_layers.contains(&layer_id) {
-                                (
-                                    &DrawState::<LayerItem, DrawExtrusionPatternColor>::INSTANCE,
-                                    LayerDrawKind::ExtrusionPatternColor,
-                                )
-                            } else if elevation_extrusion_layers.contains(&layer_id) {
-                                (
-                                    &DrawState::<LayerItem, DrawExtrusionElevationColor>::INSTANCE,
-                                    LayerDrawKind::ExtrusionElevationColor,
-                                )
-                            } else {
-                                (
-                                    &DrawState::<LayerItem, DrawExtrusionColor>::INSTANCE,
-                                    LayerDrawKind::ExtrusionColor,
-                                )
+                                translucent_fronts,
+                                translucent_clears,
                             };
-                            extrusion_colors.push(LayerItem {
-                                projection: ProjectionBinding::View,
-                                draw_function: color,
-                                index: layer_entry.style_layer.index,
-                                generate_borders: false,
-                                style_layer: layer_id,
+                            let Some(pair) = extrusion_item::classify_extrusion(
+                                layer_entry,
+                                layer_id,
                                 entry_slot,
-                                tile: Tile {
-                                    coords: layer_entry.coords,
-                                },
-                                source_shape: shape_data,
-                                mask_group: MaskGroup::Vector,
-                                draw_kind: color_kind,
-                                run: None,
-                            });
-                            (
-                                &DrawState::<LayerItem, DrawExtrusionDepth>::INSTANCE,
-                                LayerDrawKind::ExtrusionDepth,
-                            )
+                                shape_data,
+                                &mut sets,
+                            ) else {
+                                continue;
+                            };
+                            pair
                         }
                         "fill" if pattern_layers.contains(&layer_id) => (
                             &DrawState::<LayerItem, DrawPatternTiles>::INSTANCE,
@@ -465,14 +421,14 @@ pub fn queue_system(
         });
     }
 
-    for item in extrusion_colors
-        .drain(..)
-        .chain(extrusion_clears.drain(..))
-        .chain(translucent_fronts.drain(..))
-        .chain(translucent_clears.drain(..))
-    {
-        layer_item_phase.add(item);
-    }
+    raised_depth::drain_deferred(
+        layer_item_phase,
+        extrusion_colors,
+        extrusion_clears,
+        translucent_fronts,
+        translucent_clears,
+        elevated_line_depths,
+    );
 
     mask_phase.sort_tail(mask_start);
     layer_item_phase.sort_tail(layer_start);

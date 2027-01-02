@@ -4,6 +4,7 @@
 
 mod clip;
 mod lazy_mvt;
+mod line3d;
 mod lookup;
 mod mesh;
 mod processor;
@@ -15,11 +16,12 @@ use geo::{prelude::*, Distance, Euclidean};
 use geo_types::{Coord, CoordFloat, LineString, Point, Polygon};
 pub(crate) use lazy_mvt::register_mvt_materializer;
 pub use lazy_mvt::LazyMvtIndex;
+pub use line3d::IndexedLine3d;
 pub(crate) use lookup::properties_bytes;
 pub use mesh::IndexedMesh;
 pub use processor::IndexProcessor;
 pub(crate) use processor::LayerIndexConfig;
-use rstar::{Envelope, PointDistance, RTree, RTreeObject, AABB};
+use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
@@ -322,6 +324,7 @@ impl TileIndex {
         let matches = |geometry: &&IndexedGeometry<f64>| match &geometry.exact {
             ExactGeometry::Polygon(exact) => exact.contains(&coordinate),
             ExactGeometry::LineString(exact) => exact.distance_2(&point) <= 64.0,
+            ExactGeometry::LineString3d(exact) => exact.coords.distance_2(&point) <= 64.0,
             ExactGeometry::Point(_) | ExactGeometry::Mesh(_) => false,
         };
 
@@ -383,18 +386,16 @@ where
     Polygon(Polygon<T>),
     /// Ordered vertices of a line.
     LineString(LineString<T>),
+    /// Ordered 3D vertices of an elevated line.
+    LineString3d(IndexedLine3d),
     /// One point, as each point of a multi-point is its own part.
     Point(Point<T>),
     /// Unclipped 3D triangle mesh from an MLT v2 `Meshes` layer.
     Mesh(IndexedMesh),
 }
 
-impl<T> IndexedGeometry<T>
-where
-    T: CoordFloat + Bounded + Signed + PartialOrd,
-{
-    /// Memory the geometry holds: its coordinates, and its properties, which parts of one
-    /// feature share; [`TileIndex::approximate_bytes`] counts those once.
+impl<T: CoordFloat + Bounded + Signed + PartialOrd> IndexedGeometry<T> {
+    /// Memory of geometry plus properties (shared properties are counted once by [`TileIndex`]).
     pub fn approximate_bytes(&self) -> usize {
         self.geometry_bytes() + properties_bytes(&self.properties)
     }
@@ -403,12 +404,12 @@ where
     pub(super) fn geometry_bytes(&self) -> usize {
         const TREE_OVERHEAD: usize = 32;
         let payload = match &self.exact {
-            ExactGeometry::Polygon(polygon) => {
-                (polygon.exterior().0.len()
-                    + polygon.interiors().iter().map(|r| r.0.len()).sum::<usize>())
+            ExactGeometry::Polygon(p) => {
+                (p.exterior().0.len() + p.interiors().iter().map(|r| r.0.len()).sum::<usize>())
                     * std::mem::size_of::<Coord<T>>()
             }
             ExactGeometry::LineString(line) => line.0.len() * std::mem::size_of::<Coord<T>>(),
+            ExactGeometry::LineString3d(line) => line.geometry_bytes(),
             ExactGeometry::Point(_) => std::mem::size_of::<Coord<T>>(),
             ExactGeometry::Mesh(mesh) => mesh.geometry_bytes(),
         };
@@ -418,66 +419,67 @@ where
     /// Builds an indexed polygon part when its exterior ring has finite, non-empty bounds.
     pub fn from_polygon(polygon: Polygon<T>, meta: FeatureMeta) -> Option<Self> {
         let (min, max) = bounds_from_points(polygon.exterior().points())?;
-
-        Some(Self {
-            exact: ExactGeometry::Polygon(polygon),
-            bounds: AABB::from_corners(Point::from(min), Point::from(max)),
-            properties: meta.properties,
-            source_layer: meta.source_layer,
-            id: meta.id,
-            feature_index: meta.feature_index,
-        })
+        Some(Self::with_bounds(
+            ExactGeometry::Polygon(polygon),
+            (min, max),
+            meta,
+        ))
     }
 
     /// Builds an indexed point part.
     pub fn from_point(point: Point<T>, meta: FeatureMeta) -> Option<Self> {
-        Some(Self {
-            exact: ExactGeometry::Point(point),
-            bounds: AABB::from_corners(point, point),
-            properties: meta.properties,
-            source_layer: meta.source_layer,
-            id: meta.id,
-            feature_index: meta.feature_index,
-        })
+        Some(Self::with_bounds(
+            ExactGeometry::Point(point),
+            (point.into(), point.into()),
+            meta,
+        ))
     }
 
     /// Builds an indexed line part when its vertices have finite, non-empty bounds.
     pub fn from_linestring(linestring: LineString<T>, meta: FeatureMeta) -> Option<Self> {
         let (min, max) = bounds_from_points(linestring.points())?;
+        Some(Self::with_bounds(
+            ExactGeometry::LineString(linestring),
+            (min, max),
+            meta,
+        ))
+    }
 
-        Some(Self {
-            exact: ExactGeometry::LineString(linestring),
+    fn with_bounds(
+        exact: ExactGeometry<T>,
+        (min, max): ([T; 2], [T; 2]),
+        meta: FeatureMeta,
+    ) -> Self {
+        Self {
             bounds: AABB::from_corners(Point::from(min), Point::from(max)),
+            exact,
             properties: meta.properties,
             source_layer: meta.source_layer,
             id: meta.id,
             feature_index: meta.feature_index,
-        })
+        }
     }
 }
 
-impl<T> RTreeObject for IndexedGeometry<T>
-where
-    T: CoordFloat + Bounded + Signed + PartialOrd,
-{
+impl<T: CoordFloat + Bounded + Signed + PartialOrd> RTreeObject for IndexedGeometry<T> {
     type Envelope = AABB<Point<T>>;
-
     fn envelope(&self) -> Self::Envelope {
         self.bounds
     }
 }
 
-impl<T> PointDistance for IndexedGeometry<T>
-where
-    T: geo::GeoFloat,
-{
-    fn distance_2(
-        &self,
-        point: &<Self::Envelope as Envelope>::Point,
-    ) -> <<Self::Envelope as Envelope>::Point as rstar::Point>::Scalar {
+impl<T: geo::GeoFloat> PointDistance for IndexedGeometry<T> {
+    fn distance_2(&self, point: &Point<T>) -> T {
         let distance = match &self.exact {
             ExactGeometry::Polygon(polygon) => Euclidean.distance(polygon, point),
             ExactGeometry::LineString(line) => Euclidean.distance(line, point),
+            ExactGeometry::LineString3d(line) => {
+                let pt = Point::new(
+                    point.x().to_f64().unwrap_or(0.0),
+                    point.y().to_f64().unwrap_or(0.0),
+                );
+                T::from(Euclidean.distance(&line.coords, &pt)).unwrap_or_else(T::zero)
+            }
             ExactGeometry::Point(at) => Euclidean.distance(at, point),
             ExactGeometry::Mesh(mesh) => {
                 let d = mesh.distance_2d(

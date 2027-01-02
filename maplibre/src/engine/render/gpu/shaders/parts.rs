@@ -66,6 +66,12 @@ pub(crate) const LINE_FRAGMENT_WGSL: &str = include_str!(concat!(
     "/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
 ));
 
+/// Elevated line fragment stage with shadow reception and depth-only pre-pass entry point.
+pub(crate) const LINE_ELEVATED_FRAGMENT_WGSL: &str = include_str!(concat!(
+    env!("OUT_DIR"),
+    "/wgsl/engine/render/gpu/shaders/line_elevated.fragment.wgsl"
+));
+
 /// Shared fill-extrusion fragment stage body used by extrusion and stencil-clear pipelines.
 pub(crate) const FILL_EXTRUSION_FRAGMENT_WGSL: &str = include_str!(concat!(
     env!("OUT_DIR"),

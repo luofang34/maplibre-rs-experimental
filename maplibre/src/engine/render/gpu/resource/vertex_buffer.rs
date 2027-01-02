@@ -90,6 +90,13 @@ pub struct RawVertexBufferParts<V, I> {
     pub prepacked_gpu: Option<Arc<PrepackedGpuGeometry>>,
 }
 
+#[derive(Clone, Default)]
+struct VertexBufferMeta {
+    shared_geometry_key: Option<u64>,
+    spatial_line_heights: u8,
+    height_bounds: Option<(f32, f32)>,
+}
+
 /// Conversion from `VertexBuffers` pads indices and requires copy-aligned vertex bytes.
 #[derive(Clone)]
 pub struct OverAlignedVertexBuffer<V, I> {
@@ -99,21 +106,14 @@ pub struct OverAlignedVertexBuffer<V, I> {
     pub usable_indices: u32,
     uploaded_vertices: u32,
     icon_bits: Vec<u64>,
-    shared_geometry_key: Option<u64>,
     prepacked_gpu: Option<Arc<PrepackedGpuGeometry>>,
+    extra_meta: Option<Box<VertexBufferMeta>>,
 }
 
 impl<V, I> OverAlignedVertexBuffer<V, I> {
     /// Creates empty geometry with no drawable indices.
     pub fn empty() -> Self {
-        Self {
-            buffer: VertexBuffers::with_capacity(0, 0),
-            usable_indices: 0,
-            uploaded_vertices: 0,
-            icon_bits: Vec::new(),
-            shared_geometry_key: None,
-            prepacked_gpu: None,
-        }
+        Self::from_vecs(Vec::new(), Vec::new(), 0)
     }
 
     /// Wraps pre-allocated, copy-aligned vertex and index vectors without copying.
@@ -123,8 +123,8 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            shared_geometry_key: None,
             prepacked_gpu: None,
+            extra_meta: None,
         }
     }
 
@@ -147,31 +147,64 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            shared_geometry_key: None,
             prepacked_gpu: None,
+            extra_meta: None,
         }
+    }
+
+    /// Records spatial line height mode (`0 = flat, 1 = absolute, 2 = ground`) and `(min, max)` m.
+    #[inline]
+    pub fn set_spatial_line_metadata(&mut self, mode: u8, bounds: Option<(f32, f32)>) {
+        if mode == 0 && bounds.is_none() {
+            if let Some(meta) = &mut self.extra_meta {
+                meta.spatial_line_heights = 0;
+                meta.height_bounds = None;
+            }
+            return;
+        }
+        let meta = self.extra_meta.get_or_insert_with(Box::default);
+        meta.spatial_line_heights = mode;
+        meta.height_bounds = bounds;
+    }
+
+    /// Spatial line height mode (`0 = flat, 1 = absolute, 2 = ground`).
+    #[inline]
+    pub fn spatial_line_heights(&self) -> u8 {
+        self.extra_meta
+            .as_ref()
+            .map_or(0, |m| m.spatial_line_heights)
+    }
+
+    /// Observed `(min_m, max_m)` Z height bounds for raised geometry in this buffer.
+    #[inline]
+    pub fn height_bounds(&self) -> Option<(f32, f32)> {
+        self.extra_meta.as_ref().and_then(|m| m.height_bounds)
     }
 
     /// Attaches a batch-scoped shared vertex-allocation key so sibling style layers on the same
     /// source layer reuse a single uploaded GPU vertex buffer.
     #[inline]
     pub fn with_shared_geometry_key(mut self, key: Option<u64>) -> Self {
-        self.shared_geometry_key = key;
+        self.set_shared_geometry_key(key);
         self
     }
 
     /// Overwrites the shared vertex-allocation key attached to this buffer.
     #[inline]
     pub fn set_shared_geometry_key(&mut self, key: Option<u64>) {
-        if self.shared_geometry_key != key {
-            self.shared_geometry_key = key;
+        if let Some(k) = key {
+            self.extra_meta
+                .get_or_insert_with(Box::default)
+                .shared_geometry_key = Some(k);
+        } else if let Some(meta) = &mut self.extra_meta {
+            meta.shared_geometry_key = None;
         }
     }
 
     /// Shared vertex-allocation key when multiple style layers reference one source-layer vertex slab.
     #[inline]
     pub fn shared_geometry_key(&self) -> Option<u64> {
-        self.shared_geometry_key
+        self.extra_meta.as_ref().and_then(|m| m.shared_geometry_key)
     }
 
     /// Attaches worker pre-packed GPU vertices and optional `u16` indices.
@@ -201,7 +234,7 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
             vertices: self.buffer.vertices,
             indices: self.buffer.indices,
             usable_indices: self.usable_indices,
-            shared_geometry_key: self.shared_geometry_key,
+            shared_geometry_key: self.extra_meta.and_then(|m| m.shared_geometry_key),
             prepacked_gpu: self.prepacked_gpu,
         }
     }
@@ -376,8 +409,8 @@ impl<V: Pod, I: Pod> From<VertexBuffers<V, I>> for OverAlignedVertexBuffer<V, I>
             usable_indices,
             uploaded_vertices: 0,
             icon_bits: Vec::new(),
-            shared_geometry_key: None,
             prepacked_gpu: None,
+            extra_meta: None,
         }
     }
 }

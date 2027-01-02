@@ -107,8 +107,99 @@ fn central_angle(a: Point, b: Point) -> f64 {
     2.0 * h.sqrt().asin()
 }
 
+/// Clipped 3D line segment run with parallel vertex heights and Haversine progress bounds.
+pub(super) struct MetricClippedLine3d {
+    pub(super) points: Ring,
+    pub(super) heights: Vec<f32>,
+    pub(super) start_fraction: f64,
+    pub(super) end_fraction: f64,
+}
+
+/// Clips a 3D line to `bounds` while interpolating Z linearly and preserving vertical climbs.
+pub(super) fn clip_line_with_metrics_3d_into(
+    line: &[Point],
+    heights: &[f32],
+    bounds: [f64; 4],
+    cumulative: &mut Vec<f64>,
+    out: &mut Vec<MetricClippedLine3d>,
+) {
+    out.clear();
+    if line.len() < 2 || heights.len() != line.len() {
+        return;
+    }
+    cumulative.clear();
+    cumulative.reserve(line.len());
+    cumulative.push(0.0_f64);
+    let mut running = 0.0_f64;
+    for pair in line.windows(2) {
+        let [p0, p1] = pair else { continue };
+        running += central_angle(*p0, *p1);
+        cumulative.push(running);
+    }
+    let total = running.max(1e-12);
+    let mut current: Option<(MetricClippedLine3d, bool)> = None;
+    for i in 0..line.len() - 1 {
+        let (Some(&a), Some(&b), Some(&za), Some(&zb), Some(&d0), Some(&d1)) = (
+            line.get(i),
+            line.get(i + 1),
+            heights.get(i),
+            heights.get(i + 1),
+            cumulative.get(i),
+            cumulative.get(i + 1),
+        ) else {
+            continue;
+        };
+        if a == b && (za - zb).abs() <= 1e-4 {
+            continue;
+        }
+        match clip_segment(a, b, bounds) {
+            None => flush_run_3d(out, &mut current),
+            Some((t0, t1)) => {
+                let p_start = [a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1])];
+                let p_end = [a[0] + t1 * (b[0] - a[0]), a[1] + t1 * (b[1] - a[1])];
+                let z_start = za + (t0 as f32) * (zb - za);
+                let z_end = za + (t1 as f32) * (zb - za);
+                let seg_start = ((d0 + t0 * (d1 - d0)) / total).clamp(0.0, 1.0);
+                let seg_end = ((d0 + t1 * (d1 - d0)) / total).clamp(0.0, 1.0);
+                if let Some((run, ended_unclipped)) = current.as_mut()
+                    && *ended_unclipped
+                    && t0 == 0.0
+                {
+                    run.points.push(p_end);
+                    run.heights.push(z_end);
+                    run.end_fraction = seg_end;
+                    *ended_unclipped = t1 == 1.0;
+                    continue;
+                }
+                flush_run_3d(out, &mut current);
+                current = Some((
+                    MetricClippedLine3d {
+                        points: vec![p_start, p_end],
+                        heights: vec![z_start, z_end],
+                        start_fraction: seg_start,
+                        end_fraction: seg_end,
+                    },
+                    t1 == 1.0,
+                ));
+            }
+        }
+    }
+    flush_run_3d(out, &mut current);
+}
+
+fn flush_run_3d(
+    out: &mut Vec<MetricClippedLine3d>,
+    current: &mut Option<(MetricClippedLine3d, bool)>,
+) {
+    if let Some((run, _)) = current.take()
+        && run.points.len() >= 2
+    {
+        out.push(run);
+    }
+}
+
 /// Liang-Barsky parametric segment clip against `[west, north, east, south]`.
-fn clip_segment(a: Point, b: Point, bounds: [f64; 4]) -> Option<(f64, f64)> {
+pub(super) fn clip_segment(a: Point, b: Point, bounds: [f64; 4]) -> Option<(f64, f64)> {
     let [west, north, east, south] = bounds;
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];

@@ -56,7 +56,7 @@ impl DrapeableLayersCache {
                     .filter(|layer| {
                         is_drapeable(&layer.type_)
                             && layer.layer_blend().is_normal()
-                            && crate::vector::structures::kind(layer).is_none()
+                            && crate::vector::structures::kind_in_style(layer, style).is_none()
                     })
                     .map(crate::style::layer::StyleLayer::layer_id),
             );
@@ -76,11 +76,39 @@ pub(super) fn hide_draped_layers(world: &mut World, style: &Style) {
     if world.resources.get::<DrapeableLayersCache>().is_none() {
         world.resources.insert(DrapeableLayersCache::default());
     }
-    if let Some((cache, layer_phase)) = world
+    let Some(mut cache) = world.resources.remove::<DrapeableLayersCache>() else {
+        return;
+    };
+    let Some(mut layer_phase) = world.resources.remove::<RenderPhase<LayerItem>>() else {
+        world.resources.insert(cache);
+        return;
+    };
+    let pool = match world
         .resources
-        .query_mut::<(&mut DrapeableLayersCache, &mut RenderPhase<LayerItem>)>()
+        .get::<crate::render::eventually::Eventually<crate::vector::VectorBufferPool>>()
     {
-        let drapeable = cache.layers(style);
-        layer_phase.retain(|item| !drapeable.contains(&item.style_layer));
-    }
+        Some(crate::render::eventually::Eventually::Initialized(pool)) => Some(pool),
+        _ => None,
+    };
+    let drapeable = cache.layers(style);
+    layer_phase.retain(|item| {
+        if !drapeable.contains(&item.style_layer) {
+            return true;
+        }
+        if item.draw_kind == crate::render::render_phase::LayerDrawKind::LineDepth {
+            return true;
+        }
+        if item.draw_kind == crate::render::render_phase::LayerDrawKind::VectorLine
+            && let Some(pool) = pool
+            && pool
+                .as_ref()
+                .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)
+                .is_some_and(crate::vector::resource::IndexEntry::has_spatial_line_heights)
+        {
+            return true;
+        }
+        false
+    });
+    world.resources.insert(cache);
+    world.resources.insert(layer_phase);
 }

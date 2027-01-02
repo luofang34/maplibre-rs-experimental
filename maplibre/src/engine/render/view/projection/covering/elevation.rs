@@ -123,6 +123,20 @@ pub(crate) fn style_elevated_headroom_meters(style: &Style) -> f64 {
             Some(LayerPaint::Line(paint)) if paint.line_elevation.is_some() => {
                 headroom = headroom.max(ELEVATED_3D_HEADROOM_METERS);
             }
+            Some(LayerPaint::Line(_))
+                if layer
+                    .source
+                    .as_deref()
+                    .and_then(|s| style.sources.get(s))
+                    .is_some_and(|src| {
+                        matches!(
+                            src,
+                            crate::style::source::Source::GeoJson(g) if g.height_mode.is_some()
+                        )
+                    }) =>
+            {
+                headroom = headroom.max(ELEVATED_3D_HEADROOM_METERS);
+            }
             _ => {}
         }
     }
@@ -151,6 +165,7 @@ impl TileElevationProvider for BorrowedTileElevation<'_> {
 pub(super) struct HeadroomTileElevation<P> {
     inner: P,
     headroom_meters: f64,
+    observed: Option<(f64, f64)>,
 }
 
 impl<P: TileElevationProvider> TileElevationProvider for HeadroomTileElevation<P> {
@@ -158,6 +173,10 @@ impl<P: TileElevationProvider> TileElevationProvider for HeadroomTileElevation<P
     fn elevation_range(&self, tile: TileCoords) -> TileElevationRange {
         let mut range = self.inner.elevation_range(tile);
         range.max_meters += self.headroom_meters;
+        if let Some((lo, hi)) = self.observed {
+            range.min_meters = range.min_meters.min(lo);
+            range.max_meters = range.max_meters.max(hi);
+        }
         range
     }
 }
@@ -186,11 +205,24 @@ pub(super) fn tile_elevation<'a>(
     fallback: TileElevationRange,
     headroom_meters: f64,
 ) -> TileElevation<'a> {
+    let observed = world
+        .resources
+        .get::<super::height_bounds::SourceHeightBounds>()
+        .and_then(super::height_bounds::SourceHeightBounds::global_bounds);
+    let constant_range = || {
+        let mut min_meters = fallback.min_meters;
+        let mut max_meters = fallback.max_meters + headroom_meters;
+        if let Some((lo, hi)) = observed {
+            min_meters = min_meters.min(lo);
+            max_meters = max_meters.max(hi);
+        }
+        TileElevation::Constant(TileElevationRange {
+            min_meters,
+            max_meters,
+        })
+    };
     if style.terrain.is_none() {
-        return TileElevation::Constant(TileElevationRange {
-            min_meters: fallback.min_meters,
-            max_meters: fallback.max_meters + headroom_meters,
-        });
+        return constant_range();
     }
     match world
         .resources
@@ -203,11 +235,9 @@ pub(super) fn tile_elevation<'a>(
                 fallback,
             },
             headroom_meters,
+            observed,
         }),
-        None => TileElevation::Constant(TileElevationRange {
-            min_meters: fallback.min_meters,
-            max_meters: fallback.max_meters + headroom_meters,
-        }),
+        None => constant_range(),
     }
 }
 

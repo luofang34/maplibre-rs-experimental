@@ -122,7 +122,7 @@ fn emit_geometry_index<T: VectorTransferables, C: Context>(
         not(target_feature = "atomics"),
         feature = "mlt"
     ))]
-    if let crate::vector::process_vector::DecodedVectorTile::Mlt(raw) = tile {
+    if let crate::vector::process_vector::DecodedVectorTile::Mlt(raw, _) = tile {
         let feature_state = source_state.1.clone().map(Arc::new);
         let list = crate::io::vector_tile::mlt_index::index_mlt_bytes(
             raw,

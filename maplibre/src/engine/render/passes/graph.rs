@@ -348,6 +348,7 @@ impl LayerPassHooks {
         match first.draw_kind {
             LayerDrawKind::VectorFill
             | LayerDrawKind::VectorLine
+            | LayerDrawKind::LineDepth
             | LayerDrawKind::VectorCircle
             | LayerDrawKind::VectorPattern
             | LayerDrawKind::ExtrusionDepth

@@ -253,7 +253,7 @@ pub(super) fn decode_group_tile<H: HttpClient>(
 fn decoded_is_mlt(tile: &DecodedVectorTile) -> bool {
     #[cfg(feature = "mlt")]
     {
-        matches!(tile, DecodedVectorTile::Mlt(_))
+        matches!(tile, DecodedVectorTile::Mlt(..))
     }
     #[cfg(not(feature = "mlt"))]
     {
@@ -269,9 +269,24 @@ fn decode_payload_bytes(
     key_map: &rustc_hash::FxHashMap<&str, Option<rustc_hash::FxHashSet<String>>>,
     label: &str,
 ) -> Result<Arc<DecodedVectorTile>, SourceFetchError> {
+    if crate::io::vector_tile::raised_3d::is_raised_3d(bytes) {
+        let mut tile = crate::io::vector_tile::raised_3d::decode_raised_3d(bytes).map_err(|e| {
+            fetch_failure(
+                AssetFailure::Terminal(format!("vector tile {label} cannot be decoded: {e}")),
+                label,
+            )
+        })?;
+        if let Some((from, to)) = rescale {
+            crate::io::vector_tile::raised_3d::rescale_raised_3d(&mut tile, from, to);
+        }
+        return Ok(Arc::new(DecodedVectorTile::Raised3d(tile)));
+    }
     #[cfg(feature = "mlt")]
-    if rescale.is_none() && !looks_like_mvt(bytes) && crate::vector::mlt::is_valid_mlt(bytes) {
-        return Ok(Arc::new(DecodedVectorTile::Mlt(Arc::from(bytes))));
+    if !looks_like_mvt(bytes)
+        && crate::vector::mlt::is_valid_mlt(bytes)
+        && (rescale.is_none() || crate::io::vector_tile::mlt::v2::mlt_has_z_axis(bytes))
+    {
+        return Ok(Arc::new(DecodedVectorTile::Mlt(Arc::from(bytes), rescale)));
     }
     let mut tile = decode_tile_for_layers_with_keys_rescaled(bytes, rescale, |name| {
         key_map.get(name).map(|opt| opt.as_ref())

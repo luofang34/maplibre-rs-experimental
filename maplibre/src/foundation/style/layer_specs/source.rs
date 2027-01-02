@@ -16,6 +16,9 @@ pub type TileJSONUrl = String;
 
 pub use maplibre_coords::TileAddressingScheme;
 
+mod height_mode;
+pub use height_mode::GeoJsonHeightMode;
+
 /// GeoJSON data — either an inline JSON value or a URL pointing to a GeoJSON file.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GeoJsonData {
@@ -155,10 +158,16 @@ pub struct GeoJsonSource {
     /// absent; `0.0` disables simplification).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance: Option<f64>,
-    /// Computes cumulative distance metrics along `LineString` features so `line-gradient`
-    /// (`["line-progress"]`) interpolates smoothly across tile boundaries.
+    /// Computes cumulative distance metrics along `LineString` features for `line-gradient`.
     #[serde(rename = "lineMetrics", default, skip_serializing_if = "is_false")]
     pub line_metrics: bool,
+    /// Vertical datum for optional Z coordinates (`"ground"` or `"absolute"`).
+    #[serde(
+        rename = "heightMode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub height_mode: Option<GeoJsonHeightMode>,
     /// Lower source zoom; nothing is tiled below it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minzoom: Option<u8>,
@@ -168,8 +177,7 @@ pub struct GeoJsonSource {
     /// Numbers features without an id by their position in the document.
     #[serde(rename = "generateId", default, skip_serializing_if = "is_false")]
     pub generate_id: bool,
-    /// Groups nearby points into clusters that carry `cluster`, `point_count` and
-    /// `point_count_abbreviated`.
+    /// Groups nearby points into clusters carrying `cluster` and `point_count`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub cluster: bool,
     /// Pixel radius, on a 512-pixel tile, within which points cluster; 50 when absent.
@@ -193,8 +201,7 @@ pub struct GeoJsonSource {
         skip_serializing_if = "Option::is_none"
     )]
     pub cluster_min_points: Option<usize>,
-    /// Properties aggregated over the points of each cluster: a name for each
-    /// `[operator, map expression]`.
+    /// Properties aggregated over each cluster: a name for each `[operator, map expression]`.
     #[serde(
         rename = "clusterProperties",
         default,
@@ -207,10 +214,7 @@ pub struct GeoJsonSource {
     /// Bypasses persistent HTTP caching so live feeds are fetched afresh across sessions.
     #[serde(default, skip_serializing_if = "is_false")]
     pub volatile: bool,
-    /// Identifies this version of the data. It is unique per parsed style and per change, so
-    /// workers that share one cache never mix up two documents of the same source name, and a
-    /// changed value makes them load and index the data again. It is serialized, so the tile
-    /// requests a worker receives as messages keep the value and share one cached index.
+    /// Unique source version so workers never mix documents across style edits.
     #[serde(default = "fresh_generation")]
     pub generation: u64,
 }
@@ -444,55 +448,8 @@ pub struct ImageSource {
     pub generation: u64,
 }
 
-/// Straight-alpha RGBA frame pixels pushed by the host for a [`VideoSource`] or [`CanvasSource`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MediaFrame {
-    /// Width of the frame in pixels (`> 0`).
-    pub width: u32,
-    /// Height of the frame in pixels (`> 0`).
-    pub height: u32,
-    /// Straight-alpha RGBA8 bytes (`width * height * 4`).
-    pub rgba: Arc<[u8]>,
-}
-
-/// A video placed on the map by the longitude and latitude of its four corners.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct VideoSource {
-    /// Candidate video URLs in preference order from the style document.
-    #[serde(default)]
-    pub urls: Vec<String>,
-    /// `[longitude, latitude]` of the top-left, top-right, bottom-right and bottom-left corners.
-    pub coordinates: [[f64; 2]; 4],
-    /// Latest RGBA frame pushed by the host; skipped when serializing the style document.
-    #[serde(skip)]
-    pub frame: Option<MediaFrame>,
-    /// Identifies the current frame and corner placement.
-    #[serde(skip, default = "fresh_generation")]
-    pub generation: u64,
-}
-
-fn default_animate() -> bool {
-    true
-}
-
-/// A host-drawn canvas placed on the map by the longitude and latitude of its four corners.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct CanvasSource {
-    /// Optional DOM or host canvas identifier from the style document.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub canvas: Option<String>,
-    /// `[longitude, latitude]` of the top-left, top-right, bottom-right and bottom-left corners.
-    pub coordinates: [[f64; 2]; 4],
-    /// Whether the canvas animates continuously (`true` when omitted per the MapLibre Style Spec).
-    #[serde(default = "default_animate")]
-    pub animate: bool,
-    /// Latest RGBA frame pushed by the host; skipped when serializing the style document.
-    #[serde(skip)]
-    pub frame: Option<MediaFrame>,
-    /// Identifies the current frame and corner placement.
-    #[serde(skip, default = "fresh_generation")]
-    pub generation: u64,
-}
+mod media;
+pub use media::{CanvasSource, MediaFrame, VideoSource};
 
 #[cfg(test)]
 mod tests;

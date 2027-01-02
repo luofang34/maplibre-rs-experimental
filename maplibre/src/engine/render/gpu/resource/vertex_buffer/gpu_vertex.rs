@@ -23,6 +23,9 @@ pub(crate) use compact::{
     try_repack_encoded_fill_outlined, unpack_compact_extrusion_word, unpack_compact_fill_word,
     unpack_compact_outlined_fill_word,
 };
+pub(crate) use pack::pack_climb_sentinel;
+#[cfg(test)]
+pub(crate) use pack::{pack_spatial_elevation_u16, unpack_spatial_elevation_u16};
 
 /// Compact 16-byte GPU vertex record stored in [`VectorBufferPool`](crate::vector::VectorBufferPool).
 /// Vertex encoding family matching WGSL vertex buffer decoding for vector geometry pipelines.
