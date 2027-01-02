@@ -125,8 +125,10 @@ fn flat_elevation_main(
         v.kind, v.overscale, v.base_in, v.height, v.rise,
         zoom_factor, paint, light_position, 0.0,
     );
-    let clip = mat4x4<f32>(translate1, translate2, translate3, translate4)
-        * vec4<f32>(v.position + layer_translate, elev.z, 1.0);
+    let clip = flat_clip_position(
+        mat4x4<f32>(translate1, translate2, translate3, translate4),
+        vec3<f32>(v.position + layer_translate, elev.z),
+    );
     let lighting_params = compute_elevation_lighting(
         elev, v.normal, color, light_color, paint, light_position,
     );

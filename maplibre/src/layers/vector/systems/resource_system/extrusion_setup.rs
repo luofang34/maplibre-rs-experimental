@@ -71,7 +71,12 @@ impl PipelineSetup<'_> {
         };
         if let Some(state) = &mut descriptor.depth_stencil {
             state.depth_write_enabled = Some(pass == Depth);
-            state.depth_compare = Some(wgpu::CompareFunction::GreaterEqual);
+            // The depth pass leaves out the area of finer tiles. The colour passes draw only what it
+            // wrote, so they stay out of that area too, also without a clip test of their own.
+            state.depth_compare = Some(match pass {
+                Color | ElevationColor | PatternColor => wgpu::CompareFunction::Equal,
+                _ => wgpu::CompareFunction::GreaterEqual,
+            });
             // Tile references use the low seven bits; the top bit marks the pixels the colour
             // pass has drawn, so a surface that two tiles both hold is blended once.
             let marked = wgpu::StencilFaceState {

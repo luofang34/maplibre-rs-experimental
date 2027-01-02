@@ -8,6 +8,7 @@ use crate::{
     coords::{WorldTileCoords, ZoomLevel},
     headless::{
         create_headless_renderer,
+        environment::HeadlessEnvironment,
         map::{
             process_geojson_layers,
             readback::{FrameReadback, PixelLayout},
@@ -16,6 +17,7 @@ use crate::{
         HeadlessPlugin,
     },
     io::tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
+    kernel::Kernel,
     map::RenderPlugin,
     projection::ProjectionType,
     raster::{DefaultRasterTransferables, RasterPlugin},
@@ -23,6 +25,7 @@ use crate::{
         eventually::Eventually,
         render_phase::{RenderPhase, TileMaskItem},
         tile_view_pattern::WgpuTileViewPattern,
+        Renderer,
     },
     style::Style,
     vector::{
@@ -81,6 +84,14 @@ pub(super) async fn empty_vector_map(style: Style, width: u32, height: u32) -> H
     let (kernel, renderer) = create_headless_renderer(width, height, None)
         .await
         .expect("headless renderer");
+    vector_map(style, kernel, renderer)
+}
+
+pub(super) fn vector_map(
+    style: Style,
+    kernel: Kernel<HeadlessEnvironment>,
+    renderer: Renderer,
+) -> HeadlessMap {
     HeadlessMap::new(
         style,
         renderer,

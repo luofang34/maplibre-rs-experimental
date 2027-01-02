@@ -58,11 +58,12 @@ fn pattern_main(
         zoom_factor, paint, light_position, 0.0,
     );
     let local_pos = vec3<f32>(v.position + layer_translate, elev.z);
-    let projected = project_tile_position_3d(
-        local_pos,
-        mat4x4<f32>(translate1, translate2, translate3, translate4),
-        tile_mercator_coords,
-    );
+    let transform = mat4x4<f32>(translate1, translate2, translate3, translate4);
+    let projected = project_tile_position_3d(local_pos, transform, tile_mercator_coords);
+    var clip = projected.clip_position;
+    if projection.transition_and_padding.x <= 0.0 {
+        clip = flat_clip_position(transform, local_pos);
+    }
     let v_color = shade_extrusion_color(
         elev, v.normal, color, light_color, paint, light_position, 0.0,
     );
@@ -105,6 +106,6 @@ fn pattern_main(
         vec4<f32>(pattern_rgb * v_color.a, v_color.a),
         v.normal,
         pattern_ambient_ratio,
-        projected.clip_position,
+        clip,
     );
 }
