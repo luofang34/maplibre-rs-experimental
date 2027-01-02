@@ -1,11 +1,11 @@
 //! Bounds how many tiles are being fetched and processed at once.
 //!
 //! A covering can ask for hundreds of tiles in one frame: a flight's destination joins the
-//! requests, and a warm disk cache answers every one of them within a second. Each worker
-//! then tessellates a tile at a time, and a low-zoom planet tile takes hundreds of
-//! megabytes while it is being built. Processing dozens at once exhausts a headset's memory
-//! limit. The request systems take the nearest tiles first and stop once this many are in
-//! flight, so a burst becomes a stream the frame loop drains.
+//! requests, and a warm disk cache answers every one of them within a second. Each of them
+//! holds its download, and then its decoded buffers, until the frame loop takes it in. The
+//! request systems take the nearest tiles first and stop once this many are in flight, so a
+//! burst becomes a stream the frame loop drains. How many are decoded at once has a lower
+//! limit of its own, in `source_client::limiter`.
 
 use crate::{
     coords::WorldTileCoords,
@@ -13,8 +13,17 @@ use crate::{
     tcs::{memory_budget::MemoryBudget, tiles::Tiles, world::World},
 };
 
-/// Tiles that may be fetched or processed at the same time across every source.
-pub const MAX_TILES_IN_FLIGHT: usize = 16;
+/// Tiles that may be fetched or processed at the same time across every source. Browsers, phones
+/// and headsets have less memory for the tiles that wait, so they get half of a desktop's.
+pub const MAX_TILES_IN_FLIGHT: usize = if cfg!(any(
+    target_arch = "wasm32",
+    target_os = "android",
+    all(target_vendor = "apple", not(target_os = "macos"))
+)) {
+    16
+} else {
+    32
+};
 
 /// Records whether each request family had to skip at least one wanted tile in its last run
 /// because the in-flight request budget was exhausted (`budget == 0`).
@@ -109,7 +118,8 @@ fn memory_budget(world: &World) -> MemoryBudget {
         .unwrap_or_default()
 }
 
-fn allowed_in_flight(world: &World) -> usize {
+/// Tiles that may be in flight with the memory the host has left.
+pub(crate) fn allowed_in_flight(world: &World) -> usize {
     memory_budget(world).tiles_in_flight_allowed(MAX_TILES_IN_FLIGHT)
 }
 
@@ -117,15 +127,6 @@ fn allowed_in_flight(world: &World) -> usize {
 /// while the host is short of memory and none while it is nearly out.
 pub fn request_budget(world: &World) -> usize {
     allowed_in_flight(world).saturating_sub(tiles_in_flight(world))
-}
-
-fn reserve_budget(available: usize, enabled: bool, divisor: usize, cap: usize) -> usize {
-    let reserved = if enabled {
-        (available / divisor).min(cap)
-    } else {
-        0
-    };
-    available - reserved
 }
 
 /// Shares available requests with the raster and DEM passes without starving vector tiles under pressure.
@@ -151,7 +152,7 @@ pub(crate) fn vector_request_budget(world: &World, has_dem_or_raster: bool) -> u
     {
         return available.saturating_sub(available.div_ceil(2).max(1));
     }
-    reserve_budget(available, true, 2, 8)
+    available - available / 2
 }
 
 /// Shares available requests with the raster pass so slow remote DEM fetches never starve
@@ -172,7 +173,7 @@ pub(crate) fn dem_request_budget(world: &World, has_raster: bool) -> usize {
     {
         return available.saturating_sub(available.div_ceil(2).max(1));
     }
-    reserve_budget(available, true, 3, 8)
+    available - available / 3
 }
 
 #[cfg(test)]

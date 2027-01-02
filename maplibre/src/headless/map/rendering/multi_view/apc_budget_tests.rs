@@ -26,7 +26,7 @@ fn stage_vector_completions(
 ) -> Result<Vec<WorldTileCoords>, String> {
     let mut coords_list = Vec::with_capacity(count);
     for idx in 0..count {
-        let coords = WorldTileCoords::from((idx as i32, 0, ZoomLevel::new(5)));
+        let coords = WorldTileCoords::from((idx as i32, 0, ZoomLevel::new(6)));
         let attempt = tile_retry::next_attempt(map.world_mut());
         let Some(mut tile) = map.world_mut().tiles.spawn_mut(coords) else {
             return Err(format!("invalid tile coords {coords}"));

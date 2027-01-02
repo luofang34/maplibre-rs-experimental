@@ -1,4 +1,4 @@
-//! Regression tests for backpressure-deferred 24+ tile viewports and self-healing of
+//! Regression tests for backpressure-deferred viewports and self-healing of
 //! CPU-released tiles whose GPU pool allocations were evicted while cached in `world.tiles`.
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -266,11 +266,11 @@ fn has_symbol_layer(world: &World, coords: WorldTileCoords, id: &str) -> bool {
 }
 
 #[tokio::test]
-async fn viewport_with_24_tiles_settles_completely_without_camera_motion() {
-    // At zoom 5.0 (32x32 world grid, 512 px tiles -> 16384 world px), a 2560x1536 tight viewport
-    // spans exactly 6x4 = 24 visible tiles when centered slightly off tile grid alignment.
+async fn viewport_with_more_tiles_than_fit_in_flight_settles_without_camera_motion() {
+    // At zoom 5.0 (32x32 world grid, 512 px tiles -> 16384 world px), a 3584x2560 tight viewport
+    // centered on a tile corner spans 8x6 = 48 visible tiles.
     let center = WorldCoords::from((8192.0, 8192.0));
-    let (kernel, mut schedule, mut context) = build_harness(2560, 1536, center, 5.0, false).await;
+    let (kernel, mut schedule, mut context) = build_harness(3584, 2560, center, 5.0, false).await;
 
     let visible_level = context.view_state.zoom().zoom_level(DEFAULT_TILE_SIZE);
     let visible_tiles: Vec<WorldTileCoords> = view_region_for_projection(
@@ -285,13 +285,13 @@ async fn viewport_with_24_tiles_settles_completely_without_camera_motion() {
     .iter()
     .collect();
     assert!(
-        visible_tiles.len() >= 24,
-        "expected >= 24 visible tiles, got {}",
+        visible_tiles.len() >= 48,
+        "expected >= 48 visible tiles, got {}",
         visible_tiles.len()
     );
     let total_visible = visible_tiles.len();
 
-    // Frame 1: camera is stationary; first 16 tiles are dispatched and remaining visible tiles
+    // Frame 1: camera is stationary; the first tiles are dispatched and remaining visible tiles
     // are deferred by MAX_TILES_IN_FLIGHT backpressure.
     schedule.run(&mut context).expect("frame 1");
     finish_frame(&mut context);
@@ -306,15 +306,15 @@ async fn viewport_with_24_tiles_settles_completely_without_camera_motion() {
     );
     assert!(
         !context.has_ready_work(),
-        "map must not spin empty frames while all 16 slots are busy on the wire"
+        "map must not spin empty frames while all slots are busy on the wire"
     );
 
-    // Workers finish wave 1 (16 tiles) while camera NEVER moves.
+    // Workers finish wave 1 while camera NEVER moves.
     let wave1 = deliver_pending_vector_tiles(&kernel, &context.world, false);
     assert_eq!(wave1.len(), MAX_TILES_IN_FLIGHT);
 
     // Frame 2 (woken by APC arrival): PopulateWorldSystem runs BEFORE RequestSystem, freeing all
-    // 16 in-flight slots and dispatching tiles 17..=N in this exact same wakeup frame!
+    // in-flight slots and dispatching the deferred tiles in this exact same wakeup frame!
     schedule.run(&mut context).expect("frame 2");
     finish_frame(&mut context);
     let expected_wave2 = (total_visible - MAX_TILES_IN_FLIGHT).min(MAX_TILES_IN_FLIGHT);
@@ -328,15 +328,18 @@ async fn viewport_with_24_tiles_settles_completely_without_camera_motion() {
         (MAX_TILES_IN_FLIGHT + expected_wave2) as u64
     );
 
-    // Drain any remaining waves (1 more wave for 24..=32 tiles) without moving the camera.
+    // Drain any remaining waves without moving the camera.
     while tiles_in_flight(&context.world) > 0 {
         let wave = deliver_pending_vector_tiles(&kernel, &context.world, false);
         assert!(!wave.is_empty());
         schedule.run(&mut context).expect("drain wave");
         finish_frame(&mut context);
     }
-    // Run one final upload frame if needed so the last wave's geometry reaches VectorBufferPool.
-    if context.has_ready_work() {
+    // Uploads are paced, so the last waves' geometry reaches VectorBufferPool over a few frames.
+    for _ in 0..total_visible {
+        if !context.has_ready_work() {
+            break;
+        }
         schedule.run(&mut context).expect("final upload frame");
         finish_frame(&mut context);
     }

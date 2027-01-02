@@ -106,16 +106,21 @@ impl Rig {
         self.map.view_slot_pending_drapes(slot).expect("slot")
     }
 
-    /// Draws every view until none waits for a tile or a drape.
+    /// Draws every view until none waits for a tile, an upload or a drape.
     async fn load(&mut self) -> [Ground; 2] {
         for _ in 0..2_000 {
-            let ground = [self.draw(false), self.draw(true)];
+            let mut idle = true;
+            let ground = [false, true].map(|sensor| {
+                let ground = self.draw(sensor);
+                idle &= !self.map.needs_redraw();
+                ground
+            });
             self.tiles.advance();
             for _ in 0..16 {
                 crate::headless::map::test_async::yield_once().await;
             }
             let loading = crate::io::tile_backpressure::tiles_in_flight(self.map.world()) > 0;
-            if !loading && self.pending(false) + self.pending(true) == 0 {
+            if idle && !loading && self.pending(false) + self.pending(true) == 0 {
                 return ground;
             }
         }

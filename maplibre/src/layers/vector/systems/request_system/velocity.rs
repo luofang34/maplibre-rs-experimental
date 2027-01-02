@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::{
+    io::tile_backpressure::{allowed_in_flight, tiles_in_flight},
     render::{
         frame_input::frame_time, tile_view_pattern::DEFAULT_TILE_SIZE, view_state::ViewState,
     },
@@ -226,6 +227,7 @@ pub(crate) fn speculative_prefetch_budget(
 
 /// Tracks primary vs. speculative request admission against in-flight headroom.
 pub(super) struct FrameRequestBudget {
+    allowed_in_flight: usize,
     remaining: usize,
     in_flight_start: usize,
     issued: usize,
@@ -243,8 +245,9 @@ impl FrameRequestBudget {
     ) -> Self {
         let suppress = motion.rapid_tilt || motion.reversal_detected || suppress_prefetch;
         Self {
+            allowed_in_flight: allowed_in_flight(world),
             remaining,
-            in_flight_start: crate::io::tile_backpressure::tiles_in_flight(world),
+            in_flight_start: tiles_in_flight(world),
             issued: 0,
             visible_deferred: false,
             any_deferred: false,
@@ -260,7 +263,7 @@ impl FrameRequestBudget {
         let in_flight = self.in_flight_start.saturating_add(self.issued);
         let allowed = if is_speculative {
             speculative_prefetch_budget(
-                crate::io::tile_backpressure::MAX_TILES_IN_FLIGHT,
+                self.allowed_in_flight,
                 in_flight,
                 self.remaining,
                 self.visible_deferred,

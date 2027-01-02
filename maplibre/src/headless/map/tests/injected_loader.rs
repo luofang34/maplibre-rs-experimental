@@ -272,8 +272,8 @@ fn requests_for_tiles_out_of_view_stop_and_free_their_slots() {
         use crate::io::tile_backpressure::{tiles_in_flight, MAX_TILES_IN_FLIGHT};
         let stalled = Stalled::default();
         let (kernel, renderer) = create_headless_renderer_with_loader(
-            256,
-            256,
+            1280,
+            1280,
             Default::default(),
             SharedLoader::new(stalled.clone()),
         )
