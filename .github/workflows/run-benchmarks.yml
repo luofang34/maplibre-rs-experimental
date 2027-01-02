@@ -1,5 +1,8 @@
 name: Run benchmarks
 
+# Compares the commit under test with the one before it. Both run in this job, because runners
+# differ from each other by more than most changes do. They take turns and each runs twice,
+# which shows how far the runner itself drifts.
 on:
   workflow_call:
 
@@ -7,7 +10,10 @@ jobs:
   run-benchmarks:
     name: Benchmark
     runs-on: ubuntu-24.04
+    # Each of the two builds takes about 5 minutes and each of the four runs about 4.
     timeout-minutes: 60
+    env:
+      BENCH_TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,44 +29,106 @@ jobs:
         with:
           wgpu-info: "false"
       - name: Install critcmp
-        if: ${{ github.base_ref != '' }}
         uses: ./.github/actions/cargo-install
         with:
           name: critcmp
-      - name: Compare benchmarks against base ref
-        if: ${{ github.base_ref != '' }}
+      - name: Choose base commit
+        id: base
         shell: bash
         env:
-          BASE_REF: ${{ github.base_ref }}
-          WGPU_BACKEND: vulkan
+          BEFORE: ${{ github.event.before }}
         run: |
-          CRITERION_ARGS="--warm-up-time 1 --measurement-time 2 --sample-size 10"
-          HEAD_SHA="$(git rev-parse HEAD)"
-          git fetch origin "$BASE_REF" --depth=1
-          git checkout --detach FETCH_HEAD
-          cargo bench -p benchmarks --benches --target x86_64-unknown-linux-gnu -- $CRITERION_ARGS --save-baseline base
-          git checkout --detach "$HEAD_SHA"
-          cargo bench -p benchmarks --benches --target x86_64-unknown-linux-gnu -- $CRITERION_ARGS --baseline base
-          critcmp base new | tee benchmark-comparison.txt
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # HEAD merges the pull request into the tip of its base branch.
+            base="$(git rev-parse HEAD^1)"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] \
+            && git merge-base --is-ancestor "$BEFORE" HEAD 2> /dev/null; then
+            # Neither the zeros of a new branch nor a commit that a forced push dropped.
+            base="$BEFORE"
+          else
+            base="$(git rev-parse --verify --quiet HEAD^ || true)"
+          fi
+          echo "Base commit: ${base:-none}"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: Build base and head
+        shell: bash
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          # Both commits build executables of the same names, so each set is copied aside.
+          build() {
+            local executables="$RUNNER_TEMP/benchmarks/$1"
+            git checkout --quiet --detach "$2" \
+              && cargo bench -p benchmarks --benches --target "$BENCH_TARGET" --no-run \
+                --message-format=json-render-diagnostics > "$RUNNER_TEMP/$1.json" \
+              && mkdir -p "$executables" \
+              && jq -r 'select(.reason == "compiler-artifact" and .executable != null)
+                | "\(.target.name) \(.executable)"' "$RUNNER_TEMP/$1.json" \
+                | while read -r name executable; do
+                    cp "$executable" "$executables/$name" || exit 1
+                  done
+          }
+          head="$(git rev-parse HEAD)"
+          if [[ -z "$BASE_SHA" ]] || ! build base "$BASE_SHA"; then
+            echo "::warning::There is no base commit that builds; only the new code is measured."
+            rm -rf "$RUNNER_TEMP/benchmarks/base"
+          fi
+          build head "$head"
+      - name: Run base and head, twice each
+        id: run
+        shell: bash
+        env:
+          CRITERION_HOME: ${{ github.workspace }}/target/criterion
+          WGPU_BACKEND: vulkan
+        # Cargo runs benchmarks in the directory of their package.
+        working-directory: benchmarks
+        run: |
+          run() {
+            local failed=0
+            for executable in "$RUNNER_TEMP/benchmarks/$1"/*; do
+              echo "::group::$2: $(basename "$executable")"
+              "$executable" --bench --warm-up-time 1 --measurement-time 2 --sample-size 10 \
+                --save-baseline "$2" || failed=1
+              echo "::endgroup::"
+            done
+            return "$failed"
+          }
+          run_base() {
+            if [[ -d "$RUNNER_TEMP/benchmarks/base" ]] && ! run base "$1"; then
+              echo "::warning::A benchmark of the base commit fails; it is not compared."
+            fi
+          }
+          # The cache may restore the results of an earlier job.
+          rm -rf "$CRITERION_HOME"
+          # A failure fails the job, but only after the other benchmarks can be compared.
+          status=0
+          run_base base
+          run head head || status=1
+          run_base base-again
+          run head head-again || status=1
+          exit "$status"
+      - name: Compare
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          critcmp base head base-again head-again | tee benchmark-comparison.txt
           {
-            echo "## Criterion Benchmark Comparison (\`base\` vs \`HEAD\`)"
+            echo "## Criterion Benchmark Comparison"
+            echo ""
+            echo "Head is $(git rev-parse HEAD), base is ${BASE_SHA:-missing}."
             echo ""
             echo '```text'
             cat benchmark-comparison.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/compare-benchmarks.py target/criterion
       - name: Upload benchmark comparison report
-        if: ${{ github.base_ref != '' && hashFiles('benchmark-comparison.txt') != '' }}
+        if: ${{ !cancelled() && hashFiles('benchmark-comparison.txt') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-comparison
           path: benchmark-comparison.txt
           retention-days: 14
-      - name: Benchmark (main / standalone)
-        if: ${{ github.base_ref == '' }}
-        shell: bash
-        env:
-          WGPU_BACKEND: vulkan
-        run: |
-          cargo bench -p benchmarks --benches --target x86_64-unknown-linux-gnu -- \
-            --warm-up-time 1 --measurement-time 2 --sample-size 10

@@ -63,7 +63,7 @@ fn run_churn_iteration(
             feature_meta,
         ) {
             eprintln!("buffer_pool allocate failed: {error:?}");
-            return;
+            std::process::exit(1);
         }
     }
     for i in (0..256_i32).step_by(2) {
@@ -88,7 +88,7 @@ fn run_churn_iteration(
             feature_meta,
         ) {
             eprintln!("buffer_pool reuse failed: {error:?}");
-            return;
+            std::process::exit(1);
         }
         black_box(pool.as_ref().max_zoom());
     }
@@ -104,7 +104,7 @@ fn bench_buffer_pool_churn_and_coalesce(c: &mut Criterion) {
         Ok(layer) => layer,
         Err(error) => {
             eprintln!("buffer_pool benchmark fixture failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let geom = OverAlignedVertexBuffer::from_iters(
@@ -125,11 +125,11 @@ fn bench_gpu_pool_startup_and_first_tile(c: &mut Criterion) {
         Ok(Ok((_, renderer))) => renderer,
         Ok(Err(error)) => {
             eprintln!("benchmark renderer failed: {error}");
-            return;
+            std::process::exit(1);
         }
         Err(error) => {
             eprintln!("benchmark runtime failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let layer: StyleLayer = match serde_json::from_value(serde_json::json!({
@@ -141,7 +141,7 @@ fn bench_gpu_pool_startup_and_first_tile(c: &mut Criterion) {
         Ok(layer) => layer,
         Err(error) => {
             eprintln!("buffer_pool water fixture failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let geom = OverAlignedVertexBuffer::from_iters(

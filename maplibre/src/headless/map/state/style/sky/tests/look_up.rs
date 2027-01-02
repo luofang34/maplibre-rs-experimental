@@ -94,9 +94,7 @@ fn drawn_eye(map: &HeadlessMap) -> Vector3<f64> {
 /// Runs a frame, then lets the tiles it asked for arrive; whether the frame drew.
 async fn step(map: &mut HeadlessMap) -> bool {
     let drawn = map.run_frame().is_ok();
-    for _ in 0..8 {
-        crate::headless::map::test_async::yield_once().await;
-    }
+    crate::headless::map::test_async::finish_worker_calls(map).await;
     drawn
 }
 

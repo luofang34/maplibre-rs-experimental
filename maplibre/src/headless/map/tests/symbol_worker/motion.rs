@@ -160,18 +160,14 @@ fn a_label_holds_to_its_ground_while_a_tracked_head_turns() {
             map.map
                 .run_xr_frame(head(0.0, 0.0, clock))
                 .expect("still head");
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(&map.map).await;
         }
         let offsets = offsets(&mut map, 40, async |map, frame| {
             let step = f64::from(frame);
             map.map
                 .run_xr_frame(head(step * 0.2, step * 0.5, 120 + frame))
                 .expect("turning head");
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(&map.map).await;
         })
         .await;
         assert_steady(&offsets, "tracked head");

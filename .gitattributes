@@ -1,0 +1,3 @@
+# Tests compare shaders, fixtures and licence texts byte for byte, so every checkout uses LF.
+* text=auto eol=lf
+*.bat -text

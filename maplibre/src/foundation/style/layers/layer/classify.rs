@@ -290,18 +290,15 @@ fn layer_has_per_feature_vertex_paint(layer: &StyleLayer) -> bool {
 
 /// Returns `true` when CPU `ShaderVertex` buffers must remain resident for in-place paint edits.
 pub(crate) fn layer_keeps_cpu_vertices_for_paint(layer: &StyleLayer) -> bool {
-    if layer_vertex_paint_reads_feature_state(layer)
-        || (layer.type_ == "circle" && layer_retains_feature_paint(layer))
-    {
-        return true;
-    }
+    let edited_by_state = layer_vertex_paint_reads_feature_state(layer)
+        || (layer.type_ == "circle" && layer_retains_feature_paint(layer));
     #[cfg(target_arch = "wasm32")]
     {
-        false
+        edited_by_state
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        layer_has_per_feature_vertex_paint(layer)
+        edited_by_state || layer_has_per_feature_vertex_paint(layer)
     }
 }
 

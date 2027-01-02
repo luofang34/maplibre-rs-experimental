@@ -432,6 +432,25 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_globe_labels_each_country_with_its_name() {
+        let globe =
+            crate::style_loader::load_style(None, BundledStyle::Globe, None, &[]).expect("load");
+        let label = globe
+            .layers
+            .iter()
+            .find_map(|layer| match &layer.paint {
+                Some(maplibre::style::layer::LayerPaint::Symbol(paint)) => Some(paint),
+                _ => None,
+            })
+            .expect("a label layer");
+        let country = [("NAME".to_owned(), "Chile".into())].into_iter().collect();
+        assert_eq!(
+            label.text("text-field", &country, 2.0).as_deref(),
+            Some("Chile")
+        );
+    }
+
+    #[test]
     fn bundled_terrain_and_extrusion_styles_use_elevated_pitch_limit() {
         let terrain =
             crate::style_loader::load_style(None, BundledStyle::Terrain, None, &[]).expect("load");
