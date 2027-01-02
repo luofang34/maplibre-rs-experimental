@@ -84,6 +84,26 @@ pub(super) fn tile_scale(z: u8) -> f64 {
     2_f64.powi(i32::from(z))
 }
 
+/// Tile units two copies of a label from tiles of one zoom may be apart.
+const SAME_ZOOM_TOLERANCE: f64 = 8.0;
+/// Tile units of the coarser tile that a line label or icon may move between zooms.
+const CROSS_ZOOM_TOLERANCE: f64 = 16.0;
+/// Tile units of the coarser tile that a text point may move between zooms. Generalized
+/// centroids shift across zoom tiles (OpenMapTiles country/state anchors can shift >32 units
+/// between z2..z6).
+const CROSS_ZOOM_POINT_TOLERANCE: f64 = 128.0;
+
+/// World widths within which [`State::matches`] can accept an anchor in a tile of one zoom for
+/// a state of the other.
+pub(super) fn match_reach(one: u8, other: u8) -> f64 {
+    let units = if one == other {
+        SAME_ZOOM_TOLERANCE
+    } else {
+        CROSS_ZOOM_POINT_TOLERANCE
+    };
+    units / (4096.0 * tile_scale(one.min(other)))
+}
+
 impl State {
     pub(super) fn new_for_target(
         layer: &SymbolLayerData,
@@ -108,6 +128,16 @@ impl State {
             claimed_by: layer.coords,
             anchor: None,
         }
+    }
+
+    #[inline]
+    pub(super) fn x(&self) -> f64 {
+        self.position[0]
+    }
+
+    #[inline]
+    pub(super) fn zoom(&self) -> u8 {
+        self.zoom
     }
 
     #[inline]
@@ -186,20 +216,19 @@ impl State {
             if self.id != feature.data.id {
                 return false;
             }
-            let tolerance = 8.0 / (4096.0 * min_scale);
+            let tolerance = SAME_ZOOM_TOLERANCE / (4096.0 * min_scale);
             let dx = wrapped_dx(point[0], self.position[0]);
             return dx.abs() <= tolerance && (point[1] - self.position[1]).abs() <= tolerance;
         }
         if self.id != feature.data.id && self.text.is_empty() {
             return false;
         }
-        // Match cross-zoom point & road labels when generalized centroids shift across zoom tiles
-        // (OpenMapTiles country/state anchors can shift >32 units between z2..z6).
-        let anchor_tol = if !self.is_line && !self.text.is_empty() {
-            128.0 / (4096.0 * min_scale)
+        let units = if !self.is_line && !self.text.is_empty() {
+            CROSS_ZOOM_POINT_TOLERANCE
         } else {
-            16.0 / (4096.0 * min_scale)
+            CROSS_ZOOM_TOLERANCE
         };
+        let anchor_tol = units / (4096.0 * min_scale);
         let dx = wrapped_dx(point[0], self.position[0]);
         dx.abs() <= anchor_tol && (point[1] - self.position[1]).abs() <= anchor_tol
     }
