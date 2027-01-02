@@ -163,7 +163,7 @@ pub struct TerrainResources {
     mipmaps: Option<MipmapGenerator>,
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
-    index_count: u32,
+    mesh_ranges: crate::terrain::mesh::TerrainMeshRanges,
     uniform_buffer: wgpu::Buffer,
     last_uploaded_uniforms: Option<(u64, u64, usize)>,
     pub(crate) replay_uniforms_scratch: Vec<TerrainTileUniforms>,
@@ -249,7 +249,7 @@ impl TerrainResources {
             mipmaps,
             vertex_buffer: gpu.vertex_buffer,
             index_buffer: gpu.index_buffer,
-            index_count: gpu.index_count,
+            mesh_ranges: gpu.mesh_ranges,
             uniform_buffer: gpu.uniform_buffer,
             last_uploaded_uniforms: None,
             replay_uniforms_scratch: Vec::new(),
@@ -303,7 +303,7 @@ impl TerrainResources {
 
     /// Number of indices in the shared grid.
     pub fn index_count(&self) -> u32 {
-        self.index_count
+        self.mesh_ranges.index_count()
     }
 
     /// Sample count the drape passes and terrain pipeline were built for.

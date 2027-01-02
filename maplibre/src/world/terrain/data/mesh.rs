@@ -1,6 +1,8 @@
 //! Regular grid mesh with skirts, shared by every terrain tile.
 
-use crate::coords::{EXTENT_SINT, EXTENT_UINT};
+use std::ops::Range;
+
+use crate::coords::{WorldTileCoords, EXTENT_SINT, EXTENT_UINT};
 
 /// Grid cells per tile edge, as in GL JS `meshSize`.
 pub const TERRAIN_MESH_SIZE: u32 = 128;
@@ -79,6 +81,40 @@ pub fn polar_cap_rings_around(north: bool, colatitude: f64) -> [(f64, f64); 2] {
 /// Vertex of the terrain grid in tile units with a skirt marker.
 pub use crate::render::shaders::TerrainVertex;
 
+/// Where the parts of a [`TerrainMesh`] end in its index list: the grid with its skirts first,
+/// then the north cap, then the south cap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TerrainMeshRanges {
+    surface_end: u32,
+    north_cap_end: u32,
+    south_cap_end: u32,
+}
+
+impl TerrainMeshRanges {
+    /// Number of indices in the whole mesh.
+    pub(crate) fn index_count(self) -> u32 {
+        self.south_cap_end
+    }
+
+    /// The index ranges that `coords` draws, in mesh order.
+    ///
+    /// Only the first and the last tile row touch a pole. The vertex shader folds the caps of
+    /// every other tile onto its edge, where they cover no pixel.
+    pub(crate) fn drawn_by(self, coords: WorldTileCoords) -> (Range<u32>, Option<Range<u32>>) {
+        let north = coords.y == 0;
+        let south = i64::from(coords.y) + 1 == 1_i64 << u8::from(coords.z).min(32);
+        match (north, south) {
+            (true, true) => (0..self.south_cap_end, None),
+            (true, false) => (0..self.north_cap_end, None),
+            (false, true) => (
+                0..self.surface_end,
+                Some(self.north_cap_end..self.south_cap_end),
+            ),
+            (false, false) => (0..self.surface_end, None),
+        }
+    }
+}
+
 /// CPU-side terrain mesh.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerrainMesh {
@@ -86,6 +122,8 @@ pub struct TerrainMesh {
     pub vertices: Vec<TerrainVertex>,
     /// Triangle list indices.
     pub indices: Vec<u32>,
+    /// Where the surface and the polar caps lie in `indices`.
+    pub(crate) ranges: TerrainMeshRanges,
 }
 
 /// Builds the grid with a skirt along each edge, following GL JS `getTerrainMesh`.
@@ -119,7 +157,11 @@ pub fn create_terrain_mesh(mesh_size: u32) -> TerrainMesh {
         }
     }
     build_skirts(&mut mesh, n);
-    build_polar_caps(&mut mesh, n);
+    mesh.ranges.surface_end = mesh.indices.len() as u32;
+    build_polar_cap(&mut mesh, n, true);
+    mesh.ranges.north_cap_end = mesh.indices.len() as u32;
+    build_polar_cap(&mut mesh, n, false);
+    mesh.ranges.south_cap_end = mesh.indices.len() as u32;
     mesh
 }
 
@@ -185,29 +227,28 @@ fn build_skirts(mesh: &mut TerrainMesh, n: u32) {
     }
 }
 
-fn build_polar_caps(mesh: &mut TerrainMesh, n: u32) {
-    for (mut prev_row, north) in [(0, true), (n * (n + 1), false)] {
-        for ring in 1..=POLAR_CAP_RINGS {
-            let y = polar_cap_ring_y(north, ring);
-            let curr_row = mesh.vertices.len() as u32;
-            for x in 0..=n {
-                mesh.vertices
-                    .push(TerrainVertex::new(grid_coordinate(x, n), y, 0));
-            }
-            for x in 0..n {
-                // Pole vertices coincide only at a fully spherical projection.
-                for mut triangle in [
-                    [prev_row + x, prev_row + x + 1, curr_row + x],
-                    [prev_row + x + 1, curr_row + x + 1, curr_row + x],
-                ] {
-                    if !north {
-                        triangle.swap(0, 1);
-                    }
-                    mesh.indices.extend(triangle);
-                }
-            }
-            prev_row = curr_row;
+fn build_polar_cap(mesh: &mut TerrainMesh, n: u32, north: bool) {
+    let mut prev_row = if north { 0 } else { n * (n + 1) };
+    for ring in 1..=POLAR_CAP_RINGS {
+        let y = polar_cap_ring_y(north, ring);
+        let curr_row = mesh.vertices.len() as u32;
+        for x in 0..=n {
+            mesh.vertices
+                .push(TerrainVertex::new(grid_coordinate(x, n), y, 0));
         }
+        for x in 0..n {
+            // Pole vertices coincide only at a fully spherical projection.
+            for mut triangle in [
+                [prev_row + x, prev_row + x + 1, curr_row + x],
+                [prev_row + x + 1, curr_row + x + 1, curr_row + x],
+            ] {
+                if !north {
+                    triangle.swap(0, 1);
+                }
+                mesh.indices.extend(triangle);
+            }
+        }
+        prev_row = curr_row;
     }
 }
 
