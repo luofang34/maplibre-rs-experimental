@@ -3,15 +3,15 @@
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use cgmath::Deg;
 use maplibre::{
     custom_layer::CustomStyleLayer,
+    event::MapEvent,
     headless::{
         map::{
             readback::{FrameReadback, PixelLayout},
@@ -35,6 +35,7 @@ use crate::types::{
 mod camera;
 mod frame;
 mod geojson;
+mod globe_pose;
 
 #[derive(Default, Deserialize)]
 struct QueryOptionsWire {
@@ -56,6 +57,7 @@ fn unpack_size(packed: u64) -> (u32, u32) {
 pub struct MapEngine {
     runtime: HeadlessRuntimeThread,
     packed_size: Arc<AtomicU64>,
+    missing_images: Arc<Mutex<Vec<String>>>,
 }
 
 impl MapEngine {
@@ -90,10 +92,32 @@ impl MapEngine {
             renderer_settings: compact_renderer_settings(),
             worker_threads: 2,
         })?;
+        let missing_images = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&missing_images);
+        runtime.handle().call_blocking(move |map| {
+            let _ = map.on_event(move |event| {
+                if let MapEvent::StyleImageMissing { id } = event
+                    && let Ok(mut queue) = sink.lock()
+                    && !queue.contains(id)
+                {
+                    queue.push(id.clone());
+                }
+            });
+        })?;
         Ok(Self {
             runtime,
             packed_size: Arc::new(AtomicU64::new(pack_size(config.width, config.height))),
+            missing_images,
         })
+    }
+
+    /// Drains deduplicated icon IDs reported via `MapEvent::StyleImageMissing`.
+    pub fn drain_missing_images(&self) -> Result<Vec<String>, FfiError> {
+        let mut queue = self
+            .missing_images
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Ok(std::mem::take(&mut *queue))
     }
 
     /// Current `(width, height)` in physical pixels.
@@ -130,18 +154,10 @@ impl MapEngine {
 
     /// Reads the current camera state.
     pub fn camera(&self) -> Result<CameraState, FfiError> {
-        Ok(self.runtime.handle().call_blocking(|map| {
-            let view = map.view_state();
-            let center = view.center_lat_lon();
-            let cam = view.camera();
-            CameraState {
-                latitude: center.latitude,
-                longitude: center.longitude,
-                zoom: view.zoom().value(),
-                bearing_deg: Deg::from(cam.get_bearing()).0,
-                pitch_deg: Deg::from(cam.get_pitch()).0,
-            }
-        })?)
+        Ok(self
+            .runtime
+            .handle()
+            .call_blocking(|map| camera::read_camera_state(map))?)
     }
 
     /// Jumps the camera immediately to `camera`.

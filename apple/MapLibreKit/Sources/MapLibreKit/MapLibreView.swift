@@ -52,6 +52,8 @@ public struct MapLibreView: UIViewRepresentable {
     public var onTapBlankMap: (() -> Void)?
     public var onUserInteraction: (() -> Void)?
     public var onCameraChanged: ((CameraPose) -> Void)?
+    public var onMissingImages: (([String]) -> Void)?
+    public var onNorthLockChanged: ((Bool) -> Void)?
 
     public init(
         controller: MapController,
@@ -61,7 +63,9 @@ public struct MapLibreView: UIViewRepresentable {
         onTapFeatures: ((String) -> Void)? = nil,
         onTapBlankMap: (() -> Void)? = nil,
         onUserInteraction: (() -> Void)? = nil,
-        onCameraChanged: ((CameraPose) -> Void)? = nil
+        onCameraChanged: ((CameraPose) -> Void)? = nil,
+        onMissingImages: (([String]) -> Void)? = nil,
+        onNorthLockChanged: ((Bool) -> Void)? = nil
     ) {
         self.controller = controller
         self.padding = padding
@@ -71,6 +75,8 @@ public struct MapLibreView: UIViewRepresentable {
         self.onTapBlankMap = onTapBlankMap
         self.onUserInteraction = onUserInteraction
         self.onCameraChanged = onCameraChanged
+        self.onMissingImages = onMissingImages
+        self.onNorthLockChanged = onNorthLockChanged
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -82,7 +88,9 @@ public struct MapLibreView: UIViewRepresentable {
             onTapFeatures: onTapFeatures,
             onTapBlankMap: onTapBlankMap,
             onUserInteraction: onUserInteraction,
-            onCameraChanged: onCameraChanged
+            onCameraChanged: onCameraChanged,
+            onMissingImages: onMissingImages,
+            onNorthLockChanged: onNorthLockChanged
         )
     }
 
@@ -106,7 +114,9 @@ public struct MapLibreView: UIViewRepresentable {
             onTapFeatures: onTapFeatures,
             onTapBlankMap: onTapBlankMap,
             onUserInteraction: onUserInteraction,
-            onCameraChanged: onCameraChanged
+            onCameraChanged: onCameraChanged,
+            onMissingImages: onMissingImages,
+            onNorthLockChanged: onNorthLockChanged
         )
         context.coordinator.updatePaddingIfNeeded(padding)
     }
@@ -121,6 +131,8 @@ public struct MapLibreView: UIViewRepresentable {
         var onTapBlankMap: (() -> Void)?
         var onUserInteraction: (() -> Void)?
         var onCameraChanged: ((CameraPose) -> Void)?
+        var onMissingImages: (([String]) -> Void)?
+        var onNorthLockChanged: ((Bool) -> Void)?
 
         private var commandQueue: MTLCommandQueue?
         private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
@@ -134,6 +146,8 @@ public struct MapLibreView: UIViewRepresentable {
         private var isRotating = false
         private var isTilting = false
         private var lastPanLocation: CGPoint = .zero
+        private var panAnchor: GroundAnchor?
+        private var panStartedOnGlobe = false
         private var lastPinchScale: CGFloat = 1.0
         private var lastPinchAnchor: CGPoint = .zero
         private var lastRotationRad: CGFloat = 0.0
@@ -168,8 +182,8 @@ public struct MapLibreView: UIViewRepresentable {
         private struct PitchRampState {
             let startTime: CFTimeInterval
             let duration: CFTimeInterval
-            let fromPitch: Double
             let toPitch: Double
+            var prevEase: Double = 0.0
         }
         private var pitchRamp: PitchRampState?
 
@@ -211,7 +225,9 @@ public struct MapLibreView: UIViewRepresentable {
             onTapFeatures: ((String) -> Void)?,
             onTapBlankMap: (() -> Void)?,
             onUserInteraction: (() -> Void)?,
-            onCameraChanged: ((CameraPose) -> Void)?
+            onCameraChanged: ((CameraPose) -> Void)?,
+            onMissingImages: (([String]) -> Void)?,
+            onNorthLockChanged: ((Bool) -> Void)?
         ) {
             self.controller = controller
             self.currentPadding = padding
@@ -221,6 +237,8 @@ public struct MapLibreView: UIViewRepresentable {
             self.onTapBlankMap = onTapBlankMap
             self.onUserInteraction = onUserInteraction
             self.onCameraChanged = onCameraChanged
+            self.onMissingImages = onMissingImages
+            self.onNorthLockChanged = onNorthLockChanged
             super.init()
             gestureBridge?.coordinator = self
             let queueAddr = (try? controller.metalCommandQueueAddress()) ?? 0
@@ -235,7 +253,9 @@ public struct MapLibreView: UIViewRepresentable {
             onTapFeatures: ((String) -> Void)?,
             onTapBlankMap: (() -> Void)?,
             onUserInteraction: (() -> Void)?,
-            onCameraChanged: ((CameraPose) -> Void)?
+            onCameraChanged: ((CameraPose) -> Void)?,
+            onMissingImages: (([String]) -> Void)?,
+            onNorthLockChanged: ((Bool) -> Void)?
         ) {
             self.gestureBridge = gestureBridge
             gestureBridge?.coordinator = self
@@ -244,6 +264,20 @@ public struct MapLibreView: UIViewRepresentable {
             self.onTapBlankMap = onTapBlankMap
             self.onUserInteraction = onUserInteraction
             self.onCameraChanged = onCameraChanged
+            self.onMissingImages = onMissingImages
+            self.onNorthLockChanged = onNorthLockChanged
+        }
+
+        private var isNorthLocked: Bool {
+            gestureBridge?.northLocked ?? true
+        }
+
+        private func setNorthLocked(_ locked: Bool) {
+            let changed = (gestureBridge?.northLocked != locked)
+            gestureBridge?.northLocked = locked
+            if changed {
+                onNorthLockChanged?(locked)
+            }
         }
 
         func updatePaddingIfNeeded(_ next: EdgePadding) {
@@ -340,23 +374,26 @@ public struct MapLibreView: UIViewRepresentable {
         func startPitchRamp(toPitch targetPitch: Double, duration: CFTimeInterval = 0.28) {
             guard let cam = try? controller.camera() else { return }
             panCoast = nil
-            let clamped = min(max(targetPitch, 0.0), MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom))
+            let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom)
+            let clamped = min(max(targetPitch, 0.0), maxPitch)
             if abs(clamped - cam.pitchDeg) < 0.05 {
-                try? controller.jumpTo(camera: CameraPose(
-                    latitude: cam.latitude,
-                    longitude: cam.longitude,
-                    zoom: cam.zoom,
-                    bearingDeg: cam.bearingDeg,
-                    pitchDeg: clamped
-                ))
+                try? controller.snapGlobeToward(
+                    snapBearing: false,
+                    targetBearingDeg: 0.0,
+                    snapPitch: true,
+                    targetPitchDeg: clamped,
+                    fraction: 1.0,
+                    maxPitchDeg: maxPitch,
+                    lockNorth: isNorthLocked
+                )
                 publishCameraIfChanged()
                 return
             }
             pitchRamp = PitchRampState(
                 startTime: CACurrentMediaTime(),
                 duration: max(duration, 0.05),
-                fromPitch: cam.pitchDeg,
-                toPitch: clamped
+                toPitch: clamped,
+                prevEase: 0.0
             )
             noteInteractiveActivity()
         }
@@ -367,16 +404,19 @@ public struct MapLibreView: UIViewRepresentable {
             lockNorthOnFinish: Bool
         ) {
             guard let cam = try? controller.camera() else { return }
+            let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom)
             let delta = MapLibreDamping.shortestSignedAngleDeg(from: cam.bearingDeg, to: targetDeg)
             if abs(delta) < 0.05 {
-                try? controller.jumpTo(camera: CameraPose(
-                    latitude: cam.latitude,
-                    longitude: cam.longitude,
-                    zoom: cam.zoom,
-                    bearingDeg: targetDeg,
-                    pitchDeg: cam.pitchDeg
-                ))
-                if lockNorthOnFinish { gestureBridge?.northLocked = true }
+                try? controller.snapGlobeToward(
+                    snapBearing: true,
+                    targetBearingDeg: targetDeg,
+                    snapPitch: false,
+                    targetPitchDeg: 0.0,
+                    fraction: 1.0,
+                    maxPitchDeg: maxPitch,
+                    lockNorth: lockNorthOnFinish
+                )
+                if lockNorthOnFinish { setNorthLocked(true) }
                 publishCameraIfChanged()
                 return
             }
@@ -470,6 +510,12 @@ public struct MapLibreView: UIViewRepresentable {
             blit.endEncoding()
             cmd.present(drawable)
             cmd.commit()
+            if let onMissingImages,
+               let missing = try? controller.drainMissingImages(),
+               !missing.isEmpty
+            {
+                onMissingImages(missing)
+            }
             publishCameraIfChanged()
         }
 
@@ -490,12 +536,16 @@ public struct MapLibreView: UIViewRepresentable {
                     let steps = max(1, min(Int(ceil(dist / MapLibreDamping.maxCoastStepPx)), 16))
                     let stepDx = remDx / Double(steps)
                     let stepDy = remDy / Double(steps)
+                    let locked = isNorthLocked
                     for _ in 0..<steps {
-                        try? controller.dragScreen(
+                        _ = try? controller.panGlobe(
+                            anchor: nil,
                             fromX: coast.anchorX,
                             fromY: coast.anchorY,
                             toX: coast.anchorX + stepDx,
-                            toY: coast.anchorY + stepDy
+                            toY: coast.anchorY + stepDy,
+                            northLocked: locked,
+                            startedOnGlobe: true
                         )
                     }
                     coast.appliedDx = totalDx
@@ -515,8 +565,17 @@ public struct MapLibreView: UIViewRepresentable {
                 let totalZoom = max(min(zCoast.velocityZoomPerSec * tau * (1.0 - exp(-elapsed / tau)), 1.2), -1.2)
                 let delta = totalZoom - zCoast.appliedZoom
                 if abs(delta) > 1e-4 {
-                    try? controller.zoomBy(deltaZoom: delta, anchorX: zCoast.anchorX, anchorY: zCoast.anchorY)
-                    clampPitchForCurrentZoom()
+                    let curZoom = (try? controller.camera().zoom) ?? 2.5
+                    let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: curZoom + delta)
+                    try? controller.zoomGlobe(
+                        anchorX: zCoast.anchorX,
+                        anchorY: zCoast.anchorY,
+                        scaleFactor: pow(2.0, delta),
+                        minZoom: 0.5,
+                        maxZoom: 20.0,
+                        maxPitchDeg: maxPitch,
+                        northLocked: isNorthLocked
+                    )
                     zCoast.appliedZoom = totalZoom
                     moved = true
                 }
@@ -534,48 +593,72 @@ public struct MapLibreView: UIViewRepresentable {
                 let targetApplied = zRamp.totalDeltaZoom * eased
                 let step = targetApplied - zRamp.appliedZoom
                 if abs(step) > 1e-4 {
-                    try? controller.zoomBy(deltaZoom: step, anchorX: zRamp.anchorX, anchorY: zRamp.anchorY)
-                    clampPitchForCurrentZoom()
+                    let curZoom = (try? controller.camera().zoom) ?? 2.5
+                    let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: curZoom + step)
+                    try? controller.zoomGlobe(
+                        anchorX: zRamp.anchorX,
+                        anchorY: zRamp.anchorY,
+                        scaleFactor: pow(2.0, step),
+                        minZoom: 0.5,
+                        maxZoom: 20.0,
+                        maxPitchDeg: maxPitch,
+                        northLocked: isNorthLocked
+                    )
                     zRamp.appliedZoom = targetApplied
                     moved = true
                 }
                 zoomRamp = (t >= 1.0) ? nil : zRamp
             }
 
-            if let pRamp = pitchRamp, let cam = try? controller.camera() {
+            if var pRamp = pitchRamp, let cam = try? controller.camera() {
                 let t = min(max((now - pRamp.startTime) / pRamp.duration, 0.0), 1.0)
-                let eased = MapLibreDamping.cubicEaseInOut(t)
-                let nextPitch = pRamp.fromPitch + (pRamp.toPitch - pRamp.fromPitch) * eased
-                try? controller.jumpTo(camera: CameraPose(
-                    latitude: cam.latitude,
-                    longitude: cam.longitude,
-                    zoom: cam.zoom,
-                    bearingDeg: cam.bearingDeg,
-                    pitchDeg: nextPitch
-                ))
+                let ease = MapLibreDamping.cubicEaseInOut(t)
+                let stepFraction = (t >= 1.0 || pRamp.prevEase >= 0.9999)
+                    ? 1.0
+                    : min(max((ease - pRamp.prevEase) / (1.0 - pRamp.prevEase), 0.0), 1.0)
+                pRamp.prevEase = ease
+                let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom)
+                try? controller.snapGlobeToward(
+                    snapBearing: false,
+                    targetBearingDeg: 0.0,
+                    snapPitch: true,
+                    targetPitchDeg: pRamp.toPitch,
+                    fraction: stepFraction,
+                    maxPitchDeg: maxPitch,
+                    lockNorth: isNorthLocked
+                )
                 moved = true
-                if t >= 1.0 { pitchRamp = nil }
+                pitchRamp = (t >= 1.0) ? nil : pRamp
             }
 
             if let bRamp = bearingRamp, let cam = try? controller.camera() {
                 let t = min(max((now - bRamp.startTime) / bRamp.duration, 0.0), 1.0)
                 let eased = MapLibreDamping.appleSnapSpringEase(t)
                 let finished = t >= 1.0
-                let nextBearing = finished
-                    ? bRamp.targetDeg
-                    : MapLibreDamping.normalizeDegrees(bRamp.fromDeg + bRamp.deltaDeg * eased)
-                try? controller.jumpTo(camera: CameraPose(
-                    latitude: cam.latitude,
-                    longitude: cam.longitude,
-                    zoom: cam.zoom,
-                    bearingDeg: nextBearing,
-                    pitchDeg: cam.pitchDeg
-                ))
-                moved = true
-                if finished {
-                    if bRamp.lockNorthOnFinish { gestureBridge?.northLocked = true }
-                    bearingRamp = nil
+                let desiredBearing = MapLibreDamping.normalizeDegrees(bRamp.fromDeg + bRamp.deltaDeg * eased)
+                let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom)
+                if !finished {
+                    let stepDelta = MapLibreDamping.shortestSignedAngleDeg(from: cam.bearingDeg, to: desiredBearing)
+                    try? controller.orbitGlobe(
+                        deltaBearingDeg: stepDelta,
+                        deltaPitchDeg: 0.0,
+                        maxPitchDeg: maxPitch,
+                        northLocked: false
+                    )
+                } else {
+                    try? controller.snapGlobeToward(
+                        snapBearing: true,
+                        targetBearingDeg: bRamp.targetDeg,
+                        snapPitch: false,
+                        targetPitchDeg: 0.0,
+                        fraction: 1.0,
+                        maxPitchDeg: maxPitch,
+                        lockNorth: bRamp.lockNorthOnFinish
+                    )
+                    if bRamp.lockNorthOnFinish { setNorthLocked(true) }
                 }
+                moved = true
+                if finished { bearingRamp = nil }
             }
 
             return moved
@@ -621,20 +704,29 @@ public struct MapLibreView: UIViewRepresentable {
                 cancelAllMotion()
                 try? controller.stopFlight()
                 lastPanLocation = cur
+                panAnchor = try? controller.screenToGround(xPx: Double(cur.x), yPx: Double(cur.y))
+                panStartedOnGlobe = (panAnchor != nil)
                 onUserInteraction?()
                 noteInteractiveActivity()
             case .changed:
-                try? controller.dragScreen(
+                let held = (try? controller.panGlobe(
+                    anchor: panAnchor,
                     fromX: Double(lastPanLocation.x),
                     fromY: Double(lastPanLocation.y),
                     toX: Double(cur.x),
-                    toY: Double(cur.y)
-                )
+                    toY: Double(cur.y),
+                    northLocked: isNorthLocked,
+                    startedOnGlobe: panStartedOnGlobe
+                )) ?? false
+                if !held {
+                    panAnchor = nil
+                }
                 lastPanLocation = cur
                 noteInteractiveActivity()
                 publishCameraIfChanged()
             case .ended:
                 isPanning = false
+                panAnchor = nil
                 let vel = gr.velocity(in: view)
                 let speed = hypot(Double(vel.x), Double(vel.y))
                 if speed >= MapLibreDamping.minPanCoastSpeedPxPerSec {
@@ -650,6 +742,7 @@ public struct MapLibreView: UIViewRepresentable {
                 }
             default:
                 isPanning = false
+                panAnchor = nil
             }
         }
 
@@ -666,16 +759,20 @@ public struct MapLibreView: UIViewRepresentable {
                 onUserInteraction?()
                 noteInteractiveActivity()
             case .changed:
-                let ratio = Double(gr.scale / max(lastPinchScale, 0.0001))
+                let ratio = max(Double(gr.scale / max(lastPinchScale, 0.0001)), 0.05)
                 lastPinchScale = gr.scale
                 lastPinchAnchor = loc
-                let deltaZoom = log2(max(ratio, 0.0001))
-                try? controller.zoomBy(
-                    deltaZoom: deltaZoom,
+                let curZoom = (try? controller.camera().zoom) ?? 2.5
+                let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: curZoom + log2(ratio))
+                try? controller.zoomGlobe(
                     anchorX: Double(loc.x),
-                    anchorY: Double(loc.y)
+                    anchorY: Double(loc.y),
+                    scaleFactor: ratio,
+                    minZoom: 0.5,
+                    maxZoom: 20.0,
+                    maxPitchDeg: maxPitch,
+                    northLocked: isNorthLocked
                 )
-                clampPitchForCurrentZoom()
                 noteInteractiveActivity()
                 publishCameraIfChanged()
             case .ended:
@@ -710,17 +807,14 @@ public struct MapLibreView: UIViewRepresentable {
                 let cur = gr.translation(in: view)
                 let dy = Double(cur.y - lastTiltTranslation.y)
                 lastTiltTranslation = cur
-                if let cam = try? controller.camera() {
-                    let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: cam.zoom)
-                    let nextPitch = min(max(cam.pitchDeg - dy * 0.24, 0.0), maxPitch)
-                    try? controller.jumpTo(camera: CameraPose(
-                        latitude: cam.latitude,
-                        longitude: cam.longitude,
-                        zoom: cam.zoom,
-                        bearingDeg: cam.bearingDeg,
-                        pitchDeg: nextPitch
-                    ))
-                }
+                let curZoom = (try? controller.camera().zoom) ?? 2.5
+                let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: curZoom)
+                try? controller.orbitGlobe(
+                    deltaBearingDeg: 0.0,
+                    deltaPitchDeg: -dy * 0.24,
+                    maxPitchDeg: maxPitch,
+                    northLocked: isNorthLocked
+                )
                 noteInteractiveActivity()
                 publishCameraIfChanged()
             case .ended, .cancelled:
@@ -741,7 +835,7 @@ public struct MapLibreView: UIViewRepresentable {
                 try? controller.stopFlight()
                 lastRotationRad = 0.0
                 let curBearing = (try? controller.camera().bearingDeg) ?? 0.0
-                let locked = gestureBridge?.northLocked ?? true
+                let locked = isNorthLocked
                 rotationStartedNorthLocked = locked
                     || abs(MapLibreDamping.shortestSignedAngleDeg(from: 0.0, to: curBearing)) < 0.5
                 rotationUnlockedDeadzone = !locked
@@ -752,13 +846,20 @@ public struct MapLibreView: UIViewRepresentable {
                 if !rotationUnlockedDeadzone {
                     guard abs(Double(gr.rotation)) > MapLibreDamping.northLockBreakRadians else { return }
                     rotationUnlockedDeadzone = true
-                    gestureBridge?.northLocked = false
+                    setNorthLocked(false)
                     lastRotationRad = gr.rotation
                     return
                 }
                 let deltaDeg = -Double(gr.rotation - lastRotationRad) * 180.0 / .pi
                 lastRotationRad = gr.rotation
-                try? controller.rotateBy(deltaBearingDeg: deltaDeg)
+                let curZoom = (try? controller.camera().zoom) ?? 2.5
+                let maxPitch = MapLibreDamping.maxAllowedPitch(forZoom: curZoom)
+                try? controller.orbitGlobe(
+                    deltaBearingDeg: deltaDeg,
+                    deltaPitchDeg: 0.0,
+                    maxPitchDeg: maxPitch,
+                    northLocked: false
+                )
                 noteInteractiveActivity()
                 publishCameraIfChanged()
             case .ended, .cancelled:
