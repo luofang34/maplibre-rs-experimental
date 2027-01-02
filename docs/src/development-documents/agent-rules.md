@@ -54,7 +54,7 @@ The declarative `[[architecture.dep_closures]]` rules inspect the `wasm32-unknow
 - **Iterate locally with scoped tests**: `cargo test -p <crate>` (for example `cargo test -p maplibre`, `cargo test -p maplibre-coords`, `cargo test -p maplibre-tcs`).
 - **Disk & target-directory discipline**: Keep only default `target/` (native builds/tests/benches/render-tests) and `target/verify-wasm` (`wasm32-unknown-unknown` Clippy checks). Never spawn concurrent Cargo builds sharing a target directory or create ad-hoc `CARGO_TARGET_DIR` copies.
 - **Static & full verification commands**:
-  - `RUSTUP_TOOLCHAIN=nightly cargo fmt -- --check` — formatting parity with CI.
+  - `RUSTUP_TOOLCHAIN=nightly cargo fmt -- --check` — formatting parity with CI (also run by `.githooks/pre-commit`).
   - `cargo evidence gate --format=jsonl` — Tier 1 static/architecture/floor/web/comment gate (also wired into `.githooks/pre-commit` via `git config core.hooksPath .githooks` and `.claude/settings.json` `PostToolUse`).
   - `cargo evidence check --tier=verify --format=jsonl` — Tier 2 full verification running `wasm32-clippy`, `web-lib` (`tsc` + unit tests), `native-clippy-all-features`, `native-nextest`, `proptest` (`min_proptests >= 16`), and representative `render-tests` frames, indexing screenshots, diffs, and lifecycle telemetry into `artifacts/manifest.json`.
   - `./scripts/verify-phase.sh` — parallel local PR gate delegating static checks to `cargo evidence gate` alongside `check-release-version.py`, `check-immersive-stability.py`, Web/WASM Clippy, and native tests.

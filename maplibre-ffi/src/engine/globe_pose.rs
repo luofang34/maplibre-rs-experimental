@@ -5,8 +5,6 @@ mod pan;
 mod steps;
 mod zoom;
 
-pub(super) use steps::{orbit_globe_step, pan_globe_step, snap_globe_step, zoom_globe_step};
-
 use cgmath::{Deg, InnerSpace, Matrix3, Point2, Quaternion, Rad, Vector3};
 use maplibre::{
     coords::LatLon,
@@ -17,6 +15,7 @@ use maplibre::{
     },
     render::view_state::{CameraOptions, GlobePose, NavigationMode},
 };
+pub(super) use steps::{orbit_globe_step, pan_globe_step, snap_globe_step, zoom_globe_step};
 
 use super::MapEngine;
 use crate::types::FfiError;

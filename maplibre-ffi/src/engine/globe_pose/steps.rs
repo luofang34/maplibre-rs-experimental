@@ -3,9 +3,7 @@
 use cgmath::Point2;
 use maplibre::headless::map::HeadlessMap;
 
-use super::{
-    orbit_globe_impl, pan, shortest_signed_angle_deg, try_enter_free_globe, zoom,
-};
+use super::{orbit_globe_impl, pan, shortest_signed_angle_deg, try_enter_free_globe, zoom};
 use crate::{engine::camera, types::FfiError};
 
 pub(in crate::engine) fn pan_globe_step(

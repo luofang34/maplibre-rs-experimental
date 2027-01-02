@@ -87,7 +87,9 @@ fn pitch_and_bearing_ramps_and_compass_heading_work() {
     let settled = map.camera().unwrap();
     assert!(settled.pitch_deg.abs() < 0.2, "pitch={}", settled.pitch_deg);
     assert!(
-        map.shortest_signed_angle_deg(settled.bearing_deg, 0.0).abs() < 0.2,
+        map.shortest_signed_angle_deg(settled.bearing_deg, 0.0)
+            .abs()
+            < 0.2,
         "bearing={}",
         settled.bearing_deg
     );
