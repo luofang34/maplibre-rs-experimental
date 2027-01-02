@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use maplibre_ffi::MapEngine;
 
-use crate::image_provider::{MobileImageProvider, MobileProviderAdapter};
-use crate::types::{
-    CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
-    MobileMapError, ViewportSize,
+use crate::{
+    image_provider::{MobileImageProvider, MobileProviderAdapter},
+    types::{
+        CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
+        MobileMapError, ViewportSize,
+    },
 };
 
 /// Thread-safe mobile map controller exported to Swift 6 and Kotlin via UniFFI.
@@ -101,14 +103,13 @@ impl MapController {
         x_px: f64,
         y_px: f64,
     ) -> Result<Option<GroundAnchor>, MobileMapError> {
-        Ok(self
-            .engine
-            .screen_to_ground(x_px, y_px)?
-            .map(|(latitude, longitude, elevation_meters)| GroundAnchor {
+        Ok(self.engine.screen_to_ground(x_px, y_px)?.map(
+            |(latitude, longitude, elevation_meters)| GroundAnchor {
                 latitude,
                 longitude,
                 elevation_meters,
-            }))
+            },
+        ))
     }
 
     /// Pans the map with singularity-free `SO(3)` ground-anchor tracking and optional north lock.

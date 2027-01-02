@@ -92,7 +92,10 @@ fn pan_zoom_orbit_work_on_globe_and_mercator_projections() {
         map.snap_globe_toward(true, 0.0, true, 0.0, 1.0, 75.0, true)
             .unwrap();
         let snapped = map.camera().unwrap();
-        assert!(snapped.bearing_deg.abs() < 0.05, "{proj_type}: snap bearing");
+        assert!(
+            snapped.bearing_deg.abs() < 0.05,
+            "{proj_type}: snap bearing"
+        );
         assert!(snapped.pitch_deg.abs() < 0.1, "{proj_type}: snap pitch");
     }
 }

@@ -124,9 +124,7 @@ impl StyleImageProvider for MobileProviderAdapter {
 
     fn provide(&self, request: ImageRequest) -> ProvideFuture<'_> {
         Box::pin(async move {
-            let outcome = self
-                .provider
-                .provide_image(request.id, request.pixel_ratio);
+            let outcome = self.provider.provide_image(request.id, request.pixel_ratio);
             Self::convert(outcome)
         })
     }
