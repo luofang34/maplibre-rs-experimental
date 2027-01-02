@@ -12,6 +12,8 @@ use std::{
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "native-io"))]
+pub(crate) use native::acquire_every_slot;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 pub(crate) use native::comfortable_decode_limit;
 #[cfg(all(not(target_arch = "wasm32"), feature = "headless"))]
@@ -179,6 +181,15 @@ impl PermitState {
     fn release(&mut self) -> Vec<Waker> {
         self.in_use = self.in_use.saturating_sub(1);
         std::mem::take(&mut self.waiters)
+    }
+}
+
+/// Lets the decodes that wait for a slot look at the limit again.
+#[cfg(all(not(target_arch = "wasm32"), feature = "headless"))]
+fn wake_waiting_decodes() {
+    let waiters = std::mem::take(&mut crate::util::sync::lock_unpoisoned(&LIMITER).waiters);
+    for waker in waiters {
+        waker.wake();
     }
 }
 

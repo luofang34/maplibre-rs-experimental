@@ -61,7 +61,9 @@ mod cancelled {
     use crate::{
         io::{
             apc::{Context, IntoMessage, SendError},
-            source_client::limiter::{acquire_heavy_tile_slot, current_heavy_tile_limit},
+            source_client::limiter::{
+                acquire_every_slot, acquire_heavy_tile_slot, current_heavy_tile_limit,
+            },
         },
         vector::{
             process_vector::DecodedVectorTile, request_system::worker::tessellate,
@@ -122,12 +124,7 @@ mod cancelled {
         assert!(!all_slots_are_free(), "the work still runs");
         go_on.send(()).expect("the work waits");
         // Tiles of tests running beside this one may hold slots for a while, too.
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while !all_slots_are_free() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the slot is free once the work ended");
+        let every_slot = tokio::time::timeout(Duration::from_secs(30), acquire_every_slot()).await;
+        drop(every_slot.expect("the slot is free once the work ended"));
     }
 }

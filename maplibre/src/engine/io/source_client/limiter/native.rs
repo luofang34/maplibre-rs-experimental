@@ -65,14 +65,20 @@ impl Default for NotedPressure {
 impl NotedPressure {
     /// Notes how much memory the host has left, which lowers or restores the limit.
     pub(crate) fn note(&mut self, pressure: MemoryPressure) {
-        let mut maps = lock_unpoisoned(&SHORT_OF_MEMORY);
-        if let Some(count) = maps.count(self.0) {
-            *count = count.saturating_sub(1);
+        if pressure == self.0 {
+            return;
         }
-        if let Some(count) = maps.count(pressure) {
-            *count += 1;
+        {
+            let mut maps = lock_unpoisoned(&SHORT_OF_MEMORY);
+            if let Some(count) = maps.count(self.0) {
+                *count = count.saturating_sub(1);
+            }
+            if let Some(count) = maps.count(pressure) {
+                *count += 1;
+            }
         }
         self.0 = pressure;
+        super::wake_waiting_decodes();
     }
 }
 
@@ -107,4 +113,11 @@ pub(super) fn current_decode_limit() -> usize {
 #[cfg(feature = "native-io")]
 pub(crate) fn comfortable_decode_limit() -> usize {
     device_limit(MemoryPressure::Comfortable)
+}
+
+/// Waits until as many decodes as the device allows can run at once, and holds their slots.
+#[cfg(all(test, feature = "native-io"))]
+pub(crate) async fn acquire_every_slot() -> Vec<super::HeavyTileSlot> {
+    let slots = (0..comfortable_decode_limit()).map(|_| super::acquire_heavy_tile_slot());
+    futures::future::join_all(slots).await
 }

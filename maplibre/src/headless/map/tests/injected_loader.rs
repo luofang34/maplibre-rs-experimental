@@ -95,21 +95,30 @@ async fn map_with(recorder: &Recorder) -> HeadlessMap {
 
 #[test]
 fn fewer_tiles_are_decoded_at_once_while_a_map_is_short_of_memory() {
+    use std::{
+        future::Future as _,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
     use crate::{
-        io::source_client::limiter::{comfortable_decode_limit, current_heavy_tile_limit},
+        headless::map::test_async::timeout,
+        io::source_client::limiter::{
+            acquire_every_slot, acquire_heavy_tile_slot, current_heavy_tile_limit,
+        },
         tcs::memory_budget::CRITICAL_MEMORY_BYTES,
     };
 
+    #[derive(Default)]
+    struct Woken(AtomicBool);
+
+    impl std::task::Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
     // Maps of tests running beside this one may be short of memory for a while, too.
-    let recovers = || {
-        (0..600).any(|_| {
-            let recovered = current_heavy_tile_limit() == comfortable_decode_limit();
-            if !recovered {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            recovered
-        })
-    };
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
     crate::headless::map::test_async::run_async(async {
         let mut map = map_with(&Recorder::default()).await;
         let mut other = map_with(&Recorder::default()).await;
@@ -117,12 +126,26 @@ fn fewer_tiles_are_decoded_at_once_while_a_map_is_short_of_memory() {
         other.set_available_memory(None);
         assert_eq!(current_heavy_tile_limit(), 1);
         map.set_available_memory(None);
-        assert!(recovers(), "the host has memory again");
+        let every_slot = timeout(PATIENCE, acquire_every_slot()).await;
+        drop(every_slot.expect("the host has memory again"));
 
         map.set_available_memory(Some(CRITICAL_MEMORY_BYTES - 1));
         assert_eq!(current_heavy_tile_limit(), 1);
+        let decoding = timeout(PATIENCE, acquire_heavy_tile_slot()).await;
+        let decoding = decoding.expect("one tile at a time is decoded");
+        let woken = Arc::new(Woken::default());
+        let waker = std::task::Waker::from(woken.clone());
+        let mut waiting = std::pin::pin!(acquire_heavy_tile_slot());
+        let turn = waiting
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&waker));
+        assert!(turn.is_pending(), "the next tile waits");
         drop(map);
-        assert!(recovers(), "the map short of memory is gone");
+        assert!(
+            woken.0.load(Ordering::Acquire),
+            "the waiting tile looks again once the map short of memory is gone"
+        );
+        drop(decoding);
     });
 }
 
