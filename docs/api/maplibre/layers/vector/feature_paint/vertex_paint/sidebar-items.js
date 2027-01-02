@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["VertexPaintRefresh"],"fn":["extrusion_height_or_base_changed","feature_props","refresh_bucket_vertex_paint","refresh_circle_vertices","refresh_extrusion_vertices","refresh_line_vertices"],"struct":["VertexPaintContext"]};

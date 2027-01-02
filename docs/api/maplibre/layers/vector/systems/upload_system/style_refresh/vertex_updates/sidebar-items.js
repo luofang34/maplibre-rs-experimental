@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_gpu_vertex_updates","collect_paint_changes","needs_circle_standard_promotion","overscaling_for","queue_vertex_update_if_changed","refresh_bucket_vertices"],"struct":["GpuVertexUpdate"]};

@@ -6,7 +6,7 @@
 <a href=#6 id=6 data-nosnippet>6</a>
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span><span class="kw">crate</span>::style::layer::{
 <a href=#8 id=8 data-nosnippet>8</a>    FillExtrusionPaint, LayerPaint, PatternName, StyleLayer, StyleProperty,
-<a href=#9 id=9 data-nosnippet>9</a>    FLAG_READS_FEATURE_STATE,
+<a href=#9 id=9 data-nosnippet>9</a>    FLAG_READS_FEATURE_STATE, FLAG_VERTEX_PAINT_READS_FEATURE_STATE,
 <a href=#10 id=10 data-nosnippet>10</a>};
 <a href=#11 id=11 data-nosnippet>11</a>
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>push_unique(ids: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;, id: <span class="kw-2">&amp;</span>str) {
@@ -115,247 +115,301 @@
 <a href=#115 id=115 data-nosnippet>115</a>}
 <a href=#116 id=116 data-nosnippet>116</a>
 <a href=#117 id=117 data-nosnippet>117</a><span class="kw">fn </span>extrusion_geometry_changed(a: <span class="kw-2">&amp;</span>FillExtrusionPaint, b: <span class="kw-2">&amp;</span>FillExtrusionPaint) -&gt; bool {
-<a href=#118 id=118 data-nosnippet>118</a>    !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_height, <span class="kw-2">&amp;</span>b.fill_extrusion_height)
-<a href=#119 id=119 data-nosnippet>119</a>        || !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_base, <span class="kw-2">&amp;</span>b.fill_extrusion_base)
-<a href=#120 id=120 data-nosnippet>120</a>        || !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_base_datum, <span class="kw-2">&amp;</span>b.fill_extrusion_base_datum)
-<a href=#121 id=121 data-nosnippet>121</a>        || !same_prop(
-<a href=#122 id=122 data-nosnippet>122</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_height_min_agl,
-<a href=#123 id=123 data-nosnippet>123</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_height_min_agl,
-<a href=#124 id=124 data-nosnippet>124</a>        )
-<a href=#125 id=125 data-nosnippet>125</a>        || !same_prop(
-<a href=#126 id=126 data-nosnippet>126</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_base_min_agl,
-<a href=#127 id=127 data-nosnippet>127</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_base_min_agl,
-<a href=#128 id=128 data-nosnippet>128</a>        )
-<a href=#129 id=129 data-nosnippet>129</a>        || !same_prop(
-<a href=#130 id=130 data-nosnippet>130</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_height_datum,
-<a href=#131 id=131 data-nosnippet>131</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_height_datum,
-<a href=#132 id=132 data-nosnippet>132</a>        )
-<a href=#133 id=133 data-nosnippet>133</a>        || !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_part, <span class="kw-2">&amp;</span>b.fill_extrusion_part)
-<a href=#134 id=134 data-nosnippet>134</a>        || !same_prop(
-<a href=#135 id=135 data-nosnippet>135</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_rounded_corner_distance,
-<a href=#136 id=136 data-nosnippet>136</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_rounded_corner_distance,
-<a href=#137 id=137 data-nosnippet>137</a>        )
-<a href=#138 id=138 data-nosnippet>138</a>        || a.fill_extrusion_translucent != b.fill_extrusion_translucent
-<a href=#139 id=139 data-nosnippet>139</a>        || a.uses_translucent_pattern() != b.uses_translucent_pattern()
-<a href=#140 id=140 data-nosnippet>140</a>        || a.fill_extrusion_pattern != b.fill_extrusion_pattern
-<a href=#141 id=141 data-nosnippet>141</a>}
-<a href=#142 id=142 data-nosnippet>142</a>
-<a href=#143 id=143 data-nosnippet>143</a><span class="kw">fn </span>needs_paint_retessellation(before: <span class="kw-2">&amp;</span>StyleLayer, after: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
-<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">match </span>(before.paint.as_ref(), after.paint.as_ref()) {
-<a href=#145 id=145 data-nosnippet>145</a>        (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="bool-val">false</span>,
-<a href=#146 id=146 data-nosnippet>146</a>        (<span class="prelude-val">Some</span>(bp @ LayerPaint::Fill(a)), <span class="prelude-val">Some</span>(ap @ LayerPaint::Fill(b))) =&gt; {
-<a href=#147 id=147 data-nosnippet>147</a>            a.outline_color().is_some() != b.outline_color().is_some()
-<a href=#148 id=148 data-nosnippet>148</a>                || ((per_feature_pattern(bp).is_some() || per_feature_pattern(ap).is_some())
-<a href=#149 id=149 data-nosnippet>149</a>                    &amp;&amp; a.fill_pattern != b.fill_pattern)
-<a href=#150 id=150 data-nosnippet>150</a>        }
-<a href=#151 id=151 data-nosnippet>151</a>        (<span class="prelude-val">Some</span>(bp @ LayerPaint::Line(a)), <span class="prelude-val">Some</span>(ap @ LayerPaint::Line(b))) =&gt; {
-<a href=#152 id=152 data-nosnippet>152</a>            <span class="kw">let </span>per_feature_stroke = is_data_driven(a.line_width.as_ref())
-<a href=#153 id=153 data-nosnippet>153</a>                || is_data_driven(b.line_width.as_ref())
-<a href=#154 id=154 data-nosnippet>154</a>                || is_data_driven(a.line_offset.as_ref())
-<a href=#155 id=155 data-nosnippet>155</a>                || is_data_driven(b.line_offset.as_ref())
-<a href=#156 id=156 data-nosnippet>156</a>                || is_data_driven(a.line_gap_width.as_ref())
-<a href=#157 id=157 data-nosnippet>157</a>                || is_data_driven(b.line_gap_width.as_ref())
-<a href=#158 id=158 data-nosnippet>158</a>                || is_data_driven(a.line_blur.as_ref())
-<a href=#159 id=159 data-nosnippet>159</a>                || is_data_driven(b.line_blur.as_ref());
-<a href=#160 id=160 data-nosnippet>160</a>            (per_feature_stroke
-<a href=#161 id=161 data-nosnippet>161</a>                &amp;&amp; (!same_prop(<span class="kw-2">&amp;</span>a.line_width, <span class="kw-2">&amp;</span>b.line_width)
-<a href=#162 id=162 data-nosnippet>162</a>                    || !same_prop(<span class="kw-2">&amp;</span>a.line_offset, <span class="kw-2">&amp;</span>b.line_offset)
-<a href=#163 id=163 data-nosnippet>163</a>                    || !same_prop(<span class="kw-2">&amp;</span>a.line_gap_width, <span class="kw-2">&amp;</span>b.line_gap_width)
-<a href=#164 id=164 data-nosnippet>164</a>                    || !same_prop(<span class="kw-2">&amp;</span>a.line_blur, <span class="kw-2">&amp;</span>b.line_blur)))
-<a href=#165 id=165 data-nosnippet>165</a>                || a.line_gradient.is_some() != b.line_gradient.is_some()
-<a href=#166 id=166 data-nosnippet>166</a>                || a.line_dasharray.is_some() != b.line_dasharray.is_some()
-<a href=#167 id=167 data-nosnippet>167</a>                || a.line_pattern.is_some() != b.line_pattern.is_some()
-<a href=#168 id=168 data-nosnippet>168</a>                || ((per_feature_pattern(bp).is_some() || per_feature_pattern(ap).is_some())
-<a href=#169 id=169 data-nosnippet>169</a>                    &amp;&amp; a.line_pattern != b.line_pattern)
-<a href=#170 id=170 data-nosnippet>170</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation, <span class="kw-2">&amp;</span>b.line_elevation)
-<a href=#171 id=171 data-nosnippet>171</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation_datum, <span class="kw-2">&amp;</span>b.line_elevation_datum)
-<a href=#172 id=172 data-nosnippet>172</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation_min_agl, <span class="kw-2">&amp;</span>b.line_elevation_min_agl)
-<a href=#173 id=173 data-nosnippet>173</a>        }
-<a href=#174 id=174 data-nosnippet>174</a>        (<span class="prelude-val">Some</span>(LayerPaint::Circle(a)), <span class="prelude-val">Some</span>(LayerPaint::Circle(b))) =&gt; {
-<a href=#175 id=175 data-nosnippet>175</a>            !same_prop(<span class="kw-2">&amp;</span>a.circle_radius, <span class="kw-2">&amp;</span>b.circle_radius)
-<a href=#176 id=176 data-nosnippet>176</a>                || !same_prop(<span class="kw-2">&amp;</span>a.circle_stroke_width, <span class="kw-2">&amp;</span>b.circle_stroke_width)
-<a href=#177 id=177 data-nosnippet>177</a>                || ((is_data_driven(a.circle_blur.as_ref())
-<a href=#178 id=178 data-nosnippet>178</a>                    || is_data_driven(b.circle_blur.as_ref()))
-<a href=#179 id=179 data-nosnippet>179</a>                    &amp;&amp; !same_prop(<span class="kw-2">&amp;</span>a.circle_blur, <span class="kw-2">&amp;</span>b.circle_blur))
-<a href=#180 id=180 data-nosnippet>180</a>                || ((is_data_driven(a.circle_stroke_opacity.as_ref())
-<a href=#181 id=181 data-nosnippet>181</a>                    || is_data_driven(b.circle_stroke_opacity.as_ref()))
-<a href=#182 id=182 data-nosnippet>182</a>                    &amp;&amp; !same_prop(<span class="kw-2">&amp;</span>a.circle_stroke_opacity, <span class="kw-2">&amp;</span>b.circle_stroke_opacity))
-<a href=#183 id=183 data-nosnippet>183</a>        }
-<a href=#184 id=184 data-nosnippet>184</a>        (<span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(a)), <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(b))) =&gt; {
-<a href=#185 id=185 data-nosnippet>185</a>            extrusion_geometry_changed(a, b)
-<a href=#186 id=186 data-nosnippet>186</a>        }
-<a href=#187 id=187 data-nosnippet>187</a>        (<span class="prelude-val">Some</span>(LayerPaint::Heatmap(a)), <span class="prelude-val">Some</span>(LayerPaint::Heatmap(b))) =&gt; {
-<a href=#188 id=188 data-nosnippet>188</a>            !same_prop(<span class="kw-2">&amp;</span>a.heatmap_weight, <span class="kw-2">&amp;</span>b.heatmap_weight)
-<a href=#189 id=189 data-nosnippet>189</a>                || ((a.radius_per_feature() || b.radius_per_feature())
-<a href=#190 id=190 data-nosnippet>190</a>                    &amp;&amp; !same_prop(<span class="kw-2">&amp;</span>a.heatmap_radius, <span class="kw-2">&amp;</span>b.heatmap_radius))
-<a href=#191 id=191 data-nosnippet>191</a>        }
-<a href=#192 id=192 data-nosnippet>192</a>        (<span class="prelude-val">Some</span>(LayerPaint::Mesh(a)), <span class="prelude-val">Some</span>(LayerPaint::Mesh(b))) =&gt; {
-<a href=#193 id=193 data-nosnippet>193</a>            !same_prop(<span class="kw-2">&amp;</span>a.mesh_color, <span class="kw-2">&amp;</span>b.mesh_color) || !same_prop(<span class="kw-2">&amp;</span>a.mesh_opacity, <span class="kw-2">&amp;</span>b.mesh_opacity)
-<a href=#194 id=194 data-nosnippet>194</a>        }
-<a href=#195 id=195 data-nosnippet>195</a>        (<span class="prelude-val">Some</span>(LayerPaint::Symbol(<span class="kw">_</span>)), <span class="prelude-val">Some</span>(LayerPaint::Symbol(<span class="kw">_</span>))) =&gt; {
-<a href=#196 id=196 data-nosnippet>196</a>            <span class="kw">match </span>(
-<a href=#197 id=197 data-nosnippet>197</a>                <span class="kw">crate</span>::style::layer::symbol_runtime_referenced_keys(before, <span class="prelude-val">None</span>),
-<a href=#198 id=198 data-nosnippet>198</a>                <span class="kw">crate</span>::style::layer::symbol_runtime_referenced_keys(after, <span class="prelude-val">None</span>),
-<a href=#199 id=199 data-nosnippet>199</a>            ) {
-<a href=#200 id=200 data-nosnippet>200</a>                (<span class="prelude-val">None</span>, <span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
-<a href=#201 id=201 data-nosnippet>201</a>                (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="prelude-val">None</span>) =&gt; <span class="bool-val">true</span>,
-<a href=#202 id=202 data-nosnippet>202</a>                (<span class="prelude-val">Some</span>(prev), <span class="prelude-val">Some</span>(next)) =&gt; !next.is_subset(<span class="kw-2">&amp;</span>prev),
-<a href=#203 id=203 data-nosnippet>203</a>            }
-<a href=#204 id=204 data-nosnippet>204</a>        }
-<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">true</span>,
-<a href=#206 id=206 data-nosnippet>206</a>    }
-<a href=#207 id=207 data-nosnippet>207</a>}
-<a href=#208 id=208 data-nosnippet>208</a>
-<a href=#209 id=209 data-nosnippet>209</a><span class="doccomment">/// The sort-key property a layer type accepts, if any.
-<a href=#210 id=210 data-nosnippet>210</a></span><span class="kw">pub fn </span>sort_key_name(layer_type: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
-<a href=#211 id=211 data-nosnippet>211</a>    <span class="kw">match </span>layer_type {
-<a href=#212 id=212 data-nosnippet>212</a>        <span class="string">"fill" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"fill-sort-key"</span>),
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="string">"line" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"line-sort-key"</span>),
-<a href=#214 id=214 data-nosnippet>214</a>        <span class="string">"circle" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"circle-sort-key"</span>),
-<a href=#215 id=215 data-nosnippet>215</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#216 id=216 data-nosnippet>216</a>    }
-<a href=#217 id=217 data-nosnippet>217</a>}
-<a href=#218 id=218 data-nosnippet>218</a>
-<a href=#219 id=219 data-nosnippet>219</a><span class="doccomment">/// The pattern property of a fill, extrusion or line layer when its image varies by feature.
-<a href=#220 id=220 data-nosnippet>220</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>per_feature_pattern(paint: <span class="kw-2">&amp;</span>LayerPaint) -&gt; <span class="prelude-ty">Option</span>&lt;StyleProperty&lt;PatternName&gt;&gt; {
-<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">let </span>value = <span class="kw">match </span>paint {
-<a href=#222 id=222 data-nosnippet>222</a>        LayerPaint::Fill(fill) =&gt; fill.fill_pattern.as_ref()<span class="question-mark">?</span>,
-<a href=#223 id=223 data-nosnippet>223</a>        LayerPaint::FillExtrusion(extrusion) =&gt; extrusion.fill_extrusion_pattern.as_ref()<span class="question-mark">?</span>,
-<a href=#224 id=224 data-nosnippet>224</a>        LayerPaint::Line(line) =&gt; line.line_pattern.as_ref()<span class="question-mark">?</span>,
-<a href=#225 id=225 data-nosnippet>225</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
-<a href=#226 id=226 data-nosnippet>226</a>    };
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">let </span>property = StyleProperty::&lt;PatternName&gt;::parse(value);
-<a href=#228 id=228 data-nosnippet>228</a>    (!property.is_feature_constant()).then_some(property)
-<a href=#229 id=229 data-nosnippet>229</a>}
-<a href=#230 id=230 data-nosnippet>230</a>
-<a href=#231 id=231 data-nosnippet>231</a><span class="doccomment">/// Returns `true` when any paint property on `layer` reads `["feature-state", ...]`.
-<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_paint_reads_feature_state(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(flags) = layer.input_flags {
-<a href=#234 id=234 data-nosnippet>234</a>        <span class="kw">return </span>(flags &amp; FLAG_READS_FEATURE_STATE) != <span class="number">0</span>;
-<a href=#235 id=235 data-nosnippet>235</a>    }
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="attr">#[cfg(not(any(test, not(target_arch = <span class="string">"wasm32"</span>))))]
-<a href=#237 id=237 data-nosnippet>237</a>    </span>{
-<a href=#238 id=238 data-nosnippet>238</a>        <span class="bool-val">false
-<a href=#239 id=239 data-nosnippet>239</a>    </span>}
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="attr">#[cfg(any(test, not(target_arch = <span class="string">"wasm32"</span>)))]
+<a href=#118 id=118 data-nosnippet>118</a>    !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_base_datum, <span class="kw-2">&amp;</span>b.fill_extrusion_base_datum)
+<a href=#119 id=119 data-nosnippet>119</a>        || !same_prop(
+<a href=#120 id=120 data-nosnippet>120</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_height_min_agl,
+<a href=#121 id=121 data-nosnippet>121</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_height_min_agl,
+<a href=#122 id=122 data-nosnippet>122</a>        )
+<a href=#123 id=123 data-nosnippet>123</a>        || !same_prop(
+<a href=#124 id=124 data-nosnippet>124</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_base_min_agl,
+<a href=#125 id=125 data-nosnippet>125</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_base_min_agl,
+<a href=#126 id=126 data-nosnippet>126</a>        )
+<a href=#127 id=127 data-nosnippet>127</a>        || !same_prop(
+<a href=#128 id=128 data-nosnippet>128</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_height_datum,
+<a href=#129 id=129 data-nosnippet>129</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_height_datum,
+<a href=#130 id=130 data-nosnippet>130</a>        )
+<a href=#131 id=131 data-nosnippet>131</a>        || !same_prop(<span class="kw-2">&amp;</span>a.fill_extrusion_part, <span class="kw-2">&amp;</span>b.fill_extrusion_part)
+<a href=#132 id=132 data-nosnippet>132</a>        || !same_prop(
+<a href=#133 id=133 data-nosnippet>133</a>            <span class="kw-2">&amp;</span>a.fill_extrusion_rounded_corner_distance,
+<a href=#134 id=134 data-nosnippet>134</a>            <span class="kw-2">&amp;</span>b.fill_extrusion_rounded_corner_distance,
+<a href=#135 id=135 data-nosnippet>135</a>        )
+<a href=#136 id=136 data-nosnippet>136</a>        || a.fill_extrusion_translucent != b.fill_extrusion_translucent
+<a href=#137 id=137 data-nosnippet>137</a>        || a.uses_translucent_pattern() != b.uses_translucent_pattern()
+<a href=#138 id=138 data-nosnippet>138</a>        || a.fill_extrusion_pattern != b.fill_extrusion_pattern
+<a href=#139 id=139 data-nosnippet>139</a>}
+<a href=#140 id=140 data-nosnippet>140</a>
+<a href=#141 id=141 data-nosnippet>141</a><span class="kw">fn </span>needs_paint_retessellation(before: <span class="kw-2">&amp;</span>StyleLayer, after: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">match </span>(before.paint.as_ref(), after.paint.as_ref()) {
+<a href=#143 id=143 data-nosnippet>143</a>        (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#144 id=144 data-nosnippet>144</a>        (<span class="prelude-val">Some</span>(bp @ LayerPaint::Fill(a)), <span class="prelude-val">Some</span>(ap @ LayerPaint::Fill(b))) =&gt; {
+<a href=#145 id=145 data-nosnippet>145</a>            a.outline_color().is_some() != b.outline_color().is_some()
+<a href=#146 id=146 data-nosnippet>146</a>                || ((per_feature_pattern(bp).is_some() || per_feature_pattern(ap).is_some())
+<a href=#147 id=147 data-nosnippet>147</a>                    &amp;&amp; a.fill_pattern != b.fill_pattern)
+<a href=#148 id=148 data-nosnippet>148</a>        }
+<a href=#149 id=149 data-nosnippet>149</a>        (<span class="prelude-val">Some</span>(bp @ LayerPaint::Line(a)), <span class="prelude-val">Some</span>(ap @ LayerPaint::Line(b))) =&gt; {
+<a href=#150 id=150 data-nosnippet>150</a>            a.line_gradient.is_some() != b.line_gradient.is_some()
+<a href=#151 id=151 data-nosnippet>151</a>                || a.line_dasharray.is_some() != b.line_dasharray.is_some()
+<a href=#152 id=152 data-nosnippet>152</a>                || a.line_pattern.is_some() != b.line_pattern.is_some()
+<a href=#153 id=153 data-nosnippet>153</a>                || ((per_feature_pattern(bp).is_some() || per_feature_pattern(ap).is_some())
+<a href=#154 id=154 data-nosnippet>154</a>                    &amp;&amp; a.line_pattern != b.line_pattern)
+<a href=#155 id=155 data-nosnippet>155</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation, <span class="kw-2">&amp;</span>b.line_elevation)
+<a href=#156 id=156 data-nosnippet>156</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation_datum, <span class="kw-2">&amp;</span>b.line_elevation_datum)
+<a href=#157 id=157 data-nosnippet>157</a>                || !same_prop(<span class="kw-2">&amp;</span>a.line_elevation_min_agl, <span class="kw-2">&amp;</span>b.line_elevation_min_agl)
+<a href=#158 id=158 data-nosnippet>158</a>        }
+<a href=#159 id=159 data-nosnippet>159</a>        (<span class="prelude-val">Some</span>(LayerPaint::Circle(<span class="kw">_</span>)), <span class="prelude-val">Some</span>(LayerPaint::Circle(<span class="kw">_</span>))) =&gt; <span class="bool-val">false</span>,
+<a href=#160 id=160 data-nosnippet>160</a>        (<span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(a)), <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(b))) =&gt; {
+<a href=#161 id=161 data-nosnippet>161</a>            extrusion_geometry_changed(a, b)
+<a href=#162 id=162 data-nosnippet>162</a>        }
+<a href=#163 id=163 data-nosnippet>163</a>        (<span class="prelude-val">Some</span>(LayerPaint::Heatmap(a)), <span class="prelude-val">Some</span>(LayerPaint::Heatmap(b))) =&gt; {
+<a href=#164 id=164 data-nosnippet>164</a>            !same_prop(<span class="kw-2">&amp;</span>a.heatmap_weight, <span class="kw-2">&amp;</span>b.heatmap_weight)
+<a href=#165 id=165 data-nosnippet>165</a>                || ((a.radius_per_feature() || b.radius_per_feature())
+<a href=#166 id=166 data-nosnippet>166</a>                    &amp;&amp; !same_prop(<span class="kw-2">&amp;</span>a.heatmap_radius, <span class="kw-2">&amp;</span>b.heatmap_radius))
+<a href=#167 id=167 data-nosnippet>167</a>        }
+<a href=#168 id=168 data-nosnippet>168</a>        (<span class="prelude-val">Some</span>(LayerPaint::Mesh(a)), <span class="prelude-val">Some</span>(LayerPaint::Mesh(b))) =&gt; {
+<a href=#169 id=169 data-nosnippet>169</a>            !same_prop(<span class="kw-2">&amp;</span>a.mesh_color, <span class="kw-2">&amp;</span>b.mesh_color) || !same_prop(<span class="kw-2">&amp;</span>a.mesh_opacity, <span class="kw-2">&amp;</span>b.mesh_opacity)
+<a href=#170 id=170 data-nosnippet>170</a>        }
+<a href=#171 id=171 data-nosnippet>171</a>        (<span class="prelude-val">Some</span>(LayerPaint::Symbol(<span class="kw">_</span>)), <span class="prelude-val">Some</span>(LayerPaint::Symbol(<span class="kw">_</span>))) =&gt; {
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="kw">match </span>(
+<a href=#173 id=173 data-nosnippet>173</a>                <span class="kw">crate</span>::style::layer::symbol_runtime_referenced_keys(before, <span class="prelude-val">None</span>),
+<a href=#174 id=174 data-nosnippet>174</a>                <span class="kw">crate</span>::style::layer::symbol_runtime_referenced_keys(after, <span class="prelude-val">None</span>),
+<a href=#175 id=175 data-nosnippet>175</a>            ) {
+<a href=#176 id=176 data-nosnippet>176</a>                (<span class="prelude-val">None</span>, <span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#177 id=177 data-nosnippet>177</a>                (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="prelude-val">None</span>) =&gt; <span class="bool-val">true</span>,
+<a href=#178 id=178 data-nosnippet>178</a>                (<span class="prelude-val">Some</span>(prev), <span class="prelude-val">Some</span>(next)) =&gt; !next.is_subset(<span class="kw-2">&amp;</span>prev),
+<a href=#179 id=179 data-nosnippet>179</a>            }
+<a href=#180 id=180 data-nosnippet>180</a>        }
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">true</span>,
+<a href=#182 id=182 data-nosnippet>182</a>    }
+<a href=#183 id=183 data-nosnippet>183</a>}
+<a href=#184 id=184 data-nosnippet>184</a>
+<a href=#185 id=185 data-nosnippet>185</a><span class="doccomment">/// The sort-key property a layer type accepts, if any.
+<a href=#186 id=186 data-nosnippet>186</a></span><span class="kw">pub fn </span>sort_key_name(layer_type: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">match </span>layer_type {
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="string">"fill" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"fill-sort-key"</span>),
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="string">"line" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"line-sort-key"</span>),
+<a href=#190 id=190 data-nosnippet>190</a>        <span class="string">"circle" </span>=&gt; <span class="prelude-val">Some</span>(<span class="string">"circle-sort-key"</span>),
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#192 id=192 data-nosnippet>192</a>    }
+<a href=#193 id=193 data-nosnippet>193</a>}
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a><span class="doccomment">/// The pattern property of a fill, extrusion or line layer when its image varies by feature.
+<a href=#196 id=196 data-nosnippet>196</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>per_feature_pattern(paint: <span class="kw-2">&amp;</span>LayerPaint) -&gt; <span class="prelude-ty">Option</span>&lt;StyleProperty&lt;PatternName&gt;&gt; {
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>value = <span class="kw">match </span>paint {
+<a href=#198 id=198 data-nosnippet>198</a>        LayerPaint::Fill(fill) =&gt; fill.fill_pattern.as_ref()<span class="question-mark">?</span>,
+<a href=#199 id=199 data-nosnippet>199</a>        LayerPaint::FillExtrusion(extrusion) =&gt; extrusion.fill_extrusion_pattern.as_ref()<span class="question-mark">?</span>,
+<a href=#200 id=200 data-nosnippet>200</a>        LayerPaint::Line(line) =&gt; line.line_pattern.as_ref()<span class="question-mark">?</span>,
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#202 id=202 data-nosnippet>202</a>    };
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="kw">let </span>property = StyleProperty::&lt;PatternName&gt;::parse(value);
+<a href=#204 id=204 data-nosnippet>204</a>    (!property.is_feature_constant()).then_some(property)
+<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a><span class="doccomment">/// Returns `true` when any paint property on `layer` reads `["feature-state", ...]`.
+<a href=#208 id=208 data-nosnippet>208</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_paint_reads_feature_state(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#209 id=209 data-nosnippet>209</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(flags) = layer.input_flags {
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">return </span>(flags &amp; FLAG_READS_FEATURE_STATE) != <span class="number">0</span>;
+<a href=#211 id=211 data-nosnippet>211</a>    }
+<a href=#212 id=212 data-nosnippet>212</a>    <span class="attr">#[cfg(not(any(test, not(target_arch = <span class="string">"wasm32"</span>))))]
+<a href=#213 id=213 data-nosnippet>213</a>    </span>{
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="bool-val">false
+<a href=#215 id=215 data-nosnippet>215</a>    </span>}
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="attr">#[cfg(any(test, not(target_arch = <span class="string">"wasm32"</span>)))]
+<a href=#217 id=217 data-nosnippet>217</a>    </span>{
+<a href=#218 id=218 data-nosnippet>218</a>        <span class="kw">use </span><span class="kw">crate</span>::style::expression::json_reads_feature_state;
+<a href=#219 id=219 data-nosnippet>219</a>        <span class="kw">if </span>layer
+<a href=#220 id=220 data-nosnippet>220</a>            .unrecognized
+<a href=#221 id=221 data-nosnippet>221</a>            .paint
+<a href=#222 id=222 data-nosnippet>222</a>            .values()
+<a href=#223 id=223 data-nosnippet>223</a>            .any(json_reads_feature_state)
+<a href=#224 id=224 data-nosnippet>224</a>        {
+<a href=#225 id=225 data-nosnippet>225</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#226 id=226 data-nosnippet>226</a>        }
+<a href=#227 id=227 data-nosnippet>227</a>        layer
+<a href=#228 id=228 data-nosnippet>228</a>            .paint
+<a href=#229 id=229 data-nosnippet>229</a>            .as_ref()
+<a href=#230 id=230 data-nosnippet>230</a>            .and_then(|paint| serde_json::to_value(paint).ok())
+<a href=#231 id=231 data-nosnippet>231</a>            .is_some_and(|json| json_reads_feature_state(<span class="kw-2">&amp;</span>json))
+<a href=#232 id=232 data-nosnippet>232</a>    }
+<a href=#233 id=233 data-nosnippet>233</a>}
+<a href=#234 id=234 data-nosnippet>234</a>
+<a href=#235 id=235 data-nosnippet>235</a><span class="doccomment">/// Returns `true` when any non-color vertex-baked paint property reads `["feature-state", ...]`.
+<a href=#236 id=236 data-nosnippet>236</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_vertex_paint_reads_feature_state(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(flags) = layer.input_flags {
+<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">return </span>(flags &amp; FLAG_VERTEX_PAINT_READS_FEATURE_STATE) != <span class="number">0</span>;
+<a href=#239 id=239 data-nosnippet>239</a>    }
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="attr">#[cfg(not(any(test, not(target_arch = <span class="string">"wasm32"</span>))))]
 <a href=#241 id=241 data-nosnippet>241</a>    </span>{
-<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">use </span><span class="kw">crate</span>::style::expression::json_reads_feature_state;
-<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw">if </span>layer
-<a href=#244 id=244 data-nosnippet>244</a>            .unrecognized
-<a href=#245 id=245 data-nosnippet>245</a>            .paint
-<a href=#246 id=246 data-nosnippet>246</a>            .values()
-<a href=#247 id=247 data-nosnippet>247</a>            .any(json_reads_feature_state)
-<a href=#248 id=248 data-nosnippet>248</a>        {
-<a href=#249 id=249 data-nosnippet>249</a>            <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#250 id=250 data-nosnippet>250</a>        }
-<a href=#251 id=251 data-nosnippet>251</a>        layer
-<a href=#252 id=252 data-nosnippet>252</a>            .paint
-<a href=#253 id=253 data-nosnippet>253</a>            .as_ref()
-<a href=#254 id=254 data-nosnippet>254</a>            .and_then(|paint| serde_json::to_value(paint).ok())
-<a href=#255 id=255 data-nosnippet>255</a>            .is_some_and(|json| json_reads_feature_state(<span class="kw-2">&amp;</span>json))
-<a href=#256 id=256 data-nosnippet>256</a>    }
-<a href=#257 id=257 data-nosnippet>257</a>}
-<a href=#258 id=258 data-nosnippet>258</a>
-<a href=#259 id=259 data-nosnippet>259</a><span class="doccomment">/// Returns `true` when `layer` is a non-symbol vector layer whose GPU feature paint depends on
-<a href=#260 id=260 data-nosnippet>260</a>/// per-feature properties or runtime `feature-state`, requiring retained feature entries.
-<a href=#261 id=261 data-nosnippet>261</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_retains_feature_paint(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
-<a href=#262 id=262 data-nosnippet>262</a>    <span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
-<a href=#263 id=263 data-nosnippet>263</a>    </span>{
-<a href=#264 id=264 data-nosnippet>264</a>        layer_paint_reads_feature_state(layer)
-<a href=#265 id=265 data-nosnippet>265</a>    }
-<a href=#266 id=266 data-nosnippet>266</a>    <span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
-<a href=#267 id=267 data-nosnippet>267</a>    </span>{
-<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw">if </span>layer_paint_reads_feature_state(layer) {
-<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#270 id=270 data-nosnippet>270</a>        }
-<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(paint) = layer.paint.as_ref() <span class="kw">else </span>{
-<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#273 id=273 data-nosnippet>273</a>        };
-<a href=#274 id=274 data-nosnippet>274</a>        layer_paint_varies_by_feature(paint)
-<a href=#275 id=275 data-nosnippet>275</a>    }
-<a href=#276 id=276 data-nosnippet>276</a>}
-<a href=#277 id=277 data-nosnippet>277</a>
-<a href=#278 id=278 data-nosnippet>278</a><span class="doccomment">/// Returns `true` when any GPU-evaluated paint property in `paint` varies by feature.
-<a href=#279 id=279 data-nosnippet>279</a></span><span class="attr">#[cfg_attr(target_arch = <span class="string">"wasm32"</span>, allow(dead_code))]
-<a href=#280 id=280 data-nosnippet>280</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_paint_varies_by_feature(paint: <span class="kw-2">&amp;</span>LayerPaint) -&gt; bool {
-<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">if </span>paint
-<a href=#282 id=282 data-nosnippet>282</a>        .opacity()
-<a href=#283 id=283 data-nosnippet>283</a>        .as_ref()
-<a href=#284 id=284 data-nosnippet>284</a>        .is_some_and(|prop| !prop.is_feature_constant())
-<a href=#285 id=285 data-nosnippet>285</a>        || per_feature_pattern(paint).is_some()
-<a href=#286 id=286 data-nosnippet>286</a>    {
-<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="bool-val">false
+<a href=#243 id=243 data-nosnippet>243</a>    </span>}
+<a href=#244 id=244 data-nosnippet>244</a>    <span class="attr">#[cfg(any(test, not(target_arch = <span class="string">"wasm32"</span>)))]
+<a href=#245 id=245 data-nosnippet>245</a>    </span>{
+<a href=#246 id=246 data-nosnippet>246</a>        <span class="kw">use </span><span class="kw">crate</span>::style::{expression::json_reads_feature_state, layer::is_vertex_paint_key};
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(paint) = layer.paint.as_ref() <span class="kw">else </span>{
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#249 id=249 data-nosnippet>249</a>        };
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(Value::Object(<span class="kw-2">mut </span>fields)) = serde_json::to_value(paint) <span class="kw">else </span>{
+<a href=#251 id=251 data-nosnippet>251</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#252 id=252 data-nosnippet>252</a>        };
+<a href=#253 id=253 data-nosnippet>253</a>        fields
+<a href=#254 id=254 data-nosnippet>254</a>            .remove(<span class="string">"paint"</span>)
+<a href=#255 id=255 data-nosnippet>255</a>            .and_then(|v| <span class="kw">match </span>v {
+<a href=#256 id=256 data-nosnippet>256</a>                Value::Object(map) =&gt; <span class="prelude-val">Some</span>(map),
+<a href=#257 id=257 data-nosnippet>257</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#258 id=258 data-nosnippet>258</a>            })
+<a href=#259 id=259 data-nosnippet>259</a>            .is_some_and(|map| {
+<a href=#260 id=260 data-nosnippet>260</a>                map.iter().any(|(k, v)| {
+<a href=#261 id=261 data-nosnippet>261</a>                    is_vertex_paint_key(<span class="kw-2">&amp;</span>layer.type_, k) &amp;&amp; json_reads_feature_state(v)
+<a href=#262 id=262 data-nosnippet>262</a>                })
+<a href=#263 id=263 data-nosnippet>263</a>            })
+<a href=#264 id=264 data-nosnippet>264</a>    }
+<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="doccomment">/// Returns `true` when a line, circle, or extrusion layer has data-driven non-color vertex paint.
+<a href=#268 id=268 data-nosnippet>268</a></span><span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
+<a href=#269 id=269 data-nosnippet>269</a></span><span class="kw">fn </span>layer_has_per_feature_vertex_paint(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#270 id=270 data-nosnippet>270</a>    <span class="kw">match </span>layer.paint.as_ref() {
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="prelude-val">Some</span>(LayerPaint::Line(line)) =&gt; {
+<a href=#272 id=272 data-nosnippet>272</a>            is_data_driven(line.line_width.as_ref())
+<a href=#273 id=273 data-nosnippet>273</a>                || is_data_driven(line.line_offset.as_ref())
+<a href=#274 id=274 data-nosnippet>274</a>                || is_data_driven(line.line_gap_width.as_ref())
+<a href=#275 id=275 data-nosnippet>275</a>                || is_data_driven(line.line_blur.as_ref())
+<a href=#276 id=276 data-nosnippet>276</a>        }
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="prelude-val">Some</span>(LayerPaint::Circle(circle)) =&gt; {
+<a href=#278 id=278 data-nosnippet>278</a>            is_data_driven(circle.circle_radius.as_ref())
+<a href=#279 id=279 data-nosnippet>279</a>                || is_data_driven(circle.circle_stroke_width.as_ref())
+<a href=#280 id=280 data-nosnippet>280</a>                || is_data_driven(circle.circle_blur.as_ref())
+<a href=#281 id=281 data-nosnippet>281</a>                || is_data_driven(circle.circle_stroke_opacity.as_ref())
+<a href=#282 id=282 data-nosnippet>282</a>        }
+<a href=#283 id=283 data-nosnippet>283</a>        <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(ext)) =&gt; {
+<a href=#284 id=284 data-nosnippet>284</a>            is_data_driven(ext.fill_extrusion_height.as_ref())
+<a href=#285 id=285 data-nosnippet>285</a>                || is_data_driven(ext.fill_extrusion_base.as_ref())
+<a href=#286 id=286 data-nosnippet>286</a>        }
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
 <a href=#288 id=288 data-nosnippet>288</a>    }
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">match </span>paint {
-<a href=#290 id=290 data-nosnippet>290</a>        LayerPaint::Fill(fill) =&gt; {
-<a href=#291 id=291 data-nosnippet>291</a>            fill.fill_color
-<a href=#292 id=292 data-nosnippet>292</a>                .as_ref()
-<a href=#293 id=293 data-nosnippet>293</a>                .is_some_and(|prop| !prop.is_feature_constant())
-<a href=#294 id=294 data-nosnippet>294</a>                || fill
-<a href=#295 id=295 data-nosnippet>295</a>                    .outline_color()
-<a href=#296 id=296 data-nosnippet>296</a>                    .as_ref()
-<a href=#297 id=297 data-nosnippet>297</a>                    .is_some_and(|prop| !prop.is_feature_constant())
-<a href=#298 id=298 data-nosnippet>298</a>        }
-<a href=#299 id=299 data-nosnippet>299</a>        LayerPaint::Line(line) =&gt; line
-<a href=#300 id=300 data-nosnippet>300</a>            .line_color
-<a href=#301 id=301 data-nosnippet>301</a>            .as_ref()
-<a href=#302 id=302 data-nosnippet>302</a>            .is_some_and(|prop| !prop.is_feature_constant()),
-<a href=#303 id=303 data-nosnippet>303</a>        LayerPaint::Circle(circle) =&gt; {
-<a href=#304 id=304 data-nosnippet>304</a>            circle
-<a href=#305 id=305 data-nosnippet>305</a>                .circle_color
-<a href=#306 id=306 data-nosnippet>306</a>                .as_ref()
-<a href=#307 id=307 data-nosnippet>307</a>                .is_some_and(|prop| !prop.is_feature_constant())
-<a href=#308 id=308 data-nosnippet>308</a>                || circle.stroke_color_per_feature().is_some()
-<a href=#309 id=309 data-nosnippet>309</a>        }
-<a href=#310 id=310 data-nosnippet>310</a>        LayerPaint::FillExtrusion(ext) =&gt; ext
-<a href=#311 id=311 data-nosnippet>311</a>            .fill_extrusion_color
-<a href=#312 id=312 data-nosnippet>312</a>            .as_ref()
-<a href=#313 id=313 data-nosnippet>313</a>            .is_some_and(|prop| !prop.is_feature_constant()),
-<a href=#314 id=314 data-nosnippet>314</a>        LayerPaint::Mesh(mesh) =&gt; mesh
-<a href=#315 id=315 data-nosnippet>315</a>            .mesh_color
-<a href=#316 id=316 data-nosnippet>316</a>            .as_ref()
-<a href=#317 id=317 data-nosnippet>317</a>            .is_some_and(|prop| !prop.is_feature_constant()),
-<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
-<a href=#319 id=319 data-nosnippet>319</a>    }
-<a href=#320 id=320 data-nosnippet>320</a>}
-<a href=#321 id=321 data-nosnippet>321</a>
-<a href=#322 id=322 data-nosnippet>322</a><span class="doccomment">/// Returns `true` when `layer` is a 2D `fill` base layer whose `maxzoom` hands off directly to a
-<a href=#323 id=323 data-nosnippet>323</a>/// visible `fill-extrusion` layer in `layers` on the same `(source, source_layer)`.
-<a href=#324 id=324 data-nosnippet>324</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_extrusion_handoff_base(layer: <span class="kw-2">&amp;</span>StyleLayer, layers: <span class="kw-2">&amp;</span>[StyleLayer]) -&gt; bool {
-<a href=#325 id=325 data-nosnippet>325</a>    <span class="kw">if </span>layer.is_hidden() || !<span class="macro">matches!</span>(layer.paint, <span class="prelude-val">Some</span>(LayerPaint::Fill(<span class="kw">_</span>))) {
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#327 id=327 data-nosnippet>327</a>    }
-<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(maxzoom) = layer.maxzoom <span class="kw">else </span>{
-<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#330 id=330 data-nosnippet>330</a>    };
-<a href=#331 id=331 data-nosnippet>331</a>    layers.iter().any(|other| {
-<a href=#332 id=332 data-nosnippet>332</a>        !other.is_hidden()
-<a href=#333 id=333 data-nosnippet>333</a>            &amp;&amp; <span class="macro">matches!</span>(other.paint, <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(<span class="kw">_</span>)))
-<a href=#334 id=334 data-nosnippet>334</a>            &amp;&amp; other.source == layer.source
-<a href=#335 id=335 data-nosnippet>335</a>            &amp;&amp; other.source_layer == layer.source_layer
-<a href=#336 id=336 data-nosnippet>336</a>            &amp;&amp; other
-<a href=#337 id=337 data-nosnippet>337</a>                .minzoom
-<a href=#338 id=338 data-nosnippet>338</a>                .is_some_and(|min| (maxzoom - min).abs() &lt; <span class="number">1e-6</span>)
-<a href=#339 id=339 data-nosnippet>339</a>    })
-<a href=#340 id=340 data-nosnippet>340</a>}
-<a href=#341 id=341 data-nosnippet>341</a>
-<a href=#342 id=342 data-nosnippet>342</a><span class="doccomment">/// Variant of [`StyleLayer::needed_for_tile`] that retains paired 2D `fill` handoff layers at their
-<a href=#343 id=343 data-nosnippet>343</a>/// `maxzoom` tile zoom so `2D -&gt; 3D` extrusion fades keep solid building footprints underneath.
-<a href=#344 id=344 data-nosnippet>344</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>needed_for_tile_with_layers(
-<a href=#345 id=345 data-nosnippet>345</a>    layer: <span class="kw-2">&amp;</span>StyleLayer,
-<a href=#346 id=346 data-nosnippet>346</a>    layers: <span class="kw-2">&amp;</span>[StyleLayer],
-<a href=#347 id=347 data-nosnippet>347</a>    terrain: bool,
-<a href=#348 id=348 data-nosnippet>348</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
-<a href=#349 id=349 data-nosnippet>349</a>    overscaled_zoom: u8,
-<a href=#350 id=350 data-nosnippet>350</a>) -&gt; bool {
-<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">if </span>layer.needed_for_tile(terrain, coords, overscaled_zoom) {
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#353 id=353 data-nosnippet>353</a>    }
-<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">let </span>tile_z = f64::from(u8::from(coords.z));
-<a href=#355 id=355 data-nosnippet>355</a>    is_extrusion_handoff_base(layer, layers)
-<a href=#356 id=356 data-nosnippet>356</a>        &amp;&amp; layer
-<a href=#357 id=357 data-nosnippet>357</a>            .minzoom
-<a href=#358 id=358 data-nosnippet>358</a>            .is_none_or(|min| min &lt;= <span class="number">0.0 </span>|| tile_z &gt;= min.floor())
-<a href=#359 id=359 data-nosnippet>359</a>        &amp;&amp; layer.maxzoom.is_some_and(|max| tile_z &lt;= max)
-<a href=#360 id=360 data-nosnippet>360</a>}
+<a href=#289 id=289 data-nosnippet>289</a>}
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a><span class="doccomment">/// Returns `true` when CPU `ShaderVertex` buffers must remain resident for in-place paint edits.
+<a href=#292 id=292 data-nosnippet>292</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_keeps_cpu_vertices_for_paint(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">if </span>layer_vertex_paint_reads_feature_state(layer)
+<a href=#294 id=294 data-nosnippet>294</a>        || (layer.type_ == <span class="string">"circle" </span>&amp;&amp; layer_retains_feature_paint(layer))
+<a href=#295 id=295 data-nosnippet>295</a>    {
+<a href=#296 id=296 data-nosnippet>296</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#297 id=297 data-nosnippet>297</a>    }
+<a href=#298 id=298 data-nosnippet>298</a>    <span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
+<a href=#299 id=299 data-nosnippet>299</a>    </span>{
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="bool-val">false
+<a href=#301 id=301 data-nosnippet>301</a>    </span>}
+<a href=#302 id=302 data-nosnippet>302</a>    <span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
+<a href=#303 id=303 data-nosnippet>303</a>    </span>{
+<a href=#304 id=304 data-nosnippet>304</a>        layer_has_per_feature_vertex_paint(layer)
+<a href=#305 id=305 data-nosnippet>305</a>    }
+<a href=#306 id=306 data-nosnippet>306</a>}
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a><span class="doccomment">/// Returns `true` when `layer` is a non-symbol vector layer whose GPU feature paint depends on
+<a href=#309 id=309 data-nosnippet>309</a>/// per-feature properties or runtime `feature-state`, requiring retained feature entries.
+<a href=#310 id=310 data-nosnippet>310</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_retains_feature_paint(layer: <span class="kw-2">&amp;</span>StyleLayer) -&gt; bool {
+<a href=#311 id=311 data-nosnippet>311</a>    <span class="attr">#[cfg(target_arch = <span class="string">"wasm32"</span>)]
+<a href=#312 id=312 data-nosnippet>312</a>    </span>{
+<a href=#313 id=313 data-nosnippet>313</a>        layer_paint_reads_feature_state(layer)
+<a href=#314 id=314 data-nosnippet>314</a>    }
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="attr">#[cfg(not(target_arch = <span class="string">"wasm32"</span>))]
+<a href=#316 id=316 data-nosnippet>316</a>    </span>{
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">if </span>layer_paint_reads_feature_state(layer) {
+<a href=#318 id=318 data-nosnippet>318</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#319 id=319 data-nosnippet>319</a>        }
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(paint) = layer.paint.as_ref() <span class="kw">else </span>{
+<a href=#321 id=321 data-nosnippet>321</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#322 id=322 data-nosnippet>322</a>        };
+<a href=#323 id=323 data-nosnippet>323</a>        layer_paint_varies_by_feature(paint)
+<a href=#324 id=324 data-nosnippet>324</a>    }
+<a href=#325 id=325 data-nosnippet>325</a>}
+<a href=#326 id=326 data-nosnippet>326</a>
+<a href=#327 id=327 data-nosnippet>327</a><span class="doccomment">/// Returns `true` when any GPU-evaluated paint property in `paint` varies by feature.
+<a href=#328 id=328 data-nosnippet>328</a></span><span class="attr">#[cfg_attr(target_arch = <span class="string">"wasm32"</span>, allow(dead_code))]
+<a href=#329 id=329 data-nosnippet>329</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>layer_paint_varies_by_feature(paint: <span class="kw-2">&amp;</span>LayerPaint) -&gt; bool {
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">if </span>paint
+<a href=#331 id=331 data-nosnippet>331</a>        .opacity()
+<a href=#332 id=332 data-nosnippet>332</a>        .as_ref()
+<a href=#333 id=333 data-nosnippet>333</a>        .is_some_and(|prop| !prop.is_feature_constant())
+<a href=#334 id=334 data-nosnippet>334</a>        || per_feature_pattern(paint).is_some()
+<a href=#335 id=335 data-nosnippet>335</a>    {
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#337 id=337 data-nosnippet>337</a>    }
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">match </span>paint {
+<a href=#339 id=339 data-nosnippet>339</a>        LayerPaint::Fill(fill) =&gt; {
+<a href=#340 id=340 data-nosnippet>340</a>            fill.fill_color
+<a href=#341 id=341 data-nosnippet>341</a>                .as_ref()
+<a href=#342 id=342 data-nosnippet>342</a>                .is_some_and(|prop| !prop.is_feature_constant())
+<a href=#343 id=343 data-nosnippet>343</a>                || fill
+<a href=#344 id=344 data-nosnippet>344</a>                    .outline_color()
+<a href=#345 id=345 data-nosnippet>345</a>                    .as_ref()
+<a href=#346 id=346 data-nosnippet>346</a>                    .is_some_and(|prop| !prop.is_feature_constant())
+<a href=#347 id=347 data-nosnippet>347</a>        }
+<a href=#348 id=348 data-nosnippet>348</a>        LayerPaint::Line(line) =&gt; {
+<a href=#349 id=349 data-nosnippet>349</a>            is_data_driven(line.line_color.as_ref())
+<a href=#350 id=350 data-nosnippet>350</a>                || is_data_driven(line.line_width.as_ref())
+<a href=#351 id=351 data-nosnippet>351</a>                || is_data_driven(line.line_offset.as_ref())
+<a href=#352 id=352 data-nosnippet>352</a>                || is_data_driven(line.line_gap_width.as_ref())
+<a href=#353 id=353 data-nosnippet>353</a>                || is_data_driven(line.line_blur.as_ref())
+<a href=#354 id=354 data-nosnippet>354</a>        }
+<a href=#355 id=355 data-nosnippet>355</a>        LayerPaint::Circle(circle) =&gt; {
+<a href=#356 id=356 data-nosnippet>356</a>            is_data_driven(circle.circle_color.as_ref())
+<a href=#357 id=357 data-nosnippet>357</a>                || circle.stroke_color_per_feature().is_some()
+<a href=#358 id=358 data-nosnippet>358</a>                || is_data_driven(circle.circle_radius.as_ref())
+<a href=#359 id=359 data-nosnippet>359</a>                || is_data_driven(circle.circle_stroke_width.as_ref())
+<a href=#360 id=360 data-nosnippet>360</a>                || is_data_driven(circle.circle_blur.as_ref())
+<a href=#361 id=361 data-nosnippet>361</a>                || is_data_driven(circle.circle_stroke_opacity.as_ref())
+<a href=#362 id=362 data-nosnippet>362</a>        }
+<a href=#363 id=363 data-nosnippet>363</a>        LayerPaint::FillExtrusion(ext) =&gt; {
+<a href=#364 id=364 data-nosnippet>364</a>            is_data_driven(ext.fill_extrusion_color.as_ref())
+<a href=#365 id=365 data-nosnippet>365</a>                || is_data_driven(ext.fill_extrusion_height.as_ref())
+<a href=#366 id=366 data-nosnippet>366</a>                || is_data_driven(ext.fill_extrusion_base.as_ref())
+<a href=#367 id=367 data-nosnippet>367</a>        }
+<a href=#368 id=368 data-nosnippet>368</a>        LayerPaint::Mesh(mesh) =&gt; mesh
+<a href=#369 id=369 data-nosnippet>369</a>            .mesh_color
+<a href=#370 id=370 data-nosnippet>370</a>            .as_ref()
+<a href=#371 id=371 data-nosnippet>371</a>            .is_some_and(|prop| !prop.is_feature_constant()),
+<a href=#372 id=372 data-nosnippet>372</a>        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+<a href=#373 id=373 data-nosnippet>373</a>    }
+<a href=#374 id=374 data-nosnippet>374</a>}
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a><span class="doccomment">/// Returns `true` when `layer` is a 2D `fill` base layer whose `maxzoom` hands off directly to a
+<a href=#377 id=377 data-nosnippet>377</a>/// visible `fill-extrusion` layer in `layers` on the same `(source, source_layer)`.
+<a href=#378 id=378 data-nosnippet>378</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_extrusion_handoff_base(layer: <span class="kw-2">&amp;</span>StyleLayer, layers: <span class="kw-2">&amp;</span>[StyleLayer]) -&gt; bool {
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">if </span>layer.is_hidden() || !<span class="macro">matches!</span>(layer.paint, <span class="prelude-val">Some</span>(LayerPaint::Fill(<span class="kw">_</span>))) {
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#381 id=381 data-nosnippet>381</a>    }
+<a href=#382 id=382 data-nosnippet>382</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(maxzoom) = layer.maxzoom <span class="kw">else </span>{
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#384 id=384 data-nosnippet>384</a>    };
+<a href=#385 id=385 data-nosnippet>385</a>    layers.iter().any(|other| {
+<a href=#386 id=386 data-nosnippet>386</a>        !other.is_hidden()
+<a href=#387 id=387 data-nosnippet>387</a>            &amp;&amp; <span class="macro">matches!</span>(other.paint, <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(<span class="kw">_</span>)))
+<a href=#388 id=388 data-nosnippet>388</a>            &amp;&amp; other.source == layer.source
+<a href=#389 id=389 data-nosnippet>389</a>            &amp;&amp; other.source_layer == layer.source_layer
+<a href=#390 id=390 data-nosnippet>390</a>            &amp;&amp; other
+<a href=#391 id=391 data-nosnippet>391</a>                .minzoom
+<a href=#392 id=392 data-nosnippet>392</a>                .is_some_and(|min| (maxzoom - min).abs() &lt; <span class="number">1e-6</span>)
+<a href=#393 id=393 data-nosnippet>393</a>    })
+<a href=#394 id=394 data-nosnippet>394</a>}
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a><span class="doccomment">/// Variant of [`StyleLayer::needed_for_tile`] that retains paired 2D `fill` handoff layers at their
+<a href=#397 id=397 data-nosnippet>397</a>/// `maxzoom` tile zoom so `2D -&gt; 3D` extrusion fades keep solid building footprints underneath.
+<a href=#398 id=398 data-nosnippet>398</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>needed_for_tile_with_layers(
+<a href=#399 id=399 data-nosnippet>399</a>    layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#400 id=400 data-nosnippet>400</a>    layers: <span class="kw-2">&amp;</span>[StyleLayer],
+<a href=#401 id=401 data-nosnippet>401</a>    terrain: bool,
+<a href=#402 id=402 data-nosnippet>402</a>    coords: <span class="kw">crate</span>::coords::WorldTileCoords,
+<a href=#403 id=403 data-nosnippet>403</a>    overscaled_zoom: u8,
+<a href=#404 id=404 data-nosnippet>404</a>) -&gt; bool {
+<a href=#405 id=405 data-nosnippet>405</a>    <span class="kw">if </span>layer.needed_for_tile(terrain, coords, overscaled_zoom) {
+<a href=#406 id=406 data-nosnippet>406</a>        <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#407 id=407 data-nosnippet>407</a>    }
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">let </span>tile_z = f64::from(u8::from(coords.z));
+<a href=#409 id=409 data-nosnippet>409</a>    is_extrusion_handoff_base(layer, layers)
+<a href=#410 id=410 data-nosnippet>410</a>        &amp;&amp; layer
+<a href=#411 id=411 data-nosnippet>411</a>            .minzoom
+<a href=#412 id=412 data-nosnippet>412</a>            .is_none_or(|min| min &lt;= <span class="number">0.0 </span>|| tile_z &gt;= min.floor())
+<a href=#413 id=413 data-nosnippet>413</a>        &amp;&amp; layer.maxzoom.is_some_and(|max| tile_z &lt;= max)
+<a href=#414 id=414 data-nosnippet>414</a>}
 </code></pre></div></section></main></body></html>

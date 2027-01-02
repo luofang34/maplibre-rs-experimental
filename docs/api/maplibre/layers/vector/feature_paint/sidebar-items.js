@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["BucketEntryKind","FeaturePaintRetention"],"fn":["evaluate_bucket_colors","feature_paint_retention","pack_circle_colors"],"mod":["wire"],"struct":["BucketFeatureEntry","TileFeaturePaintComponent"]};
+window.SIDEBAR_ITEMS = {"enum":["BucketEntryKind","FeaturePaintRetention"],"fn":["evaluate_bucket_colors","feature_paint_retention","pack_circle_colors"],"mod":["vertex_paint","wire"],"struct":["BucketFeatureEntry","TileFeaturePaintComponent"]};
