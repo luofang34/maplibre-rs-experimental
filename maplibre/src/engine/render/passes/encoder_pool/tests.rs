@@ -1,5 +1,7 @@
 #![allow(clippy::expect_used)]
 
+use std::time::Duration;
+
 use super::FinishedPasses;
 
 async fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -17,7 +19,8 @@ async fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 /// More passes than threads, so that some wait for others.
 const PASSES: u32 = 24;
 
-/// Each pass overwrites one cell with its number and logs what the cell held before.
+/// Each pass overwrites one cell with its number and logs what the cell held before. Every
+/// third one is too short to be handed over and shares an encoder with the next.
 #[test]
 fn passes_finished_elsewhere_run_in_recording_order() {
     futures::executor::block_on(async {
@@ -55,11 +58,16 @@ fn passes_finished_elsewhere_run_in_recording_order() {
         );
 
         let mut encoder = device.create_command_encoder(&Default::default());
-        let mut passes = FinishedPasses::default();
+        let mut passes = FinishedPasses::new();
         for pass in 0..u64::from(PASSES) {
+            let least = if pass % 3 == 0 {
+                Duration::MAX
+            } else {
+                Duration::ZERO
+            };
             encoder.copy_buffer_to_buffer(&cell, 0, &log, pass * 4, 4);
             encoder.copy_buffer_to_buffer(&source, pass * 4, &cell, 0, 4);
-            passes.hand_over(&device, &mut encoder);
+            passes.hand_over_after(least, &device, &mut encoder);
         }
         queue.submit(passes.finish(encoder));
 
@@ -90,11 +98,32 @@ fn an_invalid_pass_is_reported_on_the_frames_thread() {
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             encoder.clear_buffer(&small, 0, Some(64));
-            let mut passes = FinishedPasses::default();
-            passes.hand_over(&device, &mut encoder);
+            let mut passes = FinishedPasses::new();
+            passes.hand_over_after(Duration::ZERO, &device, &mut encoder);
             Some(passes.finish(encoder).len())
         })
     });
     // `None` is a machine without a graphics device.
     assert!(matches!(caught, Err(_) | Ok(None)), "{caught:?}");
+}
+
+/// The new encoder starts its own count, so one long pass does not send every later one away.
+#[test]
+fn only_passes_that_recorded_long_enough_leave_the_frames_thread() {
+    futures::executor::block_on(async {
+        let Some((device, _queue)) = device().await else {
+            return;
+        };
+        if super::threads::pool().is_none() {
+            return;
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut passes = FinishedPasses::new();
+        let a_minute = Duration::from_secs(60);
+        passes.hand_over_after(a_minute, &device, &mut encoder);
+        passes.recording_since -= a_minute;
+        passes.hand_over_after(a_minute, &device, &mut encoder);
+        passes.hand_over_after(a_minute, &device, &mut encoder);
+        assert_eq!(passes.finish(encoder).len(), 2, "one handed over, one left");
+    });
 }
