@@ -26,23 +26,31 @@ pub(super) fn evict_beyond_with_limit<S: BuildHasher>(
             *bytes = bytes.saturating_add(gpu_bytes);
         }
     }
+    let imagery_bytes = |coords| gpu::tile_imagery_bytes(&world.resources, coords);
     let mut kept = candidates.len();
-    let mut kept_bytes: usize = candidates.iter().map(|(_, _, bytes)| bytes).sum();
-    let bytes_limit = policy::effective_bytes_budget(
+    let mut kept_geometry: usize = candidates.iter().map(|(_, _, bytes)| bytes).sum();
+    let mut kept_imagery: usize = candidates.iter().map(|&(_, c, _)| imagery_bytes(c)).sum();
+    // The buffer pools can be over their own cap, which only evicting geometry relieves.
+    let geometry_limit = policy::effective_bytes_budget(
         budget.bytes,
-        kept_bytes,
+        kept_geometry,
         vector_pool,
         symbol_pool,
         mesh_pool,
     );
-    if kept <= budget.tiles && kept_bytes <= bytes_limit {
+    let fits = |tiles: usize, geometry: usize, imagery: usize| {
+        tiles <= budget.tiles
+            && geometry <= geometry_limit
+            && geometry.saturating_add(imagery) <= budget.bytes
+    };
+    if fits(kept, kept_geometry, kept_imagery) {
         return (Vec::new(), false);
     }
     order_candidates(&mut candidates, in_use, max_evict);
     let mut evicted = Vec::new();
     let mut has_more = false;
     for (_, coords, bytes) in candidates {
-        if kept <= budget.tiles && kept_bytes <= bytes_limit {
+        if fits(kept, kept_geometry, kept_imagery) {
             break;
         }
         if max_evict.is_some_and(|limit| evicted.len() >= limit) {
@@ -50,7 +58,8 @@ pub(super) fn evict_beyond_with_limit<S: BuildHasher>(
             break;
         }
         kept -= 1;
-        kept_bytes -= bytes;
+        kept_geometry -= bytes;
+        kept_imagery -= imagery_bytes(coords);
         evicted.push(coords);
     }
     remove_evicted_tiles(world, &evicted);
