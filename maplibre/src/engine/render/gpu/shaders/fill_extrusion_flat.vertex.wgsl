@@ -37,7 +37,7 @@ fn shade_flat_unpacked(
         zoom_factor, paint, light_position, 0.0,
     );
     let local_pos = vec3<f32>(v.position + ao_translate.zw, elev.z);
-    let clip = transform * vec4<f32>(local_pos, 1.0);
+    let clip = flat_clip_position(transform, local_pos);
     let v_color = shade_extrusion_color(
         elev, v.normal, color, light_color, paint, light_position, 0.0,
     );
@@ -94,8 +94,9 @@ fn flat_depth_main(
     let elev = unpack_extrusion_depth_elevation(
         v_wall_edge, v_heights, zoom_factor, paint, light_position,
     );
-    let clip = mat4x4<f32>(translate1, translate2, translate3, translate4)
-        * vec4<f32>(tile_pos, elev.z, 1.0);
+    let clip = flat_clip_position(
+        mat4x4<f32>(translate1, translate2, translate3, translate4), vec3<f32>(tile_pos, elev.z),
+    );
     return FlatDepthVertexOutput(tile_pos, tile_mask_0, tile_mask_1, clip);
 }
 
@@ -124,8 +125,9 @@ fn flat_compact_depth_main(
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
     let tile_pos = position + ao_translate.zw;
     let elev = unpack_compact_depth_elevation(v_packed, zoom_factor, paint, light_position);
-    let clip = mat4x4<f32>(translate1, translate2, translate3, translate4)
-        * vec4<f32>(tile_pos, elev.z, 1.0);
+    let clip = flat_clip_position(
+        mat4x4<f32>(translate1, translate2, translate3, translate4), vec3<f32>(tile_pos, elev.z),
+    );
     return FlatDepthVertexOutput(tile_pos, tile_mask_0, tile_mask_1, clip);
 }
 

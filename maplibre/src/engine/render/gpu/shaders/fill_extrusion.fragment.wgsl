@@ -186,9 +186,13 @@ fn depth_flat_masked(
 
 @fragment
 fn depth_globe(
+    @location(0) v_tile_pos: vec2<f32>,
+    @location(1) @interpolate(flat) tile_mask_0: vec4<u32>,
+    @location(2) @interpolate(flat) tile_mask_1: vec4<u32>,
     @location(4) horizon_distance: f32,
 ) -> Output {
-    if horizon_distance < 0.0 {
+    let shifted = v_tile_pos + fwidth(v_tile_pos) * 0.01;
+    if horizon_distance < 0.0 || !tile_mask_covers(shifted, tile_mask_0, tile_mask_1) {
         discard;
     }
     return Output(vec4<f32>(0.0));

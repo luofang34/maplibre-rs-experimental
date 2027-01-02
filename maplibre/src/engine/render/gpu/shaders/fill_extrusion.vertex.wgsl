@@ -2,6 +2,9 @@
 // @include fill_extrusion_common.wgsl.part
 
 struct DepthVertexOutput {
+    @location(0) v_tile_pos: vec2<f32>,
+    @location(1) @interpolate(flat) tile_mask_0: vec4<u32>,
+    @location(2) @interpolate(flat) tile_mask_1: vec4<u32>,
     @location(4) horizon_distance: f32,
     @builtin(position) @invariant position: vec4<f32>,
 };
@@ -182,6 +185,7 @@ fn depth_main(
     @location(0) v_pos_q2: vec2<i32>,
     @location(1) v_wall_edge: u32,
     @location(2) tile_mercator_coords: vec4<f32>,
+    @location(3) tile_mask_0: vec4<u32>,
     @location(4) translate1: vec4<f32>,
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
@@ -189,24 +193,30 @@ fn depth_main(
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
     @location(10) v_heights: vec2<u32>,
+    @location(11) tile_mask_1: vec4<u32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
-    @location(15) layer_translate: vec2<f32>,
+    @location(15) ao_translate: vec4<f32>,
 ) -> DepthVertexOutput {
     if light_color.a < 0.5 && color.a <= 0.001 {
-        return DepthVertexOutput(-1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return DepthVertexOutput(
+            vec2<f32>(0.0), tile_mask_0, tile_mask_1, -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0),
+        );
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
+    let tile_pos = position + ao_translate.zw;
     let elev = unpack_extrusion_depth_elevation(
         v_wall_edge, v_heights, zoom_factor, paint, light_position,
     );
     let projected = project_tile_position_3d(
-        vec3<f32>(position + layer_translate, elev.z),
+        vec3<f32>(tile_pos, elev.z),
         mat4x4<f32>(translate1, translate2, translate3, translate4),
         tile_mercator_coords,
     );
-    return DepthVertexOutput(projected.horizon_distance, projected.clip_position);
+    return DepthVertexOutput(
+        tile_pos, tile_mask_0, tile_mask_1, projected.horizon_distance, projected.clip_position,
+    );
 }
 
 @vertex
@@ -214,28 +224,35 @@ fn compact_depth_main(
     @location(0) v_pos_q2: vec2<i32>,
     @location(1) v_packed: u32,
     @location(2) tile_mercator_coords: vec4<f32>,
+    @location(3) tile_mask_0: vec4<u32>,
     @location(4) translate1: vec4<f32>,
     @location(5) translate2: vec4<f32>,
     @location(6) translate3: vec4<f32>,
     @location(7) translate4: vec4<f32>,
     @location(8) color: vec4<f32>,
     @location(9) zoom_factor: f32,
+    @location(11) tile_mask_1: vec4<u32>,
     @location(12) light_color: vec4<f32>,
     @location(13) paint: vec4<f32>,
     @location(14) light_position: vec4<f32>,
-    @location(15) layer_translate: vec2<f32>,
+    @location(15) ao_translate: vec4<f32>,
 ) -> DepthVertexOutput {
     if light_color.a < 0.5 && color.a <= 0.001 {
-        return DepthVertexOutput(-1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0));
+        return DepthVertexOutput(
+            vec2<f32>(0.0), tile_mask_0, tile_mask_1, -1.0, vec4<f32>(2.0, 2.0, 2.0, 1.0),
+        );
     }
     let position = vec2<f32>(v_pos_q2) * 0.25 + vec2<f32>(2048.0);
+    let tile_pos = position + ao_translate.zw;
     let elev = unpack_compact_depth_elevation(v_packed, zoom_factor, paint, light_position);
     let projected = project_tile_position_3d(
-        vec3<f32>(position + layer_translate, elev.z),
+        vec3<f32>(tile_pos, elev.z),
         mat4x4<f32>(translate1, translate2, translate3, translate4),
         tile_mercator_coords,
     );
-    return DepthVertexOutput(projected.horizon_distance, projected.clip_position);
+    return DepthVertexOutput(
+        tile_pos, tile_mask_0, tile_mask_1, projected.horizon_distance, projected.clip_position,
+    );
 }
 
 @vertex

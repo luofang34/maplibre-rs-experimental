@@ -413,6 +413,8 @@ fn noop_style_mutations_preserve_revisions_and_idle_state() {
 }
 
 mod bitmask_and_prewarm;
+mod extrusion_coverage;
+mod extrusion_fallback;
 mod extrusion_passes;
 mod non_color_paint;
 mod review_regressions;

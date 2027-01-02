@@ -272,11 +272,11 @@ impl CustomStyleLayer for StencilFillingLayer {
     }
 }
 
-/// Draws a building above `below`, and above both a red picture fill that covers the building's
+/// Draws a `building` above `below`, and above both a red picture fill that covers the building's
 /// south side. Each of two tiles holds its half of them, because the mask value of the first tile
 /// is 0, as in a wiped stencil. Returns from both tiles the pixels of the building, of the fill on
 /// it and beside it, and of `below`.
-async fn pixels_above(below: serde_json::Value) -> [[[u8; 4]; 2]; 4] {
+async fn pixels_above(below: serde_json::Value, building: &serde_json::Value) -> [[[u8; 4]; 2]; 4] {
     let style: Style = serde_json::from_value(json!({
         "version": 8,
         "center": [0.02197265625, -0.010986327456],
@@ -296,7 +296,7 @@ async fn pixels_above(below: serde_json::Value) -> [[[u8; 4]; 2]; 4] {
                 "type": "fill-extrusion",
                 "source": "src",
                 "filter": ["==", ["get", "kind"], "building"],
-                "paint": {"fill-extrusion-color": "#00ff00", "fill-extrusion-height": 20.0}
+                "paint": building
             },
             {
                 "id": "top",
@@ -345,32 +345,44 @@ async fn pixels_above(below: serde_json::Value) -> [[[u8; 4]; 2]; 4] {
 #[test]
 fn buildings_and_picture_fills_show_above_layers_that_change_the_stencil() {
     crate::headless::map::test_async::run_async(async {
-        let plain = pixels_above(json!({
-            "id": "background", "type": "background", "paint": {"background-color": "#0000ff"}
-        }))
-        .await;
-        let [building, top @ .., below] = plain;
-        assert!(
-            building.iter().all(|p| p[1] > 100 && p[2] < 50),
-            "got {building:?}"
-        );
-        assert_eq!(top, [[[255, 0, 0, 255]; 2]; 2]);
-        assert_eq!(below, [[0, 0, 255, 255]; 2]);
-
-        for below in [
-            json!({
-                "id": "floor", "type": "fill", "source": "src",
-                "filter": ["==", ["get", "kind"], "floor"],
-                "paint": {"fill-pattern": "blue"}
-            }),
-            json!({
-                "id": "raster", "type": "raster", "source": "imagery",
-                "paint": {"raster-fade-duration": 0}
-            }),
-            json!({"id": "custom", "type": "custom"}),
+        let volume = json!({
+            "fill-extrusion-translucent": true,
+            "fill-extrusion-wall-pattern": "pattern:hex",
+            "fill-extrusion-color": "#00ff00",
+            "fill-extrusion-height": 20.0
+        });
+        for building in [
+            json!({"fill-extrusion-color": "#00ff00", "fill-extrusion-height": 20.0}),
+            volume,
         ] {
-            let name = below["id"].clone();
-            assert_eq!(pixels_above(below).await, plain, "above {name}");
+            let background = json!({
+                "id": "background", "type": "background", "paint": {"background-color": "#0000ff"}
+            });
+            let plain = pixels_above(background, &building).await;
+            let [drawn, top @ .., below] = plain;
+            assert!(
+                drawn.iter().all(|p| p[1] > 100 && p[2] < 50),
+                "got {drawn:?} for {building}"
+            );
+            assert_eq!(top, [[[255, 0, 0, 255]; 2]; 2]);
+            assert_eq!(below, [[0, 0, 255, 255]; 2]);
+
+            for below in [
+                json!({
+                    "id": "floor", "type": "fill", "source": "src",
+                    "filter": ["==", ["get", "kind"], "floor"],
+                    "paint": {"fill-pattern": "blue"}
+                }),
+                json!({
+                    "id": "raster", "type": "raster", "source": "imagery",
+                    "paint": {"raster-fade-duration": 0}
+                }),
+                json!({"id": "custom", "type": "custom"}),
+            ] {
+                let name = below["id"].clone();
+                let pixels = pixels_above(below, &building).await;
+                assert_eq!(pixels, plain, "{building} above {name}");
+            }
         }
     })
 }
