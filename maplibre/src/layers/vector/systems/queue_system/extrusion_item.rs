@@ -91,7 +91,6 @@ fn classify_translucent(
             layer_id,
             layer_entry.coords,
             shape_data,
-            MaskGroup::Unmasked,
         );
     }
     if matches!(
@@ -126,7 +125,6 @@ fn classify_opaque(
         layer_id,
         layer_entry.coords,
         shape_data,
-        MaskGroup::Vector,
     );
     let (color, color_kind): DrawPair = if sets.pattern.contains(&layer_id) {
         (
@@ -155,7 +153,7 @@ fn classify_opaque(
             coords: layer_entry.coords,
         },
         source_shape: shape_data,
-        mask_group: MaskGroup::Vector,
+        mask_group: MaskGroup::Unmasked,
         draw_kind: color_kind,
         run: None,
     });

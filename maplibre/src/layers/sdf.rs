@@ -28,6 +28,8 @@ pub mod collision_system;
 pub use collision_system::{CrossSourceCollisions, PlacementConfig};
 mod gpu;
 #[cfg(feature = "headless")]
+pub(crate) use collision_system::PlacedViews;
+#[cfg(feature = "headless")]
 pub(crate) use gpu::depth::SymbolDepth;
 pub(crate) use gpu::{covering, depth, paint, textures, translation};
 mod layout;

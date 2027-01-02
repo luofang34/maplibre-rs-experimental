@@ -7,9 +7,11 @@
 //! burst becomes a stream the frame loop drains. How many are decoded at once has a lower
 //! limit of its own, in `source_client::limiter`.
 
+use std::time::Duration;
+
 use crate::{
     coords::WorldTileCoords,
-    io::tile_load,
+    io::{tile_load, tile_retry},
     tcs::{memory_budget::MemoryBudget, tiles::Tiles, world::World},
 };
 
@@ -87,6 +89,12 @@ pub(crate) fn has_dem_deferred(world: &World) -> bool {
 /// Whether wanted tiles remain unrequested while the host allows in-flight tile work.
 pub(crate) fn has_unrequested_visible_tiles(world: &World) -> bool {
     backpressure_deferred(world).any() && allowed_in_flight(world) > 0
+}
+
+/// Whether tiles are still on their way at the optional host timestamp `now`: requested, due for
+/// a retry or not requested yet.
+pub(crate) fn awaits_tiles(world: &World, now: Option<Duration>) -> bool {
+    tile_retry::needs_frame_at(world, now) || has_unrequested_visible_tiles(world)
 }
 
 /// Whether deferred wanted tiles can be dispatched immediately on the next frame because

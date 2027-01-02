@@ -147,6 +147,26 @@ fn main_flat(
 }
 
 @fragment
+fn main_whole(
+    @builtin(position) frag_pos: vec4<f32>,
+    @location(0) v_color: vec4<f32>,
+    @location(1) v_ao: vec3<f32>,
+    @location(3) shadow_local_pos: vec3<f32>,
+    @location(5) @interpolate(flat) shadow_tile_merc: vec4<f32>,
+    @location(6) shadow_normal: vec3<f32>,
+    @location(7) shadow_ambient_ratio: f32,
+) -> Output {
+    return Output(apply_extrusion_shadow(
+        apply_extrusion_ao(v_color, v_ao),
+        shadow_local_pos,
+        shadow_tile_merc,
+        shadow_normal,
+        shadow_ambient_ratio,
+        frag_pos,
+    ));
+}
+
+@fragment
 fn depth_flat() -> Output {
     return Output(vec4<f32>(0.0));
 }

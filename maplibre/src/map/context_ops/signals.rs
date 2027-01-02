@@ -59,8 +59,7 @@ impl MapContext {
         let signals = self.world.resources.get::<FrameSignals>();
         RedrawReasons {
             changed: signals.is_none_or(|signals| signals.dirty),
-            loading: crate::io::tile_retry::needs_frame_at(&self.world, now)
-                || crate::io::tile_backpressure::has_unrequested_visible_tiles(&self.world),
+            loading: crate::io::tile_backpressure::awaits_tiles(&self.world, now),
             awaiting_images: crate::sdf::provided::awaiting(&self.world),
             camera_moved: own_camera_moved(&self.world, &self.view_state),
             worker_results: false,

@@ -251,7 +251,6 @@ pub(super) fn push_stencil_clear(
     style_layer: crate::style::StyleLayerId,
     coords: WorldTileCoords,
     source_shape: crate::render::tile_view_pattern::ShapeDrawData,
-    mask_group: crate::render::render_phase::MaskGroup,
 ) {
     if list.iter().any(|item| item.style_layer == style_layer) {
         return;
@@ -268,7 +267,7 @@ pub(super) fn push_stencil_clear(
         entry_slot: crate::render::render_phase::UNSET_ENTRY_SLOT,
         tile: crate::tcs::tiles::Tile { coords },
         source_shape,
-        mask_group,
+        mask_group: crate::render::render_phase::MaskGroup::Unmasked,
         draw_kind: crate::render::render_phase::LayerDrawKind::Other,
         run: None,
     });

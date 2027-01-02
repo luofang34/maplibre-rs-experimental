@@ -296,7 +296,8 @@ pub fn queue_system(
                         pattern_layers,
                         styled_line_layers,
                     );
-                    let mask_group = if is_translucent
+                    // No extrusion pass tests the tile masks in the stencil.
+                    let mask_group = if layer_entry.style_layer.type_ == "fill-extrusion"
                         || is_spatial_line
                         || is_terrain_overlay
                         || unmasked_2d_flat
@@ -332,9 +333,6 @@ pub fn queue_system(
                             LayerDrawKind::VectorCircle,
                         ),
                         "fill-extrusion" => {
-                            if !translucent_extrusion_layers.contains(&layer_id) {
-                                ensure_mask(mask_phase);
-                            }
                             let mut sets = extrusion_item::ExtrusionSets {
                                 translucent: translucent_extrusion_layers,
                                 translucent_pattern: translucent_pattern_layers,

@@ -32,8 +32,9 @@ impl HeadlessMap {
         )
     }
 
-    /// Screen areas the host draws over the map, where no label is placed; see
-    /// [`crate::sdf::obstacles::LabelObstacles`].
+    /// Replaces the screen areas the host draws over the map's own view, where no label is
+    /// placed; see [`crate::sdf::obstacles::LabelObstacles`]. A view slot has its own,
+    /// which [`Self::set_view_slot_label_obstacles`] replaces.
     pub fn set_label_obstacles(&mut self, boxes: Vec<[f64; 4]>) {
         let world = &mut self.map_context.world;
         let changed = match world

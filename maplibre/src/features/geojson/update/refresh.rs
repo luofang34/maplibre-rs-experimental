@@ -161,16 +161,14 @@ fn purge_out_of_view_geojson_layers(
     else {
         return;
     };
-    let active_covering = world
-        .resources
-        .get::<crate::sdf::covering::SymbolCovering>();
+    let coverings = crate::sdf::covering::of_every_view(world);
     let out_of_view_tiles: Vec<WorldTileCoords> = tiles
         .iter()
         .copied()
         .filter(|coords| {
             u8::from(coords.z) > max_in_view_z
                 && tile_retry::is_out_of_view(world, RequestKind::Vector, *coords)
-                && !active_covering.is_some_and(|covering| {
+                && !coverings.iter().any(|covering| {
                     covering.tiles.contains(coords) || covering.held_tiles.contains(coords)
                 })
         })

@@ -13,7 +13,37 @@ use crate::{
     tcs::world::World,
 };
 
-pub(super) fn select_extrusion_pipeline<'a>(
+/// Draws a flat tile that no finer tile covers without a clip test, once those pipelines exist.
+fn select_extrusion_pipeline<'a>(
+    pipeline: &'a crate::vector::ExtrusionPipeline,
+    globe: bool,
+    pass_kind: u8,
+    item: &LayerItem,
+    entry: &crate::vector::resource::IndexEntry,
+) -> Option<&'a wgpu::RenderPipeline> {
+    let whole = (!globe && !item.source_shape.is_partly_covered())
+        .then(|| select_mode_pipeline(&pipeline.flat_whole, pass_kind, entry))
+        .flatten();
+    whole.or_else(|| select_mode_pipeline(pipeline.for_globe(globe)?, pass_kind, entry))
+}
+
+/// Whether the depth or colour pass that `item` draws has no clip test.
+#[cfg(all(test, feature = "headless", not(target_arch = "wasm32")))]
+pub(crate) fn draws_without_clip_test(world: &World, item: &LayerItem) -> bool {
+    let (Some(pipeline), Some(projection), Some(entry), Some(pass_kind)) = (
+        super::resolve_extrusion_pipeline(None, world),
+        PassFrameRefs::resolve_projection(None, world),
+        super::resolve_vector_entry(None, world, item),
+        pass_kind_for(item.draw_kind),
+    ) else {
+        return false;
+    };
+    let globe = projection.is_globe_active(item.projection);
+    let selected = select_extrusion_pipeline(pipeline, globe, pass_kind, item, entry);
+    selected.is_some() && selected == select_mode_pipeline(&pipeline.flat_whole, pass_kind, entry)
+}
+
+fn select_mode_pipeline<'a>(
     mode: &'a crate::vector::ExtrusionModePipelines,
     pass_kind: u8,
     entry: &crate::vector::resource::IndexEntry,
@@ -204,15 +234,12 @@ pub(super) fn draw_extrusion_subchunk<'w>(
     }
     let is_pattern = pass_kind == extrusion_pass::PATTERN;
     for item in sub {
-        let Some(mode) =
-            pipeline.for_globe(res.projection_resources.is_globe_active(item.projection))
-        else {
-            continue;
-        };
         let Some(entry) = valid_entry(res.buffer_pool, item) else {
             continue;
         };
-        let Some(selected) = select_extrusion_pipeline(mode, pass_kind, entry) else {
+        let globe = res.projection_resources.is_globe_active(item.projection);
+        let Some(selected) = select_extrusion_pipeline(pipeline, globe, pass_kind, item, entry)
+        else {
             continue;
         };
         let feature_slot = needs_feature_slot(
@@ -244,15 +271,11 @@ impl<const PASS: u8> RenderCommand<LayerItem> for SetExtrusionPipeline<PASS> {
             return RenderCommandResult::Failure;
         };
 
-        let Some(mode) =
-            pipeline.for_globe(projection_resources.is_globe_active(item.projection_binding()))
-        else {
-            return RenderCommandResult::Failure;
-        };
         let Some(entry) = super::resolve_vector_entry(refs, world, item) else {
             return RenderCommandResult::Failure;
         };
-        let Some(selected) = select_extrusion_pipeline(mode, PASS, entry) else {
+        let globe = projection_resources.is_globe_active(item.projection_binding());
+        let Some(selected) = select_extrusion_pipeline(pipeline, globe, PASS, item, entry) else {
             return RenderCommandResult::Failure;
         };
         if !bind_shadow_groups(PASS, world, pass) {

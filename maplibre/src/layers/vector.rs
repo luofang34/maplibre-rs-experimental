@@ -23,7 +23,7 @@ use crate::{
     render::{
         eventually::Eventually,
         resource::FeaturePipelinePair,
-        shaders::{FillShaderFeatureMetadata, ShaderLayerMetadata},
+        shaders::{ExtrusionPass, FillShaderFeatureMetadata, ShaderLayerMetadata},
         tile_view_pattern::{HasTile, ViewTileSources},
         ShaderVertex,
     },
@@ -176,11 +176,38 @@ struct ExtrusionModePipelines {
 #[derive(Default)]
 pub(crate) struct ExtrusionPipeline {
     flat: Option<ExtrusionModePipelines>,
+    /// The opaque passes of `flat` without a clip test, for tiles that no finer tile covers.
+    flat_whole: ExtrusionModePipelines,
     globe: Option<ExtrusionModePipelines>,
     clear_mark: Option<wgpu::RenderPipeline>,
 }
 
 impl ExtrusionPipeline {
+    /// The next flat opaque pass without its whole-tile pipelines, and whether it draws compact
+    /// vertices.
+    pub(crate) fn next_whole_tile_pass(&self) -> Option<(ExtrusionPass, bool)> {
+        let (flat, whole) = (self.flat.as_ref()?, &self.flat_whole);
+        [
+            (&flat.depth, &whole.depth, ExtrusionPass::Depth, false),
+            (&flat.color, &whole.color, ExtrusionPass::Color, false),
+            (
+                &flat.compact_depth,
+                &whole.compact_depth,
+                ExtrusionPass::Depth,
+                true,
+            ),
+            (
+                &flat.compact_color,
+                &whole.compact_color,
+                ExtrusionPass::Color,
+                true,
+            ),
+        ]
+        .into_iter()
+        .find(|(clipping, whole, ..)| clipping.is_some() && whole.is_none())
+        .map(|(_, _, pass, compact)| (pass, compact))
+    }
+
     #[inline]
     fn for_globe(&self, globe: bool) -> Option<&ExtrusionModePipelines> {
         if globe {
