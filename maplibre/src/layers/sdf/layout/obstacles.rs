@@ -1,9 +1,9 @@
 //! Screen areas the host draws over the map itself, such as its own graphics and their
 //! labels, where the map places no label: a label that would fall on one is not shown, and
-//! fades out as any label that loses its place does.
+//! fades out as any label that loses its place does. Each view of a map has its own.
 
-/// Rectangles in the map's pixels, `[left, top, right, bottom]` from the top left, which the
-/// host replaces whenever what it draws moves.
+/// Rectangles in the logical pixels of a view, `[left, top, right, bottom]` from its top left,
+/// which the host replaces whenever what it draws moves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LabelObstacles {
     boxes: Vec<[f64; 4]>,

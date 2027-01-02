@@ -287,6 +287,26 @@ impl HeadlessMap {
         Ok(())
     }
 
+    /// Replaces the screen areas the host draws over `slot`, where no label is placed; see
+    /// [`LabelObstacles`](crate::sdf::obstacles::LabelObstacles).
+    ///
+    /// The boxes are in the logical pixels of the slot, from its top left. A slot starts with
+    /// none: the boxes of [`Self::set_label_obstacles`] lie over the map's own view and hold
+    /// for that view alone. A slot drawn with [`CoveringPolicy::StereoReuse`] shows the labels
+    /// of its primary slot, so the boxes of the primary hold for both.
+    pub fn set_view_slot_label_obstacles(
+        &mut self,
+        slot: ViewSlotId,
+        boxes: Vec<[f64; 4]>,
+    ) -> Result<(), MultiViewError> {
+        self.slot_mut(slot)?;
+        let world = &mut self.map_context.world;
+        if crate::sdf::PlacedViews::set_obstacles(world, slot, boxes) {
+            crate::render::frame_signals::mark_dirty(world);
+        }
+        Ok(())
+    }
+
     /// Unregisters `slot` and releases its GPU attachments, its terrain drapes and what it
     /// placed of labels.
     pub fn remove_view_slot(&mut self, slot: ViewSlotId) -> bool {

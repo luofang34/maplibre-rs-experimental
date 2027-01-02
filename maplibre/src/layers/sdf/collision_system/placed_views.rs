@@ -11,6 +11,7 @@ use crate::{
     },
     sdf::{
         covering::{PlacedSymbolTiles, SymbolCovering},
+        obstacles::LabelObstacles,
         query::{PlacedSymbols, PlacementBearing, PlacementPitch},
         SymbolBufferPool,
     },
@@ -21,7 +22,7 @@ use crate::{
 #[derive(Default)]
 struct ShownPlacement(Box<ViewPlacement>);
 
-/// Everything placement keeps in the world for one view.
+/// Everything the world holds for the placement of one view.
 #[derive(Default)]
 struct PlacedView {
     placement: Option<ShownPlacement>,
@@ -31,6 +32,7 @@ struct PlacedView {
     tiles: Option<PlacedSymbolTiles>,
     draw_runs: Option<SymbolDrawRuns>,
     covering: Option<SymbolCovering>,
+    obstacles: Option<LabelObstacles>,
 }
 
 impl PlacedView {
@@ -44,6 +46,7 @@ impl PlacedView {
             tiles,
             draw_runs,
             covering,
+            obstacles,
         } = self;
         swap(placement, resources);
         swap(symbols, resources);
@@ -52,6 +55,7 @@ impl PlacedView {
         swap(tiles, resources);
         swap(draw_runs, resources);
         swap(covering, resources);
+        swap(obstacles, resources);
     }
 }
 
@@ -63,8 +67,8 @@ fn swap<R: 'static>(kept: &mut Option<R>, resources: &mut Resources) {
     *kept = shown;
 }
 
-/// The views of a map that have placed labels. The world holds what the shown view placed, and
-/// this what every other view did; a view is a slot, or `None` for the map's own.
+/// The views of a map that place labels. The world holds what belongs to the shown view, and
+/// this what belongs to every other; a view is a slot, or `None` for the map's own.
 #[derive(Default)]
 pub(crate) struct PlacedViews {
     shown: Option<ViewSlotId>,
@@ -83,6 +87,15 @@ impl PlacedViews {
         placed.swap_with(&mut world.resources);
         let views = world.resources.get_or_init_mut::<Self>();
         views.others.insert(before, placed);
+    }
+
+    /// Replaces the obstacles of `slot` while it is not shown; true when they changed.
+    pub(crate) fn set_obstacles(world: &mut World, slot: ViewSlotId, boxes: Vec<[f64; 4]>) -> bool {
+        let views = world.resources.get_or_init_mut::<Self>();
+        let view = views.others.entry(Some(slot)).or_default();
+        view.obstacles
+            .get_or_insert_with(LabelObstacles::default)
+            .replace(boxes)
     }
 
     /// Drops all that a removed `slot` placed.

@@ -107,4 +107,10 @@ maplibre = { version = "0.1.0", features = ["headless"] }
 
 `create_headless_renderer(width, height, cache_path)` initializes an offscreen `Kernel` and `Renderer` (backed by Metal on macOS, DX12/Vulkan on Windows, or Vulkan/Lavapipe on Linux CI), and `HeadlessMap` renders deterministic frames once all requested tiles settle.
 
+The view slots of a map share its tiles and its style, but each has a camera, labels and host graphics of its own. What the host sets for the map's own view does not reach a slot, so a host that draws over a slot sets it there:
+
+- `set_view_slot_overlay` draws host graphics in a slot (with the `experimental` feature), as `set_overlay` does in the map's own view.
+- `set_view_slot_navigation_hud` shows the navigation HUD in a slot.
+- `set_view_slot_label_obstacles` names the areas of a slot, in its own logical pixels, where the map places no label, as `set_label_obstacles` does for the map's own view. Every slot starts without any.
+
 See the [Examples](../examples/index.md) chapter for 22 runnable style, terrain, globe, clustering, heatmap, and interactive `MapHandle` examples.

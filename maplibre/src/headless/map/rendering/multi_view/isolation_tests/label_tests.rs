@@ -338,3 +338,83 @@ fn a_removed_slot_takes_its_labels_along() {
         assert!(picture(&map, &views[0]) == before);
     })
 }
+
+/// Boxes that leave no room for a label in a view of any size.
+fn everywhere() -> Vec<[f64; 4]> {
+    vec![[0.0, 0.0, 4096.0, 4096.0]]
+}
+
+#[test]
+fn obstacles_over_the_own_view_leave_the_labels_of_a_slot_alone() {
+    crate::headless::map::test_async::run_async(async {
+        let [alone] = together([CLOSE]).await;
+        let mut map = labelled_map(&PLACES).await;
+        map.set_label_obstacles(everywhere());
+        own_frame(&mut map);
+        assert!(own_labels(&map).is_empty());
+
+        let view = chart(slot(&mut map, EDGE), CLOSE);
+        settle(&mut map, 2, &[view]);
+        assert!(picture(&map, &view) == alone);
+        own_frame(&mut map);
+        assert!(own_labels(&map).is_empty());
+    })
+}
+
+#[test]
+fn obstacles_over_a_slot_hide_the_labels_of_that_slot_alone() {
+    crate::headless::map::test_async::run_async(async {
+        let mut map = labelled_map(&PLACES).await;
+        let views = [CLOSE, CLOSE].map(|zoom| chart(slot(&mut map, EDGE), zoom));
+        settle(&mut map, 0, &views);
+        let [covered, free] = views.map(|view| picture(&map, &view));
+        assert!(reds(&covered) > 200);
+
+        let cover = |map: &mut HeadlessMap, first, boxes: Vec<_>| {
+            map.set_view_slot_label_obstacles(views[0].slot, boxes.clone())
+                .expect("slot");
+            assert!(map.needs_redraw(), "labels have to make way");
+            settle(map, first, &views);
+            map.set_view_slot_label_obstacles(views[0].slot, boxes)
+                .expect("slot");
+            assert!(!map.needs_redraw(), "the same boxes change nothing");
+            views.map(|view| picture(map, &view))
+        };
+        let shown = cover(&mut map, 60, everywhere());
+        assert_eq!(reds(&shown[0]), 0);
+        assert!(shown[1] == free, "the slot beside it");
+        own_frame(&mut map);
+        assert_eq!(own_labels(&map), ["Here"]);
+        assert!(cover(&mut map, 130, Vec::new()) == [covered, free]);
+
+        map.remove_view_slot(views[0].slot);
+        assert!(matches!(
+            map.set_view_slot_label_obstacles(views[0].slot, everywhere()),
+            Err(MultiViewError::UnknownSlot { slot }) if slot == views[0].slot
+        ));
+    })
+}
+
+#[test]
+fn a_second_eye_heeds_the_obstacles_of_the_first() {
+    crate::headless::map::test_async::run_async(async {
+        let mut map = labelled_map(&PLACES).await;
+        let [left, right] = [(); 2].map(|()| slot(&mut map, EDGE));
+        let eyes = [
+            chart(left, CLOSE),
+            ViewSlotEntry {
+                policy: CoveringPolicy::StereoReuse(left),
+                ..chart(right, CLOSE)
+            },
+        ];
+        let mut first = 0;
+        for (covered, hidden) in [(right, false), (left, true)] {
+            map.set_view_slot_label_obstacles(covered, everywhere())
+                .expect("slot");
+            settle(&mut map, first, &eyes);
+            first += 60;
+            let shown = eyes.map(|eye| reds(&picture(&map, &eye)) == 0);
+            assert_eq!(shown, [hidden; 2], "with obstacles over {covered:?}");
+        }
+    })
+}
