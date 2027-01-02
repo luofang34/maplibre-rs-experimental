@@ -82,6 +82,14 @@ pub(crate) fn index_mvt_bytes_rescaled(
     feature_state: Option<&std::sync::Arc<crate::style::feature_state::SourceFeatureState>>,
 ) -> Vec<crate::io::geometry_index::IndexedGeometry<f64>> {
     crate::tcs::geometry_index::register_mvt_materializer(index_mvt_bytes_rescaled);
+    if super::raised_3d::is_raised_3d(mvt_bytes) {
+        return super::raised_3d::index_raised_3d_bytes(
+            mvt_bytes,
+            rescale,
+            promote_id,
+            feature_state,
+        );
+    }
     #[cfg(feature = "mlt")]
     if !mvt_slice::looks_like_mvt(mvt_bytes) && super::mlt::is_valid_mlt(mvt_bytes) {
         return super::mlt_index::index_mlt_bytes(mvt_bytes, promote_id, feature_state);

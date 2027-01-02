@@ -168,6 +168,83 @@ impl TileEncoder {
         self.push(source, GeomType::Polygon, polygons);
     }
 
+    pub(super) fn push_points(
+        &mut self,
+        source: &IndexedFeature,
+        points: &[Point],
+        to_tile: &impl Fn(&Point) -> (i32, i32),
+    ) -> bool {
+        if points.is_empty() {
+            return false;
+        }
+        let mut commands = Vec::new();
+        let mut cursor = (0, 0);
+        commands.push(command(MOVE_TO, points.len() as u32));
+        for point in points {
+            step(&mut commands, &mut cursor, to_tile(point));
+        }
+        let before = self.features.len();
+        self.push(source, GeomType::Point, commands);
+        self.features.len() > before
+    }
+
+    pub(super) fn push_raised_lines(
+        &mut self,
+        source: &IndexedFeature,
+        line_parts: &[Vec<[f32; 3]>],
+    ) -> bool {
+        let mut lines = Vec::new();
+        let mut cursor = (0, 0);
+        for part in line_parts {
+            let points: Vec<(i32, i32)> = part
+                .iter()
+                .map(|p| (p[0].round() as i32, p[1].round() as i32))
+                .collect();
+            if points.len() >= 2 {
+                path(&mut lines, &mut cursor, &points, false);
+            }
+        }
+        let before = self.features.len();
+        self.push(source, GeomType::Linestring, lines);
+        self.features.len() > before
+    }
+
+    pub(super) fn push_polygons(
+        &mut self,
+        source: &IndexedFeature,
+        polygons_in: &[Vec<super::Ring>],
+        to_tile: &impl Fn(&Point) -> (i32, i32),
+    ) -> bool {
+        let mut polygons = Vec::new();
+        let mut cursor = (0, 0);
+        for polygon in polygons_in {
+            for (ring_index, ring) in polygon.iter().enumerate() {
+                let mut points = deduplicated(ring.iter().map(to_tile));
+                if points.len() > 1 && points.first() == points.last() {
+                    points.pop();
+                }
+                let area = if points.len() < 3 {
+                    0
+                } else {
+                    signed_area(&points)
+                };
+                if area == 0 {
+                    if ring_index == 0 {
+                        break;
+                    }
+                    continue;
+                }
+                if (area > 0) != (ring_index == 0) {
+                    points.reverse();
+                }
+                path(&mut polygons, &mut cursor, &points, true);
+            }
+        }
+        let before = self.features.len();
+        self.push(source, GeomType::Polygon, polygons);
+        self.features.len() > before
+    }
+
     pub(super) fn metric_line(
         &mut self,
         source: &IndexedFeature,
@@ -176,9 +253,20 @@ impl TileEncoder {
         end_fraction: f64,
         to_tile: &impl Fn(&Point) -> (i32, i32),
     ) {
-        let points = deduplicated(line.iter().map(to_tile));
+        let _ = self.metric_line_checked(source, line, start_fraction, end_fraction, to_tile);
+    }
+
+    pub(super) fn metric_line_checked(
+        &mut self,
+        source: &IndexedFeature,
+        line: &[Point],
+        start_fraction: f64,
+        end_fraction: f64,
+        to_tile: &impl Fn(&Point) -> (i32, i32),
+    ) -> bool {
+        let points: Vec<(i32, i32)> = line.iter().map(to_tile).collect();
         if points.len() < 2 {
-            return;
+            return false;
         }
         let mut commands = Vec::new();
         let mut cursor = (0, 0);
@@ -198,6 +286,7 @@ impl TileEncoder {
             r#type: Some(GeomType::Linestring as i32),
             geometry: commands,
         });
+        true
     }
 
     pub(super) fn finish(self) -> Layer {

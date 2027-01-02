@@ -367,10 +367,12 @@ pub(crate) fn tile_meta_if_in_range(
     if !keep.contains(&coords) && dx_m.hypot(dy_m) > range_m + half_diag_m {
         return None;
     }
+    let zoom_factor = 2_f64.powf(f64::from(u8::from(coords.z)) - style_zoom) as f32;
     Some(super::TileCasterMeta {
         tile_merc: merc.into(),
-        zoom_factor: 2_f64.powf(f64::from(u8::from(coords.z)) - style_zoom) as f32,
-        _pad: [0.0; 3],
+        zoom_factor,
+        line_units_per_px: 8.0 * zoom_factor,
+        _pad: [0.0; 2],
     })
 }
 

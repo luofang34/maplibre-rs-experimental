@@ -67,15 +67,19 @@ pub fn load_style(
     apply_source_url_overrides(&mut style, source_overrides)?;
 
     if spec.is_some() || bundled != BundledStyle::Default {
-        // Layer order becomes render order; index 0 is reserved for the depth clear.
-        for (index, layer) in style.layers.iter_mut().enumerate() {
-            layer.index = index as u32 + 1;
-        }
+        number_layers(&mut style);
     }
     if let Some(projection_type) = projection {
         style.projection = Some(ProjectionSpecification { projection_type });
     }
     Ok(style)
+}
+
+/// Layer order becomes render order; index 0 is reserved for the depth clear.
+pub(crate) fn number_layers(style: &mut Style) {
+    for (index, layer) in style.layers.iter_mut().enumerate() {
+        layer.index = index as u32 + 1;
+    }
 }
 
 fn is_absolute_uri(uri: &str) -> bool {

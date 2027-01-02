@@ -167,7 +167,11 @@ fn a_per_eye_frustum_is_used_as_it_is_and_moves_the_covering() {
         "sheared view projection",
     );
     assert_ne!(covering(&original), covering(&injected));
-    assert_eq!(injected.external_projection(), Some(projection));
+    assert_matrices_close(
+        injected.external_projection().expect("external projection"),
+        projection,
+        "the eye's own projection",
+    );
 
     injected.clear_external_view();
     assert_eq!(injected.external_projection(), None);

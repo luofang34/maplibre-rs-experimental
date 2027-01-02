@@ -40,6 +40,19 @@ impl GeoJsonIndex {
             )
         };
         let sq_tol = simplify::squared_world_tolerance(self.tolerance, zoom);
+        if let Some(mode) = self.height_mode
+            && self.clustered.is_none()
+        {
+            return super::heights::encode_raised_tile(
+                mode,
+                &self.features,
+                &hits,
+                bounds,
+                sq_tol,
+                self.line_metrics,
+                (west, north, tiles),
+            );
+        }
         self.encode_hits(&hits, bounds, sq_tol, &to_tile, &mut encoder);
         self.encode_clusters(zoom, bounds, &to_tile, &mut encoder);
         if encoder.is_empty() {
@@ -128,6 +141,7 @@ impl GeoJsonIndex {
                         points: vec![position],
                         ..Geometry::default()
                     },
+                    heights: None,
                     weights: simplify::GeometryWeights::default(),
                     is_line_string: false,
                     properties,

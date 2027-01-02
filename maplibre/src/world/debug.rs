@@ -93,6 +93,8 @@ impl<E: Environment> Plugin<E> for DebugPlugin {
         resources.init::<RenderPhase<TileDebugItem>>();
         resources.insert(Eventually::<DebugPipeline>::Uninitialized);
 
+        // Before each view too: a frame of several views runs Cleanup once, after the last.
+        schedule.add_early_system_to_stage(RenderStageLabel::Prepare, cleanup_system)?;
         schedule.add_system_to_stage(RenderStageLabel::Prepare, resource_system)?;
         schedule.add_system_to_stage(RenderStageLabel::Queue, queue_system)?;
         schedule.add_system_to_stage(RenderStageLabel::Cleanup, cleanup_system)?;

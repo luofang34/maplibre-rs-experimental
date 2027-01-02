@@ -142,14 +142,21 @@ fn draw_line_group<'w>(
     };
     let style_layer = first.style_layer;
     let layer_plain_solid = dashes.is_some_and(|d| d.is_plain_solid(style_layer));
-    let mut cached_mode: Option<LineMode> = None;
     let mut dash_bound = false;
+    let mut shadow_bound = false;
+    let shadow_res = res
+        .world
+        .resources
+        .get::<crate::render::eventually::Eventually<crate::render::shadow::ShadowResources>>()
+        .and_then(|s| match s {
+            crate::render::eventually::Eventually::Initialized(s) => Some(s),
+            _ => None,
+        });
     for item in group {
         let Some(entry) = valid_entry(res.buffer_pool, item) else {
             continue;
         };
-        let mode =
-            *cached_mode.get_or_insert_with(|| line_mode_for_entry(Some(entry), terrain_active));
+        let mode = line_mode_for_entry(Some(entry), terrain_active);
         let Some((selected, needs_dash)) = select_line_pipeline(
             pipeline,
             res.projection_resources,
@@ -171,6 +178,20 @@ fn draw_line_group<'w>(
                 let is_drape = pass.as_ref().as_ref().is_some_and(PassFrameRefs::is_drape);
                 pass.set_bind_group(1, dashes.binding_for_pass(style_layer, is_drape), &[]);
                 dash_bound = true;
+            }
+        }
+        if matches!(mode, LineMode::Elevated | LineMode::Structure) {
+            let Some(shadow) = pass
+                .as_ref()
+                .as_ref()
+                .and_then(PassFrameRefs::shadow_resources)
+                .or(shadow_res)
+            else {
+                continue;
+            };
+            if !shadow_bound {
+                pass.set_bind_group(2, shadow.receiver_bind_group(), &[]);
+                shadow_bound = true;
             }
         }
         if mode == LineMode::Terrain {
@@ -377,6 +398,9 @@ fn try_draw_vector_group_inner<'w>(
                 .is_some()
         }
         LayerDrawKind::VectorLine => dispatch_line_group(&res, group, &mut state, pass),
+        LayerDrawKind::LineDepth => {
+            super::line::dispatch_line_depth_group(&res, group, &mut state, pass)
+        }
         LayerDrawKind::VectorCircle => {
             let refs = pass.as_ref().as_ref();
             let (Some(p), Some(u)) = (

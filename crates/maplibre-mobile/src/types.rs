@@ -108,6 +108,17 @@ pub struct GeoPoint {
     pub longitude: f64,
 }
 
+/// Raycasted 3D ground anchor on the globe or loaded DEM terrain surface.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct GroundAnchor {
+    /// Anchor latitude in degrees.
+    pub latitude: f64,
+    /// Anchor longitude in degrees.
+    pub longitude: f64,
+    /// Anchor ground elevation in meters.
+    pub elevation_meters: f64,
+}
+
 /// Geographic bounding box in WGS84 degrees.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct GeoBounds {

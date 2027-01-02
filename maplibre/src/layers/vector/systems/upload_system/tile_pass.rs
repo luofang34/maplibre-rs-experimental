@@ -40,6 +40,7 @@ pub(super) struct TessellatedUploadState<'a> {
     pub budget: &'a mut FrameUploads,
     pub dyn_points: &'a mut DynPoints,
     pub paint_scratch: Option<&'a mut paint::PaintRefreshScratch>,
+    pub height_bounds: Option<&'a mut Vec<(String, (f32, f32))>>,
 }
 
 struct TilePassScratch<'a, 'b> {
@@ -103,6 +104,7 @@ pub(crate) fn upload_tessellated_layer(
             budget,
             dyn_points,
             paint_scratch: None,
+            height_bounds: None,
         },
     );
     (deferred, needs_refetch)
@@ -476,6 +478,13 @@ fn execute_bucket_upload(
                 (pass.state.paint_scratch.as_deref_mut(), uploaded_slot)
             {
                 ps.record_uploaded_slot(slot, meta);
+            }
+            if let (Some(out), Some(b)) = (
+                pass.state.height_bounds.as_deref_mut(),
+                bucket.buffer.height_bounds(),
+            ) {
+                let src = style_layer.source.as_deref().unwrap_or(&style_layer.id);
+                out.push((src.to_owned(), b));
             }
             pass.state.budget.take_geometry(bytes, is_uncovered);
             LayerStep::Commit {

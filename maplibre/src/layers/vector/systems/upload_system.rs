@@ -190,6 +190,7 @@ pub fn upload_system(
             &mut world.tiles,
         );
     let spatial_deferred = spatial.deferred;
+    let mut height_bounds_updates: Vec<(String, (f32, f32))> = Vec::new();
     let (deferred, needs_refetch, any_stamp_mutated) =
         if has_pending_uploads || promoted_compact || dirty_style.promoted_reupload {
             let allow_cpu_release =
@@ -220,11 +221,20 @@ pub fn upload_system(
                     budget,
                     dyn_points,
                     paint_scratch: Some(paint_scratch),
+                    height_bounds: Some(&mut height_bounds_updates),
                 },
             )
         } else {
             (false, false, false)
         };
+    if !height_bounds_updates.is_empty() {
+        let bounds = world
+            .resources
+            .get_or_init_mut::<crate::render::projection::covering::height_bounds::SourceHeightBounds>();
+        for (source, (lo, hi)) in height_bounds_updates {
+            bounds.record(&source, f64::from(lo), f64::from(hi));
+        }
+    }
     if any_stamp_mutated {
         crate::vector::bump_upload_stamp_epoch(world);
         if world

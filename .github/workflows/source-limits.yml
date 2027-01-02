@@ -35,4 +35,5 @@ jobs:
           fetch-depth: 2
       - run: python3 -m unittest scripts/check-release-version.test.py
       - run: python3 scripts/check-release-version.py
+      - run: python3 scripts/compare-benchmarks.test.py
       - run: node --test scripts/check-wasm-size.test.mjs scripts/wasm-size-report.test.mjs scripts/browser-visual-diff.test.mjs

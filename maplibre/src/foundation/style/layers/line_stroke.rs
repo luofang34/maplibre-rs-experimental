@@ -30,6 +30,16 @@ pub enum LineJoin {
     Round,
 }
 
+/// How a raised line ribbon aligns relative to a pitched camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LinePitchAlignment {
+    /// Width lies flat in the map plane (foreshortens with pitch; casts/receives shadows).
+    #[default]
+    Map,
+    /// Width faces the camera viewport perpendicular to the projected 3D path tangent.
+    Viewport,
+}
+
 /// The stroke shape of a line layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineStroke {
@@ -41,6 +51,8 @@ pub struct LineStroke {
     pub miter_limit: f32,
     /// Miter-ratio threshold (`<= round_limit`) below which shallow round joins convert to miters.
     pub round_limit: f32,
+    /// Explicit pitch alignment for elevated lines (`None` when omitted in style layout).
+    pub pitch_alignment: Option<LinePitchAlignment>,
 }
 
 impl Default for LineStroke {
@@ -50,16 +62,19 @@ impl Default for LineStroke {
             join: LineJoin::Miter,
             miter_limit: 2.0,
             round_limit: DEFAULT_ROUND_LIMIT,
+            pitch_alignment: None,
         }
     }
 }
 
 /// The layout properties [`LineStroke`] reads.
-pub const STROKE_LAYOUT: [&str; 4] = [
+pub const STROKE_LAYOUT: [&str; 6] = [
     "line-cap",
     "line-join",
     "line-miter-limit",
     "line-round-limit",
+    "line-pitch-alignment",
+    "org.maplibre.mlnrs:line-pitch-alignment",
 ];
 
 fn eval_zoom_f32(value: &serde_json::Value, zoom: f64) -> Option<f32> {
@@ -75,6 +90,14 @@ fn zoom_f32_parses(value: &serde_json::Value) -> bool {
     }
     let parsed = StyleProperty::<f32>::parse(value);
     !matches!(parsed, StyleProperty::Unsupported(_)) && parsed.is_feature_constant()
+}
+
+fn parse_pitch_alignment(value: Option<&serde_json::Value>) -> Option<LinePitchAlignment> {
+    match value.and_then(|v| v.as_str()) {
+        Some("map") => Some(LinePitchAlignment::Map),
+        Some("viewport") => Some(LinePitchAlignment::Viewport),
+        _ => None,
+    }
 }
 
 impl LineStroke {
@@ -109,7 +132,24 @@ impl LineStroke {
         {
             stroke.round_limit = limit.max(0.0);
         }
+        stroke.pitch_alignment = parse_pitch_alignment(
+            layout
+                .get("line-pitch-alignment")
+                .or_else(|| layout.get("org.maplibre.mlnrs:line-pitch-alignment")),
+        );
         stroke
+    }
+
+    /// Resolves effective alignment: explicit layout wins, else legacy `line-elevation` defaults
+    /// to `Viewport` while source-driven 3D heights default to `Map`.
+    #[inline]
+    pub fn resolved_pitch_alignment(&self, has_legacy_line_elevation: bool) -> LinePitchAlignment {
+        self.pitch_alignment
+            .unwrap_or(if has_legacy_line_elevation {
+                LinePitchAlignment::Viewport
+            } else {
+                LinePitchAlignment::Map
+            })
     }
 
     /// The `line-join` of a layer when it varies by feature or zoom, as an expression.
@@ -146,6 +186,9 @@ impl LineStroke {
                     && (value.is_string() || Self::join_property_parses(value))
             }
             "line-miter-limit" | "line-round-limit" => zoom_f32_parses(value),
+            "line-pitch-alignment" | "org.maplibre.mlnrs:line-pitch-alignment" => {
+                matches!(value.as_str(), Some("map" | "viewport"))
+            }
             _ => false,
         }
     }

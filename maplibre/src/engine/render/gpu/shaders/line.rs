@@ -135,6 +135,49 @@ impl Shader for TerrainLineShader {
     }
 }
 
+/// Stroked-path shader for elevated 3D lines and terrain structures with optional shadow
+/// reception (`main`) and depth-only occlusion pre-pass (`main_depth`).
+pub struct ElevatedLineShader {
+    /// Format of the color attachment used by the render pipeline.
+    pub format: wgpu::TextureFormat,
+    /// Uses `main_depth` with empty color writes when `true`.
+    pub depth_only: bool,
+}
+
+impl Shader for ElevatedLineShader {
+    fn describe_vertex(&self) -> VertexState {
+        line_vertex(
+            crate::render::resource::ShaderSource::Parts(&[
+                super::parts::PROJECTION_WGSL,
+                super::parts::LINE_GROUND_WGSL,
+                super::parts::LINE_FLAT_WGSL,
+                super::parts::LINE_VERTEX_WGSL,
+            ]),
+            tile_layout(),
+        )
+    }
+
+    fn describe_fragment(&self) -> FragmentState {
+        let source = crate::render::resource::ShaderSource::Parts(&[
+            super::parts::SHADOW_WGSL,
+            super::parts::LINE_ELEVATED_FRAGMENT_WGSL,
+        ]);
+        if self.depth_only {
+            FragmentState {
+                source,
+                entry_point: "main_depth",
+                targets: vec![Some(wgpu::ColorTargetState {
+                    format: self.format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }
+        } else {
+            line_fragment(self.format, source)
+        }
+    }
+}
+
 fn line_vertex(
     source: crate::render::resource::ShaderSource,
     tiles: VertexBufferLayout,

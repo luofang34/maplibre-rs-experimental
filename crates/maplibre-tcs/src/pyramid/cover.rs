@@ -89,7 +89,7 @@ impl PyramidIndex {
             if self
                 .levels
                 .get(dz)
-                .is_some_and(|level| level.range(first..=last).next().is_some())
+                .is_some_and(|level| level.range(&first, &last).next().is_some())
             {
                 return true;
             }
@@ -111,7 +111,7 @@ impl PyramidIndex {
                     return None;
                 }
                 let (first, last) = subtree_morton_range(code, u32::from(depth));
-                Some(self.levels.get(dz)?.range(first..=last))
+                Some(self.levels.get(dz)?.range(&first, &last))
             });
         slice.into_iter().flatten().map(|(_, &slot)| slot)
     }
@@ -210,7 +210,8 @@ impl<T> TilePyramid<T> {
     }
 
     /// Zero-allocation iterator over every resident descendant at exact relative `depth >= 1`
-    /// (`coords.z + depth`), using a single contiguous Morton [`std::collections::BTreeMap::range`].
+    /// (`coords.z + depth`), using a single contiguous Morton
+    /// [`VecMap::range`](crate::vec_map::VecMap::range).
     pub fn descendants_at_depth(
         &self,
         coords: WorldTileCoords,

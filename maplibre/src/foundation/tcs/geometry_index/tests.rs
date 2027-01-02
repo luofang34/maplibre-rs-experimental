@@ -59,6 +59,7 @@ fn a_multipoint_feature_does_not_swallow_the_geometry_after_it() {
             let kind = match part.exact {
                 super::ExactGeometry::Point(_) => "point",
                 super::ExactGeometry::LineString(_) => "line",
+                super::ExactGeometry::LineString3d(_) => "line3d",
                 super::ExactGeometry::Polygon(_) => "polygon",
                 super::ExactGeometry::Mesh(_) => "mesh",
             };
@@ -83,4 +84,43 @@ fn a_bare_geometry_is_indexed_once_committed() {
     let parts = index.get_geometries();
     assert_eq!(parts.len(), 1);
     assert!(matches!(parts[0].exact, super::ExactGeometry::Point(point) if point.x() == 5.0));
+}
+
+#[test]
+fn indexed_line3d_round_trips_wire_clip_and_rescale() {
+    let meta = super::FeatureMeta {
+        properties: crate::style::expression::empty_feature_properties().clone(),
+        source_layer: std::sync::Arc::from("routes"),
+        id: Some(7),
+        feature_index: 0,
+    };
+    let line3d = super::IndexedLine3d::new(
+        geo_types::LineString::from(vec![(0.0, 10.0), (200.0, 10.0)]),
+        vec![100.0_f32, 300.0_f32].into_boxed_slice(),
+        true,
+    )
+    .expect("line3d created");
+    let geom = super::IndexedGeometry::from_linestring_3d(line3d, meta).expect("indexed line3d");
+    let tile_index = super::TileIndex::Linear { list: vec![geom] };
+    let wire = super::wire::WireTileIndex::from_tile_index(&tile_index);
+    let super::TileIndex::Linear { list: decoded } = wire.into_tile_index() else {
+        panic!("expected linear index");
+    };
+    assert_eq!(decoded.len(), 1);
+    let super::ExactGeometry::LineString3d(ref l3) = decoded[0].exact else {
+        panic!("expected LineString3d");
+    };
+    assert!(l3.ground_relative);
+    assert_eq!(l3.heights.as_ref(), &[100.0, 300.0]);
+    let clipped = l3.clipped_runs(geo_types::Rect::new(
+        geo_types::Coord { x: 50.0, y: 0.0 },
+        geo_types::Coord { x: 150.0, y: 20.0 },
+    ));
+    assert_eq!(clipped.len(), 1);
+    assert!((clipped[0].heights[0] - 150.0).abs() < 1e-3);
+    assert!((clipped[0].heights[1] - 250.0).abs() < 1e-3);
+    let scaled = l3.rescaled(2.0, [10.0, 5.0]);
+    assert_eq!(scaled.coords.0[0].x, -10.0);
+    assert_eq!(scaled.coords.0[1].x, 390.0);
+    assert_eq!(scaled.heights.as_ref(), &[100.0, 300.0]);
 }

@@ -114,6 +114,25 @@ pub(super) async fn yield_to_workers(duration: Duration) {
     }
 }
 
+/// How long [`finish_worker_calls`] waits before it fails the test.
+const WORKER_PATIENCE: Duration = Duration::from_secs(30);
+
+/// Waits until every call `map` dispatched has ended, so a test that counts frames does not
+/// depend on how fast the machine runs its workers.
+pub(crate) async fn finish_worker_calls(map: &super::HeadlessMap) {
+    use crate::io::apc::AsyncProcedureCall as _;
+
+    let apc = map.kernel.apc();
+    let finished = async {
+        while apc.in_flight_calls() > 0 {
+            yield_to_workers(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(WORKER_PATIENCE, finished)
+        .await
+        .expect("dispatched worker calls end");
+}
+
 #[derive(Default)]
 struct NotifyInner {
     permits: usize,

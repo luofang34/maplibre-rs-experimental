@@ -28,7 +28,7 @@ pub use fill_extrusion::{
     ExtrusionPass, FillExtrusionCompactShader, FillExtrusionShader, StencilClearShader,
 };
 pub use heatmap::{HeatmapCompositeShader, HeatmapDensityShader, DENSITY_FORMAT};
-pub use line::{LineShader, PlainLineShader, TerrainLineShader};
+pub use line::{ElevatedLineShader, LineShader, PlainLineShader, TerrainLineShader};
 pub use mesh::{MeshPass, MeshShader};
 pub use symbol::SymbolShader;
 pub use terrain::{TerrainShader, TerrainVertex};

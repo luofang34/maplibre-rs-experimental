@@ -7,6 +7,10 @@ use super::{Geometry, Point, Ring};
 /// Mercator latitude limit in degrees.
 const MAX_LATITUDE: f64 = 85.051_128_78;
 
+pub(super) fn project_position(position: &Value) -> Result<Point, &'static str> {
+    project(position)
+}
+
 fn project(position: &Value) -> Result<Point, &'static str> {
     let coordinates = position.as_array().ok_or("position is not an array")?;
     let longitude = coordinates

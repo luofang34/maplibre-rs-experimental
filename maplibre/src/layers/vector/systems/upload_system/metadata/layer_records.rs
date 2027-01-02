@@ -44,23 +44,23 @@ pub(super) fn build_layer_metadata(
         }
         .into(),
         Some(LayerPaint::Line(paint)) => line_layer_metadata(
+            style_layer,
             z_index,
             evaluated.line_width,
             translate,
             zoom_f64,
-            paint,
+            Some(paint),
             uniform_color,
         ),
-        None if style_layer.type_ == "line" => LineLayerMetadata {
+        None if style_layer.type_ == "line" => line_layer_metadata(
+            style_layer,
             z_index,
-            line_width: evaluated.line_width,
+            evaluated.line_width,
             translate,
-            _pad0: [0.0; 4],
-            line_params: [0.0; 4],
-            _pad1: [0.0; 4],
+            zoom_f64,
+            None,
             uniform_color,
-        }
-        .into(),
+        ),
         Some(LayerPaint::Circle(paint)) => {
             circle_layer_metadata(z_index, translate, zoom_f64, paint, uniform_color)
         }
@@ -103,30 +103,39 @@ fn fill_layer_metadata(
 }
 
 fn line_layer_metadata(
+    style_layer: &StyleLayer,
     z_index: f32,
     line_width: f32,
     translate: [f32; 2],
     zoom_f64: f64,
-    paint: &LinePaint,
+    paint: Option<&LinePaint>,
     uniform_color: [f32; 4],
 ) -> ShaderLayerMetadata {
-    let value = |property: &Option<crate::style::layer::StyleProperty<f32>>| {
+    let value = |property: Option<&crate::style::layer::StyleProperty<f32>>| {
         property
-            .as_ref()
             .and_then(|property| property.evaluate_at_zoom(zoom_f64))
             .unwrap_or(0.0)
     };
-    let flags =
-        u8::from(paint.line_gradient.is_some()) | (u8::from(paint.line_elevation.is_some()) << 1);
+    let is_gradient = paint.is_some_and(|p| p.line_gradient.is_some());
+    let has_legacy_elev = paint.is_some_and(|p| p.line_elevation.is_some());
+    let alignment = crate::style::line_stroke::LineStroke::of_layer(style_layer)
+        .resolved_pitch_alignment(has_legacy_elev);
+    let viewport_aligned = alignment == crate::style::line_stroke::LinePitchAlignment::Viewport;
+    let perspective_viewport = viewport_aligned && !has_legacy_elev;
+    let receive_shadows = !viewport_aligned;
+    let flags = u8::from(is_gradient)
+        | (u8::from(viewport_aligned) << 1)
+        | (u8::from(perspective_viewport) << 2)
+        | (u8::from(receive_shadows) << 3);
     LineLayerMetadata {
         z_index,
         line_width,
         translate,
         _pad0: [0.0; 4],
         line_params: [
-            value(&paint.line_offset),
-            value(&paint.line_gap_width).max(0.0),
-            value(&paint.line_blur).max(0.0),
+            value(paint.and_then(|p| p.line_offset.as_ref())),
+            value(paint.and_then(|p| p.line_gap_width.as_ref())).max(0.0),
+            value(paint.and_then(|p| p.line_blur.as_ref())).max(0.0),
             f32::from(flags),
         ],
         _pad1: [0.0; 4],

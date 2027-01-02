@@ -49,6 +49,8 @@ pub struct IndexEntry {
         crate::render::resource::vertex_buffer::gpu_vertex::CompactVertexFormat,
     // True when all vertices of a solid-color fill draw with alpha == 1.0 (`blend: None` eligible).
     pub(super) opaque_color: bool,
+    // Spatial line height mode (`0 = flat, 1 = absolute, 2 = ground`).
+    pub(super) spatial_line_heights: u8,
 }
 
 impl IndexEntry {
@@ -56,6 +58,18 @@ impl IndexEntry {
     #[inline]
     pub fn is_opaque_color(&self) -> bool {
         self.opaque_color
+    }
+
+    /// Whether this line entry holds 3D spatial elevation vertices (`absolute` or `ground`).
+    #[inline]
+    pub fn has_spatial_line_heights(&self) -> bool {
+        self.spatial_line_heights != 0
+    }
+
+    /// Whether this line entry holds ground-relative (`VertexAgl`) 3D elevation vertices.
+    #[inline]
+    pub fn is_ground_spatial_line(&self) -> bool {
+        self.spatial_line_heights == 2
     }
 
     /// Whether this entry stores 8-byte compact extrusion vertices (slot 0 stride `8`, no slot 3).
@@ -250,6 +264,11 @@ impl RingIndex {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    /// Whether the allocation is still resident. An id is never given to a second allocation.
+    pub(crate) fn holds(&self, allocation_id: u64) -> bool {
+        self.order.contains_key(&allocation_id)
     }
 
     /// Oldest resident allocation in FIFO upload order.

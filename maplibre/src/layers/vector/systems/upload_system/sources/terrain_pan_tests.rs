@@ -177,9 +177,7 @@ async fn settle_for(map: &mut HeadlessMap, max_frames: usize) {
         map.device()
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll");
-        for _ in 0..8 {
-            crate::headless::map::test_async::yield_once().await;
-        }
+        crate::headless::map::test_async::finish_worker_calls(map).await;
         let ready = map.take_ready_resources();
         let idle = !map.needs_redraw()
             && !map.has_ready_work()

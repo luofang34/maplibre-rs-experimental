@@ -3,11 +3,11 @@
 use super::super::{
     fill_extrusion::ExtrusionPass, mesh::MeshPass, texture::DemShading, AtmosphereShader,
     BackgroundPatternShader, BackgroundShader, CircleDynamicRadiusShader,
-    CircleFeatureStrokeShader, CircleShader, FillExtrusionCompactShader, FillExtrusionShader,
-    FillPatternShader, FillShader, FlatTileMaskShader, GlobeBackgroundPatternShader,
-    GlobeBackgroundShader, HeatmapCompositeShader, HeatmapDensityShader, LineShader, MeshShader,
-    PlainLineShader, RasterShader, Shader, SkyShader, StencilClearShader, SymbolShader,
-    TerrainLineShader, TerrainShader, TileMaskShader,
+    CircleFeatureStrokeShader, CircleShader, ElevatedLineShader, FillExtrusionCompactShader,
+    FillExtrusionShader, FillPatternShader, FillShader, FlatTileMaskShader,
+    GlobeBackgroundPatternShader, GlobeBackgroundShader, HeatmapCompositeShader,
+    HeatmapDensityShader, LineShader, MeshShader, PlainLineShader, RasterShader, Shader, SkyShader,
+    StencilClearShader, SymbolShader, TerrainLineShader, TerrainShader, TileMaskShader,
 };
 
 /// A stage's WGSL and its entry point.
@@ -120,6 +120,20 @@ fn overlay_shaders(format: wgpu::TextureFormat) -> Vec<(&'static str, Box<dyn Sh
             }),
         ),
         ("terrain line", Box::new(TerrainLineShader { format })),
+        (
+            "elevated line",
+            Box::new(ElevatedLineShader {
+                format,
+                depth_only: false,
+            }),
+        ),
+        (
+            "elevated line depth",
+            Box::new(ElevatedLineShader {
+                format,
+                depth_only: true,
+            }),
+        ),
         ("stencil clear", Box::new(StencilClearShader { format })),
         ("circle", Box::new(CircleShader { format })),
         (
@@ -399,6 +413,7 @@ fn push_shadow_and_daylight_stages(stages: &mut Vec<Stage>) {
             crate::render::shadow::extrusion_shadow_wgsl(),
         ),
         ("shadow mesh", crate::render::shadow::mesh_shadow_wgsl()),
+        ("shadow line", crate::render::shadow::line_shadow_wgsl()),
     ] {
         stages.push((name, source.to_wgsl().into_owned(), ""));
     }

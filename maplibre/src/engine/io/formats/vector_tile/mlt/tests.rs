@@ -261,3 +261,75 @@ fn decodes_v2_non_mesh_layer_through_columnar_vector_path() {
         Some(&Value::String("primary".to_owned()))
     );
 }
+
+fn encode_z_line_tile(mode: HeightMode) -> Vec<u8> {
+    let mut b = TileLayer::builder("corridors", 4096).expect("builder");
+    b.set_z_axis(ZAxis {
+        step: ZStep::new(-2).expect("1cm step"),
+        mode,
+    })
+    .expect("set_z_axis");
+    let kind_col = b.add_property("kind", PropKind::Str).expect("kind");
+    let mut f = b.feature(Geometry::LineString(geo_types::LineString::new(vec![
+        Coord { x: 0, y: 2048 },
+        Coord { x: 2048, y: 2048 },
+        Coord { x: 4096, y: 2048 },
+    ])));
+    f.id(Some(11))
+        .property(kind_col, PropValue::Str(Some("airway".into())))
+        .expect("prop")
+        .z(vec![10_000, 25_000, 50_000])
+        .expect("z");
+    f.finish().expect("finish");
+    b.finish().encode(cfg_v2()).expect("encode v2 z-line")
+}
+
+#[test]
+fn decodes_v2_line_with_z_axis_absolute_and_ground_modes() {
+    for (mode, expected, ground_relative) in [
+        (HeightMode::Absolute, MeshHeightMode::Absolute, false),
+        (HeightMode::RelativeToGround, MeshHeightMode::Ground, true),
+    ] {
+        let bytes = encode_z_line_tile(mode);
+        assert!(super::v2::mlt_has_z_axis(&bytes));
+
+        let layers = Parser::default().parse_layers(&bytes).expect("parse");
+        let mut decoder = Decoder::default();
+        let decoded = decode_mlt_layer(layers.into_iter().next().expect("layer"), &mut decoder)
+            .expect("decode")
+            .expect("known");
+        let DecodedMltLayer::Vector(col) = decoded else {
+            panic!("expected z-axis line layer to decode via DecodedMltLayer::Vector");
+        };
+        assert_eq!(col.height_mode, Some(expected));
+        assert!((col.z_scale_meters - 0.01).abs() < 1e-12);
+
+        let geom = col.parsed.geometry_values();
+        let scale = super::z_stream::TileRescale::from_pair(None);
+        let raised = super::z_stream::extract_feature_3d_parts(
+            geom,
+            0,
+            col.extent_scale,
+            col.z_scale_meters,
+            scale,
+        )
+        .expect("3d parts");
+        assert!(!raised.closed);
+        assert_eq!(raised.parts.len(), 1);
+        let pts = &raised.parts[0];
+        assert_eq!(pts.len(), 3);
+        assert!((pts[0][2] - 100.0).abs() < 1e-3);
+        assert!((pts[1][2] - 250.0).abs() < 1e-3);
+        assert!((pts[2][2] - 500.0).abs() < 1e-3);
+
+        let mut indexed = Vec::new();
+        super::z_stream::append_mlt_3d_query_geometries(&col, None, &[], &mut indexed);
+        assert_eq!(indexed.len(), 1);
+        let crate::io::geometry_index::ExactGeometry::LineString3d(line3d) = &indexed[0].exact
+        else {
+            panic!("expected IndexedGeometry::LineString3d");
+        };
+        assert_eq!(line3d.ground_relative, ground_relative);
+        assert_eq!(&*line3d.heights, &[100.0, 250.0, 500.0]);
+    }
+}

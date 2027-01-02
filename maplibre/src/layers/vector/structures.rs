@@ -86,6 +86,25 @@ pub(crate) fn kind(layer: &StyleLayer) -> Option<StructureKind> {
     }
 }
 
+/// Like [`kind`], also treating line layers backed by a GeoJSON `heightMode` source as
+/// [`StructureKind::ElevatedLine`].
+pub(crate) fn kind_in_style(
+    layer: &StyleLayer,
+    style: &crate::style::Style,
+) -> Option<StructureKind> {
+    if let Some(k) = kind(layer) {
+        return Some(k);
+    }
+    if layer.type_ == "line"
+        && let Some(crate::style::source::Source::GeoJson(g)) =
+            layer.source.as_deref().and_then(|s| style.sources.get(s))
+        && g.height_mode.is_some()
+    {
+        return Some(StructureKind::ElevatedLine);
+    }
+    None
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 pub(super) fn structure_pacing_reached(
@@ -226,9 +245,17 @@ fn elevate_span(
                 }
             }
             ElevationDatum::VertexAgl => {
+                let mut last: Option<([f32; 2], f32)> = None;
                 for vertex in vertices {
-                    if let Some(ground) = sample(vertex.position) {
-                        let ground = ground as f32;
+                    let ground = match last {
+                        Some((pos, g)) if pos == vertex.position => Some(g),
+                        _ => sample(vertex.position).map(|g| {
+                            let g = g as f32;
+                            last = Some((vertex.position, g));
+                            g
+                        }),
+                    };
+                    if let Some(ground) = ground {
                         vertex.elevation = match LineElevationOptions::clearance(vertex.corner_code)
                         {
                             Some(m) => vertex.elevation.max(ground + m),
@@ -355,6 +382,7 @@ pub(super) struct StyleMeta {
     pub(super) has_markers: bool,
     pub(super) has_non_overlay: bool,
     pub(super) layers_by_id: HashMap<String, (StyleLayer, StructureKind)>,
+    pub(super) all_line_layers: HashMap<String, StyleLayer>,
 }
 
 pub(super) fn digest_style_structures(style: &crate::style::Style, style_rev: u64) -> StyleMeta {
@@ -367,8 +395,12 @@ pub(super) fn digest_style_structures(style: &crate::style::Style, style_rev: u6
     let mut has_markers = false;
     let mut has_non_overlay = false;
     let mut layers_by_id = HashMap::new();
+    let mut all_line_layers = HashMap::new();
     for layer in &style.layers {
-        let layer_kind = kind(layer);
+        let layer_kind = kind_in_style(layer, style);
+        if layer.type_ == "line" {
+            all_line_layers.insert(layer.id.clone(), layer.clone());
+        }
         if matches!(layer_kind, Some(StructureKind::Marker)) {
             has_markers = true;
         }
@@ -378,6 +410,11 @@ pub(super) fn digest_style_structures(style: &crate::style::Style, style_rev: u6
         }
         layer.id.hash(&mut hash);
         layer_kind.hash(&mut hash);
+        if let Some(crate::style::source::Source::GeoJson(g)) =
+            layer.source.as_deref().and_then(|s| style.sources.get(s))
+        {
+            g.height_mode.map(|m| m.to_u8()).hash(&mut hash);
+        }
         if let Some(metadata) = &layer.metadata {
             let mut entries: Vec<_> = metadata.iter().collect();
             entries.sort_by_key(|(key, _)| *key);
@@ -390,6 +427,7 @@ pub(super) fn digest_style_structures(style: &crate::style::Style, style_rev: u6
         has_markers,
         has_non_overlay,
         layers_by_id,
+        all_line_layers,
     }
 }
 

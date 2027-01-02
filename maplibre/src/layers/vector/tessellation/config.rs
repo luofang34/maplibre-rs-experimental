@@ -202,7 +202,32 @@ impl ZeroTessellator<IndexDataType> {
             sort_keys.shrink_to_fit();
             feature_paint.shrink_to_fit();
         }
-        let buffer = self.into_over_aligned_buffer();
+        let mut spatial_mode = 0_u8;
+        let mut z_bounds: Option<(f32, f32)> = None;
+        if self.is_line_layer && !self.buffer.vertices.is_empty() {
+            for v in &self.buffer.vertices {
+                if v.elevation > -1e20 && v.elevation.is_finite() {
+                    let datum = super::line::line_elevation::LineElevationOptions::unpack_datum(
+                        v.corner_code,
+                    );
+                    spatial_mode = spatial_mode.max(
+                        if datum == crate::style::layer::ElevationDatum::VertexAgl {
+                            2
+                        } else {
+                            1
+                        },
+                    );
+                    z_bounds = Some(match z_bounds {
+                        Some((lo, hi)) => (lo.min(v.elevation), hi.max(v.elevation)),
+                        None => (v.elevation, v.elevation),
+                    });
+                }
+            }
+        }
+        let mut buffer = self.into_over_aligned_buffer();
+        if spatial_mode != 0 {
+            buffer.set_spatial_line_metadata(spatial_mode, z_bounds);
+        }
         ZeroTessellatorOutput {
             buffer,
             feature_indices,

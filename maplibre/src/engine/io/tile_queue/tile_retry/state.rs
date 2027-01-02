@@ -98,7 +98,7 @@ impl RetryState {
     /// `all` if `everything` is needed, without the sources that wait out a pause.
     pub(super) fn ask(&self, everything: bool, all: impl FnOnce() -> Option<Vec<String>>) -> Ask {
         let wanted = match &self.scope {
-            Scope::Sources(scope) if !everything => scope.iter().cloned().collect(),
+            Scope::Sources(scope) if !everything => scope.clone(),
             _ if !self.sources.holds_any() => return Ask::Every,
             _ => match all() {
                 Some(sources) => sources,
@@ -120,7 +120,7 @@ impl RetryState {
     #[cfg(any(test, feature = "raster"))]
     pub(super) fn has_in_scope(&self, source: Option<&str>) -> bool {
         match (&self.scope, source) {
-            (Scope::Sources(scope), Some(source)) => scope.contains(source),
+            (Scope::Sources(scope), Some(source)) => scope.iter().any(|name| name == source),
             (Scope::Sources(_), None) => false,
             (Scope::Nothing | Scope::Everything, _) => true,
         }

@@ -74,9 +74,7 @@ async fn center_color(map: &mut HeadlessMap) -> [u8; 3] {
     for _ in 0..40 {
         for _ in 0..4 {
             map.run_frame().expect("frame");
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(map).await;
         }
         let pixels = read_blocking(
             map,

@@ -292,7 +292,7 @@ pub(crate) fn for_frame(
         return empty_structures(cache, None);
     };
     let style_rev = style.revision();
-    let (prev_precheck, has_markers, has_non_overlay) = {
+    let (prev_precheck, has_markers, has_non_overlay, has_line_layers) = {
         let cache = world.resources.get_or_init_mut::<CachedProfiles>();
         let refresh_style = cache
             .style_meta
@@ -301,13 +301,32 @@ pub(crate) fn for_frame(
         if refresh_style {
             cache.style_meta = Some(digest_style_structures(style, style_rev));
         }
-        let (has_markers, has_non_overlay) =
-            cache.style_meta.as_ref().map_or((false, false), |meta| {
-                (meta.has_markers, meta.has_non_overlay)
-            });
-        (cache.precheck_key, has_markers, has_non_overlay)
+        let (has_markers, has_non_overlay, has_line_layers) =
+            cache
+                .style_meta
+                .as_ref()
+                .map_or((false, false, false), |meta| {
+                    (
+                        meta.has_markers,
+                        meta.has_non_overlay,
+                        !meta.all_line_layers.is_empty(),
+                    )
+                });
+        (
+            cache.precheck_key,
+            has_markers,
+            has_non_overlay,
+            has_line_layers,
+        )
     };
-    if !has_non_overlay {
+    let has_dynamic_ground_lines = !has_non_overlay
+        && has_line_layers
+        && sources.iter().any(|coords| {
+            crate::vector::content::vector_layers(&world.tiles, *coords)
+                .into_iter()
+                .any(|bucket| bucket.buffer.spatial_line_heights() == 2)
+        });
+    if !has_non_overlay && !has_dynamic_ground_lines {
         let cache = world.resources.get_or_init_mut::<CachedProfiles>();
         return empty_structures(cache, None);
     }

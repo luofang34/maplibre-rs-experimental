@@ -161,6 +161,8 @@ pub enum LayerDrawKind {
     VectorFill,
     /// Stroked vector line bucket (`DrawLineTiles`).
     VectorLine,
+    /// Grouped opaque elevated line depth pre-pass (`DrawElevatedLineDepth`).
+    LineDepth,
     /// Circle marker bucket (`DrawCircleTiles`).
     VectorCircle,
     /// Patterned polygon fill bucket (`DrawPatternTiles`).

@@ -211,8 +211,17 @@ impl<'a> StructurePass<'a> {
             .query::<&content::LayerReplacements>(coords)
             .map_or(0, |pending| pending.revision);
         for bucket in content::vector_layers(tiles, coords) {
-            let Some((layer, kind)) = meta.layers_by_id.get(&bucket.style_layer_id) else {
-                continue;
+            let dynamic_pair;
+            let (layer, kind) = match meta.layers_by_id.get(&bucket.style_layer_id) {
+                Some((layer, kind)) => (layer, *kind),
+                None if bucket.buffer.spatial_line_heights() == 2 => {
+                    let Some(found) = meta.all_line_layers.get(&bucket.style_layer_id) else {
+                        continue;
+                    };
+                    dynamic_pair = found;
+                    (dynamic_pair, StructureKind::ElevatedLine)
+                }
+                None => continue,
             };
             if bucket.buffer.vertices.is_empty() {
                 continue;
@@ -231,7 +240,7 @@ impl<'a> StructurePass<'a> {
                 coords,
                 bucket,
                 layer,
-                kind: *kind,
+                kind,
                 stamp: (
                     meta.digest,
                     bucket_signature(bucket, replacement_rev),
@@ -240,7 +249,7 @@ impl<'a> StructurePass<'a> {
                 ),
             };
             if self.reuse(&mut cache.entries, structure)
-                || is_pure_msl_bucket(*kind, &bucket.buffer.vertices)
+                || is_pure_msl_bucket(kind, &bucket.buffer.vertices)
             {
                 continue;
             }

@@ -16,7 +16,7 @@ use crate::{
         shaders,
         shaders::{Shader, ShaderTileMetadata},
         tile_view_pattern::{TileViewPattern, WgpuTileViewPattern, DEFAULT_TILE_VIEW_PATTERN_SIZE},
-        MaskPipeline, Renderer,
+        AttachmentKey, MaskPipeline, Renderer,
     },
     schedule::system::{System, SystemError, SystemResult},
 };
@@ -74,10 +74,7 @@ impl System for ResourceSystem {
                 msaa: composite_msaa,
             },
         );
-        let cache_hit = world
-            .resources
-            .get::<CachedRenderPrepKey>()
-            .is_some_and(|cached| *cached == prep_key);
+        let cache_hit = state.prepared_for == Some(prep_key);
         let Some((tile_view_pattern, mask_pipeline, projection_resources, depth_copy)) =
             world.resources.query_mut::<(
                 &mut Eventually<WgpuTileViewPattern>,
@@ -120,7 +117,7 @@ impl System for ResourceSystem {
             prep_key.want_flat,
             prep_key.want_globe,
         );
-        world.resources.insert(prep_key);
+        state.prepared_for = Some(prep_key);
 
         Ok(())
     }
@@ -139,7 +136,7 @@ fn prepare_surface_and_key(
         crate::window::PhysicalSize,
         Msaa,
         wgpu::TextureUsages,
-        CachedRenderPrepKey,
+        AttachmentKey,
     ),
     SystemError,
 > {
@@ -170,7 +167,7 @@ fn prepare_surface_and_key(
     } else {
         Msaa { samples: 1 }
     };
-    let prep_key = CachedRenderPrepKey {
+    let prep_key = AttachmentKey {
         width: size.width(),
         height: size.height(),
         depth_msaa: depth_msaa.samples,
@@ -419,16 +416,4 @@ fn sync_mask_pipeline(
             descriptor.initialize_with_prefix_layouts(device, &[projection_resources.as_ref()]),
         );
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct CachedRenderPrepKey {
-    width: u32,
-    height: u32,
-    depth_msaa: u32,
-    depth_usage_bits: u32,
-    depth_readout: bool,
-    has_eye_depth_target: bool,
-    want_flat: bool,
-    want_globe: bool,
 }

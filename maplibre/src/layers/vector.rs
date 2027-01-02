@@ -150,6 +150,7 @@ pub(crate) struct LinePipeline {
     flat_unmasked: Option<FeaturePipelinePair>,
     structure: Option<FeaturePipelinePair>,
     elevated: Option<FeaturePipelinePair>,
+    elevated_depth: Option<FeaturePipelinePair>,
     terrain: Option<FeaturePipelinePair>,
 }
 

@@ -276,7 +276,7 @@ impl Style {
             layer.source.as_deref() == Some(source_name)
                 && crate::terrain::is_drapeable(&layer.type_)
                 && layer.layer_blend().is_normal()
-                && crate::vector::structures::kind(layer).is_none()
+                && crate::vector::structures::kind_in_style(layer, self).is_none()
         })
     }
 

@@ -54,6 +54,7 @@ struct Geometry {
 struct IndexedFeature {
     id: Option<u64>,
     geometry: Geometry,
+    heights: Option<heights::GeometryHeights>,
     weights: simplify::GeometryWeights,
     is_line_string: bool,
     properties: Vec<(String, Value)>,
@@ -86,6 +87,8 @@ pub struct GeoJsonIndex {
     tolerance: f64,
     /// Whether `LineString` features carry cumulative distance fractions for `line-gradient`.
     line_metrics: bool,
+    height_mode: Option<crate::style::source::GeoJsonHeightMode>,
+    height_bounds: Option<(f64, f64)>,
     tree: RTree<Entry>,
     approximate_bytes: usize,
 }
@@ -97,6 +100,7 @@ struct IndexBuilder<'a> {
     features: Vec<IndexedFeature>,
     entries: Vec<Entry>,
     points: Vec<IndexedFeature>,
+    height_bounds: Option<(f64, f64)>,
     bytes: usize,
     position: usize,
 }
@@ -113,6 +117,7 @@ impl<'a> IndexBuilder<'a> {
             features: Vec::new(),
             entries: Vec::new(),
             points: Vec::new(),
+            height_bounds: None,
             bytes: 0,
             position: 0,
         }
@@ -132,8 +137,16 @@ impl<'a> IndexBuilder<'a> {
             return Ok(());
         };
         let mut parsed = Geometry::default();
-        read_geometry(geometry, &mut parsed)
-            .map_err(|reason| GeoJsonError::Geometry { index, reason })?;
+        let parsed_heights = if self.source.height_mode.is_some() {
+            let mut h = heights::GeometryHeights::default();
+            heights::read_geometry_3d(geometry, &mut parsed, &mut h, &mut self.height_bounds)
+                .map_err(|reason| GeoJsonError::Geometry { index, reason })?;
+            Some(h)
+        } else {
+            read_geometry(geometry, &mut parsed)
+                .map_err(|reason| GeoJsonError::Geometry { index, reason })?;
+            None
+        };
         let Some(bounds) = bounds_of(&parsed) else {
             return Ok(());
         };
@@ -158,11 +171,19 @@ impl<'a> IndexBuilder<'a> {
             self.source.generate_id.then_some(index),
         );
         let is_line_string = geometry.get("type").and_then(Value::as_str) == Some("LineString");
-        let weights = simplify::GeometryWeights::of(&parsed);
+        let mut weights = simplify::GeometryWeights::of(&parsed);
+        if let Some(ref h) = parsed_heights {
+            for (li, line) in parsed.lines.iter().enumerate() {
+                if let (Some(slot), Some(zs)) = (weights.lines.get_mut(li), h.lines.get(li)) {
+                    *slot = heights::importance_thresholds_3d(line, zs);
+                }
+            }
+        }
         if self.source.cluster && is_single_point(geometry, &parsed) {
             self.points.push(IndexedFeature {
                 id,
                 geometry: parsed,
+                heights: None,
                 weights,
                 is_line_string: false,
                 properties,
@@ -170,6 +191,9 @@ impl<'a> IndexBuilder<'a> {
             return Ok(());
         }
         self.bytes += coordinate_count(&parsed) * 16
+            + parsed_heights
+                .as_ref()
+                .map_or(0, heights::GeometryHeights::byte_count)
             + properties
                 .iter()
                 .map(|(key, value)| key.len() + value.to_string().len())
@@ -182,6 +206,7 @@ impl<'a> IndexBuilder<'a> {
         self.features.push(IndexedFeature {
             id,
             geometry: parsed,
+            heights: parsed_heights,
             weights,
             is_line_string,
             properties,
@@ -201,6 +226,8 @@ impl<'a> IndexBuilder<'a> {
             filtered,
             tolerance: source.effective_tolerance(),
             line_metrics: source.line_metrics,
+            height_mode: source.height_mode,
+            height_bounds: self.height_bounds,
             tree: RTree::bulk_load(self.entries),
             approximate_bytes: self.bytes,
         }
@@ -275,6 +302,11 @@ impl GeoJsonIndex {
     /// Memory the index holds, for the shared cache's byte budget.
     pub fn approximate_bytes(&self) -> usize {
         self.approximate_bytes
+    }
+
+    /// Global `(min_m, max_m)` Z height range observed when `heightMode` is enabled.
+    pub fn height_bounds(&self) -> Option<(f64, f64)> {
+        self.height_bounds
     }
 
     /// The GeoJSON a source with a filter or clusters presents to `coords`: the features of
@@ -404,6 +436,7 @@ fn integer_id(value: &Value) -> Option<u64> {
 mod clip;
 pub(crate) mod coverage;
 mod encode;
+mod heights;
 mod line_metrics;
 mod read;
 mod simplify;

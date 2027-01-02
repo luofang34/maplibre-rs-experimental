@@ -47,6 +47,14 @@ pub(crate) fn mesh_shadow_wgsl() -> crate::render::resource::ShaderSource {
     )))
 }
 
+/// Returns the minified WGSL source for map-aligned elevated line shadow casting.
+pub(crate) fn line_shadow_wgsl() -> crate::render::resource::ShaderSource {
+    crate::render::resource::ShaderSource::Static(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/wgsl/engine/render/gpu/shaders/shadow_line.vertex.wgsl"
+    )))
+}
+
 /// Shader description for unskirted terrain shadow casting.
 pub(crate) struct ShadowTerrainShader;
 
@@ -146,6 +154,38 @@ impl Shader for ShadowMeshShader {
     }
 }
 
+/// Shader description for map-aligned elevated line shadow casting.
+pub(crate) struct ShadowLineShader {
+    /// Reads feature color from layer metadata slot 2 when `true`.
+    pub(crate) uniform_feature_metadata: bool,
+}
+
+impl Shader for ShadowLineShader {
+    fn describe_vertex(&self) -> VertexState {
+        let mut buffers = vec![
+            std_extrusion_vertex_layout(),
+            super::layouts::caster_line_tile_meta_layout(),
+            super::layouts::line_layer_layout(self.uniform_feature_metadata),
+        ];
+        if !self.uniform_feature_metadata {
+            buffers.push(feature_color_layout());
+        }
+        VertexState {
+            source: line_shadow_wgsl(),
+            entry_point: "main",
+            buffers,
+        }
+    }
+
+    fn describe_fragment(&self) -> FragmentState {
+        FragmentState {
+            source: line_shadow_wgsl(),
+            entry_point: "depth_fragment",
+            targets: Vec::new(),
+        }
+    }
+}
+
 /// Compiled depth-only pipelines used inside `SHADOW_PASS`.
 pub(crate) struct ShadowPipelines {
     pub(crate) terrain: Option<wgpu::RenderPipeline>,
@@ -154,6 +194,8 @@ pub(crate) struct ShadowPipelines {
     pub(crate) extrusion_compact: wgpu::RenderPipeline,
     pub(crate) mesh_std: wgpu::RenderPipeline,
     pub(crate) mesh_std_uniform: wgpu::RenderPipeline,
+    pub(crate) line_std: Option<wgpu::RenderPipeline>,
+    pub(crate) line_std_uniform: Option<wgpu::RenderPipeline>,
 }
 
 impl ShadowPipelines {
@@ -187,6 +229,8 @@ impl ShadowPipelines {
             extrusion_compact,
             mesh_std,
             mesh_std_uniform,
+            line_std: None,
+            line_std_uniform: None,
         }
     }
 
@@ -203,6 +247,48 @@ impl ShadowPipelines {
                 terrain_entries,
             ));
         }
+    }
+
+    pub(crate) fn ensure_line_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        caster_layout: &wgpu::BindGroupLayout,
+        dash_entries: &[wgpu::BindGroupLayoutEntry],
+    ) {
+        if self.line_std.is_some() && self.line_std_uniform.is_some() {
+            return;
+        }
+        let dash_group1 =
+            create_bind_group_layout_cached(device, Some("line dash layout"), dash_entries);
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow line pipeline layout"),
+            bind_group_layouts: &[Some(caster_layout), Some(&dash_group1)],
+            immediate_size: 0,
+        });
+        let module =
+            create_shader_module_from_wgsl(device, Some("shadow_line"), line_shadow_wgsl());
+        let std_vtx = ShadowLineShader {
+            uniform_feature_metadata: false,
+        }
+        .describe_vertex();
+        let uni_vtx = ShadowLineShader {
+            uniform_feature_metadata: true,
+        }
+        .describe_vertex();
+        self.line_std = Some(build_depth_pipeline(
+            device,
+            "shadow_line_std_pipeline",
+            &layout,
+            &module,
+            &std_vtx,
+        ));
+        self.line_std_uniform = Some(build_depth_pipeline(
+            device,
+            "shadow_line_std_uniform_pipeline",
+            &layout,
+            &module,
+            &uni_vtx,
+        ));
     }
 }
 

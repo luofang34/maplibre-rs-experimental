@@ -7,6 +7,7 @@ pub mod mlt;
 pub(crate) mod mlt_index;
 pub(crate) mod mvt_slice;
 pub(crate) mod property;
+pub mod raised_3d;
 pub mod rescale;
 
 use geozero::mvt::tile;
@@ -57,12 +58,18 @@ pub(crate) fn extent_scale(layer: &tile::Layer) -> f64 {
     }
 }
 
-/// Pre-decoded MVT protobuf or validated zero-copy MLT columnar byte slice shared across base and
-/// symbol passes of a tile worker.
+/// Pre-decoded MVT protobuf, `MZ3D` raised tile, or validated zero-copy MLT byte slice.
 pub(crate) enum DecodedVectorTile {
     Mvt(geozero::mvt::Tile),
+    Raised3d(raised_3d::Raised3dTile),
     #[cfg(feature = "mlt")]
-    Mlt(std::sync::Arc<[u8]>),
+    Mlt(
+        std::sync::Arc<[u8]>,
+        Option<(
+            crate::coords::WorldTileCoords,
+            crate::coords::WorldTileCoords,
+        )>,
+    ),
 }
 
 /// Reads an MVT feature's tags into typed filter values through the layer's key and value

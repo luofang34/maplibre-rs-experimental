@@ -25,6 +25,8 @@ use crate::{
 pub(crate) struct ColumnarLayer<'a> {
     pub(crate) parsed: ParsedLayer01<'a>,
     pub(crate) extent_scale: f64,
+    pub(crate) height_mode: Option<crate::io::vector_tile::MeshHeightMode>,
+    pub(crate) z_scale_meters: f64,
     pub(crate) header: geozero::mvt::tile::Layer,
     pub(crate) ids: Vec<Option<u64>>,
     pub(crate) geom_types: Vec<GeometryType>,
@@ -50,9 +52,24 @@ pub(crate) fn decode_columnar_parsed<'a>(
     } else {
         1.0
     };
+    let geom = parsed.geometry_values();
+    let (height_mode, z_scale_meters) = if geom.stride() == 3 {
+        if let Some(z_axis) = geom.z_axis() {
+            let mode = match z_axis.mode {
+                mlt_core::HeightMode::Absolute => crate::io::vector_tile::MeshHeightMode::Absolute,
+                mlt_core::HeightMode::RelativeToGround => {
+                    crate::io::vector_tile::MeshHeightMode::Ground
+                }
+            };
+            (Some(mode), 10_f64.powi(i32::from(z_axis.step.exponent())))
+        } else {
+            (None, 1.0)
+        }
+    } else {
+        (None, 1.0)
+    };
     let interned = intern_layer_properties(&parsed);
-    let geom_types: Vec<GeometryType> = parsed
-        .geometry_values()
+    let geom_types: Vec<GeometryType> = geom
         .vector_types()
         .iter()
         .copied()
@@ -68,6 +85,8 @@ pub(crate) fn decode_columnar_parsed<'a>(
     Ok(ColumnarLayer {
         parsed,
         extent_scale,
+        height_mode,
+        z_scale_meters,
         header,
         ids: interned.ids,
         geom_types,

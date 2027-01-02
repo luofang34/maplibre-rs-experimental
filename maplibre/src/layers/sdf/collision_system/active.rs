@@ -144,6 +144,7 @@ impl super::CollisionSystem {
                 style: &ctx.style,
                 queue: &ctx.renderer.queue,
                 history: &mut self.history,
+                records: &mut self.records,
                 uploaded: &mut self.uploaded,
                 scratch: &mut self.scratch,
                 sliced: true,
@@ -360,13 +361,8 @@ impl super::CollisionSystem {
             .get::<crate::sdf::covering::SymbolCovering>()
             .map(|c| c.held_tiles.as_slice())
             .unwrap_or(&[]);
-        self.uploaded.retain(|(coords, _), cached| {
-            let keep = self.seen.contains(coords) || held_tiles.contains(coords);
-            if !keep {
-                self.scratch.recycle(std::mem::take(&mut cached.quads));
-            }
-            keep
-        });
+        self.uploaded
+            .retain(|(coords, _), _| self.seen.contains(coords) || held_tiles.contains(coords));
         self.grid_cache = self.finish_new_epoch(
             ctx,
             epoch,
@@ -393,6 +389,7 @@ impl super::CollisionSystem {
                 style: &ctx.style,
                 queue: &ctx.renderer.queue,
                 history: &mut self.history,
+                records: &mut self.records,
                 uploaded: &mut self.uploaded,
                 scratch: &mut self.scratch,
                 sliced: use_slicing,

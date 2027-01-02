@@ -1,17 +1,19 @@
 //! Draw-order sorting and candidate layer preparation for `queryRenderedFeatures`.
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, HashSet},
-};
+use std::cmp::Reverse;
+
+use rustc_hash::FxHashSet;
 
 use super::{ground, QueriedFeature};
-use crate::style::{
-    circle::CirclePaint,
-    expression::FeatureProperties,
-    filter::Filter,
-    heatmap::HeatmapPaint,
-    layer::{layer_translate_pixels, LayerPaint, LinePaint, StyleLayer},
+use crate::{
+    style::{
+        circle::CirclePaint,
+        expression::FeatureProperties,
+        filter::Filter,
+        heatmap::HeatmapPaint,
+        layer::{layer_translate_pixels, LayerPaint, LinePaint, StyleLayer},
+    },
+    tcs::vec_map::VecMap,
 };
 
 const DEFAULT_RADIUS: f64 = 5.0;
@@ -74,7 +76,7 @@ pub(super) fn in_drawing_order(
         found.into_iter().partition(|(_, depth, _)| depth.is_some());
     // Nearest last, so the nearest is popped first.
     extruded.sort_by(|a, b| b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0)));
-    let extrusion_layers: HashSet<u32> = extruded.iter().map(|(layer, _, _)| *layer).collect();
+    let extrusion_layers: FxHashSet<u32> = extruded.iter().map(|(layer, _, _)| *layer).collect();
     let mut layers: Vec<u32> = flat
         .iter()
         .map(|(layer, _, _)| *layer)
@@ -82,9 +84,9 @@ pub(super) fn in_drawing_order(
         .collect();
     layers.sort_unstable_by_key(|layer| Reverse(*layer));
     layers.dedup();
-    let mut flat_by_layer: BTreeMap<u32, Vec<QueriedFeature>> = BTreeMap::new();
+    let mut flat_by_layer: VecMap<u32, Vec<QueriedFeature>> = VecMap::new();
     for (layer, _, feature) in flat {
-        flat_by_layer.entry(layer).or_default().push(feature);
+        flat_by_layer.upsert_with(layer, Vec::new, |features| features.push(feature));
     }
     let mut ordered = Vec::new();
     for layer in layers {
@@ -152,4 +154,44 @@ fn line_margin_pixels(paint: &LinePaint, zoom: f64) -> f64 {
         .flatten()
         .any(|property| !property.is_feature_constant());
     half_width + offset.abs() + if varies { BY_FEATURE } else { 0.0 }
+}
+
+/// Whether any candidate can project above the ground plane, requiring a camera-to-query search
+/// footprint rather than just the surface pixel footprint.
+pub(super) fn needs_3d_footprint(
+    world: &crate::tcs::world::World,
+    style: &crate::style::Style,
+    candidates: &[Candidate<'_>],
+) -> bool {
+    let pool_has_spatial_lines = matches!(
+        world
+            .resources
+            .get::<crate::render::eventually::Eventually<crate::vector::VectorBufferPool>>(),
+        Some(crate::render::eventually::Eventually::Initialized(pool))
+            if pool.has_any_spatial_lines()
+    );
+    candidates.iter().any(|candidate| {
+        if matches!(candidate.layer.type_.as_str(), "fill-extrusion" | "mesh") {
+            return true;
+        }
+        if candidate.layer.type_ != "line" {
+            return false;
+        }
+        pool_has_spatial_lines
+            || matches!(
+                &candidate.layer.paint,
+                Some(LayerPaint::Line(p)) if p.line_elevation.is_some()
+            )
+            || candidate
+                .layer
+                .source
+                .as_deref()
+                .and_then(|s| style.sources.get(s))
+                .is_some_and(|s| {
+                    matches!(
+                        s,
+                        crate::style::source::Source::GeoJson(g) if g.height_mode.is_some()
+                    )
+                })
+    })
 }

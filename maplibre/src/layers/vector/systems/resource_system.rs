@@ -1,6 +1,7 @@
 //! Prepares GPU-owned resources by initializing them if they are uninitialized or out-of-date.
 mod circle_setup;
 mod extrusion_setup;
+mod hooks;
 mod pipeline_checks;
 mod prepared_state;
 mod prewarm;
@@ -79,9 +80,10 @@ pub fn resource_system(
         world
             .resources
             .insert(crate::render::render_bundle::RenderBundleGenerationHook(
-                sample_vector_bundle_generations,
+                hooks::sample_vector_bundle_generations,
             ));
     }
+    hooks::ensure_line_shadow_dash_hook(world);
     if needs_any_lines
         && world
             .resources
@@ -176,38 +178,6 @@ pub fn resource_system(
         }
     }
     Ok(())
-}
-
-fn sample_vector_bundle_generations(
-    world: &crate::tcs::world::World,
-) -> crate::render::render_bundle::RenderBundleGenerations {
-    let vector_pipelines = world
-        .resources
-        .get::<crate::render::render_bundle::RenderBundleGenerations>()
-        .map_or(0, |gens| gens.vector_pipelines);
-    let line_dashes = world
-        .resources
-        .get::<crate::vector::line_dash::LineDashResources>()
-        .map_or(0, |d| d.bind_group_generation());
-    let patterns = world
-        .resources
-        .get::<crate::vector::pattern::PatternResources>()
-        .map_or(0, |p| p.bind_group_generation());
-    let extrusion_elevation = world
-        .resources
-        .get::<crate::vector::extrusion_elevation::ExtrusionElevationResources>()
-        .map_or(0, |e| e.bind_group_generation());
-    let translucent_pattern = world
-        .resources
-        .get::<crate::vector::translucent_pattern::TranslucentPatternResources>()
-        .map_or(0, |p| p.bind_group_generation());
-    crate::render::render_bundle::RenderBundleGenerations {
-        vector_pipelines,
-        line_dashes,
-        patterns,
-        extrusion_elevation,
-        translucent_pattern,
-    }
 }
 
 struct PipelineSetupContext<'a> {

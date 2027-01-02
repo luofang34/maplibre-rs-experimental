@@ -299,6 +299,7 @@ fn vector_layer_specs(
             && is_drapeable(&entry.style_layer.type_)
             && entry.style_layer.layer_blend().is_normal()
             && crate::vector::structures::kind(&entry.style_layer).is_none()
+            && !entry.has_spatial_line_heights()
         {
             specs.push(VectorLayerSpec {
                 id: entry.style_layer_id,

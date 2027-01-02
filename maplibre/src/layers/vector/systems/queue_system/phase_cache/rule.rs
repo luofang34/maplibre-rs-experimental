@@ -61,7 +61,7 @@ fn layer_pattern_prop(layer: &StyleLayer) -> Option<StyleProperty<PatternName>> 
 
 impl CompiledLayerRule {
     pub(super) fn from_layer(layer: &StyleLayer, style: &Style) -> Self {
-        let structure_kind = crate::vector::structures::kind(layer);
+        let structure_kind = crate::vector::structures::kind_in_style(layer, style);
         let is_translucent_extrusion = matches!(
             &layer.paint,
             Some(LayerPaint::FillExtrusion(paint)) if paint.fill_extrusion_translucent == Some(true)

@@ -317,8 +317,8 @@ fn a_line_layer_carries_offset_gap_width_and_blur_at_the_view_zoom() {
             paint_transition_rev: 0,
         },
     );
-    // A negative blur is clamped: the edge cannot be sharper than the antialiasing.
-    assert_eq!(metadata.as_line().line_params, [10.0, 3.0, 0.0, 0.0]);
+    // Negative blur clamps to 0.0; bit 3 (8.0) enables shadow reception on map-aligned lines.
+    assert_eq!(metadata.as_line().line_params, [10.0, 3.0, 0.0, 8.0]);
 }
 
 #[test]

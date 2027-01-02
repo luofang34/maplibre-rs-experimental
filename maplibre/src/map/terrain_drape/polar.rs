@@ -88,7 +88,7 @@ fn pole_color(
     for layer in &style.layers {
         if layer.is_hidden()
             || layer.type_ != "fill"
-            || crate::vector::structures::kind(layer).is_some()
+            || crate::vector::structures::kind_in_style(layer, style).is_some()
         {
             continue;
         }

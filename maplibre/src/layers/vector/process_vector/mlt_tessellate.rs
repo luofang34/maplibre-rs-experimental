@@ -39,6 +39,19 @@ pub(crate) fn process_mlt_tile_with_assets<T: VectorTransferables, C: Context>(
     context: &mut ProcessVectorContext<T, C>,
     atlas: Arc<SymbolAtlas>,
 ) -> Result<(), ProcessVectorError> {
+    process_mlt_tile_with_assets_rescaled(data, tile_request, context, atlas, None)
+}
+
+pub(crate) fn process_mlt_tile_with_assets_rescaled<T: VectorTransferables, C: Context>(
+    data: &[u8],
+    tile_request: VectorTileRequest,
+    context: &mut ProcessVectorContext<T, C>,
+    atlas: Arc<SymbolAtlas>,
+    rescale: Option<(
+        crate::coords::WorldTileCoords,
+        crate::coords::WorldTileCoords,
+    )>,
+) -> Result<(), ProcessVectorError> {
     context.set_overscaled_zoom(tile_request.overscaled_zoom);
     let raw_layers =
         Parser::default()
@@ -70,6 +83,7 @@ pub(crate) fn process_mlt_tile_with_assets<T: VectorTransferables, C: Context>(
             &decoded_layers,
             style,
             &tile_request,
+            rescale,
             context,
             (&atlas, &gpu_atlas),
         )?;
@@ -80,6 +94,7 @@ pub(crate) fn process_mlt_tile_with_assets<T: VectorTransferables, C: Context>(
             decode_order,
             index_all,
             &tile_request,
+            rescale,
             context,
         )?;
     }
@@ -135,6 +150,10 @@ fn process_style_entry<T: VectorTransferables, C: Context>(
     decoded_layers: &FxHashMap<&str, DecodedMltLayer<'_>>,
     style: &StyleLayer,
     tile_request: &VectorTileRequest,
+    rescale: Option<(
+        crate::coords::WorldTileCoords,
+        crate::coords::WorldTileCoords,
+    )>,
     context: &mut ProcessVectorContext<T, C>,
     atlases: (&Arc<SymbolAtlas>, &Arc<SymbolAtlas>),
 ) -> Result<(), ProcessVectorError> {
@@ -202,7 +221,15 @@ fn process_style_entry<T: VectorTransferables, C: Context>(
                     );
                 }
             }
-            process_columnar_style_layer(col, layer_name, style, tile_request, context, atlases)
+            process_columnar_style_layer(
+                col,
+                layer_name,
+                style,
+                tile_request,
+                rescale,
+                context,
+                atlases,
+            )
         }
     }
 }
@@ -270,11 +297,15 @@ fn emit_mlt_query_index<T: VectorTransferables, C: Context>(
     decode_order: Vec<&str>,
     index_all: bool,
     tile_request: &VectorTileRequest,
+    rescale: Option<(
+        crate::coords::WorldTileCoords,
+        crate::coords::WorldTileCoords,
+    )>,
     context: &mut ProcessVectorContext<T, C>,
 ) -> Result<(), ProcessVectorError> {
     let geometries = if index_all {
         let mut index = IndexProcessor::new();
-        let mut mesh_geoms = Vec::new();
+        let mut extra_geoms = Vec::new();
         for name in decode_order {
             let state_ctx = context.state_context_for_layer(name);
             match decoded_layers.get(name) {
@@ -282,6 +313,19 @@ fn emit_mlt_query_index<T: VectorTransferables, C: Context>(
                     let props =
                         props_for_style(col, tile_request.coords, state_ctx.as_ref(), false, false)
                             .unwrap_or_else(|_| col.base_props.clone());
+                    if col.height_mode.is_some() {
+                        crate::vector::mlt::z_stream::append_mlt_3d_query_geometries(
+                            col,
+                            rescale,
+                            &props,
+                            &mut extra_geoms,
+                        );
+                        continue;
+                    }
+                    if let Some(pair) = rescale {
+                        columnar::index_rescaled_2d_mlt_layer(col, pair, state_ctx, &mut index);
+                        continue;
+                    }
                     index.begin_layer(name, col.ids.clone());
                     index.configure_layer(LayerIndexConfig {
                         coordinate_scale: col.extent_scale,
@@ -293,13 +337,13 @@ fn emit_mlt_query_index<T: VectorTransferables, C: Context>(
                     }
                 }
                 Some(DecodedMltLayer::Mesh(mesh)) => {
-                    append_mesh_query_geometries(mesh, state_ctx.as_ref(), &mut mesh_geoms);
+                    append_mesh_query_geometries(mesh, state_ctx.as_ref(), &mut extra_geoms);
                 }
                 None => {}
             }
         }
         let mut all = index.get_geometries();
-        all.extend(mesh_geoms);
+        all.extend(extra_geoms);
         all
     } else {
         Vec::new()
@@ -316,6 +360,10 @@ fn process_columnar_style_layer<T: VectorTransferables, C: Context>(
     layer_name: &str,
     style: &StyleLayer,
     request: &VectorTileRequest,
+    rescale: Option<(
+        crate::coords::WorldTileCoords,
+        crate::coords::WorldTileCoords,
+    )>,
     context: &mut ProcessVectorContext<T, C>,
     (layout_atlas, gpu_atlas): (&Arc<SymbolAtlas>, &Arc<SymbolAtlas>),
 ) -> Result<(), ProcessVectorError> {
@@ -352,6 +400,7 @@ fn process_columnar_style_layer<T: VectorTransferables, C: Context>(
         layer_name,
         style,
         request,
+        rescale,
         sel_slice,
         sliced_ids,
         sliced_props,
@@ -364,7 +413,7 @@ fn process_columnar_style_layer<T: VectorTransferables, C: Context>(
             | LayerPaint::FillExtrusion(_)
             | LayerPaint::Circle(_)
             | LayerPaint::Heatmap(_)),
-        ) => tessellate_columnar_vector(ctx, paint, context),
+        ) => tessellate_columnar_vector(ctx, paint, (layout_atlas, gpu_atlas), context),
         Some(LayerPaint::Symbol(paint)) => {
             tessellate_columnar_symbol(ctx, paint, props.len(), (layout_atlas, gpu_atlas), context)
         }

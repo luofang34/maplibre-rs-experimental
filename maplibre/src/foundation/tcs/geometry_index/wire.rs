@@ -15,6 +15,7 @@ use rstar::RTree;
 use rustc_hash::FxHashMap;
 
 use super::{
+    line3d::{decode_line3d_wire, push_line3d_wire, KIND_LINE3D_ABSOLUTE, KIND_LINE3D_GROUND},
     mesh::{decode_mesh_wire, push_mesh_wire, KIND_MESH_ABSOLUTE, KIND_MESH_GROUND},
     ExactGeometry, FeatureMeta, IndexedGeometry, TileIndex,
 };
@@ -177,6 +178,9 @@ impl WireTileIndex {
                 (KIND_POLYGON, 1 + poly.interiors().len() as u32, rel_coords)
             }
             ExactGeometry::Mesh(mesh) => push_mesh_wire(mesh, &mut self.xy, &mut self.ring_ends),
+            ExactGeometry::LineString3d(line) => {
+                push_line3d_wire(line, &mut self.xy, &mut self.ring_ends)
+            }
         };
 
         self.geometries.push(WireGeometry {
@@ -282,6 +286,14 @@ impl WireTileIndex {
                 (coord_start, g.coord_count as usize),
                 (g.ring_start as usize, g.ring_count as usize),
                 g.kind == KIND_MESH_GROUND,
+                meta,
+            ),
+            KIND_LINE3D_ABSOLUTE | KIND_LINE3D_GROUND => decode_line3d_wire(
+                xy,
+                ring_ends,
+                (coord_start, g.coord_count as usize),
+                (g.ring_start as usize, g.ring_count as usize),
+                g.kind == KIND_LINE3D_GROUND,
                 meta,
             ),
             _ => None,

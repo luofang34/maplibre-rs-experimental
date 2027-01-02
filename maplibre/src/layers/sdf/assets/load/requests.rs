@@ -121,8 +121,14 @@ pub(crate) fn symbol_requests_from_tile<'l>(
         crate::io::vector_tile::DecodedVectorTile::Mvt(mvt) => {
             symbol_requests_from_mvt(layers, mvt, zoom, style)
         }
+        crate::io::vector_tile::DecodedVectorTile::Raised3d(raised) => {
+            let mvt = geozero::mvt::Tile {
+                layers: vec![raised.mvt_layer.clone()],
+            };
+            symbol_requests_from_mvt(layers, &mvt, zoom, style)
+        }
         #[cfg(feature = "mlt")]
-        crate::io::vector_tile::DecodedVectorTile::Mlt(bytes) => {
+        crate::io::vector_tile::DecodedVectorTile::Mlt(bytes, _) => {
             symbol_requests_from_mlt(layers, bytes, zoom, style)
         }
     }

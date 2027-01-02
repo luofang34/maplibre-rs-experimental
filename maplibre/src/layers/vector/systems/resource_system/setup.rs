@@ -319,6 +319,7 @@ impl PipelineSetup<'_> {
             flat_unmasked: None,
             structure: None,
             elevated: None,
+            elevated_depth: None,
             terrain: None,
         });
         self.init_plain_line_pipelines(line, needs);
@@ -391,23 +392,56 @@ impl PipelineSetup<'_> {
                 )
             });
         }
-        if needs.terrain_lines {
-            line.structure.get_or_insert_with(|| {
-                self.create("spatial_line_pipeline", &line_shader, &layouts, true)
-            });
-            line.terrain
-                .get_or_insert_with(|| self.create_terrain_line(dashes));
-        }
-        if needs.elevated_lines {
-            line.elevated.get_or_insert_with(|| {
-                self.create_with_clipping(
-                    "elevated_line_pipeline",
-                    &line_shader,
-                    &layouts,
-                    true,
-                    false,
-                )
-            });
+        if needs.terrain_lines || needs.elevated_lines {
+            let shadow_layout =
+                crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
+                    self.device,
+                );
+            let elevated_layouts = [self.projection, dashes, &shadow_layout];
+            let elevated_shader = shaders::ElevatedLineShader {
+                format: self.format,
+                depth_only: false,
+            };
+            if needs.terrain_lines {
+                line.structure.get_or_insert_with(|| {
+                    self.create(
+                        "spatial_line_pipeline",
+                        &elevated_shader,
+                        &elevated_layouts,
+                        true,
+                    )
+                });
+                line.terrain
+                    .get_or_insert_with(|| self.create_terrain_line(dashes));
+            }
+            if needs.elevated_lines {
+                line.elevated.get_or_insert_with(|| {
+                    self.create_with_clipping(
+                        "elevated_line_pipeline",
+                        &elevated_shader,
+                        &elevated_layouts,
+                        true,
+                        false,
+                    )
+                });
+                line.elevated_depth.get_or_insert_with(|| {
+                    let depth_shader = shaders::ElevatedLineShader {
+                        format: self.format,
+                        depth_only: true,
+                    };
+                    let mut desc =
+                        self.describe("elevated_line_depth_pipeline", &depth_shader, true, false);
+                    if let Some(state) = &mut desc.depth_stencil {
+                        state.depth_write_enabled = Some(true);
+                        state.depth_compare = Some(wgpu::CompareFunction::GreaterEqual);
+                    }
+                    desc.initialize_pair_with_binding(
+                        self.device,
+                        &layouts,
+                        Self::layer_color_binding(),
+                    )
+                });
+            }
         }
     }
 

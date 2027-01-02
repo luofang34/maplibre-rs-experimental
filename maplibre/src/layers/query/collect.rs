@@ -128,9 +128,7 @@ pub(super) fn vector_features(
         return Ok(Vec::new());
     };
     let terrain_index = resolve_terrain_index(world, style, &resolved);
-    let extrudes = candidates
-        .iter()
-        .any(|candidate| matches!(candidate.layer.type_.as_str(), "fill-extrusion" | "mesh"));
+    let extrudes = super::order::needs_3d_footprint(world, style, &candidates);
     let margin = candidates
         .iter()
         .map(|candidate| candidate.margin_pixels)
@@ -339,6 +337,31 @@ fn candidate_hit_depth(
             }
             _ => None,
         },
+        (ExactGeometry::LineString3d(_), "line") => super::raised_line::raised_line_depth(
+            geometry,
+            tile,
+            candidate,
+            search.screen,
+            occlusion,
+            zoom_val,
+        )
+        .map(Some),
+        (ExactGeometry::LineString(_) | ExactGeometry::Polygon(_), "line")
+            if matches!(
+                &layer.paint,
+                Some(LayerPaint::Line(p)) if p.line_elevation.is_some()
+            ) =>
+        {
+            super::raised_line::raised_line_depth(
+                geometry,
+                tile,
+                candidate,
+                search.screen,
+                occlusion,
+                zoom_val,
+            )
+            .map(Some)
+        }
         _ if flat_hit(geometry, tile, candidate, zoom_val) && is_visible() => Some(None),
         _ => None,
     }
@@ -352,7 +375,7 @@ fn collect(
 ) {
     let kind = match &geometry.exact {
         ExactGeometry::Polygon(_) => GeometryType::Polygon,
-        ExactGeometry::LineString(_) => GeometryType::LineString,
+        ExactGeometry::LineString(_) | ExactGeometry::LineString3d(_) => GeometryType::LineString,
         ExactGeometry::Point(_) => GeometryType::Point,
         ExactGeometry::Mesh(_) => GeometryType::Mesh,
     };
@@ -416,7 +439,7 @@ fn record_query_hit(
 ) {
     let geometry_type = match &geometry.exact {
         ExactGeometry::Polygon(_) => "Polygon",
-        ExactGeometry::LineString(_) => "LineString",
+        ExactGeometry::LineString(_) | ExactGeometry::LineString3d(_) => "LineString",
         ExactGeometry::Point(_) => "Point",
         ExactGeometry::Mesh(_) => "Mesh",
     };

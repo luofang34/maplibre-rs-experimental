@@ -254,7 +254,7 @@ fn compute_needs_view_tiles_for_paint(style: &Style) -> bool {
                 )
                 && (!crate::terrain::is_drapeable(&l.type_)
                     || !l.layer_blend().is_normal()
-                    || crate::vector::structures::kind(l).is_some())
+                    || crate::vector::structures::kind_in_style(l, style).is_some())
         })
 }
 

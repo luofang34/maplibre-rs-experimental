@@ -58,6 +58,7 @@ pub fn build_style(mut style: Style) -> Style {
             buffer: None,
             tolerance: None,
             line_metrics: false,
+            height_mode: None,
             minzoom: None,
             promote_id: None,
             generate_id: false,

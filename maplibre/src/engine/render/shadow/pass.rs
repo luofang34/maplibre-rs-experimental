@@ -5,14 +5,16 @@ use std::sync::atomic::Ordering;
 use bytemuck::Pod;
 use rustc_hash::FxHashSet;
 
+mod lines;
+
 use super::{
     cascade::{
         build_cache_key, compute_cascade_plan, compute_sunward_caster_tiles, hash_caster_tiles,
         tile_meta_if_in_range, CascadePlan, ShadowCacheKey, ShadowOrigin,
     },
     pipelines::ShadowPipelines,
-    ShadowCasterTiles, ShadowConfig, ShadowFrameState, ShadowResources, TerrainShadowCasterHook,
-    TileCasterMeta,
+    LineShadowDashHook, ShadowCasterTiles, ShadowConfig, ShadowFrameState, ShadowResources,
+    TerrainShadowCasterHook, TileCasterMeta,
 };
 use crate::{
     context::MapContext,
@@ -50,6 +52,7 @@ pub(crate) struct ShadowCasterDraw {
 pub(crate) struct ShadowDrawList {
     pub(crate) extrusions: Vec<ShadowCasterDraw>,
     pub(crate) meshes: Vec<ShadowCasterDraw>,
+    pub(crate) lines: Vec<ShadowCasterDraw>,
 }
 
 /// Prepares shadow uniforms, sunward caster tile requests, cache keys, and caster draw lists.
@@ -150,6 +153,7 @@ fn sync_shadow_uniforms(
         .resources
         .get::<TerrainShadowCasterHook>()
         .copied();
+    let line_hook = ctx.world.resources.get::<LineShadowDashHook>().copied();
     let shadow = ctx
         .world
         .resources
@@ -161,6 +165,7 @@ fn sync_shadow_uniforms(
         &ctx.renderer.queue,
         atlas_height,
         terrain_hook.as_ref(),
+        line_hook.as_ref(),
     );
     if !was_enabled || resized {
         clear_cached_key(shadow);
@@ -320,6 +325,9 @@ fn record_shadow_pass<'w>(
                 (p, mesh_stride, (!d.uniform_fm).then_some(3))
             });
         }
+        if let Some(meta_buf) = shadow.caster_meta_buffer.as_ref() {
+            lines::draw_line_casters(&mut pass, world, pipelines, meta_buf, &frame.draws.lines);
+        }
     }
 }
 
@@ -438,6 +446,12 @@ fn collect_caster_draws(
             (origin, style_zoom, range_m),
             &keep,
             (&mut metas, &mut list.extrusions),
+        );
+        lines::collect_line_casters(
+            pool.as_ref().iter().flatten(),
+            (origin, style_zoom, range_m),
+            &keep,
+            (&mut metas, &mut list.lines),
         );
     }
     if let Some(pool) = initialized::<MeshPoolRef>(world) {

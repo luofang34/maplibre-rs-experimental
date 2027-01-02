@@ -20,12 +20,17 @@ pub(super) struct StagedBuffer {
 
 impl StagedBuffer {
     pub(super) fn new(bucket: &AvailableVectorLayerBucket) -> Self {
+        let mut buffer = OverAlignedVertexBuffer::from_iters(
+            bucket.buffer.vertices.iter().copied(),
+            bucket.buffer.indices.iter().copied(),
+            bucket.buffer.usable_indices,
+        );
+        buffer.set_spatial_line_metadata(
+            bucket.buffer.spatial_line_heights(),
+            bucket.buffer.height_bounds(),
+        );
         Self {
-            buffer: OverAlignedVertexBuffer::from_iters(
-                bucket.buffer.vertices.iter().copied(),
-                bucket.buffer.indices.iter().copied(),
-                bucket.buffer.usable_indices,
-            ),
+            buffer,
             next_feature: 0,
             next_vertex: 0,
         }
