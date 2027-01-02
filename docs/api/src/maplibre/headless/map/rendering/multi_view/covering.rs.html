@@ -2,7 +2,7 @@
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>std::collections::BTreeMap;
 <a href=#4 id=4 data-nosnippet>4</a>
-<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>rustc_hash::{FxHashMap, FxHashSet};
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>rustc_hash::FxHashSet;
 <a href=#6 id=6 data-nosnippet>6</a>
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{CoveringPolicy, SlotState, SlotView, ViewSlotEntry, ViewSlotId};
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use crate</span>::{
@@ -10,13 +10,13 @@
 <a href=#10 id=10 data-nosnippet>10</a>    io::tile_sources::RasterSourceId,
 <a href=#11 id=11 data-nosnippet>11</a>    map::{
 <a href=#12 id=12 data-nosnippet>12</a>        runtime::retention_system::{drawn_tiles, finish_tiles_in_use, tiles_in_use_from_loose},
-<a href=#13 id=13 data-nosnippet>13</a>        terrain_drape::targets::planned_drape_tiles,
+<a href=#13 id=13 data-nosnippet>13</a>        terrain_drape::targets::{planned_drape_tiles, PlannedRaster},
 <a href=#14 id=14 data-nosnippet>14</a>    },
 <a href=#15 id=15 data-nosnippet>15</a>    projection::ProjectionType,
 <a href=#16 id=16 data-nosnippet>16</a>    render::{
 <a href=#17 id=17 data-nosnippet>17</a>        eye_covering::{
-<a href=#18 id=18 data-nosnippet>18</a>            raster_source_regions, DrapeView, FrameLodHistory, MultiViewExtractCovering,
-<a href=#19 id=19 data-nosnippet>19</a>            RasterCoverings, SharedCovering, SlotResidencyFloor,
+<a href=#18 id=18 data-nosnippet>18</a>            raster_source_regions, sync_raster_history, DrapeView, FrameLodHistory,
+<a href=#19 id=19 data-nosnippet>19</a>            MultiViewExtractCovering, RasterCoverings, SharedCovering, SlotResidencyFloor,
 <a href=#20 id=20 data-nosnippet>20</a>        },
 <a href=#21 id=21 data-nosnippet>21</a>        projection::{terrain_region, view_region_for_projection},
 <a href=#22 id=22 data-nosnippet>22</a>        tile_view_pattern::DEFAULT_TILE_SIZE,
@@ -297,14 +297,14 @@
 <a href=#297 id=297 data-nosnippet>297</a>
 <a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">let </span><span class="kw-2">mut </span>slot_wanted_ras = FxHashSet::default();
 <a href=#299 id=299 data-nosnippet>299</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(regions) = raster_source_regions(style, slot_view, world, ViewStatePadding::Loose) {
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">for </span>(source_id, tiles) <span class="kw">in </span>regions {
-<a href=#301 id=301 data-nosnippet>301</a>            <span class="kw">for </span><span class="kw-2">&amp;</span>coords <span class="kw">in </span><span class="kw-2">&amp;</span>tiles {
-<a href=#302 id=302 data-nosnippet>302</a>                slot_wanted_ras.insert(coords);
-<a href=#303 id=303 data-nosnippet>303</a>            }
-<a href=#304 id=304 data-nosnippet>304</a>            <span class="kw">if </span>!tiles.is_empty() {
-<a href=#305 id=305 data-nosnippet>305</a>                acc.raster_slots.entry(source_id).or_default().push(tiles);
-<a href=#306 id=306 data-nosnippet>306</a>            }
-<a href=#307 id=307 data-nosnippet>307</a>        }
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">for </span>(source_id, tiles) <span class="kw">in </span><span class="kw-2">&amp;</span>regions {
+<a href=#301 id=301 data-nosnippet>301</a>            slot_wanted_ras.extend(tiles);
+<a href=#302 id=302 data-nosnippet>302</a>            <span class="kw">if </span>!tiles.is_empty() {
+<a href=#303 id=303 data-nosnippet>303</a>                <span class="kw">let </span>lists = acc.raster_slots.entry(source_id.clone()).or_default();
+<a href=#304 id=304 data-nosnippet>304</a>                lists.push(tiles.clone());
+<a href=#305 id=305 data-nosnippet>305</a>            }
+<a href=#306 id=306 data-nosnippet>306</a>        }
+<a href=#307 id=307 data-nosnippet>307</a>        PlannedRaster::keep(world, entry.slot, regions);
 <a href=#308 id=308 data-nosnippet>308</a>    }
 <a href=#309 id=309 data-nosnippet>309</a>
 <a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">let </span>(slot_wanted_dem, prepared_for_slot, drape_vec) =
@@ -340,99 +340,96 @@
 <a href=#340 id=340 data-nosnippet>340</a>        .resources
 <a href=#341 id=341 data-nosnippet>341</a>        .remove::&lt;<span class="kw">crate</span>::terrain::request_system::TerrainWantedDems&gt;();
 <a href=#342 id=342 data-nosnippet>342</a>    world.resources.remove::&lt;DrapeRequests&gt;();
-<a href=#343 id=343 data-nosnippet>343</a>    <span class="kw">let </span><span class="kw-2">mut </span>acc = CoveringAccum::default();
-<a href=#344 id=344 data-nosnippet>344</a>    acc.extract.active = <span class="bool-val">true</span>;
-<a href=#345 id=345 data-nosnippet>345</a>    grant_drape_shares(world, registry, active, <span class="kw-2">&amp;</span>active_ids);
-<a href=#346 id=346 data-nosnippet>346</a>    record_skipped_slot_residency(registry, <span class="kw-2">&amp;</span>active_ids, <span class="kw-2">&amp;mut </span>acc);
-<a href=#347 id=347 data-nosnippet>347</a>
-<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">let </span>dem_config = (
-<a href=#349 id=349 data-nosnippet>349</a>        dem_source(style).map(|dem| dem.tile_size),
-<a href=#350 id=350 data-nosnippet>350</a>        is_procedural_relief(world),
-<a href=#351 id=351 data-nosnippet>351</a>    );
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">for </span>(entry, slot_view) <span class="kw">in </span>active {
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">if </span>!<span class="macro">matches!</span>(entry.policy, CoveringPolicy::StereoReuse(<span class="kw">_</span>)) {
-<a href=#354 id=354 data-nosnippet>354</a>            collect_slot_covering(
-<a href=#355 id=355 data-nosnippet>355</a>                <span class="kw-2">&amp;mut </span>acc, style, world, registry, entry, slot_view, dem_config,
-<a href=#356 id=356 data-nosnippet>356</a>            );
-<a href=#357 id=357 data-nosnippet>357</a>        }
-<a href=#358 id=358 data-nosnippet>358</a>    }
-<a href=#359 id=359 data-nosnippet>359</a>
-<a href=#360 id=360 data-nosnippet>360</a>    acc.extract.vector_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.vector_slots);
-<a href=#361 id=361 data-nosnippet>361</a>    acc.extract.terrain_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.terrain_slots);
-<a href=#362 id=362 data-nosnippet>362</a>    acc.extract.raster_regions = acc
-<a href=#363 id=363 data-nosnippet>363</a>        .raster_slots
-<a href=#364 id=364 data-nosnippet>364</a>        .into_iter()
-<a href=#365 id=365 data-nosnippet>365</a>        .map(|(source_id, lists)| (source_id, interleave_unique(<span class="kw-2">&amp;</span>lists)))
-<a href=#366 id=366 data-nosnippet>366</a>        .collect::&lt;RasterCoverings&gt;();
-<a href=#367 id=367 data-nosnippet>367</a>    acc.extract.drape_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.drape_slots);
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">if </span>!acc.extract.drape_tiles.is_empty() {
-<a href=#369 id=369 data-nosnippet>369</a>        world
-<a href=#370 id=370 data-nosnippet>370</a>            .resources
-<a href=#371 id=371 data-nosnippet>371</a>            .insert(DrapeRequests(acc.extract.drape_tiles.clone()));
-<a href=#372 id=372 data-nosnippet>372</a>    }
-<a href=#373 id=373 data-nosnippet>373</a>    (acc.extract, acc.floor)
-<a href=#374 id=374 data-nosnippet>374</a>}
-<a href=#375 id=375 data-nosnippet>375</a>
-<a href=#376 id=376 data-nosnippet>376</a><span class="doccomment">/// Captures a slot's post-queue covering, LOD history, stereo snapshot, and residency sets.
-<a href=#377 id=377 data-nosnippet>377</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>record_slot_post_render(
-<a href=#378 id=378 data-nosnippet>378</a>    style: <span class="kw-2">&amp;</span>Style,
-<a href=#379 id=379 data-nosnippet>379</a>    _slot_view: <span class="kw-2">&amp;</span>ViewState,
-<a href=#380 id=380 data-nosnippet>380</a>    world: <span class="kw-2">&amp;</span>World,
-<a href=#381 id=381 data-nosnippet>381</a>    slot_state: <span class="kw-2">&amp;mut </span>SlotState,
-<a href=#382 id=382 data-nosnippet>382</a>    floor: <span class="kw-2">&amp;mut </span>SlotResidencyFloor,
-<a href=#383 id=383 data-nosnippet>383</a>) {
-<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span>shared = world.resources.get::&lt;SharedCovering&gt;().cloned();
-<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">let </span>surface_tiles = world
-<a href=#386 id=386 data-nosnippet>386</a>        .resources
-<a href=#387 id=387 data-nosnippet>387</a>        .get::&lt;SurfaceTiles&gt;()
-<a href=#388 id=388 data-nosnippet>388</a>        .cloned()
-<a href=#389 id=389 data-nosnippet>389</a>        .unwrap_or_default();
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">let </span>surface_copies = world
-<a href=#391 id=391 data-nosnippet>391</a>        .resources
-<a href=#392 id=392 data-nosnippet>392</a>        .get::&lt;SurfaceCopies&gt;()
-<a href=#393 id=393 data-nosnippet>393</a>        .cloned()
-<a href=#394 id=394 data-nosnippet>394</a>        .unwrap_or_default();
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>terrain_frame = world
-<a href=#396 id=396 data-nosnippet>396</a>        .resources
-<a href=#397 id=397 data-nosnippet>397</a>        .get::&lt;TerrainEyeFrame&gt;()
-<a href=#398 id=398 data-nosnippet>398</a>        .cloned()
-<a href=#399 id=399 data-nosnippet>399</a>        .unwrap_or_default();
-<a href=#400 id=400 data-nosnippet>400</a>
-<a href=#401 id=401 data-nosnippet>401</a>    slot_state.lod_history = FrameLodHistory {
-<a href=#402 id=402 data-nosnippet>402</a>        view: <span class="kw">crate</span>::projection::lod_history::LodHistory::new(
-<a href=#403 id=403 data-nosnippet>403</a>            shared.as_ref().and_then(|s| s.tiles()).unwrap_or(<span class="kw-2">&amp;</span>[]),
-<a href=#404 id=404 data-nosnippet>404</a>        ),
-<a href=#405 id=405 data-nosnippet>405</a>        raster: shared
-<a href=#406 id=406 data-nosnippet>406</a>            .as_ref()
-<a href=#407 id=407 data-nosnippet>407</a>            .map(|s| {
-<a href=#408 id=408 data-nosnippet>408</a>                <span class="kw">let _ </span>= s;
-<a href=#409 id=409 data-nosnippet>409</a>                FxHashMap::default()
-<a href=#410 id=410 data-nosnippet>410</a>            })
-<a href=#411 id=411 data-nosnippet>411</a>            .unwrap_or_default(),
+<a href=#343 id=343 data-nosnippet>343</a>    world.resources.remove::&lt;PlannedRaster&gt;();
+<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span><span class="kw-2">mut </span>acc = CoveringAccum::default();
+<a href=#345 id=345 data-nosnippet>345</a>    acc.extract.active = <span class="bool-val">true</span>;
+<a href=#346 id=346 data-nosnippet>346</a>    grant_drape_shares(world, registry, active, <span class="kw-2">&amp;</span>active_ids);
+<a href=#347 id=347 data-nosnippet>347</a>    record_skipped_slot_residency(registry, <span class="kw-2">&amp;</span>active_ids, <span class="kw-2">&amp;mut </span>acc);
+<a href=#348 id=348 data-nosnippet>348</a>
+<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">let </span>dem_config = (
+<a href=#350 id=350 data-nosnippet>350</a>        dem_source(style).map(|dem| dem.tile_size),
+<a href=#351 id=351 data-nosnippet>351</a>        is_procedural_relief(world),
+<a href=#352 id=352 data-nosnippet>352</a>    );
+<a href=#353 id=353 data-nosnippet>353</a>    <span class="kw">for </span>(entry, slot_view) <span class="kw">in </span>active {
+<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">if </span>!<span class="macro">matches!</span>(entry.policy, CoveringPolicy::StereoReuse(<span class="kw">_</span>)) {
+<a href=#355 id=355 data-nosnippet>355</a>            collect_slot_covering(
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw-2">&amp;mut </span>acc, style, world, registry, entry, slot_view, dem_config,
+<a href=#357 id=357 data-nosnippet>357</a>            );
+<a href=#358 id=358 data-nosnippet>358</a>        }
+<a href=#359 id=359 data-nosnippet>359</a>    }
+<a href=#360 id=360 data-nosnippet>360</a>
+<a href=#361 id=361 data-nosnippet>361</a>    acc.extract.vector_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.vector_slots);
+<a href=#362 id=362 data-nosnippet>362</a>    acc.extract.terrain_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.terrain_slots);
+<a href=#363 id=363 data-nosnippet>363</a>    acc.extract.raster_regions = acc
+<a href=#364 id=364 data-nosnippet>364</a>        .raster_slots
+<a href=#365 id=365 data-nosnippet>365</a>        .into_iter()
+<a href=#366 id=366 data-nosnippet>366</a>        .map(|(source_id, lists)| (source_id, interleave_unique(<span class="kw-2">&amp;</span>lists)))
+<a href=#367 id=367 data-nosnippet>367</a>        .collect::&lt;RasterCoverings&gt;();
+<a href=#368 id=368 data-nosnippet>368</a>    acc.extract.drape_tiles = interleave_unique(<span class="kw-2">&amp;</span>acc.drape_slots);
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="kw">if </span>!acc.extract.drape_tiles.is_empty() {
+<a href=#370 id=370 data-nosnippet>370</a>        world
+<a href=#371 id=371 data-nosnippet>371</a>            .resources
+<a href=#372 id=372 data-nosnippet>372</a>            .insert(DrapeRequests(acc.extract.drape_tiles.clone()));
+<a href=#373 id=373 data-nosnippet>373</a>    }
+<a href=#374 id=374 data-nosnippet>374</a>    (acc.extract, acc.floor)
+<a href=#375 id=375 data-nosnippet>375</a>}
+<a href=#376 id=376 data-nosnippet>376</a>
+<a href=#377 id=377 data-nosnippet>377</a><span class="doccomment">/// Captures a slot's post-queue covering, LOD history, stereo snapshot, and residency sets.
+<a href=#378 id=378 data-nosnippet>378</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>record_slot_post_render(
+<a href=#379 id=379 data-nosnippet>379</a>    style: <span class="kw-2">&amp;</span>Style,
+<a href=#380 id=380 data-nosnippet>380</a>    _slot_view: <span class="kw-2">&amp;</span>ViewState,
+<a href=#381 id=381 data-nosnippet>381</a>    world: <span class="kw-2">&amp;</span>World,
+<a href=#382 id=382 data-nosnippet>382</a>    slot_state: <span class="kw-2">&amp;mut </span>SlotState,
+<a href=#383 id=383 data-nosnippet>383</a>    floor: <span class="kw-2">&amp;mut </span>SlotResidencyFloor,
+<a href=#384 id=384 data-nosnippet>384</a>) {
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">let </span>shared = world.resources.get::&lt;SharedCovering&gt;().cloned();
+<a href=#386 id=386 data-nosnippet>386</a>    <span class="kw">let </span>surface_tiles = world
+<a href=#387 id=387 data-nosnippet>387</a>        .resources
+<a href=#388 id=388 data-nosnippet>388</a>        .get::&lt;SurfaceTiles&gt;()
+<a href=#389 id=389 data-nosnippet>389</a>        .cloned()
+<a href=#390 id=390 data-nosnippet>390</a>        .unwrap_or_default();
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>surface_copies = world
+<a href=#392 id=392 data-nosnippet>392</a>        .resources
+<a href=#393 id=393 data-nosnippet>393</a>        .get::&lt;SurfaceCopies&gt;()
+<a href=#394 id=394 data-nosnippet>394</a>        .cloned()
+<a href=#395 id=395 data-nosnippet>395</a>        .unwrap_or_default();
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">let </span>terrain_frame = world
+<a href=#397 id=397 data-nosnippet>397</a>        .resources
+<a href=#398 id=398 data-nosnippet>398</a>        .get::&lt;TerrainEyeFrame&gt;()
+<a href=#399 id=399 data-nosnippet>399</a>        .cloned()
+<a href=#400 id=400 data-nosnippet>400</a>        .unwrap_or_default();
+<a href=#401 id=401 data-nosnippet>401</a>
+<a href=#402 id=402 data-nosnippet>402</a>    <span class="kw">let </span><span class="kw-2">mut </span>raster = std::mem::take(<span class="kw-2">&amp;mut </span>slot_state.lod_history.raster);
+<a href=#403 id=403 data-nosnippet>403</a>    sync_raster_history(
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="kw-2">&amp;mut </span>raster,
+<a href=#405 id=405 data-nosnippet>405</a>        shared.as_ref().map_or(<span class="kw-2">&amp;</span>[], |covering| covering.as_ref()),
+<a href=#406 id=406 data-nosnippet>406</a>    );
+<a href=#407 id=407 data-nosnippet>407</a>    slot_state.lod_history = FrameLodHistory {
+<a href=#408 id=408 data-nosnippet>408</a>        view: <span class="kw">crate</span>::projection::lod_history::LodHistory::new(
+<a href=#409 id=409 data-nosnippet>409</a>            shared.as_ref().and_then(|s| s.tiles()).unwrap_or(<span class="kw-2">&amp;</span>[]),
+<a href=#410 id=410 data-nosnippet>410</a>        ),
+<a href=#411 id=411 data-nosnippet>411</a>        raster,
 <a href=#412 id=412 data-nosnippet>412</a>        terrain: <span class="kw">crate</span>::projection::lod_history::LodHistory::new(<span class="kw-2">&amp;</span>surface_tiles.<span class="number">0</span>),
 <a href=#413 id=413 data-nosnippet>413</a>    };
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(current_history) = world.resources.get::&lt;FrameLodHistory&gt;() {
-<a href=#415 id=415 data-nosnippet>415</a>        <span class="kw">let _ </span>= current_history;
-<a href=#416 id=416 data-nosnippet>416</a>    }
-<a href=#417 id=417 data-nosnippet>417</a>    slot_state.stereo_snapshot = <span class="prelude-val">Some</span>(StereoSnapshot {
-<a href=#418 id=418 data-nosnippet>418</a>        shared,
-<a href=#419 id=419 data-nosnippet>419</a>        surface_tiles,
-<a href=#420 id=420 data-nosnippet>420</a>        surface_copies,
-<a href=#421 id=421 data-nosnippet>421</a>        terrain_frame,
-<a href=#422 id=422 data-nosnippet>422</a>    });
-<a href=#423 id=423 data-nosnippet>423</a>    <span class="kw">let </span>drawn = drawn_tiles(world);
-<a href=#424 id=424 data-nosnippet>424</a>    slot_state.last_drawn_count = drawn.len();
-<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span><span class="kw-2">mut </span>retained = std::mem::take(<span class="kw-2">&amp;mut </span>slot_state.frame_loose_in_use);
-<a href=#426 id=426 data-nosnippet>426</a>    retained.extend(drawn);
-<a href=#427 id=427 data-nosnippet>427</a>    <span class="kw">let </span>retained = finish_tiles_in_use(world, style, retained);
-<a href=#428 id=428 data-nosnippet>428</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(requests) = world.resources.get::&lt;DrapeRequests&gt;() {
-<a href=#429 id=429 data-nosnippet>429</a>        slot_state.last_retained_drapes = requests.<span class="number">0</span>.iter().copied().collect();
-<a href=#430 id=430 data-nosnippet>430</a>    }
-<a href=#431 id=431 data-nosnippet>431</a>    slot_state.last_retained_tiles = retained.clone();
-<a href=#432 id=432 data-nosnippet>432</a>    floor.drawn_count = floor.drawn_count.max(slot_state.last_drawn_count);
-<a href=#433 id=433 data-nosnippet>433</a>    floor.retained_tiles.extend(retained);
-<a href=#434 id=434 data-nosnippet>434</a>    floor
-<a href=#435 id=435 data-nosnippet>435</a>        .retained_drapes
-<a href=#436 id=436 data-nosnippet>436</a>        .extend(slot_state.last_retained_drapes.iter().copied());
-<a href=#437 id=437 data-nosnippet>437</a>}
+<a href=#414 id=414 data-nosnippet>414</a>    slot_state.stereo_snapshot = <span class="prelude-val">Some</span>(StereoSnapshot {
+<a href=#415 id=415 data-nosnippet>415</a>        shared,
+<a href=#416 id=416 data-nosnippet>416</a>        surface_tiles,
+<a href=#417 id=417 data-nosnippet>417</a>        surface_copies,
+<a href=#418 id=418 data-nosnippet>418</a>        terrain_frame,
+<a href=#419 id=419 data-nosnippet>419</a>    });
+<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">let </span>drawn = drawn_tiles(world);
+<a href=#421 id=421 data-nosnippet>421</a>    slot_state.last_drawn_count = drawn.len();
+<a href=#422 id=422 data-nosnippet>422</a>    <span class="kw">let </span><span class="kw-2">mut </span>retained = std::mem::take(<span class="kw-2">&amp;mut </span>slot_state.frame_loose_in_use);
+<a href=#423 id=423 data-nosnippet>423</a>    retained.extend(drawn);
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span>retained = finish_tiles_in_use(world, style, retained);
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(requests) = world.resources.get::&lt;DrapeRequests&gt;() {
+<a href=#426 id=426 data-nosnippet>426</a>        slot_state.last_retained_drapes = requests.<span class="number">0</span>.iter().copied().collect();
+<a href=#427 id=427 data-nosnippet>427</a>    }
+<a href=#428 id=428 data-nosnippet>428</a>    slot_state.last_retained_tiles = retained.clone();
+<a href=#429 id=429 data-nosnippet>429</a>    floor.drawn_count = floor.drawn_count.max(slot_state.last_drawn_count);
+<a href=#430 id=430 data-nosnippet>430</a>    floor.retained_tiles.extend(retained);
+<a href=#431 id=431 data-nosnippet>431</a>    floor
+<a href=#432 id=432 data-nosnippet>432</a>        .retained_drapes
+<a href=#433 id=433 data-nosnippet>433</a>        .extend(slot_state.last_retained_drapes.iter().copied());
+<a href=#434 id=434 data-nosnippet>434</a>}
 </code></pre></div></section></main></body></html>
