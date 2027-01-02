@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["VectorLayerBucket"],"struct":["AvailableVectorLayerBucket","MissingVectorLayerBucket","VectorLayerBucketComponent"]};
+window.SIDEBAR_ITEMS = {"enum":["VectorLayerBucket"],"fn":["layer_geometry_bytes"],"struct":["AvailableVectorLayerBucket","MissingVectorLayerBucket","VectorLayerBucketComponent"]};

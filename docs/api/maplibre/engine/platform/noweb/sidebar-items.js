@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["RUNTIME_BLOCKING_THREADS","RUNTIME_WORKER_THREADS"],"fn":["native_http_client","run_multithreaded"],"mod":["http_client","scheduler","trace"],"struct":["ReqwestOffscreenKernelEnvironment"],"type":["NativeHttpClient"]};
+window.SIDEBAR_ITEMS = {"fn":["native_http_client","run_multithreaded","runtime_threads"],"mod":["http_client","scheduler","trace"],"struct":["ReqwestOffscreenKernelEnvironment"],"type":["NativeHttpClient"]};

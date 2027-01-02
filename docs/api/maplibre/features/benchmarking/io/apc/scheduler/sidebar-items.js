@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["prune_cancelled_queue","push_filtered","resolve_call_waker"],"mod":["context","dispatch"],"struct":["SchedulerAsyncProcedureCall"],"type":["ArrivalWaker","SharedArrivalWaker"]};
+window.SIDEBAR_ITEMS = {"fn":["budgeted_bytes","prune_cancelled_queue","push_filtered","resolve_call_waker"],"mod":["context","dispatch"],"struct":["SchedulerAsyncProcedureCall"],"type":["ArrivalWaker","SharedArrivalWaker"]};

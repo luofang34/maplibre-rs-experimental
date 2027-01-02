@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["apply_raster_message_with_style","build_raster_layer_from_payload","sync_apc_reply_priority"],"struct":["PopulateWorldSystem"]};
+window.SIDEBAR_ITEMS = {"fn":["apply_raster_message_with_style","build_raster_layer_from_payload"],"struct":["PopulateWorldSystem"]};

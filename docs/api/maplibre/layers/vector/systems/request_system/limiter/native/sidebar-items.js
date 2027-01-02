@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MOST_DECODES"],"fn":["comfortable_decode_limit","current_decode_limit","decode_limit","device_limit"],"static":["SHORT_OF_MEMORY"],"struct":["MapsShortOfMemory"]};

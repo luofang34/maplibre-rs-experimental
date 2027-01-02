@@ -82,7 +82,7 @@
 <a href=#82 id=82 data-nosnippet>82</a>
 <a href=#83 id=83 data-nosnippet>83</a><span class="kw">impl </span>IntoMessage <span class="kw">for </span>TileRequestReport {
 <a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">fn </span>into(<span class="self">self</span>) -&gt; Message {
-<a href=#85 id=85 data-nosnippet>85</a>        Message::new(<span class="self">self</span>.outcome.kind.message_tag(), Box::new(<span class="self">self</span>))
+<a href=#85 id=85 data-nosnippet>85</a>        Message::new(<span class="self">self</span>.outcome.kind.message_tag(), Box::new(<span class="self">self</span>)).with_bytes(<span class="number">0</span>)
 <a href=#86 id=86 data-nosnippet>86</a>    }
 <a href=#87 id=87 data-nosnippet>87</a>}
 <a href=#88 id=88 data-nosnippet>88</a>
