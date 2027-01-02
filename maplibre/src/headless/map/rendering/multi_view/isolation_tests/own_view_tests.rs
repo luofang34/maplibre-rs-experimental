@@ -8,7 +8,6 @@ use crate::{
     map::TerrainPlugin,
     render::{
         camera::EyeFrustum,
-        frame_signals::FrameSignals,
         view_state::{
             CameraOptions, ExternalAnchor, ExternalView, FlightCurve, FlyOptions, SymbolUp,
         },
@@ -17,14 +16,14 @@ use crate::{
     terrain::DefaultDemTransferables,
 };
 
-async fn plain_map() -> HeadlessMap {
+pub(super) async fn plain_map() -> HeadlessMap {
     let style = serde_json::json!({"version": 8, "zoom": 2, "sources": {}, "layers": [
         {"id": "ground", "type": "background", "paint": {"background-color": "#334455"}}]});
     map_with(style, Vec::new()).await
 }
 
 /// An eye of the host, `altitude_meters` above a place away from the map's own center.
-fn eye(altitude_meters: f64) -> ExternalView {
+pub(super) fn eye(altitude_meters: f64) -> ExternalView {
     ExternalView {
         anchor: ExternalAnchor {
             position: LatLon::new(0.5, 0.5),
@@ -36,7 +35,7 @@ fn eye(altitude_meters: f64) -> ExternalView {
     }
 }
 
-fn through(slot: ViewSlotId, eye: ExternalView) -> ViewSlotEntry {
+pub(super) fn through(slot: ViewSlotId, eye: ExternalView) -> ViewSlotEntry {
     ViewSlotEntry {
         view: SlotView::External(eye),
         ..chart(slot, 0.0)
@@ -182,10 +181,10 @@ async fn terrain_map() -> HeadlessMap {
     .await
 }
 
-/// The camera the last frame drew its last view with.
-fn drawn_camera(map: &HeadlessMap) -> [f64; 24] {
-    let signals = map.world().resources.get::<FrameSignals>();
-    signals.expect("a drawn frame").cameras[0]
+/// The camera `slot` drew last.
+fn drawn_camera(map: &HeadlessMap, slot: ViewSlotId) -> [f64; 24] {
+    let registry = map.world().resources.get::<MultiViewRegistry>();
+    registry.expect("slots").slots[&slot].swap.cameras[0]
 }
 
 #[test]
@@ -195,19 +194,19 @@ fn a_slot_stands_on_its_ground_while_the_own_camera_moves() {
         let slot = slot(&mut map, 64);
         let view = chart(slot, 10.0);
         draw(&mut map, 0, &[view]).expect("slot frame");
-        let at_sea_level = drawn_camera(&map);
+        let at_sea_level = drawn_camera(&map, slot);
 
         // Terrarium: 2000 m everywhere.
         let ground = image::RgbaImage::from_pixel(256, 256, image::Rgba([135, 208, 0, 255]));
         map.load_dem_tiles(vec![((0, 0, 0.into()).into(), ground)])
             .expect("ground");
         draw(&mut map, 1, &[view]).expect("slot frame");
-        let on_the_ground = drawn_camera(&map);
+        let on_the_ground = drawn_camera(&map, slot);
         assert_ne!(on_the_ground, at_sea_level);
 
         take_off(&mut map);
         map.run_frame().expect("own frame");
         draw(&mut map, 2, &[view]).expect("slot frame");
-        assert_eq!(drawn_camera(&map), on_the_ground);
+        assert_eq!(drawn_camera(&map, slot), on_the_ground);
     })
 }

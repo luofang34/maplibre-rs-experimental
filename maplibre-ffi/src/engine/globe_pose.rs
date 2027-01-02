@@ -2,6 +2,7 @@
 //! orbit, and smooth snap ramps ported from `apple/visionos` into shared safe Rust.
 
 mod pan;
+mod steps;
 mod zoom;
 
 use cgmath::{Deg, InnerSpace, Matrix3, Point2, Quaternion, Rad, Vector3};
@@ -14,6 +15,7 @@ use maplibre::{
     },
     render::view_state::{CameraOptions, GlobePose, NavigationMode},
 };
+pub(super) use steps::{orbit_globe_step, pan_globe_step, snap_globe_step, zoom_globe_step};
 
 use super::MapEngine;
 use crate::types::FfiError;
@@ -392,19 +394,16 @@ impl MapEngine {
         let frac = fraction.clamp(0.0, 1.0);
         let max_pitch = max_pitch_deg.clamp(0.0, 89.0);
         self.runtime.handle().call_blocking(move |map| {
-            let cur = super::camera::read_camera_state(map);
-            let db = if snap_bearing {
-                shortest_signed_angle_deg(cur.bearing_deg, target_bearing_deg) * frac
-            } else {
-                0.0
-            };
-            let dp = if snap_pitch {
-                (target_pitch_deg.clamp(0.0, max_pitch) - cur.pitch_deg) * frac
-            } else {
-                0.0
-            };
-            let exact_lock = lock_north && snap_bearing && frac >= 1.0;
-            orbit_globe_impl(map, db, dp, max_pitch, exact_lock)
+            snap_globe_step(
+                map,
+                snap_bearing,
+                target_bearing_deg,
+                snap_pitch,
+                target_pitch_deg,
+                frac,
+                max_pitch,
+                lock_north,
+            )
         })??;
         Ok(())
     }

@@ -15,6 +15,8 @@ jobs:
           ref: ${{ startsWith(github.head_ref, 'dependabot/') && github.head_ref || '' }}
       - name: Setup
         uses: ./.github/actions/setup
+        with:
+          targets: wasm32-unknown-unknown
       - name: Install Dependencies
         uses: ./.github/actions/install-system-dependencies
       - name: Run rustfmt for Dependabot PRs
@@ -33,11 +35,25 @@ jobs:
       - name: Format
         shell: bash
         run: just fmt-check
-      - name: Check maplibre without native-io
+      # Sets that no other job builds: each feature of `maplibre` alone, the browser build with
+      # `trace`, the chart-pack crate without its encoder, and the window tests, which need a
+      # desktop and a GPU to run.
+      - name: Check feature sets
         shell: bash
         run: |
-          cargo check -p maplibre --no-default-features
-          cargo check -p maplibre --no-default-features --features headless
+          FEATURES="$(python3 -c 'import tomllib; print(*(f for f in tomllib.loads(open("maplibre/Cargo.toml").read())["features"] if f != "default"))')"
+          cargo check -p maplibre --lib --no-default-features
+          for feature in $FEATURES; do
+            echo "Checking maplibre with $feature"
+            cargo check -p maplibre --lib --no-default-features --features "$feature"
+          done
+          cargo check -p web --lib --features trace --target wasm32-unknown-unknown
+          cargo check -p maplibre-chartpack --all-targets --no-default-features
+          cargo check -p maplibre-winit --tests --features window-lifecycle-test,maplibre/thread-safe-futures
+      # Other jobs build this crate only as a library, without its tests and examples.
+      - name: Test the chart-pack crate
+        shell: bash
+        run: cargo test -p maplibre-chartpack
 
   cargo-deny:
     name: Dependency & License Audit (cargo-deny)

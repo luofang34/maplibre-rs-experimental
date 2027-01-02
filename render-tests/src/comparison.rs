@@ -202,6 +202,7 @@ fn solid_pixels(wrong: &[bool], width: usize, radius: usize) -> u64 {
 }
 
 /// Moves the final rendered frame to `actual.png`, normalizes it, and compares against references.
+/// The frame is copied first, because a file cannot be renamed onto another drive.
 pub(crate) fn compare_frame_blocking(
     frame: &Path,
     test_dir: &Path,
@@ -211,7 +212,8 @@ pub(crate) fn compare_frame_blocking(
         return Err("Renderer did not produce the requested final frame".into());
     }
     let actual = test_dir.join("actual.png");
-    std::fs::rename(frame, &actual)
+    std::fs::copy(frame, &actual)
+        .and_then(|_| std::fs::remove_file(frame))
         .map_err(|error| format!("Cannot move rendered frame into test output: {error}"))?;
     unpremultiply(&actual)?;
     if meta.show_padding {

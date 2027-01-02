@@ -190,6 +190,22 @@ impl Texture {
         self.size
     }
 
+    /// Bytes taken by the texels of every mip level, layer and sample, without the padding a
+    /// driver may add.
+    pub(crate) fn texel_bytes(&self) -> usize {
+        let format = self.texture.format();
+        let bytes_per_sample: u64 = (0..self.texture.mip_level_count())
+            .map(|level| {
+                format.theoretical_memory_footprint(wgpu::Extent3d {
+                    width: (self.size.width >> level).max(1),
+                    height: (self.size.height >> level).max(1),
+                    ..self.size
+                })
+            })
+            .sum();
+        (bytes_per_sample * u64::from(self.texture.sample_count())) as usize
+    }
+
     /// Clones the underlying GPU texture and view handles without allocating additional GPU memory.
     ///
     /// Returns `None` for presentation [`SurfaceTexture`](wgpu::SurfaceTexture) attachments.

@@ -94,6 +94,8 @@ pub(crate) struct SlotResidencyFloor {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MultiViewExtractCovering {
     pub(crate) active: bool,
+    /// Whether the camera of any active slot moved since that slot was drawn last.
+    pub(crate) camera_moved: bool,
     pub(crate) vector_tiles: Vec<WorldTileCoords>,
     pub(crate) max_view_level: u8,
     #[cfg_attr(not(feature = "raster"), allow(dead_code))]

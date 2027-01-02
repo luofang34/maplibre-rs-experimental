@@ -85,6 +85,11 @@ pub(super) fn summarize_residency(world: &World, drawn: usize, in_use: usize, se
         .coords()
         .map(|coords| tile_bytes(&world.tiles, coords))
         .sum();
+    let imagery_bytes: usize = world
+        .tiles
+        .coords()
+        .map(|coords| super::gpu::tile_imagery_bytes(&world.resources, coords))
+        .sum();
     let index_bytes = world.tiles.as_ref().approximate_bytes();
     let (pool_revision, vec_pool_bytes) =
         match world.resources.get::<Eventually<VectorBufferPool>>() {
@@ -129,6 +134,7 @@ pub(super) fn summarize_residency(world: &World, drawn: usize, in_use: usize, se
         pending = crate::io::tile_backpressure::tiles_in_flight(world),
         settled,
         geometry_mb = bytes >> 20,
+        imagery_mb = imagery_bytes >> 20,
         gpu_pool_mb = (vec_pool_bytes + sym_pool_bytes + mesh_pool_bytes) >> 20,
         index_mb = index_bytes >> 20,
         pool_revision,

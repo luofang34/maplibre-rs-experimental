@@ -16,7 +16,7 @@ renderer = ["dep:wgpu"]
 winit-window = ["renderer", "dep:maplibre-winit"]
 webgpu = ["renderer", "maplibre/webgpu", "wgpu?/webgpu", "wgpu?/wgsl"]
 web-webgl = ["renderer", "maplibre/web-webgl", "wgpu?/webgl", "wgpu?/wgsl"]
-trace = ["maplibre/trace", "maplibre-web-wire/trace", "tracing-wasm"]
+trace = ["maplibre/trace", "maplibre-web-wire/trace"]
 font-shaping = ["maplibre/font-shaping"]
 mlt = ["maplibre/mlt", "maplibre-web-wire/mlt"]
 pmtiles = ["maplibre/pmtiles", "maplibre-web-wire/pmtiles"]
@@ -61,7 +61,6 @@ futures.workspace = true
 instant.workspace = true
 wgpu = { version = "30.0.1", default-features = false, optional = true, features = ["std"] }
 console_log.workspace = true
-tracing-wasm = { workspace = true, optional = true }
 # For passing Inputs in AsyncProcedureCalls
 serde_json.workspace = true
 serde.workspace = true

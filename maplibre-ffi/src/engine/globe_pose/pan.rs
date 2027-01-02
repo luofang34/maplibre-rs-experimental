@@ -11,9 +11,7 @@ use maplibre::{
     render::view_state::CameraOptions,
 };
 
-use super::{
-    apply_so3_turn, inside_inner_disk, pose_from_north_locked_center, MERCATOR_LAT_LIMIT,
-};
+use super::{apply_so3_turn, inside_inner_disk, pose_from_north_locked_center, MERCATOR_LAT_LIMIT};
 use crate::types::FfiError;
 
 fn anchor_converged(map: &HeadlessMap, anchor: LatLon, elev_m: f64, to_px: Point2<f64>) -> bool {
