@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
+use maplibre::io::source_client::HttpClient;
 use serde_json::{json, Value};
 use tracing_subscriber::layer::SubscriberExt;
 
 use super::{
     file::{directory_url, empty_directory, scene_hash, LoadedScene},
     measure, measured_report, missing,
+    player::NoNetwork,
     stamp::{self, lto_name, profile_setting},
     straighten_alpha, unsupported_report, EngineWarnings, Measured,
 };
@@ -367,4 +369,20 @@ fn the_first_warning_of_the_engine_is_remembered() {
         warnings.first(),
         Some("maplibre::io message=glyphs unavailable range=\"0-255\"")
     );
+}
+
+#[test]
+fn a_request_to_the_network_counts_as_a_warning() {
+    let warnings = EngineWarnings::default();
+    let log = tracing_subscriber::registry().with(warnings.layer());
+    let answer = tracing::subscriber::with_default(log, || {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+            .block_on(NoNetwork.fetch("http://localhost/0/0/0.pbf"))
+    });
+    assert!(answer.is_err());
+    assert!(warnings
+        .first()
+        .is_some_and(|text| text.ends_with("needs the network for http://localhost/0/0/0.pbf")));
 }

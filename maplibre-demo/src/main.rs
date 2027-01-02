@@ -190,7 +190,7 @@ struct BenchArgs {
     #[clap(long, requires = "scene")]
     fixtures: Option<PathBuf>,
     /// Existing empty directory for the pictures the scene asks for.
-    #[clap(long, alias = "images", requires = "scene")]
+    #[clap(long, requires = "scene")]
     image_dir: Option<PathBuf>,
 }
 

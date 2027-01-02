@@ -10,12 +10,11 @@ use maplibre::{
     coords::LatLon,
     headless::{
         create_headless_renderer_with_loader,
-        environment::SuppliedTileClient,
         map::{resolve_tile_json_sources, HeadlessMap},
     },
     io::{
         resource_loader::SharedLoader,
-        source_client::{HttpSourceClient, SourceClient},
+        source_client::{HttpClient, HttpSourceClient, SourceClient, SourceFetchError},
     },
     render::{
         settings::{Msaa, RendererSettings},
@@ -52,6 +51,19 @@ pub struct Lap {
     pub draw_calls: u64,
 }
 
+/// Finds nothing on the network. The error it logs fails the run, because a scene that asks for
+/// more than its local files is not drawn in full.
+#[derive(Clone)]
+pub struct NoNetwork;
+
+#[async_trait::async_trait]
+impl HttpClient for NoNetwork {
+    async fn fetch(&self, url: &str) -> Result<Vec<u8>, SourceFetchError> {
+        tracing::error!("the scene needs the network for {url}");
+        Err(SourceFetchError::not_found(url))
+    }
+}
+
 /// A map that draws off screen, and the clock its fades and animations see.
 pub struct Player {
     map: HeadlessMap,
@@ -65,7 +77,7 @@ impl Player {
     /// nothing is stored on disk.
     pub async fn open(scene: &Scene, style_json: &str) -> Result<Self, Box<dyn Error>> {
         let mut style = parse_style(style_json)?;
-        let loader = SharedLoader::new(SuppliedTileClient);
+        let loader = SharedLoader::new(NoNetwork);
         let client = SourceClient::new(HttpSourceClient::new(loader.clone()));
         resolve_tile_json_sources(&mut style, &client).await;
         if let Some(name) = unresolved_source(&style) {
