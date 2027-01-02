@@ -11,7 +11,11 @@ use maplibre::{
 use super::{apply_so3_turn, pose_from_north_locked_center, MERCATOR_LAT_LIMIT};
 use crate::types::FfiError;
 
-fn pick_zoom_anchor(cam: &GlobeCameraState, pixel: Point2<f64>, anchor_elev: f64) -> Option<LatLon> {
+fn pick_zoom_anchor(
+    cam: &GlobeCameraState,
+    pixel: Point2<f64>,
+    anchor_elev: f64,
+) -> Option<LatLon> {
     let origin = cam.camera_position();
     let dist_radii = origin.magnitude();
     let can_anchor = if dist_radii > 1.0 {
@@ -168,7 +172,9 @@ pub(super) fn zoom_mercator_impl(
         ));
         map.jump_to(CameraOptions {
             center: Some(LatLon::new(
-                shifted.latitude.clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT),
+                shifted
+                    .latitude
+                    .clamp(-MERCATOR_LAT_LIMIT, MERCATOR_LAT_LIMIT),
                 (shifted.longitude + 180.0).rem_euclid(360.0) - 180.0,
             )),
             bearing: north_locked.then_some(Deg(0.0)),
