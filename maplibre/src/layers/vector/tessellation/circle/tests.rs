@@ -18,6 +18,7 @@ fn a_stroke_opacity_by_feature_rides_the_corner_code_and_leaves_the_ground_slot_
         stroke_color: None,
         zoom: 3.0,
         grid: true,
+        instanced: false,
     });
     for (index, edge) in [(0, Some(0.5)), (1, None)] {
         if let Some(edge) = edge {

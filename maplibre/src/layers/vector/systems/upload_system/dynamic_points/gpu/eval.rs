@@ -389,7 +389,13 @@ pub(super) fn evaluate_circle_metadata_into(
         populate_eval_cache(cache, &input, use_fast);
     }
     let pairs = &cache.pairs;
-    if input.verts_per_circle == 4 {
+    if input.verts_per_circle == 1 {
+        for &feat_idx in input.hits {
+            if let Some(&pair) = pairs.get(feat_idx as usize) {
+                out.extend_from_slice(&pair);
+            }
+        }
+    } else if input.verts_per_circle == 4 {
         for &feat_idx in input.hits {
             if let Some(&pair) = pairs.get(feat_idx as usize) {
                 out.extend_from_slice(&[

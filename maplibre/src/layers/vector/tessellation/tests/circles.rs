@@ -4,7 +4,7 @@ use geozero::{ColumnValue, FeatureProcessor, GeomProcessor, PropertyProcessor};
 
 use crate::{
     style::layer::StyleProperty,
-    vector::tessellation::{CircleOptions, IndexDataType, ZeroTessellator, CIRCLE_QUAD_INDICES},
+    vector::tessellation::{CircleOptions, IndexDataType, ZeroTessellator},
 };
 
 fn circle_tessellator(
@@ -22,6 +22,7 @@ fn circle_tessellator(
             stroke_color: None,
             zoom: 3.0,
             grid: false,
+            instanced: true,
         })
         .with_feature_opacity(
             Some(StyleProperty::parse(&serde_json::json!(["get", "alpha"]))),
@@ -83,6 +84,7 @@ fn a_circle_on_the_globe_is_a_grid_of_sixteen_vertices() {
         stroke_color: None,
         zoom: 3.0,
         grid: true,
+        instanced: false,
     });
     point(&mut tessellator, 100.0, 200.0);
     tessellator.feature_end(0).expect("feature ends");
@@ -105,18 +107,17 @@ fn a_circle_on_the_globe_is_a_grid_of_sixteen_vertices() {
 }
 
 #[test]
-fn a_point_becomes_a_quad_carrying_radius_and_stroke() {
+fn a_point_becomes_a_single_instanced_vertex_carrying_radius_and_stroke() {
     let mut tessellator = circle_tessellator(StyleProperty::Constant(4.0), 1.5);
     point(&mut tessellator, 100.0, 200.0);
     tessellator.feature_end(0).expect("feature ends");
 
-    assert_eq!(tessellator.buffer.vertices.len(), 4);
-    for vertex in &tessellator.buffer.vertices {
-        assert_eq!(vertex.position, [100.0, 200.0]);
-        assert_eq!(vertex.normal, [4.0, 1.5]);
-    }
-    assert_eq!(tessellator.buffer.indices, CIRCLE_QUAD_INDICES.to_vec());
-    assert_eq!(tessellator.feature_indices, vec![4]);
+    assert_eq!(tessellator.buffer.vertices.len(), 1);
+    let vertex = &tessellator.buffer.vertices[0];
+    assert_eq!(vertex.position, [100.0, 200.0]);
+    assert_eq!(vertex.normal, [4.0, 1.5]);
+    assert!(tessellator.buffer.indices.is_empty());
+    assert_eq!(tessellator.feature_indices, vec![1]);
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn points_outside_the_tile_are_left_to_the_neighbour() {
 
     assert_eq!(
         tessellator.buffer.vertices.len(),
-        4,
+        1,
         "only the in-tile point is drawn"
     );
 }
@@ -154,11 +155,10 @@ fn the_radius_follows_feature_properties() {
         .buffer
         .vertices
         .iter()
-        .step_by(4)
         .map(|vertex| vertex.normal[0])
         .collect();
     assert_eq!(radii, vec![9.0, 2.0]);
-    assert_eq!(tessellator.feature_indices, vec![4, 4]);
+    assert_eq!(tessellator.feature_indices, vec![1, 1]);
 }
 
 #[test]
@@ -172,13 +172,24 @@ fn every_vertex_of_a_line_gets_a_circle_and_no_stroke_geometry() {
     tessellator.xy(30.0, 10.0, 2).expect("coordinate");
     tessellator.linestring_end(true, 0).expect("line ends");
 
-    assert_eq!(tessellator.buffer.vertices.len(), 12);
-    assert_eq!(tessellator.buffer.indices.len(), 18);
+    assert_eq!(tessellator.buffer.vertices.len(), 3);
+    assert!(tessellator.buffer.indices.is_empty());
 }
 
 #[test]
-fn the_base_index_advances_by_four_per_quad() {
-    let mut tessellator = circle_tessellator(StyleProperty::Constant(3.0), 0.0);
+fn the_base_index_advances_by_four_per_non_instanced_quad() {
+    let mut tessellator = ZeroTessellator::<IndexDataType>::default().with_circles(CircleOptions {
+        radius: StyleProperty::Constant(3.0),
+        radius_default: 5.0,
+        stroke_width: StyleProperty::Constant(0.0),
+        stroke_width_default: 0.0,
+        blur: None,
+        stroke_opacity: None,
+        stroke_color: None,
+        zoom: 3.0,
+        grid: false,
+        instanced: false,
+    });
     point(&mut tessellator, 1.0, 1.0);
     point(&mut tessellator, 2.0, 2.0);
 

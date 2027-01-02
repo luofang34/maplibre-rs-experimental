@@ -188,6 +188,37 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
             clipped_fill_f.entry_point,
         ));
     }
+    let circle_shader = CircleShader { format };
+    let circle_stroke = CircleFeatureStrokeShader { format };
+    let circle_dynamic = CircleDynamicRadiusShader { format };
+    for (name, vertex) in [
+        (
+            "circle uniform",
+            circle_shader.describe_vertex_standard(true),
+        ),
+        (
+            "circle compact",
+            circle_shader.describe_vertex_compact(false),
+        ),
+        (
+            "circle compact uniform",
+            circle_shader.describe_vertex_compact(true),
+        ),
+        (
+            "circle feature stroke compact",
+            circle_stroke.describe_vertex_compact(),
+        ),
+        (
+            "circle dynamic radius compact",
+            circle_dynamic.describe_vertex_compact(),
+        ),
+    ] {
+        stages.push((
+            name,
+            vertex.source.to_wgsl().into_owned(),
+            vertex.entry_point,
+        ));
+    }
     let symbol_shader = SymbolShader { format };
     let flat_symbol_v = symbol_shader.describe_vertex_for_globe(false);
     stages.push((

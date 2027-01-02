@@ -214,18 +214,30 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         Some((first, 0))
     }
 
-    /// Binds vertex slab (slot `0`) and paired feature-metadata slab (slot `fm_slot`) for
+    /// Binds vertex slab (slot `0`) and optional feature-metadata slab (`fm_slot`) for
     /// indexless instanced draws, returning `first_instance` (`entry.first_vertex` when `whole`,
     /// `0` otherwise so WebGL2 never requires non-zero `first_instance`).
     pub fn bind_instanced_layer_cached<'w, P: BufferBindPass<'w>>(
         &'w self,
         pass: &mut P,
         entry: &IndexEntry,
-        (fm_slot, whole): (u32, bool),
+        (fm_slot, whole): (Option<u32>, bool),
         cache: &mut SlabBindCache,
     ) -> Option<u32> {
         let v_slab = self.vertex_slab_of(entry.vertex_page)?;
-        if whole && entry.has_paired_fm() {
+        if fm_slot.is_none() && whole {
+            if cache.whole_vtx != Some(entry.vertex_page) {
+                cache.whole_vtx = Some(entry.vertex_page);
+                pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
+            }
+            return Some(entry.first_vertex);
+        }
+        if let Some(slot) = fm_slot
+            && whole
+            && entry.has_paired_fm()
+            && !entry.is_dual_feature_metadata()
+            && !entry.compact_format.is_compact()
+        {
             if cache.whole_vtx != Some(entry.vertex_page) {
                 cache.whole_vtx = Some(entry.vertex_page);
                 pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(..));
@@ -239,7 +251,7 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
             };
             if cache.whole_fm != Some(fm_key) {
                 cache.whole_fm = Some(fm_key);
-                pass.set_vertex_buffer(fm_slot, fm_buf.slice(..));
+                pass.set_vertex_buffer(slot, fm_buf.slice(..));
             }
             return Some(entry.first_vertex);
         }
@@ -249,11 +261,13 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
             0,
             v_slab.vertices.inner.slice(entry.vertices_buffer_range()),
         );
-        pass.set_vertex_buffer(
-            fm_slot,
-            self.feature_metadata_for(entry)?
-                .slice(entry.feature_metadata_buffer_range()),
-        );
+        if let Some(slot) = fm_slot {
+            pass.set_vertex_buffer(
+                slot,
+                self.feature_metadata_for(entry)?
+                    .slice(entry.feature_metadata_buffer_range()),
+            );
+        }
         Some(0)
     }
 
@@ -262,24 +276,35 @@ impl<V: PoolVertex, I: Pod, TM: Pod, FM: Pod>
         &'w self,
         pass: &mut P,
         entry: &IndexEntry,
-        fm_slot: u32,
+        fm_slot: Option<u32>,
         quad_range: std::ops::Range<u32>,
     ) -> bool {
-        let v_stride = size_of::<V::Gpu>() as u64;
-        let fm_stride = size_of::<FM>() as u64;
+        let v_stride = if entry.compact_format.is_compact() {
+            entry.compact_format.stride_bytes() as u64
+        } else {
+            size_of::<V::Gpu>() as u64
+        };
         let v_start = entry.buffer_vertices.start + u64::from(quad_range.start) * v_stride;
         let v_end = entry.buffer_vertices.start + u64::from(quad_range.end) * v_stride;
-        let fm_start =
-            entry.buffer_feature_metadata.start + u64::from(quad_range.start) * fm_stride;
-        let fm_end = entry.buffer_feature_metadata.start + u64::from(quad_range.end) * fm_stride;
         let Some(v_slab) = self.vertex_slab_of(entry.vertex_page) else {
             return false;
         };
-        let Some(fm_buf) = self.feature_metadata_for(entry) else {
-            return false;
-        };
         pass.set_vertex_buffer(0, v_slab.vertices.inner.slice(v_start..v_end));
-        pass.set_vertex_buffer(fm_slot, fm_buf.slice(fm_start..fm_end));
+        if let Some(slot) = fm_slot {
+            let fm_stride = if entry.is_dual_feature_metadata() {
+                2 * size_of::<FM>() as u64
+            } else {
+                size_of::<FM>() as u64
+            };
+            let fm_start =
+                entry.buffer_feature_metadata.start + u64::from(quad_range.start) * fm_stride;
+            let fm_end =
+                entry.buffer_feature_metadata.start + u64::from(quad_range.end) * fm_stride;
+            let Some(fm_buf) = self.feature_metadata_for(entry) else {
+                return false;
+            };
+            pass.set_vertex_buffer(slot, fm_buf.slice(fm_start..fm_end));
+        }
         true
     }
 }

@@ -240,8 +240,8 @@ fn a_point_in_a_larger_extent_becomes_one_circle_quad_on_the_4096_grid() {
     };
     let buffer = &layer.buffer.buffer;
 
-    assert_eq!(buffer.indices.len(), 6, "one quad per point");
-    assert_eq!(buffer.vertices.len(), 4);
+    assert!(buffer.indices.is_empty(), "instanced circle is indexless");
+    assert_eq!(buffer.vertices.len(), 1);
     for vertex in &buffer.vertices {
         assert_eq!(vertex.position, [2048.0, 1024.0]);
         assert_eq!(

@@ -182,11 +182,15 @@ pub fn upload_system(
         );
     }
     let paint_settle_pending = paint_scratch.needs_settle();
-    if !spatial.dirty.is_empty() {
-        crate::vector::structures::refresh_gpu(buffer_pool, queue, &spatial.dirty, &world.tiles);
-    }
+    let promoted_compact = !spatial.dirty.is_empty()
+        && crate::vector::structures::refresh_gpu(
+            buffer_pool,
+            queue,
+            &spatial.dirty,
+            &mut world.tiles,
+        );
     let spatial_deferred = spatial.deferred;
-    let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads {
+    let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads || promoted_compact {
         let allow_cpu_release = !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
         let shared_style_layers = shared_layers.sync(style);
         let volumetric_policy = volumetric_hook

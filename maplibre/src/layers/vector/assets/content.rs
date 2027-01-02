@@ -336,7 +336,7 @@ pub(crate) fn has_evicted_cpu_released_vector_layers(
     layers.layers.iter().any(|layer| match layer {
         VectorLayerBucket::AvailableLayer(bucket) => {
             bucket.buffer.usable_indices > 0
-                && !bucket.buffer.has_cpu_indices()
+                && !bucket.buffer.has_cpu_geometry()
                 && !pool.has_layer(coords, &bucket.style_layer_id)
                 && !pending.is_some_and(|p| {
                     p.vector
@@ -387,7 +387,7 @@ pub(crate) fn has_evicted_gpu_geometry(
                         let evicted_vector = layers.layers.iter().any(|layer| match layer {
                             VectorLayerBucket::AvailableLayer(bucket) => {
                                 bucket.buffer.usable_indices > 0
-                                    && !bucket.buffer.has_cpu_indices()
+                                    && !bucket.buffer.has_cpu_geometry()
                                     && !pool.has_layer(coords, &bucket.style_layer_id)
                                     && !pending.is_some_and(|p| {
                                         p.vector.iter().any(|item| {

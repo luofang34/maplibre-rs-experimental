@@ -26,8 +26,12 @@ pub(super) struct VectorPreparedState {
     pub(super) needs_terrain_lines: bool,
     pub(super) needs_elevated_lines: bool,
     pub(super) needs_circle: bool,
+    pub(super) needs_circle_standard: bool,
+    pub(super) needs_circle_compact: bool,
     pub(super) needs_circle_feature_stroke: bool,
+    pub(super) needs_circle_compact_feature_stroke: bool,
     pub(super) needs_circle_dynamic_radius: bool,
+    pub(super) needs_circle_compact_dynamic_radius: bool,
     pub(super) extrusion_minzoom: Option<f64>,
     initial_zoom_checked: bool,
     eager_extrusion: bool,
@@ -63,8 +67,12 @@ impl VectorPreparedState {
         self.needs_terrain_lines = scan.has_flat_line && terrain_needed;
         self.needs_elevated_lines = scan.needs_elevated_lines;
         self.needs_circle = scan.needs_circle;
+        self.needs_circle_standard = scan.needs_circle_standard;
+        self.needs_circle_compact = scan.needs_circle_compact;
         self.needs_circle_feature_stroke = scan.needs_circle_feature_stroke;
+        self.needs_circle_compact_feature_stroke = scan.needs_circle_compact_feature_stroke;
         self.needs_circle_dynamic_radius = scan.needs_circle_dynamic_radius;
+        self.needs_circle_compact_dynamic_radius = scan.needs_circle_compact_dynamic_radius;
         self.extrusion_minzoom = scan.extrusion_minzoom;
         self.initial_zoom_checked = false;
         self.eager_extrusion = false;
@@ -157,8 +165,12 @@ struct StyleLayerScan {
     has_flat_line: bool,
     needs_elevated_lines: bool,
     needs_circle: bool,
+    needs_circle_standard: bool,
+    needs_circle_compact: bool,
     needs_circle_feature_stroke: bool,
+    needs_circle_compact_feature_stroke: bool,
     needs_circle_dynamic_radius: bool,
+    needs_circle_compact_dynamic_radius: bool,
     extrusion_minzoom: Option<f64>,
     needs_extrusion_opaque: bool,
     needs_extrusion_elevation: bool,
@@ -200,16 +212,34 @@ impl StyleLayerScan {
             "circle" => {
                 self.needs_circle = true;
                 if !layer.is_hidden() {
-                    if let Some(LayerPaint::Circle(circle)) = layer.paint.as_ref()
-                        && circle.stroke_color_per_feature().is_some()
-                    {
-                        self.needs_circle_feature_stroke = true;
-                    }
+                    let circle_paint = match layer.paint.as_ref() {
+                        Some(LayerPaint::Circle(c)) => Some(c),
+                        _ => None,
+                    };
+                    let uniform_geom = circle_paint.is_none_or(
+                        crate::style::circle::CirclePaint::uses_uniform_circle_geometry,
+                    );
+                    let uniform_non_radius = circle_paint.is_none_or(
+                        crate::style::circle::CirclePaint::uses_uniform_circle_non_radius_geometry,
+                    );
+                    let feature_stroke =
+                        circle_paint.is_some_and(|c| c.stroke_color_per_feature().is_some());
                     #[cfg(feature = "geojson")]
-                    if crate::vector::upload_system::dynamic_points::uses_dynamic_circle_metadata(
-                        _style, layer,
-                    ) {
-                        self.needs_circle_dynamic_radius = true;
+                    let dynamic_radius =
+                        crate::vector::upload_system::dynamic_points::uses_dynamic_circle_metadata(
+                            _style, layer,
+                        );
+                    #[cfg(not(feature = "geojson"))]
+                    let dynamic_radius = false;
+                    if dynamic_radius {
+                        self.needs_circle_dynamic_radius |= !uniform_non_radius;
+                        self.needs_circle_compact_dynamic_radius |= uniform_non_radius;
+                    } else if feature_stroke {
+                        self.needs_circle_feature_stroke |= !uniform_geom;
+                        self.needs_circle_compact_feature_stroke |= uniform_geom;
+                    } else {
+                        self.needs_circle_standard |= !uniform_geom;
+                        self.needs_circle_compact |= uniform_geom;
                     }
                 }
             }

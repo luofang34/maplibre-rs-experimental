@@ -92,11 +92,11 @@ pub(super) fn flush_safe_cpu_releases(
                 .is_some_and(|(layers, pending)| {
                     pending.vector.iter().any(|sib| {
                         sib.buffer.shared_geometry_key() == Some(key)
-                            && sib.buffer.has_cpu_indices()
+                            && sib.buffer.has_cpu_geometry()
                     }) || layers.layers.iter().any(|sib| match sib {
                         VectorLayerBucket::AvailableLayer(sib) => {
                             sib.buffer.shared_geometry_key() == Some(key)
-                                && sib.buffer.has_cpu_indices()
+                                && sib.buffer.has_cpu_geometry()
                                 && !buffer_pool.has_layer(coords, &sib.style_layer_id)
                         }
                         _ => false,

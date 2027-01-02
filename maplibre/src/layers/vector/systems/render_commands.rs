@@ -13,6 +13,7 @@ use crate::{
     },
 };
 
+mod circle;
 mod extrusion;
 mod group;
 mod group_state;
@@ -53,6 +54,18 @@ pub(super) fn resolve_circle_pipeline<'w>(
     world: &'w World,
 ) -> Option<&'w CirclePipeline> {
     PassFrameRefs::resolve_slot(refs, DomainPassSlot::CirclePipeline, || initialized(world))
+}
+
+#[inline]
+pub(super) fn resolve_circle_uniforms<'w>(
+    refs: Option<&PassFrameRefs<'w>>,
+    world: &'w World,
+) -> Option<&'w crate::vector::circle_uniforms::CircleDrawUniforms> {
+    PassFrameRefs::resolve_slot(refs, DomainPassSlot::CircleUniforms, || {
+        world
+            .resources
+            .get::<crate::vector::circle_uniforms::CircleDrawUniforms>()
+    })
 }
 
 #[inline]
@@ -398,34 +411,7 @@ pub(super) fn line_mode_for_entry(
     }
 }
 
-/// Binds the circle pipeline and the item's view or flat projection.
-pub struct SetCircleTilePipeline;
-impl RenderCommand<LayerItem> for SetCircleTilePipeline {
-    fn render<'w>(
-        world: &'w World,
-        item: &LayerItem,
-        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
-    ) -> RenderCommandResult {
-        let refs = pass.as_ref().as_ref();
-        let (Some(pipeline), Some(projection_resources)) = (
-            resolve_circle_pipeline(refs, world),
-            PassFrameRefs::resolve_projection(refs, world),
-        ) else {
-            return RenderCommandResult::Failure;
-        };
-
-        let Some(selected) = pipeline.select_entry(resolve_vector_entry(refs, world, item)) else {
-            return RenderCommandResult::Failure;
-        };
-        pass.set_pipeline(selected);
-        pass.set_bind_group(
-            0,
-            projection_resources.bind_group_for(item.projection_binding()),
-            &[],
-        );
-        RenderCommandResult::Success
-    }
-}
+pub use circle::{DrawCircleTiles, SetCircleTilePipeline};
 
 /// The pass an extrusion draw belongs to.
 pub mod extrusion_pass {
@@ -455,32 +441,12 @@ impl RenderCommand<LayerItem> for DrawVectorTiles {
         item: &LayerItem,
         pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
+        use crate::render::render_phase::LayerDrawKind::VectorFill;
         if group::try_draw_vector_group_with_kind(
             world,
             std::slice::from_ref(item),
             pass,
-            crate::render::render_phase::LayerDrawKind::VectorFill,
-        ) {
-            RenderCommandResult::Success
-        } else {
-            RenderCommandResult::Failure
-        }
-    }
-}
-
-/// Fused command binding the circle pipeline and drawing the bucket in one query/lookup.
-pub struct DrawCircleTiles;
-impl RenderCommand<LayerItem> for DrawCircleTiles {
-    fn render<'w>(
-        world: &'w World,
-        item: &LayerItem,
-        pass: &mut crate::render::tracked_pass::TrackedRenderPass<'w>,
-    ) -> RenderCommandResult {
-        if group::try_draw_vector_group_with_kind(
-            world,
-            std::slice::from_ref(item),
-            pass,
-            crate::render::render_phase::LayerDrawKind::VectorCircle,
+            VectorFill,
         ) {
             RenderCommandResult::Success
         } else {

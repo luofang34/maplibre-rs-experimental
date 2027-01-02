@@ -304,12 +304,32 @@ fn no_instanced_shader_layout_uses_zero_array_stride() {
         ),
         ("CircleShader", CircleShader { format }.describe_vertex()),
         (
+            "CircleShader_uniform",
+            CircleShader { format }.describe_vertex_standard(true),
+        ),
+        (
+            "CircleShader_compact",
+            CircleShader { format }.describe_vertex_compact(false),
+        ),
+        (
+            "CircleShader_compact_uniform",
+            CircleShader { format }.describe_vertex_compact(true),
+        ),
+        (
             "CircleFeatureStrokeShader",
             CircleFeatureStrokeShader { format }.describe_vertex(),
         ),
         (
+            "CircleFeatureStrokeShader_compact",
+            CircleFeatureStrokeShader { format }.describe_vertex_compact(),
+        ),
+        (
             "CircleDynamicRadiusShader",
             CircleDynamicRadiusShader { format }.describe_vertex(),
+        ),
+        (
+            "CircleDynamicRadiusShader_compact",
+            CircleDynamicRadiusShader { format }.describe_vertex_compact(),
         ),
         (
             "FillExtrusion_depth",

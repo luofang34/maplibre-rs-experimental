@@ -218,3 +218,141 @@ async fn gpu_pool_packs_uniform_outlined_fill_into_8_byte_compact_vertices_with_
     assert!(entry.feature_metadata_buffer_range().is_empty());
     assert!(pool.feature_slabs.is_empty());
 }
+
+fn circle_style_layer(id: &str) -> StyleLayer {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "type": "circle", "source": "s", "source-layer": "place"
+    }))
+    .expect("valid circle style layer")
+}
+
+#[tokio::test]
+async fn gpu_pool_packs_uniform_instanced_circles_into_4_bytes_per_circle() {
+    use crate::{headless::create_headless_renderer, vector::VectorBufferPool};
+
+    let (_, renderer) = create_headless_renderer(32, 32, None)
+        .await
+        .expect("renderer");
+    let mut pool = VectorBufferPool::from_device(&renderer.device)
+        .with_decoupled_feature_metadata()
+        .with_shared_layer_metadata();
+
+    let coords = WorldTileCoords::from((0, 0, 10_u8.into()));
+    let verts: Vec<ShaderVertex> = (0..1_000)
+        .map(|i| {
+            let mut v = ShaderVertex::new([(i % 4096) as f32, ((i * 3) % 4096) as f32], [5.0, 1.0]);
+            v.distance = -1.0;
+            v
+        })
+        .collect();
+    let geom = OverAlignedVertexBuffer::from_vecs(verts, Vec::new(), 1_000);
+    let circle_layer = circle_style_layer("poi-dots");
+    pool.replace_layer_geometry_layer_uniform_shared_unless(
+        &renderer.queue,
+        coords,
+        UniformLayerUpload {
+            style_layer: std::sync::Arc::new(circle_layer),
+            geometry: &geom,
+            layer_metadata: ShaderLayerMetadata::new(0.0, 1.0, [0.0; 2]),
+            uniform_feature: FillShaderFeatureMetadata::default(),
+            records: 1_000,
+        },
+        None,
+        |_| false,
+    )
+    .expect("uniform compact circle upload");
+
+    let entry = &pool.index().get_layers(coords).expect("poi-dots")[0];
+    assert!(entry.is_compact_circle());
+    assert_eq!(
+        entry.vertices_buffer_range().end - entry.vertices_buffer_range().start,
+        4_000
+    );
+    assert!(entry.indices_buffer_range().is_empty());
+    assert!(entry.feature_metadata_buffer_range().is_empty());
+    assert_eq!(entry.indices_range().len(), 1_000);
+}
+
+#[tokio::test]
+async fn gpu_pool_packs_per_feature_circles_into_8_bytes_and_elevated_into_16_bytes() {
+    use crate::{headless::create_headless_renderer, vector::VectorBufferPool};
+
+    let (_, renderer) = create_headless_renderer(32, 32, None)
+        .await
+        .expect("renderer");
+    let mut pool = VectorBufferPool::from_device(&renderer.device)
+        .with_decoupled_feature_metadata()
+        .with_shared_layer_metadata();
+
+    let layer_arc = std::sync::Arc::new(circle_style_layer("poi-colored"));
+
+    let flat_coords = WorldTileCoords::from((0, 0, 10_u8.into()));
+    let flat_verts: Vec<ShaderVertex> = (0..1_000)
+        .map(|i| {
+            let mut v = ShaderVertex::new([(i % 4096) as f32, ((i * 5) % 4096) as f32], [5.0, 0.0]);
+            v.distance = -1.0;
+            v
+        })
+        .collect();
+    let flat_geom = OverAlignedVertexBuffer::from_vecs(flat_verts, Vec::new(), 1_000);
+    let fm = vec![FillShaderFeatureMetadata::default(); 1_000];
+    pool.replace_layer_geometry_unless(
+        &renderer.queue,
+        flat_coords,
+        LayerGeometryUpload {
+            style_layer: layer_arc.clone(),
+            geometry: &flat_geom,
+            layer_metadata: ShaderLayerMetadata::new(0.0, 1.0, [0.0; 2]),
+            feature_metadata: &fm,
+        },
+        |_| false,
+    )
+    .expect("per-feature compact circle upload");
+
+    let flat_entry = &pool.index().get_layers(flat_coords).expect("flat")[0];
+    assert!(flat_entry.is_compact_circle());
+    assert_eq!(
+        flat_entry.vertices_buffer_range().end - flat_entry.vertices_buffer_range().start,
+        4_000
+    );
+    assert_eq!(
+        flat_entry.feature_metadata_buffer_range().end
+            - flat_entry.feature_metadata_buffer_range().start,
+        4_000
+    );
+    assert!(flat_entry.indices_buffer_range().is_empty());
+
+    let elev_coords = WorldTileCoords::from((1, 0, 10_u8.into()));
+    let elev_verts: Vec<ShaderVertex> = (0..100)
+        .map(|i| {
+            let mut v = ShaderVertex::new([i as f32, i as f32], [5.0, 0.0]);
+            v.elevation = 120.0;
+            v
+        })
+        .collect();
+    let elev_geom = OverAlignedVertexBuffer::from_vecs(elev_verts, Vec::new(), 100);
+    let elev_fm = vec![FillShaderFeatureMetadata::default(); 100];
+    pool.replace_layer_geometry_unless(
+        &renderer.queue,
+        elev_coords,
+        LayerGeometryUpload {
+            style_layer: layer_arc,
+            geometry: &elev_geom,
+            layer_metadata: ShaderLayerMetadata::new(0.0, 1.0, [0.0; 2]),
+            feature_metadata: &elev_fm,
+        },
+        |_| false,
+    )
+    .expect("elevated standard circle upload");
+
+    let elev_entry = &pool.index().get_layers(elev_coords).expect("elev")[0];
+    assert_eq!(
+        elev_entry.compact_format(),
+        crate::render::shaders::CompactVertexFormat::Standard
+    );
+    assert_eq!(
+        elev_entry.vertices_buffer_range().end - elev_entry.vertices_buffer_range().start,
+        1_600
+    );
+    assert!(elev_entry.indices_buffer_range().is_empty());
+}

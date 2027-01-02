@@ -10,6 +10,18 @@ pub(super) fn extrusion_allows_compact(style_layer: &StyleLayer) -> bool {
         )
 }
 
+pub(super) fn circle_allows_compact(style_layer: &StyleLayer, is_dynamic_radius: bool) -> bool {
+    style_layer.type_ == "circle"
+        && match style_layer.paint.as_ref() {
+            None => true,
+            Some(crate::style::layer::LayerPaint::Circle(p)) if is_dynamic_radius => {
+                p.uses_uniform_circle_non_radius_geometry()
+            }
+            Some(crate::style::layer::LayerPaint::Circle(p)) => p.uses_uniform_circle_geometry(),
+            Some(_) => false,
+        }
+}
+
 /// Layer geometry and per-feature metadata payload for pool allocation or replacement.
 pub struct LayerGeometryUpload<'a, TM, FM, V: Pod, I: Pod> {
     /// Style layer definition associated with this geometry.
@@ -109,14 +121,27 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         if records > vertices && !dual_fm {
             return Err(AllocationError::FeatureMetadata { vertices, records });
         }
-        let compact_format = if self.decoupled_feature_metadata
-            && strides.vertex == 16
-            && extrusion_allows_compact(style_layer)
-            && (prepacked_compact.is_extrusion()
-                || (prepacked_verts.is_none()
-                    && V::can_encode_compact_extrusion(&style_layer.type_, &geometry.vertices)))
-        {
-            CompactVertexFormat::Extrusion
+        let is_dynamic_circle = dual_fm
+            && matches!(
+                style_layer.paint.as_ref(),
+                Some(crate::style::layer::LayerPaint::Circle(paint))
+                    if paint.stroke_color_per_feature().is_none()
+            );
+        let compact_format = if self.decoupled_feature_metadata && strides.vertex == 16 {
+            if extrusion_allows_compact(style_layer)
+                && (prepacked_compact.is_extrusion()
+                    || (prepacked_verts.is_none()
+                        && V::can_encode_compact_extrusion(&style_layer.type_, &geometry.vertices)))
+            {
+                CompactVertexFormat::Extrusion
+            } else if circle_allows_compact(style_layer, is_dynamic_circle)
+                && prepacked_verts.is_none()
+                && V::can_encode_compact_circle(&style_layer.type_, &geometry.vertices)
+            {
+                CompactVertexFormat::Circle
+            } else {
+                CompactVertexFormat::Standard
+            }
         } else {
             CompactVertexFormat::Standard
         };
@@ -192,6 +217,11 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                 Some(crate::style::layer::LayerPaint::Circle(paint))
                     if paint.stroke_color_per_feature().is_none()
             );
+        let shared_vertex_family = match plan.compact_format {
+            CompactVertexFormat::Extrusion => 4,
+            CompactVertexFormat::Circle => 7,
+            _ => V::encoding_family(&upload.style_layer.type_),
+        };
         let entry = IndexEntry {
             allocation_id,
             paint_revision: 0,
@@ -201,11 +231,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             feature_page: alloc.feature_page,
             index_u16: alloc.index_u16,
             fm_kind: alloc.fm_kind,
-            shared_vertex_family: if plan.compact_format.is_extrusion() {
-                4
-            } else {
-                V::encoding_family(&upload.style_layer.type_)
-            },
+            shared_vertex_family,
             coords,
             style_layer_id: upload.style_layer.layer_id(),
             style_layer: std::sync::Arc::clone(&upload.style_layer),

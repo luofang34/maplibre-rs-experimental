@@ -180,11 +180,18 @@ fn compute_bucket_runs(
     let sort_runs = (input.style_layer.type_ == "circle"
         && !input.bucket.feature_sort_keys.is_empty())
     .then(|| {
-        sort_runs(
-            &input.bucket.feature_indices,
-            &input.bucket.feature_sort_keys,
-            indices,
-        )
+        if indices.is_empty() {
+            super::metadata::instance_sort_runs(
+                &input.bucket.feature_indices,
+                &input.bucket.feature_sort_keys,
+            )
+        } else {
+            sort_runs(
+                &input.bucket.feature_indices,
+                &input.bucket.feature_sort_keys,
+                indices,
+            )
+        }
     });
     BucketRuns { runs, sort_runs }
 }

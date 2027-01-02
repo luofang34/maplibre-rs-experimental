@@ -250,6 +250,13 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
         self.usable_indices > 0 || self.has_cpu_indices()
     }
 
+    /// Returns `true` while CPU-side indices remain, or for indexless instanced layers while CPU
+    /// vertices remain.
+    #[inline]
+    pub fn has_cpu_geometry(&self) -> bool {
+        self.has_cpu_indices() || (self.usable_indices > 0 && self.has_cpu_vertices())
+    }
+
     /// Releases CPU-side geometry after GPU upload while preserving `vertex_count()`.
     pub fn release_cpu_geometry(&mut self) {
         let count = logical_count_capped(self.vertex_count());

@@ -1,4 +1,5 @@
 //! Prepares GPU-owned resources by initializing them if they are uninitialized or out-of-date.
+mod circle_setup;
 mod extrusion_setup;
 mod pipeline_checks;
 mod prepared_state;
@@ -224,6 +225,11 @@ fn build_pipeline_setup<'a>(
             ctx.device,
             Some("pattern layout"),
             &crate::vector::pattern::layout_entries(),
+        ),
+        circle_draw: crate::render::resource::create_bind_group_layout_cached(
+            ctx.device,
+            Some("circle_draw_layout"),
+            &crate::render::shaders::CircleDrawUniform::bind_group_layout_entries(),
         ),
         extrusion_elevation: crate::render::resource::create_bind_group_layout_cached(
             ctx.device,

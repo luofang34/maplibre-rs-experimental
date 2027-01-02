@@ -172,6 +172,8 @@ pub(super) fn paint_metadata_depends_on_zoom(paint: Option<&LayerPaint>) -> bool
                     p.circle_opacity.as_ref(),
                     p.circle_stroke_opacity.as_ref(),
                     p.circle_blur.as_ref(),
+                    p.circle_radius.as_ref(),
+                    p.circle_stroke_width.as_ref(),
                 ]
                 .into_iter()
                 .flatten()
@@ -307,6 +309,28 @@ pub(super) fn sort_runs(
         match runs.last_mut() {
             Some((last, range)) if *last == key && range.end == first => range.end = position,
             _ => runs.push((key, first..position)),
+        }
+    }
+    runs
+}
+
+/// The instance range of each run of consecutive features sharing a sort key (for indexless circles).
+pub(super) fn instance_sort_runs(
+    feature_indices: &[u32],
+    feature_sort_keys: &[f32],
+) -> Vec<(f32, std::ops::Range<u32>)> {
+    let mut runs: Vec<(f32, std::ops::Range<u32>)> = Vec::new();
+    let mut cursor = 0_u32;
+    for (feature, &count) in feature_indices.iter().enumerate() {
+        if count == 0 {
+            continue;
+        }
+        let first = cursor;
+        cursor = cursor.wrapping_add(count);
+        let key = feature_sort_keys.get(feature).copied().unwrap_or(0.0);
+        match runs.last_mut() {
+            Some((last, range)) if *last == key && range.end == first => range.end = cursor,
+            _ => runs.push((key, first..cursor)),
         }
     }
     runs

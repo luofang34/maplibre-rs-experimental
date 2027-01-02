@@ -176,7 +176,7 @@ impl ZeroTessellator<IndexDataType> {
     ) -> ZeroTessellatorOutput<IndexDataType> {
         if options.commit_bare_geometry
             && self.feature_indices.is_empty()
-            && !self.buffer.indices.is_empty()
+            && (!self.buffer.indices.is_empty() || !self.buffer.vertices.is_empty())
         {
             drop(self.feature_end(0));
         }

@@ -53,25 +53,6 @@ fn draw_fill_group<'w>(
     }
 }
 
-fn draw_circle_group<'w>(
-    res: &VectorGroupResources<'w>,
-    pipeline: &'w crate::vector::CirclePipeline,
-    group: &[LayerItem],
-    state: &mut VectorGroupState,
-    pass: &mut TrackedRenderPass<'w>,
-) {
-    for item in group {
-        let Some(entry) = valid_entry(res.buffer_pool, item) else {
-            continue;
-        };
-        let Some(selected) = pipeline.select_entry(Some(entry)) else {
-            continue;
-        };
-        state.bind_pipeline_and_proj(pass, selected, item.projection, res.projection_resources);
-        let _ = state.draw_entry(res, item, entry, pass, (Some(3), false));
-    }
-}
-
 fn draw_pattern_group<'w>(
     res: &VectorGroupResources<'w>,
     patterns: &'w crate::vector::pattern::PatternResources,
@@ -397,9 +378,15 @@ fn try_draw_vector_group_inner<'w>(
         }
         LayerDrawKind::VectorLine => dispatch_line_group(&res, group, &mut state, pass),
         LayerDrawKind::VectorCircle => {
-            let p = resolve_circle_pipeline(pass.as_ref().as_ref(), world);
-            p.map(|p| draw_circle_group(&res, p, group, &mut state, pass))
-                .is_some()
+            let refs = pass.as_ref().as_ref();
+            let (Some(p), Some(u)) = (
+                resolve_circle_pipeline(refs, world),
+                super::resolve_circle_uniforms(refs, world),
+            ) else {
+                return forced_kind.is_none();
+            };
+            super::circle::draw_circle_group(&res, p, u, group, &mut state, pass);
+            true
         }
         LayerDrawKind::VectorPattern => {
             let p = resolve_pattern_resources(pass.as_ref().as_ref(), world);

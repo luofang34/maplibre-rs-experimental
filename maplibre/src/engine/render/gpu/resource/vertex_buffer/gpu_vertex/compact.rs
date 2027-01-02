@@ -23,9 +23,44 @@ pub fn encode_prepacked_vertices(
         {
             return CompactVertexFormat::OutlinedFill;
         }
+        if <ShaderVertex as PoolVertex>::try_encode_compact_circle(style_type, src, out).is_some() {
+            return CompactVertexFormat::Circle;
+        }
     }
     <ShaderVertex as PoolVertex>::encode_vertices(style_type, src, out);
     CompactVertexFormat::Standard
+}
+
+/// Returns `true` when every vertex in `src` fits in the compact 4-byte instanced `circle` format.
+#[inline]
+pub fn can_encode_compact_circle(src: &[ShaderVertex]) -> bool {
+    ShaderVertex::can_encode_compact_circle_slice(src)
+}
+
+/// Expands a single 4-byte compact circle record into a standard 16-byte [`GpuShaderVertex`].
+#[inline]
+pub(crate) fn unpack_compact_circle_word(word: u32) -> GpuShaderVertex {
+    GpuShaderVertex(pack::unpack_compact_circle_words(word))
+}
+
+/// Expands `logical_count` compact 4-byte circle vertices into standard 16-byte records.
+pub fn unpack_compact_circle_vertices(
+    packed: &[GpuShaderVertex],
+    logical_count: usize,
+    out: &mut Vec<GpuShaderVertex>,
+) {
+    out.clear();
+    out.reserve(logical_count);
+    let mut emitted = 0_usize;
+    for word in packed {
+        for compact in word.0 {
+            if emitted >= logical_count {
+                return;
+            }
+            out.push(unpack_compact_circle_word(compact));
+            emitted += 1;
+        }
+    }
 }
 
 /// Returns `true` when `v` fits losslessly in the compact 4-byte `[i16; 2]` `fill` vertex format.

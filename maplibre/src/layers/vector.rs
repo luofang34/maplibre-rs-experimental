@@ -2,7 +2,7 @@
 
 #![deny(missing_docs)]
 
-use std::{marker::PhantomData, ops::Deref, rc::Rc};
+use std::{marker::PhantomData, rc::Rc};
 
 pub use buckets::{
     AvailableVectorLayerBucket, MissingVectorLayerBucket, VectorLayerBucket,
@@ -45,7 +45,9 @@ pub use assets::translucent_pattern::{
     AirspaceBarrierProvider, TranslucentBarrierHook, TranslucentBarrierProvider,
     TranslucentBarrierUniforms,
 };
-pub(crate) use assets::{content, extrusion_elevation, line_dash, pattern, translucent_pattern};
+pub(crate) use assets::{
+    circle_uniforms, content, extrusion_elevation, line_dash, pattern, translucent_pattern,
+};
 pub(crate) use availability::{DeepestVectorZoom, VectorTilesDone};
 pub use systems::upload_system::policy::{
     DefaultVolumetricLayerPolicy, VolumetricLayerPolicy, VolumetricLayerPolicyHook,
@@ -194,31 +196,42 @@ impl ExtrusionPipeline {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct CirclePipeline {
-    pair: crate::render::resource::FeaturePipelinePair,
-    feature_stroke: Option<wgpu::RenderPipeline>,
-    dynamic_radius: Option<wgpu::RenderPipeline>,
+    pub(crate) standard: Option<crate::render::resource::FeaturePipelinePair>,
+    pub(crate) compact: Option<crate::render::resource::FeaturePipelinePair>,
+    pub(crate) feature_stroke: Option<wgpu::RenderPipeline>,
+    pub(crate) compact_feature_stroke: Option<wgpu::RenderPipeline>,
+    pub(crate) dynamic_radius: Option<wgpu::RenderPipeline>,
+    pub(crate) compact_dynamic_radius: Option<wgpu::RenderPipeline>,
 }
 impl CirclePipeline {
     #[inline]
-    fn select_entry(&self, entry: Option<&resource::IndexEntry>) -> Option<&wgpu::RenderPipeline> {
-        if entry.is_some_and(resource::IndexEntry::is_dynamic_circle_metadata) {
-            self.dynamic_radius.as_ref()
-        } else if entry.is_some_and(resource::IndexEntry::is_dual_feature_metadata) {
-            self.feature_stroke.as_ref()
+    pub(crate) fn select_entry(
+        &self,
+        entry: &resource::IndexEntry,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let compact = entry.is_compact_circle();
+        if entry.is_dynamic_circle_metadata() {
+            if compact {
+                self.compact_dynamic_radius.as_ref()
+            } else {
+                self.dynamic_radius.as_ref()
+            }
+        } else if entry.is_dual_feature_metadata() {
+            if compact {
+                self.compact_feature_stroke.as_ref()
+            } else {
+                self.feature_stroke.as_ref()
+            }
         } else {
-            Some(
-                self.pair
-                    .select(entry.is_some_and(resource::IndexEntry::is_uniform_feature_metadata)),
-            )
+            let pair = if compact {
+                self.compact.as_ref()
+            } else {
+                self.standard.as_ref()
+            }?;
+            Some(pair.select(entry.is_uniform_feature_metadata()))
         }
-    }
-}
-impl Deref for CirclePipeline {
-    type Target = crate::render::resource::FeaturePipelinePair;
-
-    fn deref(&self) -> &Self::Target {
-        &self.pair
     }
 }
 
@@ -355,6 +368,10 @@ fn populate_vector_pass_refs<'w>(
         DomainPassSlot::LineDashes,
         world.resources.get::<line_dash::LineDashResources>(),
     );
+    refs.set_slot(
+        DomainPassSlot::CircleUniforms,
+        world.resources.get::<circle_uniforms::CircleDrawUniforms>(),
+    );
 }
 
 impl<E: Environment, T: VectorTransferables> Plugin<E> for VectorPlugin<T> {
@@ -420,6 +437,10 @@ impl<E: Environment, T: VectorTransferables> Plugin<E> for VectorPlugin<T> {
 
         schedule.add_system_to_stage(RenderStageLabel::Prepare, resource_system)?;
         schedule.add_system_to_stage(RenderStageLabel::Queue, queue_system)?;
+        schedule.add_system_to_stage(
+            RenderStageLabel::PhaseSort,
+            circle_uniforms::prepare_circle_uniforms_system,
+        )?;
         Ok(())
     }
 }

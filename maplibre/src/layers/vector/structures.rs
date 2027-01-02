@@ -293,11 +293,12 @@ fn profile(kind: StructureKind, start: f64, end: f64, ground: f64, t: f64, clear
 }
 
 pub(crate) fn refresh_gpu(
-    pool: &VectorBufferPool,
+    pool: &mut VectorBufferPool,
     queue: &crate::render::upload_queue::UploadQueue,
     buffers: &[SpatialBuffer],
-    tiles: &Tiles,
-) {
+    tiles: &mut Tiles,
+) -> bool {
+    let mut promoted_compact = false;
     for (coords, id, buffer) in buffers {
         // Pending geometry must not overwrite an allocation whose indices and paint are retained.
         if tiles
@@ -311,14 +312,34 @@ pub(crate) fn refresh_gpu(
         {
             continue;
         }
-        if let Some(entry) = pool
+        let is_compact = pool
             .as_ref()
             .get_layers(*coords)
             .and_then(|layers| layers.iter().find(|entry| entry.style_layer.id == *id))
-        {
-            pool.update_vertices(queue, entry, &buffer.vertices);
+            .map(|entry| entry.compact_format().is_compact());
+        match is_compact {
+            Some(true) => {
+                pool.remove_layer(*coords, id);
+                if let Some(comp) =
+                    tiles.query_mut::<&mut super::VectorLayerBucketComponent>(*coords)
+                {
+                    comp.uploaded_stamp = None;
+                }
+                promoted_compact = true;
+            }
+            Some(false) => {
+                if let Some(entry) = pool
+                    .as_ref()
+                    .get_layers(*coords)
+                    .and_then(|layers| layers.iter().find(|entry| entry.style_layer.id == *id))
+                {
+                    pool.update_vertices(queue, entry, &buffer.vertices);
+                }
+            }
+            None => {}
         }
     }
+    promoted_compact
 }
 
 pub(super) struct StyleMeta {

@@ -25,14 +25,8 @@ fn build_base_tessellator(
     };
     let use_globe_geometry = projection.uses_globe_rendering(f64::from(zoom));
     match paint {
-        LayerPaint::Circle(circle) => {
-            ZeroTessellator::<IndexDataType>::default().with_circles(CircleOptions {
-                grid: use_globe_geometry
-                    && circle.circle_pitch_alignment
-                        == crate::style::circle::CirclePitchAlignment::Map,
-                ..CircleOptions::for_paint(circle, style_zoom)
-            })
-        }
+        LayerPaint::Circle(circle) => ZeroTessellator::<IndexDataType>::default()
+            .with_circles(CircleOptions::for_paint(circle, style_zoom)),
         LayerPaint::Heatmap(heatmap) => {
             ZeroTessellator::<IndexDataType>::default().with_circles(CircleOptions {
                 grid: use_globe_geometry,

@@ -19,9 +19,12 @@ pub(super) struct PreparedFlags {
     pub(super) needs_flat_lines: bool,
     pub(super) needs_terrain_lines: bool,
     pub(super) needs_elevated_lines: bool,
-    pub(super) needs_circle: bool,
+    pub(super) needs_circle_standard: bool,
+    pub(super) needs_circle_compact: bool,
     pub(super) needs_circle_feature_stroke: bool,
+    pub(super) needs_circle_compact_feature_stroke: bool,
     pub(super) needs_circle_dynamic_radius: bool,
+    pub(super) needs_circle_compact_dynamic_radius: bool,
     pub(super) needs_extrusion: bool,
     pub(super) needs_extrusion_opaque: bool,
     pub(super) needs_extrusion_elevation: bool,
@@ -66,9 +69,14 @@ pub(super) fn collect_prepared_flags(
         needs_flat_lines: prepared.needs_flat_lines,
         needs_terrain_lines: prepared.needs_terrain_lines,
         needs_elevated_lines: prepared.needs_elevated_lines,
-        needs_circle,
+        needs_circle_standard: needs_circle && prepared.needs_circle_standard,
+        needs_circle_compact: needs_circle && prepared.needs_circle_compact,
         needs_circle_feature_stroke: needs_circle && prepared.needs_circle_feature_stroke,
+        needs_circle_compact_feature_stroke: needs_circle
+            && prepared.needs_circle_compact_feature_stroke,
         needs_circle_dynamic_radius: needs_circle && prepared.needs_circle_dynamic_radius,
+        needs_circle_compact_dynamic_radius: needs_circle
+            && prepared.needs_circle_compact_dynamic_radius,
         needs_extrusion,
         needs_extrusion_opaque: needs_extrusion && prepared.needs_extrusion_opaque,
         needs_extrusion_elevation: needs_extrusion && prepared.needs_extrusion_elevation,
@@ -282,6 +290,16 @@ pub(super) fn check_pipeline_needs(
     extrusion_needs: extrusion_setup::ExtrusionPipelineNeeds,
 ) -> PipelineNeedsCheck {
     let flat_or_terrain = !uses_globe || terrain_needed;
+    let circle_needs = super::circle_setup::CirclePipelineNeeds {
+        standard: flags.needs_circle_standard || (terrain_needed && flags.needs_circle_compact),
+        compact: flags.needs_circle_compact,
+        feature_stroke: flags.needs_circle_feature_stroke
+            || (terrain_needed && flags.needs_circle_compact_feature_stroke),
+        compact_feature_stroke: flags.needs_circle_compact_feature_stroke,
+        dynamic_radius: flags.needs_circle_dynamic_radius
+            || (terrain_needed && flags.needs_circle_compact_dynamic_radius),
+        compact_dynamic_radius: flags.needs_circle_compact_dynamic_radius,
+    };
     let setup_needs = setup::VectorPipelineNeeds {
         flat_fill_opaque: flags.needs_fill && flags.needs_fill_opaque && flat_or_terrain,
         flat_fill_blended: flags.needs_fill && flags.needs_fill_blended && flat_or_terrain,
@@ -292,20 +310,22 @@ pub(super) fn check_pipeline_needs(
         flat_lines: flags.needs_flat_lines && flags.has_dash_or_pattern_line,
         terrain_lines: flags.needs_terrain_lines,
         elevated_lines: flags.needs_elevated_lines,
-        circle: flags.needs_circle,
-        circle_feature_stroke: flags.needs_circle_feature_stroke,
-        circle_dynamic_radius: flags.needs_circle_dynamic_radius,
+        circle_needs,
     };
     let needs_any_lines =
         flags.needs_flat_lines || flags.needs_terrain_lines || flags.needs_elevated_lines;
     let need_vector_pipeline = vector_pipeline_needed(world, flags, &setup_needs);
     let need_line_pipeline = line_pipeline_needed(world, needs_any_lines, &setup_needs);
-    let need_circle_pipeline = flags.needs_circle
+    let need_circle_pipeline = circle_needs.any()
         && !matches!(
             world.resources.get::<Eventually<CirclePipeline>>(),
             Some(Initialized(cp)) if
-                (!flags.needs_circle_feature_stroke || cp.feature_stroke.is_some())
-                && (!flags.needs_circle_dynamic_radius || cp.dynamic_radius.is_some())
+                (!circle_needs.standard || cp.standard.is_some())
+                && (!circle_needs.compact || cp.compact.is_some())
+                && (!circle_needs.feature_stroke || cp.feature_stroke.is_some())
+                && (!circle_needs.compact_feature_stroke || cp.compact_feature_stroke.is_some())
+                && (!circle_needs.dynamic_radius || cp.dynamic_radius.is_some())
+                && (!circle_needs.compact_dynamic_radius || cp.compact_dynamic_radius.is_some())
         );
     let need_extrusion_pipeline =
         check_extrusion_pipeline_needed(world, uses_globe, flags, extrusion_needs);

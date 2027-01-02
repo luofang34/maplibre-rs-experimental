@@ -20,8 +20,8 @@ pub use background::{
     SkyLayerMetadata, SkyShader,
 };
 pub use circle::{
-    pack_dynamic_circle_radii, pack_dynamic_circle_radius_uniform, CircleDynamicRadiusShader,
-    CircleFeatureStrokeShader, CircleShader,
+    pack_dynamic_circle_radii, pack_dynamic_circle_radius_uniform, CircleDrawUniform,
+    CircleDynamicRadiusShader, CircleFeatureStrokeShader, CircleShader,
 };
 pub use fill::{FillPatternShader, FillShader};
 pub use fill_extrusion::{
@@ -53,7 +53,8 @@ pub use crate::render::resource::vertex_buffer::{
         ShaderVertex, SymbolPlacementMetadata, Vec2f32, Vec4f32, POSED_GLYPH, WHOLE_TILE,
     },
     gpu_vertex::{
-        can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,
+        can_encode_compact_circle, can_encode_compact_extrusion, can_encode_compact_fill,
+        encode_prepacked_vertices, unpack_compact_circle_vertices,
         unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
         unpack_compact_outlined_fill_vertices, CompactVertexFormat, EmptyLayerMetadata,
         GpuShaderVertex, PoolVertex,

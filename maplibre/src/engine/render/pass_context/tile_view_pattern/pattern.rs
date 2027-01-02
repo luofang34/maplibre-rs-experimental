@@ -376,6 +376,16 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
         &self.view_tiles_buffer.inner
     }
 
+    /// Borrows the uploaded [`ShaderTileMetadata`] at `byte_offset` in the frame's tile buffer.
+    #[inline]
+    pub fn metadata_at_byte_offset(&self, byte_offset: u64) -> Option<&ShaderTileMetadata> {
+        let stride = std::mem::size_of::<ShaderTileMetadata>() as u64;
+        if stride == 0 || !byte_offset.is_multiple_of(stride) {
+            return None;
+        }
+        self.metadata_scratch.get((byte_offset / stride) as usize)
+    }
+
     /// Writes this frame's view metadata and resets the append cursor.
     /// Shapes exceeding capacity lose their buffer ranges and are skipped for this frame.
     /// Viewport dimensions and `style_zoom` determine screen-pixel line widths.

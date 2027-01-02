@@ -99,6 +99,13 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
                     CompactVertexFormat::OutlinedFill => {
                         unpack_compact_outlined_fill_vertices(pre, logical_vertices, &mut unpacked);
                     }
+                    CompactVertexFormat::Circle => {
+                        super::super::vertex_buffer::gpu_vertex::unpack_compact_circle_vertices(
+                            pre,
+                            logical_vertices,
+                            &mut unpacked,
+                        );
+                    }
                     CompactVertexFormat::Standard => {}
                 }
                 if let Some(slab) = self.vertex_slab_of(entry.vertex_page) {
@@ -344,6 +351,11 @@ fn encode_vertices_for_format<'a, V: PoolVertex>(
     }
     if compact_format.is_outlined_fill()
         && V::try_encode_compact_outlined_fill(layer_type, source_vertices, scratch).is_some()
+    {
+        return bytemuck::cast_slice(scratch.as_slice());
+    }
+    if compact_format.is_circle()
+        && V::try_encode_compact_circle(layer_type, source_vertices, scratch).is_some()
     {
         return bytemuck::cast_slice(scratch.as_slice());
     }

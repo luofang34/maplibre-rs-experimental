@@ -24,12 +24,9 @@ fn init_tessellator(
     };
     let globe = request.projection.uses_globe_rendering(style_zoom);
     match paint {
-        LayerPaint::Circle(circle) => ZeroTessellator::default().with_circles(CircleOptions {
-            // A circle lying on the map follows the globe's curve.
-            grid: globe
-                && circle.circle_pitch_alignment == crate::style::circle::CirclePitchAlignment::Map,
-            ..CircleOptions::for_paint(circle, style_zoom)
-        }),
+        LayerPaint::Circle(circle) => {
+            ZeroTessellator::default().with_circles(CircleOptions::for_paint(circle, style_zoom))
+        }
         LayerPaint::Heatmap(heatmap) => ZeroTessellator::default().with_circles(CircleOptions {
             grid: globe,
             ..CircleOptions::for_heatmap(heatmap, style_zoom)

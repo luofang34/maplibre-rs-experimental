@@ -95,9 +95,9 @@ fn draw_entry_quads<'w>(
         .and_then(|r| r.get(item.tile.coords, item.style_layer, entry.allocation_id()));
     if let Some(runs) = runs {
         if whole {
-            let Some(first) = res
-                .pool
-                .bind_instanced_layer_cached(pass, entry, (1, true), slabs)
+            let Some(first) =
+                res.pool
+                    .bind_instanced_layer_cached(pass, entry, (Some(1), true), slabs)
             else {
                 return;
             };
@@ -109,7 +109,7 @@ fn draw_entry_quads<'w>(
             for run in runs {
                 if !res
                     .pool
-                    .bind_instanced_slice(pass, entry, 1, run.start..run.end)
+                    .bind_instanced_slice(pass, entry, Some(1), run.start..run.end)
                 {
                     return;
                 }
@@ -117,9 +117,9 @@ fn draw_entry_quads<'w>(
             }
         }
     } else {
-        let Some(first) = res
-            .pool
-            .bind_instanced_layer_cached(pass, entry, (1, whole), slabs)
+        let Some(first) =
+            res.pool
+                .bind_instanced_layer_cached(pass, entry, (Some(1), whole), slabs)
         else {
             return;
         };

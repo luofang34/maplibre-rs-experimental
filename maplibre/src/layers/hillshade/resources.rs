@@ -42,6 +42,29 @@ pub struct HillshadeUniforms {
     pub light_count: u32,
     /// Keeps the struct a multiple of sixteen bytes.
     pub padding: u32,
+    /// `[curve_rate, curve_scale, clamp(exaggeration * 2.0, 0.0, 1.0), 0.0]` for standard hillshade.
+    pub standard_curve: [f32; 4],
+    /// `[-sin(az0), cos(az0), 0.0, 0.0]` primary light azimuth direction vector.
+    pub azimuth_dir: [f32; 4],
+}
+
+const _: () = {
+    assert!(std::mem::size_of::<HillshadeUniforms>().is_multiple_of(16));
+};
+
+/// Precomputes `(curve_rate, curve_scale)` for the standard hillshade exponential slope curve.
+/// Returns `(0.0, 0.0)` at default exaggeration `0.5` where the slope curve is linear.
+pub(crate) fn standard_slope_curve(exaggeration: f32) -> (f32, f32) {
+    let base = 1.875_f64 - 1.75_f64 * f64::from(exaggeration).clamp(0.0, 1.0);
+    let ln_base = base.ln();
+    if ln_base.is_nan() || ln_base.abs() < 1e-3 {
+        (0.0, 0.0)
+    } else {
+        let rate = base.log2() as f32;
+        let scale =
+            (std::f64::consts::FRAC_PI_2 / (ln_base * std::f64::consts::FRAC_PI_2).exp_m1()) as f32;
+        (rate, scale)
+    }
 }
 
 impl HillshadeUniforms {
@@ -53,6 +76,8 @@ impl HillshadeUniforms {
         exaggeration: f32,
         method: u32,
     ) -> Self {
+        let (curve_rate, curve_scale) = standard_slope_curve(exaggeration);
+        let az0 = illumination.azimuths.first().copied().unwrap_or(0.0);
         let mut uniforms = Self {
             unpack,
             accent,
@@ -64,6 +89,13 @@ impl HillshadeUniforms {
             method,
             light_count: illumination.azimuths.len().min(MAX_LIGHTS) as u32,
             padding: 0,
+            standard_curve: [
+                curve_rate,
+                curve_scale,
+                (exaggeration * 2.0).clamp(0.0, 1.0),
+                0.0,
+            ],
+            azimuth_dir: [-az0.sin(), az0.cos(), 0.0, 0.0],
         };
         for (light, (((dst_s, dst_h), dst_alt), dst_az)) in uniforms
             .shadows
@@ -295,5 +327,93 @@ impl HillshadeResources {
     /// Drops the buffers of layers the style no longer has.
     pub fn retain_layers(&mut self, layer_ids: &HashSet<&str>) {
         self.layers.retain(|id, _| layer_ids.contains(id.as_str()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    use super::standard_slope_curve;
+
+    fn half_minus_asin_over_pi(ax: f32) -> f32 {
+        let p = ((-0.006_888_639 * ax + 0.024_822_189) * ax - 0.067_895_9) * ax + 0.5;
+        (1.0 - ax).max(0.0).sqrt() * p
+    }
+
+    fn exact_scaled_slope(intensity: f64, slope: f64) -> f64 {
+        let base = 1.875 - 1.75 * intensity;
+        if (intensity - 0.5).abs() < 1e-12 {
+            slope
+        } else {
+            ((base.powf(slope) - 1.0) / (base.powf(FRAC_PI_2) - 1.0)) * FRAC_PI_2
+        }
+    }
+
+    #[test]
+    fn algebraic_standard_hillshade_matches_trig_reference() {
+        for exaggeration in [0.0, 0.1, 0.3, 0.5, 0.75, 1.0_f32] {
+            let (curve_rate, curve_scale) = standard_slope_curve(exaggeration);
+            for az_deg in [0.0, 45.0, 90.0, 180.0, 270.0, 335.0, -37.5_f64] {
+                let az = az_deg.to_radians();
+                let az_dir = [-(az as f32).sin(), (az as f32).cos()];
+                for &(dx, dy) in &[
+                    (0.0_f32, 0.0_f32),
+                    (1e-4, 0.0),
+                    (0.0, -1e-4),
+                    (0.0, 1.0),
+                    (0.0, -1.0),
+                    (1.0, 0.0),
+                    (-1.0, 0.0),
+                    (0.3, 0.7),
+                    (-1.5, 0.8),
+                    (2.4, -3.1),
+                    (4.0, -4.0),
+                    (-0.02, -0.05),
+                ] {
+                    let slope_ref = (0.625 * f64::from(dx).hypot(f64::from(dy))).atan();
+                    let scaled_ref = exact_scaled_slope(f64::from(exaggeration), slope_ref);
+                    let cos_ref = scaled_ref.cos();
+                    let sin_ref = scaled_ref.sin();
+                    let aspect_ref = if dx != 0.0 {
+                        f64::from(dy).atan2(-f64::from(dx))
+                    } else if dy > 0.0 {
+                        FRAC_PI_2
+                    } else {
+                        -FRAC_PI_2
+                    };
+                    let u = (aspect_ref + az + PI) / PI + 0.5;
+                    let shade_ref = ((u - 2.0 * (u / 2.0).floor()) - 1.0).abs();
+
+                    let sx = dx * 0.625;
+                    let sy = dy * 0.625;
+                    let s2 = sx * sx + sy * sy;
+                    if s2 <= 0.0 {
+                        assert!((1.0 - cos_ref).abs() < 1e-12 && sin_ref.abs() < 1e-12);
+                        continue;
+                    }
+                    let inv_s = 1.0 / s2.sqrt();
+                    let s_len = s2 * inv_s;
+                    let mut cos_s = 1.0 / (1.0 + s2).sqrt();
+                    let mut sin_s = s_len * cos_s;
+                    if curve_rate != 0.0 {
+                        let slope = (PI as f32) * (0.5 - half_minus_asin_over_pi(sin_s.min(1.0)));
+                        let scaled = ((curve_rate * slope).exp2() - 1.0) * curve_scale;
+                        cos_s = scaled.cos();
+                        sin_s = scaled.sin();
+                    }
+                    let sin_phi = ((sx * az_dir[0] + sy * az_dir[1]) * inv_s).clamp(-1.0, 1.0);
+                    let t = half_minus_asin_over_pi(sin_phi.abs());
+                    let shade = if sin_phi < 0.0 { t } else { 1.0 - t };
+
+                    assert!((f64::from(cos_s) - cos_ref).abs() < 2e-4, "cos mismatch");
+                    assert!((f64::from(sin_s) - sin_ref).abs() < 2e-4, "sin mismatch");
+                    assert!(
+                        (f64::from(shade) - shade_ref).abs() < 2e-5,
+                        "shade mismatch"
+                    );
+                }
+            }
+        }
     }
 }

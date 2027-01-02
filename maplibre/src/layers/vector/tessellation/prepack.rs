@@ -431,6 +431,11 @@ impl ZeroTessellator<IndexDataType> {
             }
             return prepack.finish(self.buffer.indices);
         }
+        if self.circle.as_ref().is_some_and(|c| c.instanced) {
+            self.buffer.vertices.shrink_to_fit();
+            let count = u32::try_from(self.buffer.vertices.len()).unwrap_or(u32::MAX);
+            return OverAlignedVertexBuffer::from_vecs(self.buffer.vertices, Vec::new(), count);
+        }
         self.buffer.vertices.shrink_to_fit();
         self.buffer.indices.shrink_to_fit();
         self.buffer.into()

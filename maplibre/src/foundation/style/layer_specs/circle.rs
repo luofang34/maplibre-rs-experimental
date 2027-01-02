@@ -145,6 +145,39 @@ impl CirclePaint {
     pub fn stroke_color_per_feature(&self) -> Option<&StyleProperty<Color>> {
         feature_varying_color(self.circle_stroke_color.as_ref())
     }
+
+    /// Evaluated radius in screen pixels at `zoom`, clamped non-negative.
+    pub fn radius_at(&self, zoom: f64) -> f32 {
+        number_at(self.circle_radius.as_ref(), zoom, Self::DEFAULT_RADIUS).max(0.0)
+    }
+
+    /// Evaluated stroke width in screen pixels at `zoom`, clamped non-negative.
+    pub fn stroke_width_at(&self, zoom: f64) -> f32 {
+        number_at(self.circle_stroke_width.as_ref(), zoom, 0.0).max(0.0)
+    }
+
+    /// Returns `true` when radius, stroke width, blur, and stroke opacity are all feature-constant.
+    pub fn uses_uniform_circle_geometry(&self) -> bool {
+        self.circle_radius
+            .as_ref()
+            .is_none_or(StyleProperty::is_feature_constant)
+            && self.uses_uniform_circle_non_radius_geometry()
+    }
+
+    /// Returns `true` when stroke width, blur, and stroke opacity are all feature-constant.
+    pub fn uses_uniform_circle_non_radius_geometry(&self) -> bool {
+        self.circle_stroke_width
+            .as_ref()
+            .is_none_or(StyleProperty::is_feature_constant)
+            && self
+                .circle_blur
+                .as_ref()
+                .is_none_or(StyleProperty::is_feature_constant)
+            && self
+                .circle_stroke_opacity
+                .as_ref()
+                .is_none_or(StyleProperty::is_feature_constant)
+    }
 }
 
 fn prop_or_constant_f32(prop: Option<&StyleProperty<f32>>, default: f32) -> StyleProperty<f32> {

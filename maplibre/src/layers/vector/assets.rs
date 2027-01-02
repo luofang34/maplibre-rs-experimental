@@ -1,5 +1,6 @@
 //! Vector source content tracking, line dash arrays, and sprite pattern resources.
 
+pub(crate) mod circle_uniforms;
 pub(crate) mod content;
 pub(crate) mod extrusion_elevation;
 pub(crate) mod intern;

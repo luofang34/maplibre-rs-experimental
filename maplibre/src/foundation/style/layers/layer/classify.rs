@@ -174,7 +174,6 @@ fn needs_paint_retessellation(before: &StyleLayer, after: &StyleLayer) -> bool {
         (Some(LayerPaint::Circle(a)), Some(LayerPaint::Circle(b))) => {
             !same_prop(&a.circle_radius, &b.circle_radius)
                 || !same_prop(&a.circle_stroke_width, &b.circle_stroke_width)
-                || a.circle_pitch_alignment != b.circle_pitch_alignment
                 || ((is_data_driven(a.circle_blur.as_ref())
                     || is_data_driven(b.circle_blur.as_ref()))
                     && !same_prop(&a.circle_blur, &b.circle_blur))

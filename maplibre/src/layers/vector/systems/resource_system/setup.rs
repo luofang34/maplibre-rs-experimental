@@ -20,6 +20,8 @@ pub(super) struct PipelineSetup<'a> {
     pub(super) projection: &'a wgpu::BindGroupLayout,
     /// The second bind group of every pipeline that draws an image.
     pub(super) pattern: wgpu::BindGroupLayout,
+    /// The `@group(1)` dynamic uniform layout for instanced circle draws.
+    pub(super) circle_draw: wgpu::BindGroupLayout,
     /// The `@group(1)` ramp layout for `["elevation"]`-colored extrusions.
     pub(super) extrusion_elevation: wgpu::BindGroupLayout,
     /// The `@group(1)` layout for patterned translucent extrusions.
@@ -414,51 +416,15 @@ impl PipelineSetup<'_> {
         circle: &mut Eventually<CirclePipeline>,
         needs: &VectorPipelineNeeds,
     ) {
-        if !needs.circle {
-            return;
+        super::circle_setup::CircleSetup {
+            device: self.device,
+            settings: self.settings,
+            format: self.format,
+            multisampling: self.multisampling,
+            projection: self.projection,
+            circle_draw: &self.circle_draw,
         }
-        let cp = circle.initialize(|| {
-            // Circles cross tile boundaries, as in GL JS, where each point belongs to one tile.
-            CirclePipeline {
-                pair: self.create_with_clipping(
-                    "circle_pipeline",
-                    &shaders::CircleShader {
-                        format: self.format,
-                    },
-                    &[self.projection],
-                    false,
-                    false,
-                ),
-                feature_stroke: None,
-                dynamic_radius: None,
-            }
-        });
-        if needs.circle_feature_stroke {
-            cp.feature_stroke.get_or_insert_with(|| {
-                self.describe(
-                    "circle_feature_stroke_pipeline",
-                    &shaders::CircleFeatureStrokeShader {
-                        format: self.format,
-                    },
-                    false,
-                    false,
-                )
-                .initialize_with_prefix_layouts(self.device, &[self.projection])
-            });
-        }
-        if needs.circle_dynamic_radius {
-            cp.dynamic_radius.get_or_insert_with(|| {
-                self.describe(
-                    "circle_dynamic_radius_pipeline",
-                    &shaders::CircleDynamicRadiusShader {
-                        format: self.format,
-                    },
-                    false,
-                    false,
-                )
-                .initialize_with_prefix_layouts(self.device, &[self.projection])
-            });
-        }
+        .initialize(circle, needs.circle_needs);
     }
 }
 
@@ -472,9 +438,7 @@ pub(super) struct VectorPipelineNeeds {
     pub(super) flat_lines: bool,
     pub(super) terrain_lines: bool,
     pub(super) elevated_lines: bool,
-    pub(super) circle: bool,
-    pub(super) circle_feature_stroke: bool,
-    pub(super) circle_dynamic_radius: bool,
+    pub(super) circle_needs: super::circle_setup::CirclePipelineNeeds,
 }
 
 fn fill_fragment(shader: &shaders::FillShader, opaque: bool, unmasked: bool) -> FragmentState {

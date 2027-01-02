@@ -91,6 +91,12 @@ fn select_compact_format<V: PoolVertex>(
             return CompactVertexFormat::OutlinedFill;
         }
     }
+    if super::super::upload::circle_allows_compact(style_layer, false)
+        && source.prepacked_verts.is_none()
+        && V::can_encode_compact_circle(&style_layer.type_, source.source_vertices)
+    {
+        return CompactVertexFormat::Circle;
+    }
     CompactVertexFormat::Standard
 }
 
@@ -215,6 +221,7 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
             CompactVertexFormat::Extrusion => 4,
             CompactVertexFormat::Fill => 5,
             CompactVertexFormat::OutlinedFill => 6,
+            CompactVertexFormat::Circle => 7,
             CompactVertexFormat::Standard => source.family,
         };
         let records_u64 = upload.records as u64;

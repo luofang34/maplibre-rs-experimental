@@ -393,3 +393,23 @@ fn encode_point_words(
     let w3 = elev_f16 | ((cell | (u32::from(has_stroke_op) << 7)) << 16) | (stroke_op_u8 << 24);
     [w0, w1, w2, w3]
 }
+
+#[inline]
+pub(super) fn is_compact_circle_fields(distance: f32, elevation: f32, corner_code: f32) -> bool {
+    elevation <= -1e20 && distance < 0.0 && (corner_code - corner_code.floor()) <= 0.125
+}
+
+#[inline]
+pub(super) fn encode_compact_circle_word(position: [f32; 2]) -> u32 {
+    pack_tile_pos_q2(position)
+}
+
+#[inline]
+pub(super) fn unpack_compact_circle_words(word: u32) -> [u32; 4] {
+    [
+        word,
+        0,
+        pack_f16_pair(-1.0, 0.0),
+        encode_point_elev_f16(-1e30),
+    ]
+}

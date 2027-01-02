@@ -57,6 +57,8 @@ pub struct CircleOptions {
     pub zoom: f64,
     /// Whether each quad is a grid of vertices, so a circle lying on the globe follows its curve.
     pub grid: bool,
+    /// When `true`, emit one indexless vertex per point expanded by the instanced circle shader.
+    pub instanced: bool,
 }
 
 /// The property when it needs each feature's attributes.
@@ -79,6 +81,7 @@ impl CircleOptions {
             stroke_color: paint.stroke_color_per_feature().cloned(),
             zoom,
             grid: false,
+            instanced: true,
         }
     }
 
@@ -105,6 +108,7 @@ impl CircleOptions {
             stroke_color: None,
             zoom,
             grid: false,
+            instanced: false,
         }
     }
 }
@@ -184,7 +188,9 @@ where
             vertex.corner_code = code + stroke_opacity_fraction(stroke_opacity);
             buffer.push(vertex);
         };
-        if options.grid {
+        if options.instanced {
+            push(0.0, &mut self.buffer.vertices);
+        } else if options.grid {
             for ey in CIRCLE_GRID_STEPS {
                 for ex in CIRCLE_GRID_STEPS {
                     push(1.0 + (ex * 8 + ey) as f32, &mut self.buffer.vertices);

@@ -359,7 +359,7 @@ fn process_tile_style_layer(
         pending,
         replacement.is_some(),
     );
-    if !bucket.buffer.has_cpu_indices()
+    if !bucket.buffer.has_cpu_geometry()
         || shared_fallback::missing_shared_vertices(
             buffer_pool,
             coords,

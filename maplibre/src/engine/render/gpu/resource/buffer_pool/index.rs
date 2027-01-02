@@ -70,6 +70,12 @@ impl IndexEntry {
         self.compact_format.is_fill()
     }
 
+    /// Whether this entry stores 4-byte Q2 `[i16; 2]` instanced circle vertices.
+    #[inline]
+    pub fn is_compact_circle(&self) -> bool {
+        self.compact_format.is_circle()
+    }
+
     /// Compact vertex packing mode stored in `buffer_vertices`.
     #[inline]
     pub fn compact_format(
@@ -104,7 +110,7 @@ impl IndexEntry {
     }
 
     #[inline]
-    pub(super) fn has_paired_fm(&self) -> bool {
+    pub(crate) fn has_paired_fm(&self) -> bool {
         self.fm_kind == FmStorageKind::Paired
     }
 

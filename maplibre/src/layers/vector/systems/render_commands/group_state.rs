@@ -26,7 +26,7 @@ pub(super) struct VectorGroupState {
     last_pipeline: Option<*const wgpu::RenderPipeline>,
     last_proj: Option<ProjectionBinding>,
     last_stencil: Option<u32>,
-    slabs: SlabBindCache,
+    pub(super) slabs: SlabBindCache,
 }
 
 impl VectorGroupState {
@@ -110,6 +110,13 @@ pub(super) fn valid_entry<'w>(
     let entry = pool
         .as_ref()
         .resolve_entry(item.tile.coords, item.style_layer, item.entry_slot)?;
+    if entry.style_layer.type_ == "circle" {
+        if entry.vertices_buffer_range().is_empty() || entry.indices_range().is_empty() {
+            tracing::error!("Tried to draw a circle tile without any vertices");
+            return None;
+        }
+        return Some(entry);
+    }
     if entry.indices_buffer_range().is_empty() {
         tracing::error!("Tried to draw a vector tile without any vertices");
         return None;

@@ -24,6 +24,8 @@ struct HillshadeUniforms {
     method: u32,
     light_count: u32,
     padding: u32,
+    standard_curve: vec4<f32>,
+    azimuth_dir: vec4<f32>,
 };
 
 @group(2) @binding(0)
@@ -44,41 +46,52 @@ fn elevation_at(texel: vec2<i32>, dim: vec2<i32>) -> f32 {
     return dot(vec4<f32>(data.rgb, -1.0), hillshade.unpack);
 }
 
-fn get_aspect(deriv: vec2<f32>) -> f32 {
-    if deriv.x != 0.0 {
-        return atan2(deriv.y, -deriv.x);
-    }
-    return PI / 2.0 * select(-1.0, 1.0, deriv.y > 0.0);
+fn half_minus_asin_over_pi(ax: f32) -> f32 {
+    let p = ((-0.006888639 * ax + 0.024822189) * ax - 0.067895900) * ax + 0.5;
+    return sqrt(max(1.0 - ax, 0.0)) * p;
+}
+
+fn aspect_shade(v: vec2<f32>, inv_len: f32) -> f32 {
+    let sin_phi = clamp(dot(v, hillshade.azimuth_dir.xy) * inv_len, -1.0, 1.0);
+    let t = half_minus_asin_over_pi(abs(sin_phi));
+    return select(1.0 - t, t, sin_phi < 0.0);
 }
 
 fn igor_hillshade(deriv_in: vec2<f32>) -> vec4<f32> {
-    let deriv = deriv_in * hillshade.exaggeration * 2.0;
-    let aspect = get_aspect(deriv);
-    let azimuth = hillshade.azimuths[0] + PI;
-    let slope_strength = atan(length(deriv)) * 2.0 / PI;
-    let aspect_strength = 1.0 - abs(((aspect + azimuth) / PI + 0.5) % 2.0 - 1.0);
+    let deriv = deriv_in * (hillshade.exaggeration * 2.0);
+    let s2 = dot(deriv, deriv);
+    if !(s2 > 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let inv_s = inverseSqrt(s2);
+    let slope_strength = atan(s2 * inv_s) * (2.0 / PI);
+    let aspect_strength = 1.0 - aspect_shade(deriv, inv_s);
     let shadow_strength = slope_strength * aspect_strength;
     let highlight_strength = slope_strength * (1.0 - aspect_strength);
     return hillshade.shadows[0] * shadow_strength + hillshade.highlights[0] * highlight_strength;
 }
 
 fn standard_hillshade(deriv: vec2<f32>) -> vec4<f32> {
-    let azimuth = hillshade.azimuths[0] + PI;
-    let slope = atan(0.625 * length(deriv));
-    let aspect = get_aspect(deriv);
-    let intensity = hillshade.exaggeration;
-    let base = 1.875 - intensity * 1.75;
-    let max_value = 0.5 * PI;
-    var scaled_slope = slope;
-    if intensity != 0.5 {
-        scaled_slope = ((pow(base, slope) - 1.0) / (pow(base, max_value) - 1.0)) * max_value;
+    let s = deriv * 0.625;
+    let s2 = dot(s, s);
+    if !(s2 > 0.0) {
+        return vec4<f32>(0.0);
     }
-    let accent = cos(scaled_slope);
-    let accent_color = (1.0 - accent) * hillshade.accent * clamp(intensity * 2.0, 0.0, 1.0);
-    let shade = abs(((aspect + azimuth) / PI + 0.5) % 2.0 - 1.0);
-    let shade_color = mix(hillshade.shadows[0], hillshade.highlights[0], shade)
-        * sin(scaled_slope) * clamp(intensity * 2.0, 0.0, 1.0);
-    return accent_color * (1.0 - shade_color.a) + shade_color;
+    let inv_s = inverseSqrt(s2);
+    let s_len = s2 * inv_s;
+    var cos_slope = inverseSqrt(1.0 + s2);
+    var sin_slope = s_len * cos_slope;
+    if hillshade.standard_curve.x != 0.0 {
+        let slope = PI * (0.5 - half_minus_asin_over_pi(min(sin_slope, 1.0)));
+        let scaled_slope = (exp2(hillshade.standard_curve.x * slope) - 1.0) * hillshade.standard_curve.y;
+        cos_slope = cos(scaled_slope);
+        sin_slope = sin(scaled_slope);
+    }
+    let shade = aspect_shade(s, inv_s);
+    let intensity = hillshade.standard_curve.z;
+    let shade_color = mix(hillshade.shadows[0], hillshade.highlights[0], shade) * (sin_slope * intensity);
+    let accent_weight = (1.0 - cos_slope) * intensity * (1.0 - shade_color.a);
+    return hillshade.accent * accent_weight + shade_color;
 }
 
 fn directional_shade(deriv: vec2<f32>, cos_az: f32, sin_az: f32, altitude: f32) -> f32 {

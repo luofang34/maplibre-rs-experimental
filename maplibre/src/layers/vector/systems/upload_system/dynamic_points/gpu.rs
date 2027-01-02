@@ -128,7 +128,9 @@ pub(crate) fn populate_dynamic_circle_bucket(
                 .or_insert_with(|| super::compute_tile_hits(&src_state.world_points, coords));
             let layer_id = input.style_layer.layer_id();
             if !hits.is_empty()
-                && (vertex_count == hits.len() * 4 || vertex_count == hits.len() * 16)
+                && (vertex_count == hits.len()
+                    || vertex_count == hits.len() * 4
+                    || vertex_count == hits.len() * 16)
             {
                 let verts_per_circle = vertex_count / hits.len();
                 let tile_zoom = f64::from(input.overscaled_zoom.max(u8::from(coords.z)));
@@ -365,7 +367,7 @@ fn check_tile_vertex_match(
     let verts = allocated_records / 2;
     if !allocated_records.is_multiple_of(2)
         || hits.is_empty()
-        || !(verts == hits.len() * 4 || verts == hits.len() * 16)
+        || !(verts == hits.len() || verts == hits.len() * 4 || verts == hits.len() * 16)
     {
         let pending = has_pending_permits
             || tile_retry::is_waiting_or_pending(tiles, coords, RequestKind::Vector)

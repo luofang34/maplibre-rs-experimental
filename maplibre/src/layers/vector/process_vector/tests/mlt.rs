@@ -306,7 +306,12 @@ fn columnar_mlt_matches_mvt_for_points_lines_holed_polygons_and_symbols() {
     assert_eq!(mvt_layers.len(), 3);
     for (id, mvt_out) in &mvt_layers {
         let mlt_out = mlt_layers.get(id).expect("matching MLT layer");
-        assert!(!mvt_out.1.is_empty(), "layer {id} produced indices");
+        assert!(!mvt_out.0.is_empty(), "layer {id} produced vertices");
+        if id == "places-circle" {
+            assert!(mvt_out.1.is_empty(), "instanced circle is indexless");
+        } else {
+            assert!(!mvt_out.1.is_empty(), "layer {id} produced indices");
+        }
         assert_eq!(
             bytemuck::cast_slice::<_, u8>(&mvt_out.0),
             bytemuck::cast_slice::<_, u8>(&mlt_out.0),

@@ -206,8 +206,12 @@ fn pick_prepacked_index_plan(prep: &PreparedPrepack) -> (u32, usize, Option<usiz
             (CompactVertexFormat::OutlinedFill, false) => {
                 LAYER_TESSELLATED_COMPACT_OUTLINED_FILL_U32_MAGIC
             }
-            (CompactVertexFormat::Standard, true) => LAYER_TESSELLATED_PREPACKED_U16_MAGIC,
-            (CompactVertexFormat::Standard, false) => LAYER_TESSELLATED_PREPACKED_U32_MAGIC,
+            (CompactVertexFormat::Standard | CompactVertexFormat::Circle, true) => {
+                LAYER_TESSELLATED_PREPACKED_U16_MAGIC
+            }
+            (CompactVertexFormat::Standard | CompactVertexFormat::Circle, false) => {
+                LAYER_TESSELLATED_PREPACKED_U32_MAGIC
+            }
         }
     };
     if let Some(u16s) = prep.existing_u16() {

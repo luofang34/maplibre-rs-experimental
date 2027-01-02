@@ -13,9 +13,9 @@ mod compact;
 mod pack;
 
 pub use compact::{
-    can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,
-    unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
-    unpack_compact_outlined_fill_vertices,
+    can_encode_compact_circle, can_encode_compact_extrusion, can_encode_compact_fill,
+    encode_prepacked_vertices, unpack_compact_circle_vertices, unpack_compact_extrusion_vertices,
+    unpack_compact_fill_vertices, unpack_compact_outlined_fill_vertices,
 };
 pub(crate) use compact::{
     encode_compact_extrusion_words, encode_compact_fill_word, encode_compact_outlined_fill_words,
@@ -73,6 +73,8 @@ pub enum CompactVertexFormat {
     Fill,
     /// Two 8-byte `[i16; 4]` compact outlined `fill` vertices (position + Q11 normal) per word.
     OutlinedFill,
+    /// Four 4-byte Q2 `[i16; 2]` compact instanced `circle` vertices per 16-byte word.
+    Circle,
 }
 
 impl CompactVertexFormat {
@@ -82,7 +84,7 @@ impl CompactVertexFormat {
         match self {
             Self::Standard => 16,
             Self::Extrusion | Self::OutlinedFill => 8,
-            Self::Fill => 4,
+            Self::Fill | Self::Circle => 4,
         }
     }
 
@@ -92,7 +94,7 @@ impl CompactVertexFormat {
         match self {
             Self::Standard => 1,
             Self::Extrusion | Self::OutlinedFill => 2,
-            Self::Fill => 4,
+            Self::Fill | Self::Circle => 4,
         }
     }
 
@@ -124,6 +126,12 @@ impl CompactVertexFormat {
     #[inline]
     pub const fn is_outlined_fill(self) -> bool {
         matches!(self, Self::OutlinedFill)
+    }
+
+    /// Returns `true` when this format is 4-byte compact instanced circle.
+    #[inline]
+    pub const fn is_circle(self) -> bool {
+        matches!(self, Self::Circle)
     }
 }
 
@@ -208,6 +216,24 @@ pub trait PoolVertex: PodTrait {
         None
     }
 
+    /// Returns `true` when `src` fits in the compact 4-byte instanced `circle` format.
+    #[inline]
+    fn can_encode_compact_circle(layer_type: &str, src: &[Self]) -> bool {
+        let _ = (layer_type, src);
+        false
+    }
+
+    /// Packs `src` into four 4-byte Q2 `[i16; 2]` compact circle vertices per `Self::Gpu` word.
+    #[inline]
+    fn try_encode_compact_circle<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<Self::Gpu>,
+    ) -> Option<&'a [Self::Gpu]> {
+        let _ = (layer_type, src, scratch);
+        None
+    }
+
     /// Returns `src` in `Self::Gpu` form, either by zero-copy slice borrow or by packing into `scratch`.
     fn encode_vertices<'a>(
         layer_type: &str,
@@ -245,7 +271,7 @@ impl PoolVertex for ShaderVertex {
     #[inline]
     fn vertex_element_alignment(layer_type: &str) -> u64 {
         match layer_type {
-            "circle" | "heatmap" => 4,
+            "heatmap" => 4,
             _ => 1,
         }
     }
@@ -310,6 +336,24 @@ impl PoolVertex for ShaderVertex {
             return None;
         }
         Self::encode_compact_outlined_fill_into(src, scratch);
+        Some(scratch.as_slice())
+    }
+
+    #[inline]
+    fn can_encode_compact_circle(layer_type: &str, src: &[Self]) -> bool {
+        layer_type == "circle" && Self::can_encode_compact_circle_slice(src)
+    }
+
+    #[inline]
+    fn try_encode_compact_circle<'a>(
+        layer_type: &str,
+        src: &'a [Self],
+        scratch: &'a mut Vec<GpuShaderVertex>,
+    ) -> Option<&'a [GpuShaderVertex]> {
+        if layer_type != "circle" || !Self::can_encode_compact_circle_slice(src) {
+            return None;
+        }
+        Self::encode_compact_circle_into(src, scratch);
         Some(scratch.as_slice())
     }
 }
@@ -386,15 +430,24 @@ impl ShaderVertex {
     }
 
     fn encode_compact_fill_into(src: &[Self], out: &mut Vec<GpuShaderVertex>) {
-        out.clear();
-        out.reserve(src.len().div_ceil(4));
-        for chunk in src.chunks(4) {
-            let mut words = [0_u32; 4];
-            for (dst, vertex) in words.iter_mut().zip(chunk.iter()) {
-                *dst = vertex.encode_compact_fill_word();
-            }
-            out.push(GpuShaderVertex(words));
-        }
+        pack_four_per_word(src, out, Self::encode_compact_fill_word);
+    }
+
+    #[inline]
+    fn can_encode_compact_circle_slice(src: &[Self]) -> bool {
+        !src.is_empty()
+            && src
+                .iter()
+                .all(|v| pack::is_compact_circle_fields(v.distance, v.elevation, v.corner_code))
+    }
+
+    #[inline]
+    fn encode_compact_circle_word(&self) -> u32 {
+        pack::encode_compact_circle_word(self.position)
+    }
+
+    fn encode_compact_circle_into(src: &[Self], out: &mut Vec<GpuShaderVertex>) {
+        pack_four_per_word(src, out, Self::encode_compact_circle_word);
     }
 
     #[inline]
@@ -423,5 +476,21 @@ impl ShaderVertex {
                 .map_or([0, 0], Self::encode_compact_outlined_fill_words);
             out.push(GpuShaderVertex([a[0], a[1], b[0], b[1]]));
         }
+    }
+}
+
+fn pack_four_per_word(
+    src: &[ShaderVertex],
+    out: &mut Vec<GpuShaderVertex>,
+    encode: impl Fn(&ShaderVertex) -> u32,
+) {
+    out.clear();
+    out.reserve(src.len().div_ceil(4));
+    for chunk in src.chunks(4) {
+        let mut words = [0_u32; 4];
+        for (dst, vertex) in words.iter_mut().zip(chunk.iter()) {
+            *dst = encode(vertex);
+        }
+        out.push(GpuShaderVertex(words));
     }
 }
