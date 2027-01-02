@@ -238,7 +238,7 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
             &mut off_viewport,
             |msg| self.is_cancelled(msg),
             Message::attempt,
-            |_| DEFAULT_MESSAGE_BYTES_ESTIMATE,
+            budgeted_bytes,
             |message| {
                 tracing::debug!("Data reached main thread: {message:?}");
                 push_filtered(message, &mut filter, ret, buffer);
@@ -248,6 +248,15 @@ impl<K: OffscreenKernel, S: Scheduler> SchedulerAsyncProcedureCall<K, S> {
             self.batch_open.set(false);
         }
     }
+}
+
+/// What a message counts for in the byte limit of a frame.
+fn budgeted_bytes(message: &Message) -> usize {
+    // The browser's limit is a number of messages in effect: it was set with every one alike.
+    if cfg!(target_arch = "wasm32") {
+        return DEFAULT_MESSAGE_BYTES_ESTIMATE;
+    }
+    message.bytes().unwrap_or(DEFAULT_MESSAGE_BYTES_ESTIMATE)
 }
 
 fn push_filtered<F: FnMut(&Message) -> bool>(

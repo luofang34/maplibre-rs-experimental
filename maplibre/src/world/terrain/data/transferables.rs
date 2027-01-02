@@ -11,6 +11,7 @@ use crate::{
     coords::WorldTileCoords,
     io::apc::{IntoMessage, Message, MessageTag},
     terrain::dem::DemTile,
+    util::heap::vec_bytes,
 };
 
 /// Tags of the messages the DEM pipeline sends back from workers.
@@ -116,7 +117,13 @@ impl Debug for DefaultLayerDem {
 
 impl IntoMessage for DefaultLayerDem {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self))
+        let bytes = match &self.payload {
+            DefaultDemPayload::Image(image) => vec_bytes(image.as_raw()),
+            DefaultDemPayload::Shared { tile, fallback, .. } => {
+                tile.cpu_bytes() + vec_bytes(fallback.as_raw())
+            }
+        };
+        Message::new(Self::message_tag(), Box::new(self)).with_bytes(bytes)
     }
 }
 
@@ -190,7 +197,7 @@ impl Debug for DefaultLayerDemMissing {
 
 impl IntoMessage for DefaultLayerDemMissing {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self))
+        Message::new(Self::message_tag(), Box::new(self)).with_bytes(0)
     }
 }
 

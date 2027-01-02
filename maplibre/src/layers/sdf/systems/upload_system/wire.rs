@@ -11,7 +11,7 @@ use crate::{
         resource::{IndexDataType, OverAlignedVertexBuffer},
         shaders::GpuSymbolQuad,
     },
-    sdf::{Feature, SymbolLayerData},
+    sdf::{symbol_layer_bytes, Feature, SymbolLayerData},
 };
 
 /// Tag identifying [`DefaultSymbolLayerTessellated`] messages across worker boundaries.
@@ -82,7 +82,10 @@ impl Debug for DefaultSymbolLayerTessellated {
 
 impl IntoMessage for DefaultSymbolLayerTessellated {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        let bytes = symbol_layer_bytes(&self.buffer, &self.features);
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(bytes)
+            .with_intermediate(true)
     }
 }
 

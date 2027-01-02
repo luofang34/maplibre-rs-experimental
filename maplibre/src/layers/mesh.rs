@@ -16,6 +16,7 @@ use crate::{
     },
     schedule::{system::SystemContainer, RenderStageLabel, Schedule},
     tcs::{tiles::TileComponent, world::World},
+    util::heap::vec_bytes,
 };
 
 #[cfg(feature = "mlt")]
@@ -149,37 +150,25 @@ impl AvailableMeshLayerBucket {
         self.cpu_released = true;
     }
 
-    /// Estimated heap bytes held on the CPU by this bucket.
+    /// Bytes of CPU memory the bucket holds.
     pub fn cpu_bytes(&self) -> usize {
-        use std::mem::size_of;
-        self.buffer
-            .vertices
-            .capacity()
-            .saturating_mul(size_of::<MeshVertex>())
-            .saturating_add(
-                self.buffer
-                    .indices
-                    .capacity()
-                    .saturating_mul(size_of::<IndexDataType>()),
-            )
-            .saturating_add(
-                self.vertex_colors
-                    .capacity()
-                    .saturating_mul(size_of::<FillShaderFeatureMetadata>()),
-            )
-            .saturating_add(
-                self.features
-                    .capacity()
-                    .saturating_mul(size_of::<MeshFeatureSpan>()),
-            )
-            .saturating_add(
-                self.clusters
-                    .capacity()
-                    .saturating_mul(size_of::<MeshCluster>()),
-            )
-            .saturating_add(self.source_layer.capacity())
-            .saturating_add(self.style_layer_id.capacity())
+        mesh_layer_bytes(
+            &self.buffer,
+            &self.vertex_colors,
+            &self.features,
+            &self.clusters,
+        )
     }
+}
+
+/// Bytes the geometry, colours and spans of one mesh style layer hold in CPU memory.
+pub(crate) fn mesh_layer_bytes(
+    buffer: &OverAlignedVertexBuffer<MeshVertex, IndexDataType>,
+    vertex_colors: &Vec<FillShaderFeatureMetadata>,
+    features: &Vec<MeshFeatureSpan>,
+    clusters: &Vec<MeshCluster>,
+) -> usize {
+    buffer.cpu_bytes() + vec_bytes(vertex_colors) + vec_bytes(features) + vec_bytes(clusters)
 }
 
 /// 3D landmark mesh buckets attached to a tile entity.

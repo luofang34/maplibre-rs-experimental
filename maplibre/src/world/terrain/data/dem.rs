@@ -3,7 +3,10 @@
 use image::RgbaImage;
 use thiserror::Error;
 
-use crate::coords::{WorldTileCoords, EXTENT};
+use crate::{
+    coords::{WorldTileCoords, EXTENT},
+    util::heap::vec_bytes,
+};
 
 /// Zoom levels between a draped tile and the DEM tile it samples, as in GL JS `deltaZoom`.
 const DELTA_ZOOM: u8 = 1;
@@ -376,6 +379,11 @@ impl DemTile {
     /// Bordered RGBA pixels, `stride * stride * 4` bytes.
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
+    }
+
+    /// Bytes of CPU memory the samples hold.
+    pub(crate) fn cpu_bytes(&self) -> usize {
+        vec_bytes(&self.pixels)
     }
 
     /// Reconstructs the `dim × dim` interior RGBA8 image (excluding the two-pixel border).

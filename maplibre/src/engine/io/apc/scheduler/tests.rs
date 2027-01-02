@@ -221,3 +221,43 @@ fn deferred_post_boot_replies_stay_closed_until_has_arrivals_resets_frame() -> R
     assert!(!apc.has_pending_arrivals());
     Ok(())
 }
+
+#[cfg(all(feature = "native-io", not(target_arch = "wasm32")))]
+#[test]
+fn a_frame_takes_in_messages_by_the_size_their_sender_noted() {
+    use super::*;
+    use crate::{
+        environment::OffscreenKernelConfig, io::scheduler::NopScheduler,
+        platform::ReqwestOffscreenKernelEnvironment,
+    };
+
+    const UNKNOWN: usize = DEFAULT_MESSAGE_BYTES_ESTIMATE;
+    for (sizes, first_frame) in [
+        (vec![Some(2 * UNKNOWN); 3], 2),
+        (vec![Some(9 * UNKNOWN), Some(1)], 1),
+        (vec![Some(0); 7], 7),
+        (vec![None; 7], 4),
+    ] {
+        let apc = SchedulerAsyncProcedureCall::<ReqwestOffscreenKernelEnvironment, _>::new(
+            NopScheduler,
+            OffscreenKernelConfig::default(),
+        );
+        apc.set_boot_unthrottled(false);
+        *apc.reply_budget.borrow_mut() = ReplyIngestionBudget::new(8, 4 * UNKNOWN, u64::MAX);
+        for (attempt, size) in (1..).zip(&sizes) {
+            let message = Message::new(&0_u32, Box::new(0_u32)).with_attempt(attempt);
+            let message = match size {
+                Some(size) => message.with_bytes(*size),
+                None => message,
+            };
+            apc.channel.0.send(message).expect("send");
+        }
+        assert!(apc.has_arrivals());
+        assert_eq!(apc.receive(|_| true).count(), first_frame, "{sizes:?}");
+        let mut taken_in = first_frame;
+        while apc.has_arrivals() {
+            taken_in += apc.receive(|_| true).count();
+        }
+        assert_eq!(taken_in, sizes.len(), "the rest follows in later frames");
+    }
+}

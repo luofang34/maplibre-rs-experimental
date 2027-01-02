@@ -13,6 +13,7 @@ pub(crate) mod css_color;
 mod fps_meter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod grid;
+pub(crate) mod heap;
 pub mod json;
 pub mod label;
 pub mod math;

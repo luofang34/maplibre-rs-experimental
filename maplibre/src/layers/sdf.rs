@@ -17,6 +17,7 @@ use crate::{
     },
     schedule::{system::SystemContainer, RenderStageLabel, Schedule},
     tcs::{tiles::TileComponent, world::World},
+    util::heap::vec_bytes,
 };
 
 pub mod assets;
@@ -411,6 +412,16 @@ pub struct SymbolLayerData {
     pub buffer: OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
     /// Labels with collision bounds and ranges into this bucket's index buffer.
     pub features: Vec<Feature>,
+}
+
+/// Bytes the quads and labels of one style layer hold in CPU memory. What the labels share with
+/// other layers, their atlas and their features' properties, is left out.
+pub(crate) fn symbol_layer_bytes(
+    buffer: &OverAlignedVertexBuffer<GpuSymbolQuad, IndexDataType>,
+    features: &Vec<Feature>,
+) -> usize {
+    let texts: usize = features.iter().map(|label| label.str.capacity()).sum();
+    buffer.cpu_bytes() + vec_bytes(features) + texts
 }
 
 /// Symbol buckets retained on a tile while asset loading and GPU placement proceed.

@@ -14,6 +14,7 @@ use crate::{
     io::apc::{IntoMessage, Message, MessageTag},
     raster::{AvailableRasterLayerData, MissingRasterLayerData, RasterSourceId},
     terrain::DemTile,
+    util::heap::vec_bytes,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -126,7 +127,13 @@ impl Debug for DefaultLayerRaster {
 
 impl IntoMessage for DefaultLayerRaster {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self))
+        let bytes = match &self.payload {
+            DefaultRasterPayload::Image(image) => vec_bytes(image.as_raw()),
+            DefaultRasterPayload::Dem { tile, fallback, .. } => {
+                tile.cpu_bytes() + vec_bytes(fallback.as_raw())
+            }
+        };
+        Message::new(Self::message_tag(), Box::new(self)).with_bytes(bytes)
     }
 }
 
@@ -221,7 +228,7 @@ impl Debug for DefaultLayerRasterMissing {
 
 impl IntoMessage for DefaultLayerRasterMissing {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self))
+        Message::new(Self::message_tag(), Box::new(self)).with_bytes(0)
     }
 }
 

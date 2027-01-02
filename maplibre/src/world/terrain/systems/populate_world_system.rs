@@ -10,6 +10,7 @@ use crate::{
         tile_retry::{self, RequestKind, TileRequestReport},
     },
     kernel::Kernel,
+    render::reply_priority::sync_reply_priority,
     schedule::system::{System, SystemResult},
     terrain::{
         backfill_neighbours,
@@ -56,7 +57,7 @@ impl<E: Environment, T: DemTransferables> System for PopulateWorldSystem<E, T> {
             return Ok(());
         }
         let circumference = view_state.body().circumference_meters();
-        sync_apc_reply_priority(self.kernel.apc(), world);
+        sync_reply_priority(self.kernel.apc(), world);
         let messages = self.kernel.apc().receive(|message| {
             message.has_tag(RequestKind::Dem.message_tag())
                 || message.has_tag(T::LayerDem::message_tag())
@@ -144,34 +145,5 @@ impl<E: Environment, T: DemTransferables> System for PopulateWorldSystem<E, T> {
         .then_some(style_rev);
 
         Ok(())
-    }
-}
-
-fn sync_apc_reply_priority<K: crate::environment::OffscreenKernel>(
-    apc: &impl AsyncProcedureCall<K>,
-    world: &crate::tcs::world::World,
-) {
-    if !cfg!(test) && !cfg!(target_arch = "wasm32") {
-        let post_boot = world
-            .resources
-            .get::<crate::render::memory_budget::FrameUploads>()
-            .is_some_and(crate::render::memory_budget::FrameUploads::is_post_boot);
-        if post_boot {
-            apc.set_boot_unthrottled(false);
-        }
-    }
-    if let Some(crate::render::eventually::Eventually::Initialized(pattern)) =
-        world.resources.get::<crate::render::eventually::Eventually<
-            crate::render::tile_view_pattern::WgpuTileViewPattern,
-        >>()
-    {
-        apc.set_viewport_priority(pattern.topology_generation(), &|visible| {
-            for tile in pattern.iter() {
-                visible.insert(tile.coords());
-                tile.render(|shape| {
-                    visible.insert(shape.coords());
-                });
-            }
-        });
     }
 }

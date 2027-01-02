@@ -15,7 +15,9 @@ use crate::{
         geometry_index::TileIndex,
     },
     render::ShaderVertex,
+    util::heap::vec_bytes,
     vector::{
+        buckets::layer_geometry_bytes,
         feature_paint::BucketFeatureEntry,
         tessellation::{IndexDataType, OverAlignedVertexBuffer},
         AvailableVectorLayerBucket, MissingVectorLayerBucket,
@@ -39,7 +41,9 @@ impl Debug for DefaultTileTessellated {
 impl IntoMessage for DefaultTileTessellated {
     fn into(self) -> Message {
         let intermediate = !self.pending_symbols();
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(intermediate)
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(0)
+            .with_intermediate(intermediate)
     }
 }
 
@@ -117,7 +121,9 @@ impl Debug for DefaultLayerMissing {
 
 impl IntoMessage for DefaultLayerMissing {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(0)
+            .with_intermediate(true)
     }
 }
 
@@ -177,7 +183,15 @@ impl Debug for DefaultLayerTessellated {
 
 impl IntoMessage for DefaultLayerTessellated {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        let bytes = layer_geometry_bytes(
+            &self.buffer,
+            &self.feature_indices,
+            &self.feature_colors,
+            &self.feature_sort_keys,
+        ) + self.feature_paint.as_ref().map_or(0, vec_bytes);
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(bytes)
+            .with_intermediate(true)
     }
 }
 
@@ -330,7 +344,10 @@ impl Debug for DefaultLayerIndexed {
 
 impl IntoMessage for DefaultLayerIndexed {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        let bytes = self.index.approximate_bytes();
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(bytes)
+            .with_intermediate(true)
     }
 }
 
