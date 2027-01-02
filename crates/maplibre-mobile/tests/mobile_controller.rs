@@ -318,7 +318,11 @@ fn globe_north_lock_pan_zoom_orbit_and_snap() {
     // 3. North-locked orbit tilts pitch while holding bearing at 0°; unlocked orbit rotates.
     map.orbit_globe(25.0, 20.0, 75.0, true).unwrap();
     let tilted = map.camera().unwrap();
-    assert!(tilted.pitch_deg > 10.0, "expected pitch > 10, got {}", tilted.pitch_deg);
+    assert!(
+        tilted.pitch_deg > 10.0,
+        "expected pitch > 10, got {}",
+        tilted.pitch_deg
+    );
     assert!(
         tilted.bearing_deg.abs() < 0.05,
         "north_locked orbit drifted bearing to {}",
