@@ -212,9 +212,7 @@ fn a_pose_free_follow_after_an_underground_target_stands_the_center_on_its_groun
         assert!(level.map.view_state().center_held_by_terrain());
         for _ in 0..8 {
             level.map.run_frame().expect("frame");
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(&level.map).await;
         }
         let state = level.map.view_state();
         let world_size = TILE_SIZE * 2_f64.powf(state.zoom().value());
