@@ -33,7 +33,7 @@ impl PlannedRaster {
     }
 
     /// Whether the tiles kept for `slot` were not handed over yet.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "headless", feature = "experimental"))]
     pub(crate) fn holds(&self, slot: ViewSlotId) -> bool {
         self.0.contains_key(&slot)
     }
