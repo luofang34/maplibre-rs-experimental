@@ -12,6 +12,7 @@ mod impl_android {
     use raw_window_handle::{
         AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
     };
+    use wgpu::CurrentSurfaceTexture;
 
     use super::FfiError;
 
@@ -40,7 +41,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-    pub(super) struct AndroidSurfacePresenter {
+    pub(in crate::engine) struct AndroidSurfacePresenter {
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
         pipeline: wgpu::RenderPipeline,
@@ -71,7 +72,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 renderer
                     .instance
                     .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                        raw_display_handle: display_handle,
+                        raw_display_handle: Some(display_handle),
                         raw_window_handle: window_handle,
                     })
             }
@@ -89,6 +90,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let config = wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format,
+                color_space: wgpu::SurfaceColorSpace::default(),
                 width: width.clamp(1, max_dim),
                 height: height.clamp(1, max_dim),
                 present_mode: wgpu::PresentMode::Fifo,
@@ -113,21 +115,30 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             })
         }
 
+        /// The next texture to draw on. A surface whose configuration no longer fits is configured
+        /// again once; without a texture the frame is skipped.
+        fn acquire_frame(&self, device: &wgpu::Device) -> Option<wgpu::SurfaceTexture> {
+            let acquired = match self.surface.get_current_texture() {
+                CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
+                    self.surface.configure(device, &self.config);
+                    self.surface.get_current_texture()
+                }
+                acquired => acquired,
+            };
+            match acquired {
+                CurrentSurfaceTexture::Success(frame)
+                | CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
+                _ => None,
+            }
+        }
+
         pub(super) fn present_head_texture(&mut self, map: &HeadlessMap) -> Result<bool, FfiError> {
             let Some(src) = map.head_texture() else {
                 return Ok(false);
             };
             let renderer = &map.context().renderer;
-            let frame = match self.surface.get_current_texture() {
-                Ok(tex) => tex,
-                Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
-                    self.surface.configure(&renderer.device, &self.config);
-                    match self.surface.get_current_texture() {
-                        Ok(tex) => tex,
-                        Err(_) => return Ok(false),
-                    }
-                }
-                Err(_) => return Ok(false),
+            let Some(frame) = self.acquire_frame(&renderer.device) else {
+                return Ok(false);
             };
             let src_view = src.create_view(&wgpu::TextureViewDescriptor::default());
             let dst_view = frame
@@ -177,7 +188,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 pass.draw(0..3, 0..1);
             }
             renderer.queue.submit(std::iter::once(encoder.finish()));
-            frame.present();
+            renderer.queue.present(frame);
             Ok(true)
         }
     }
