@@ -32,7 +32,7 @@ image-webp = "0.2"
 pmtiles = { version = "0.19", default-features = false, features = ["write"] }
 png.workspace = true
 serde.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 serde_json.workspace = true
 thiserror.workspace = true
 tiff = "0.11"
