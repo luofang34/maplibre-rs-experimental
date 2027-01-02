@@ -25,7 +25,7 @@ use crate::{
 fn height_mode_from_mlt(mode: HeightMode) -> MeshHeightMode {
     match mode {
         HeightMode::Absolute => MeshHeightMode::Absolute,
-        HeightMode::RelativeToGround => MeshHeightMode::Ground,
+        HeightMode::Ground => MeshHeightMode::Ground,
     }
 }
 

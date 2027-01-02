@@ -338,7 +338,7 @@ fn encode_city_mesh_tile((z, x, y): TileKey) -> Result<Vec<u8>, String> {
     builder
         .set_meshes(ZAxis {
             step: ZStep::new(0).map_err(|e| format!("zstep: {e}"))?,
-            mode: HeightMode::RelativeToGround,
+            mode: HeightMode::Ground,
         })
         .map_err(|e| format!("set_meshes: {e}"))?;
     let part_col = builder

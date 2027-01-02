@@ -106,7 +106,7 @@ fn ground_mode_landmark_regrounds_onto_plateau_dem_while_absolute_is_occluded() 
         let ground_bytes = encode_box_tile(
             [1750, 1750, 2350, 2350],
             [-20, 150],
-            HeightMode::RelativeToGround,
+            HeightMode::Ground,
             None,
         );
         let mut ground_map = build_mesh_map(MeshMapSpec {

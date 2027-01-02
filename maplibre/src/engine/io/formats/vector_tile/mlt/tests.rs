@@ -98,7 +98,7 @@ fn encode_pyramid_and_wall_mesh_tile(mode: HeightMode, extent: u32) -> Vec<u8> {
 
 #[test]
 fn decodes_v2_meshes_with_z_axis_bbox_midpoint_and_scoped_m_values() {
-    let bytes = encode_pyramid_and_wall_mesh_tile(HeightMode::RelativeToGround, 4096);
+    let bytes = encode_pyramid_and_wall_mesh_tile(HeightMode::Ground, 4096);
     assert!(super::is_valid_mlt(&bytes));
 
     let layers = Parser::default()
@@ -218,7 +218,7 @@ fn decodes_absolute_height_mode_and_non_4096_extent_scaling() {
 
 #[test]
 fn visits_v2_mesh_features_with_mesh_geometry_type() {
-    let bytes = encode_pyramid_and_wall_mesh_tile(HeightMode::RelativeToGround, 4096);
+    let bytes = encode_pyramid_and_wall_mesh_tile(HeightMode::Ground, 4096);
     let mut visited = Vec::new();
     visit_mlt_features(
         &bytes,
@@ -288,7 +288,7 @@ fn encode_z_line_tile(mode: HeightMode) -> Vec<u8> {
 fn decodes_v2_line_with_z_axis_absolute_and_ground_modes() {
     for (mode, expected, ground_relative) in [
         (HeightMode::Absolute, MeshHeightMode::Absolute, false),
-        (HeightMode::RelativeToGround, MeshHeightMode::Ground, true),
+        (HeightMode::Ground, MeshHeightMode::Ground, true),
     ] {
         let bytes = encode_z_line_tile(mode);
         assert!(super::v2::mlt_has_z_axis(&bytes));
@@ -331,5 +331,34 @@ fn decodes_v2_line_with_z_axis_absolute_and_ground_modes() {
         };
         assert_eq!(line3d.ground_relative, ground_relative);
         assert_eq!(&*line3d.heights, &[100.0, 250.0, 500.0]);
+    }
+}
+
+/// The v2 wire format still changes between `mlt-core` releases, so the tiles the book's mesh
+/// example serves must decode with the version the crate is built against.
+#[test]
+fn the_example_mesh_tiles_decode_with_the_linked_decoder() {
+    macro_rules! example_tile {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../docs/src/examples/assets/strasbourg-mesh/15/17089/",
+                $name
+            ))
+            .as_slice()
+        };
+    }
+    for (bytes, features) in [
+        (example_tile!("11310.mlt"), 156),
+        (example_tile!("11311.mlt"), 265),
+    ] {
+        let layers = Parser::default().parse_layers(bytes).expect("parse layers");
+        let layer = layers.into_iter().next().expect("one layer");
+        let decoded = decode_mlt_layer(layer, &mut Decoder::default()).expect("decode layer");
+        let Some(DecodedMltLayer::Mesh(mesh)) = decoded else {
+            panic!("the example serves mesh layers");
+        };
+        assert_eq!(mesh.height_mode(), MeshHeightMode::Ground);
+        assert_eq!(mesh.feature_count(), features);
     }
 }
