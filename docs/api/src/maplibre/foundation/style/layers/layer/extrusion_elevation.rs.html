@@ -292,5 +292,29 @@
 <a href=#292 id=292 data-nosnippet>292</a>        <span class="macro">assert!</span>(!gen_ramp.is_empty());
 <a href=#293 id=293 data-nosnippet>293</a>        <span class="macro">assert!</span>(gen_ramp.len() &lt;= MAX_RAMP_STOPS);
 <a href=#294 id=294 data-nosnippet>294</a>    }
-<a href=#295 id=295 data-nosnippet>295</a>}
+<a href=#295 id=295 data-nosnippet>295</a>
+<a href=#296 id=296 data-nosnippet>296</a>    <span class="attr">#[test]
+<a href=#297 id=297 data-nosnippet>297</a>    </span><span class="kw">fn </span>a_crowded_ramp_drops_samples_between_thresholds_but_no_threshold() {
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>thresholds = || (<span class="number">1</span>..=<span class="number">20u8</span>).map(|band| (f64::from(band) * <span class="number">10.0</span>, band));
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">let </span><span class="kw-2">mut </span>bands = <span class="macro">vec!</span>[<span class="macro">serde_json::json!</span>(<span class="string">"case"</span>)];
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">for </span>(threshold, band) <span class="kw">in </span>thresholds().rev() {
+<a href=#301 id=301 data-nosnippet>301</a>            bands.push(<span class="macro">serde_json::json!</span>([<span class="string">"&gt;="</span>, [<span class="string">"elevation"</span>], threshold]));
+<a href=#302 id=302 data-nosnippet>302</a>            bands.push(<span class="macro">serde_json::json!</span>(<span class="macro">format!</span>(<span class="string">"rgb({band}, 0, 0)"</span>)));
+<a href=#303 id=303 data-nosnippet>303</a>        }
+<a href=#304 id=304 data-nosnippet>304</a>        bands.push(<span class="macro">serde_json::json!</span>(<span class="string">"rgb(0, 0, 0)"</span>));
+<a href=#305 id=305 data-nosnippet>305</a>        <span class="kw">let </span>ramp = parse_paint(<span class="macro">serde_json::json!</span>({ <span class="string">"fill-extrusion-color"</span>: bands }))
+<a href=#306 id=306 data-nosnippet>306</a>            .elevation_ramp_at(<span class="number">14.0</span>);
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="macro">assert_eq!</span>(ramp.len(), MAX_RAMP_STOPS);
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="macro">assert!</span>(ramp.is_sorted_by(|(low, <span class="kw">_</span>), (high, <span class="kw">_</span>)| low &lt; high));
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>red_at = |elevation: f64| {
+<a href=#311 id=311 data-nosnippet>311</a>            <span class="kw">let </span>stop = ramp.iter().find(|(e, <span class="kw">_</span>)| <span class="kw-2">*</span>e == elevation <span class="kw">as </span>f32);
+<a href=#312 id=312 data-nosnippet>312</a>            stop.map(|(<span class="kw">_</span>, color)| (color[<span class="number">0</span>] * <span class="number">255.0</span>).round() <span class="kw">as </span>u8)
+<a href=#313 id=313 data-nosnippet>313</a>        };
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">for </span>(threshold, band) <span class="kw">in </span>thresholds() {
+<a href=#315 id=315 data-nosnippet>315</a>            <span class="macro">assert_eq!</span>(red_at(threshold - <span class="number">1e-3</span>), <span class="prelude-val">Some</span>(band - <span class="number">1</span>));
+<a href=#316 id=316 data-nosnippet>316</a>            <span class="macro">assert_eq!</span>(red_at(threshold), <span class="prelude-val">Some</span>(band));
+<a href=#317 id=317 data-nosnippet>317</a>        }
+<a href=#318 id=318 data-nosnippet>318</a>    }
+<a href=#319 id=319 data-nosnippet>319</a>}
 </code></pre></div></section></main></body></html>
