@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["camera_moved","camera_of","own_camera_moved"]};
+window.SIDEBAR_ITEMS = {"fn":["camera_moved","camera_of","eye_index","last_camera","own_camera_moved"]};
