@@ -8,6 +8,10 @@ use jni::{
     EnvUnowned,
 };
 
+#[expect(
+    unsafe_code,
+    reason = "Declares the two NDK functions that turn a Surface into an ANativeWindow"
+)]
 #[link(name = "android")]
 unsafe extern "C" {
     fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
@@ -21,7 +25,7 @@ unsafe extern "C" {
 )]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_maplibre_1rs_mobile_AndroidSurfaceBridge_nativeWindowFromSurface(
-    mut env: EnvUnowned<'_>,
+    env: EnvUnowned<'_>,
     _class: JClass<'_>,
     surface: JObject<'_>,
 ) -> jlong {
