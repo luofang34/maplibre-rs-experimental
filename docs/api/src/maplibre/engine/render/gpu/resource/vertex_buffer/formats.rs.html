@@ -258,75 +258,84 @@
 <a href=#258 id=258 data-nosnippet>258</a>    </span><span class="kw">pub </span>zoom_factor: f32,
 <a href=#259 id=259 data-nosnippet>259</a>    <span class="doccomment">/// One clips geometry outside the root tile at the antimeridian; zero disables clipping.
 <a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">pub </span>clip_antimeridian: u32,
-<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// Explicit tail padding keeping `size_of::&lt;ShaderTileMetadata&gt;() == 128`.
+<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// Explicit tail padding keeping `tile_mask_0` on a 16-byte boundary.
 <a href=#262 id=262 data-nosnippet>262</a>    </span><span class="attr">#[doc(hidden)]
 <a href=#263 id=263 data-nosnippet>263</a>    </span><span class="kw">pub </span>_pad: u32,
-<a href=#264 id=264 data-nosnippet>264</a>}
-<a href=#265 id=265 data-nosnippet>265</a>
-<a href=#266 id=266 data-nosnippet>266</a><span class="doccomment">/// The [`ShaderTileMetadata::clip_region`] of a shape that draws its whole tile.
-<a href=#267 id=267 data-nosnippet>267</a></span><span class="kw">pub const </span>WHOLE_TILE: Vec4f32 = [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">4096.0</span>, <span class="number">4096.0</span>];
-<a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a><span class="kw">impl </span>ShaderTileMetadata {
-<a href=#270 id=270 data-nosnippet>270</a>    <span class="doccomment">/// Creates root-tile metadata for a 512-pixel viewport without antimeridian clipping.
-<a href=#271 id=271 data-nosnippet>271</a>    /// Callers drawing another tile or viewport must replace those fields before upload.
-<a href=#272 id=272 data-nosnippet>272</a>    </span><span class="kw">pub fn </span>new(transform: Mat4x4f32, zoom_factor: f32) -&gt; <span class="self">Self </span>{
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="self">Self </span>{
-<a href=#274 id=274 data-nosnippet>274</a>            transform,
-<a href=#275 id=275 data-nosnippet>275</a>            tile_mercator_coords: [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0 </span>/ <span class="number">4096.0</span>, <span class="number">1.0 </span>/ <span class="number">4096.0</span>],
-<a href=#276 id=276 data-nosnippet>276</a>            clip_region: WHOLE_TILE,
-<a href=#277 id=277 data-nosnippet>277</a>            viewport_width: <span class="number">512.0</span>,
-<a href=#278 id=278 data-nosnippet>278</a>            viewport_height: <span class="number">512.0</span>,
-<a href=#279 id=279 data-nosnippet>279</a>            line_width_scale: <span class="number">1.0</span>,
-<a href=#280 id=280 data-nosnippet>280</a>            line_units_per_pixel: <span class="number">8.0 </span>* zoom_factor,
-<a href=#281 id=281 data-nosnippet>281</a>            globe_drape_transition: <span class="number">0.0</span>,
-<a href=#282 id=282 data-nosnippet>282</a>            zoom_factor,
-<a href=#283 id=283 data-nosnippet>283</a>            clip_antimeridian: <span class="number">0</span>,
-<a href=#284 id=284 data-nosnippet>284</a>            _pad: <span class="number">0</span>,
-<a href=#285 id=285 data-nosnippet>285</a>        }
-<a href=#286 id=286 data-nosnippet>286</a>    }
-<a href=#287 id=287 data-nosnippet>287</a>
-<a href=#288 id=288 data-nosnippet>288</a>    <span class="doccomment">/// Builds an instance-stepped [`VertexBufferLayout`] over `ShaderTileMetadata` with `attributes`.
-<a href=#289 id=289 data-nosnippet>289</a>    </span><span class="kw">pub fn </span>instance_layout(attributes: Vec&lt;wgpu::VertexAttribute&gt;) -&gt; VertexBufferLayout {
-<a href=#290 id=290 data-nosnippet>290</a>        VertexBufferLayout {
-<a href=#291 id=291 data-nosnippet>291</a>            array_stride: std::mem::size_of::&lt;<span class="self">Self</span>&gt;() <span class="kw">as </span>u64,
-<a href=#292 id=292 data-nosnippet>292</a>            step_mode: wgpu::VertexStepMode::Instance,
-<a href=#293 id=293 data-nosnippet>293</a>            attributes,
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="doccomment">/// Low 128 bits (rows 0..8) of the 16x16 partial-tile fallback clip bitmask.
+<a href=#265 id=265 data-nosnippet>265</a>    </span><span class="kw">pub </span>tile_mask_0: [u32; <span class="number">4</span>],
+<a href=#266 id=266 data-nosnippet>266</a>    <span class="doccomment">/// High 128 bits (rows 8..16) of the 16x16 partial-tile fallback clip bitmask.
+<a href=#267 id=267 data-nosnippet>267</a>    </span><span class="kw">pub </span>tile_mask_1: [u32; <span class="number">4</span>],
+<a href=#268 id=268 data-nosnippet>268</a>}
+<a href=#269 id=269 data-nosnippet>269</a>
+<a href=#270 id=270 data-nosnippet>270</a><span class="doccomment">/// The [`ShaderTileMetadata::clip_region`] of a shape that draws its whole tile.
+<a href=#271 id=271 data-nosnippet>271</a></span><span class="kw">pub const </span>WHOLE_TILE: Vec4f32 = [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">4096.0</span>, <span class="number">4096.0</span>];
+<a href=#272 id=272 data-nosnippet>272</a>
+<a href=#273 id=273 data-nosnippet>273</a><span class="doccomment">/// Full 128-bit half-mask accepting all cells in a 16x16 fallback tile clip grid.
+<a href=#274 id=274 data-nosnippet>274</a></span><span class="kw">pub const </span>TILE_MASK_FULL: [u32; <span class="number">4</span>] = [u32::MAX; <span class="number">4</span>];
+<a href=#275 id=275 data-nosnippet>275</a>
+<a href=#276 id=276 data-nosnippet>276</a><span class="kw">impl </span>ShaderTileMetadata {
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// Creates root-tile metadata for a 512-pixel viewport without antimeridian clipping.
+<a href=#278 id=278 data-nosnippet>278</a>    /// Callers drawing another tile or viewport must replace those fields before upload.
+<a href=#279 id=279 data-nosnippet>279</a>    </span><span class="kw">pub fn </span>new(transform: Mat4x4f32, zoom_factor: f32) -&gt; <span class="self">Self </span>{
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="self">Self </span>{
+<a href=#281 id=281 data-nosnippet>281</a>            transform,
+<a href=#282 id=282 data-nosnippet>282</a>            tile_mercator_coords: [<span class="number">0.0</span>, <span class="number">0.0</span>, <span class="number">1.0 </span>/ <span class="number">4096.0</span>, <span class="number">1.0 </span>/ <span class="number">4096.0</span>],
+<a href=#283 id=283 data-nosnippet>283</a>            clip_region: WHOLE_TILE,
+<a href=#284 id=284 data-nosnippet>284</a>            viewport_width: <span class="number">512.0</span>,
+<a href=#285 id=285 data-nosnippet>285</a>            viewport_height: <span class="number">512.0</span>,
+<a href=#286 id=286 data-nosnippet>286</a>            line_width_scale: <span class="number">1.0</span>,
+<a href=#287 id=287 data-nosnippet>287</a>            line_units_per_pixel: <span class="number">8.0 </span>* zoom_factor,
+<a href=#288 id=288 data-nosnippet>288</a>            globe_drape_transition: <span class="number">0.0</span>,
+<a href=#289 id=289 data-nosnippet>289</a>            zoom_factor,
+<a href=#290 id=290 data-nosnippet>290</a>            clip_antimeridian: <span class="number">0</span>,
+<a href=#291 id=291 data-nosnippet>291</a>            _pad: <span class="number">0</span>,
+<a href=#292 id=292 data-nosnippet>292</a>            tile_mask_0: TILE_MASK_FULL,
+<a href=#293 id=293 data-nosnippet>293</a>            tile_mask_1: TILE_MASK_FULL,
 <a href=#294 id=294 data-nosnippet>294</a>        }
 <a href=#295 id=295 data-nosnippet>295</a>    }
 <a href=#296 id=296 data-nosnippet>296</a>
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="doccomment">/// Column attributes (`@location(4..=7)`) for [`Self::transform`].
-<a href=#298 id=298 data-nosnippet>298</a>    </span><span class="kw">pub fn </span>transform_attributes() -&gt; [wgpu::VertexAttribute; <span class="number">4</span>] {
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">let </span>base = <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, transform) <span class="kw">as </span>u64;
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">let </span>col = wgpu::VertexFormat::Float32x4.size();
-<a href=#301 id=301 data-nosnippet>301</a>        [
-<a href=#302 id=302 data-nosnippet>302</a>            attribute(base, wgpu::VertexFormat::Float32x4, <span class="number">4</span>),
-<a href=#303 id=303 data-nosnippet>303</a>            attribute(base + col, wgpu::VertexFormat::Float32x4, <span class="number">5</span>),
-<a href=#304 id=304 data-nosnippet>304</a>            attribute(base + <span class="number">2 </span>* col, wgpu::VertexFormat::Float32x4, <span class="number">6</span>),
-<a href=#305 id=305 data-nosnippet>305</a>            attribute(base + <span class="number">3 </span>* col, wgpu::VertexFormat::Float32x4, <span class="number">7</span>),
-<a href=#306 id=306 data-nosnippet>306</a>        ]
-<a href=#307 id=307 data-nosnippet>307</a>    }
-<a href=#308 id=308 data-nosnippet>308</a>
-<a href=#309 id=309 data-nosnippet>309</a>    <span class="doccomment">/// Shared instance layout binding `transform` (`4..=7`), `tile_mercator_coords` (`2`), and
-<a href=#310 id=310 data-nosnippet>310</a>    /// `zoom_factor` (`9`), used by fill, fill-extrusion, heatmap, and tile-mask shaders.
-<a href=#311 id=311 data-nosnippet>311</a>    </span><span class="kw">pub fn </span>basic_layout() -&gt; VertexBufferLayout {
-<a href=#312 id=312 data-nosnippet>312</a>        <span class="kw">let </span><span class="kw-2">mut </span>attrs = <span class="self">Self</span>::transform_attributes().to_vec();
-<a href=#313 id=313 data-nosnippet>313</a>        attrs.push(attribute(
-<a href=#314 id=314 data-nosnippet>314</a>            <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, zoom_factor) <span class="kw">as </span>u64,
-<a href=#315 id=315 data-nosnippet>315</a>            wgpu::VertexFormat::Float32,
-<a href=#316 id=316 data-nosnippet>316</a>            <span class="number">9</span>,
-<a href=#317 id=317 data-nosnippet>317</a>        ));
-<a href=#318 id=318 data-nosnippet>318</a>        attrs.push(attribute(
-<a href=#319 id=319 data-nosnippet>319</a>            <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, tile_mercator_coords) <span class="kw">as </span>u64,
-<a href=#320 id=320 data-nosnippet>320</a>            wgpu::VertexFormat::Float32x4,
-<a href=#321 id=321 data-nosnippet>321</a>            <span class="number">2</span>,
-<a href=#322 id=322 data-nosnippet>322</a>        ));
-<a href=#323 id=323 data-nosnippet>323</a>        <span class="self">Self</span>::instance_layout(attrs)
-<a href=#324 id=324 data-nosnippet>324</a>    }
-<a href=#325 id=325 data-nosnippet>325</a>}
-<a href=#326 id=326 data-nosnippet>326</a>
-<a href=#327 id=327 data-nosnippet>327</a><span class="doccomment">/// Converts a finite `f32` (clamped to `[-65504.0, 65504.0]`) into IEEE-754 `binary16` bits.
-<a href=#328 id=328 data-nosnippet>328</a></span><span class="attr">#[inline]
-<a href=#329 id=329 data-nosnippet>329</a></span><span class="kw">pub fn </span>f32_to_f16_bits(val: f32) -&gt; u16 {
-<a href=#330 id=330 data-nosnippet>330</a>    packing::float32_to_float16_bits(val)
-<a href=#331 id=331 data-nosnippet>331</a>}
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="doccomment">/// Builds an instance-stepped [`VertexBufferLayout`] over `ShaderTileMetadata` with `attributes`.
+<a href=#298 id=298 data-nosnippet>298</a>    </span><span class="kw">pub fn </span>instance_layout(attributes: Vec&lt;wgpu::VertexAttribute&gt;) -&gt; VertexBufferLayout {
+<a href=#299 id=299 data-nosnippet>299</a>        VertexBufferLayout {
+<a href=#300 id=300 data-nosnippet>300</a>            array_stride: std::mem::size_of::&lt;<span class="self">Self</span>&gt;() <span class="kw">as </span>u64,
+<a href=#301 id=301 data-nosnippet>301</a>            step_mode: wgpu::VertexStepMode::Instance,
+<a href=#302 id=302 data-nosnippet>302</a>            attributes,
+<a href=#303 id=303 data-nosnippet>303</a>        }
+<a href=#304 id=304 data-nosnippet>304</a>    }
+<a href=#305 id=305 data-nosnippet>305</a>
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="doccomment">/// Column attributes (`@location(4..=7)`) for [`Self::transform`].
+<a href=#307 id=307 data-nosnippet>307</a>    </span><span class="kw">pub fn </span>transform_attributes() -&gt; [wgpu::VertexAttribute; <span class="number">4</span>] {
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">let </span>base = <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, transform) <span class="kw">as </span>u64;
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">let </span>col = wgpu::VertexFormat::Float32x4.size();
+<a href=#310 id=310 data-nosnippet>310</a>        [
+<a href=#311 id=311 data-nosnippet>311</a>            attribute(base, wgpu::VertexFormat::Float32x4, <span class="number">4</span>),
+<a href=#312 id=312 data-nosnippet>312</a>            attribute(base + col, wgpu::VertexFormat::Float32x4, <span class="number">5</span>),
+<a href=#313 id=313 data-nosnippet>313</a>            attribute(base + <span class="number">2 </span>* col, wgpu::VertexFormat::Float32x4, <span class="number">6</span>),
+<a href=#314 id=314 data-nosnippet>314</a>            attribute(base + <span class="number">3 </span>* col, wgpu::VertexFormat::Float32x4, <span class="number">7</span>),
+<a href=#315 id=315 data-nosnippet>315</a>        ]
+<a href=#316 id=316 data-nosnippet>316</a>    }
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="doccomment">/// Shared instance layout binding `transform` (`4..=7`), `tile_mercator_coords` (`2`), and
+<a href=#319 id=319 data-nosnippet>319</a>    /// `zoom_factor` (`9`), used by fill, fill-extrusion, heatmap, and tile-mask shaders.
+<a href=#320 id=320 data-nosnippet>320</a>    </span><span class="kw">pub fn </span>basic_layout() -&gt; VertexBufferLayout {
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">let </span><span class="kw-2">mut </span>attrs = <span class="self">Self</span>::transform_attributes().to_vec();
+<a href=#322 id=322 data-nosnippet>322</a>        attrs.push(attribute(
+<a href=#323 id=323 data-nosnippet>323</a>            <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, zoom_factor) <span class="kw">as </span>u64,
+<a href=#324 id=324 data-nosnippet>324</a>            wgpu::VertexFormat::Float32,
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="number">9</span>,
+<a href=#326 id=326 data-nosnippet>326</a>        ));
+<a href=#327 id=327 data-nosnippet>327</a>        attrs.push(attribute(
+<a href=#328 id=328 data-nosnippet>328</a>            <span class="macro">std::mem::offset_of!</span>(<span class="self">Self</span>, tile_mercator_coords) <span class="kw">as </span>u64,
+<a href=#329 id=329 data-nosnippet>329</a>            wgpu::VertexFormat::Float32x4,
+<a href=#330 id=330 data-nosnippet>330</a>            <span class="number">2</span>,
+<a href=#331 id=331 data-nosnippet>331</a>        ));
+<a href=#332 id=332 data-nosnippet>332</a>        <span class="self">Self</span>::instance_layout(attrs)
+<a href=#333 id=333 data-nosnippet>333</a>    }
+<a href=#334 id=334 data-nosnippet>334</a>}
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a><span class="doccomment">/// Converts a finite `f32` (clamped to `[-65504.0, 65504.0]`) into IEEE-754 `binary16` bits.
+<a href=#337 id=337 data-nosnippet>337</a></span><span class="attr">#[inline]
+<a href=#338 id=338 data-nosnippet>338</a></span><span class="kw">pub fn </span>f32_to_f16_bits(val: f32) -&gt; u16 {
+<a href=#339 id=339 data-nosnippet>339</a>    packing::float32_to_float16_bits(val)
+<a href=#340 id=340 data-nosnippet>340</a>}
 </code></pre></div></section></main></body></html>

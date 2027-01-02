@@ -421,28 +421,32 @@
 <a href=#421 id=421 data-nosnippet>421</a>        );
 <a href=#422 id=422 data-nosnippet>422</a>        <span class="comment">// A copy of the world lies whole worlds over in Mercator units.
 <a href=#423 id=423 data-nosnippet>423</a>        </span>mercator.x += shape.wrap <span class="kw">as </span>f32;
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="self">self</span>.buffer.push(ShaderTileMetadata {
-<a href=#425 id=425 data-nosnippet>425</a>            transform,
-<a href=#426 id=426 data-nosnippet>426</a>            zoom_factor: shape.zoom_factor <span class="kw">as </span>f32,
-<a href=#427 id=427 data-nosnippet>427</a>            viewport_width: <span class="self">self</span>.viewport.<span class="number">0</span>,
-<a href=#428 id=428 data-nosnippet>428</a>            viewport_height: <span class="self">self</span>.viewport.<span class="number">1</span>,
-<a href=#429 id=429 data-nosnippet>429</a>            tile_mercator_coords: mercator.into(),
-<a href=#430 id=430 data-nosnippet>430</a>            line_width_scale: <span class="number">1.0</span>,
-<a href=#431 id=431 data-nosnippet>431</a>            line_units_per_pixel: <span class="number">8.0
-<a href=#432 id=432 data-nosnippet>432</a>                </span>* <span class="self">self</span>.style_zoom.scale_to_zoom_level(shape.coords().z) <span class="kw">as </span>f32,
-<a href=#433 id=433 data-nosnippet>433</a>            globe_drape_transition: <span class="number">0.0</span>,
-<a href=#434 id=434 data-nosnippet>434</a>            clip_antimeridian: u32::from(u8::from(shape.coords().z) == <span class="number">0</span>),
-<a href=#435 id=435 data-nosnippet>435</a>            clip_region: clip_region(shape),
-<a href=#436 id=436 data-nosnippet>436</a>            _pad: <span class="number">0</span>,
-<a href=#437 id=437 data-nosnippet>437</a>        });
-<a href=#438 id=438 data-nosnippet>438</a>    }
-<a href=#439 id=439 data-nosnippet>439</a>}
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a><span class="kw">fn </span>hash_shape_topology(shape: <span class="kw-2">&amp;</span>TileShape, hasher: <span class="kw-2">&amp;mut </span>FxHasher) {
-<a href=#442 id=442 data-nosnippet>442</a>    shape.coords().hash(hasher);
-<a href=#443 id=443 data-nosnippet>443</a>    shape.wrap.hash(hasher);
-<a href=#444 id=444 data-nosnippet>444</a>    shape.is_drawn_within_another().hash(hasher);
-<a href=#445 id=445 data-nosnippet>445</a>    shape.stencil_reference().hash(hasher);
-<a href=#446 id=446 data-nosnippet>446</a>    shape.buffer_range().hash(hasher);
-<a href=#447 id=447 data-nosnippet>447</a>}
+<a href=#424 id=424 data-nosnippet>424</a>        <span class="kw">let </span>(tile_mask_0, tile_mask_1) = shape.tile_mask();
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="self">self</span>.buffer.push(ShaderTileMetadata {
+<a href=#426 id=426 data-nosnippet>426</a>            transform,
+<a href=#427 id=427 data-nosnippet>427</a>            zoom_factor: shape.zoom_factor <span class="kw">as </span>f32,
+<a href=#428 id=428 data-nosnippet>428</a>            viewport_width: <span class="self">self</span>.viewport.<span class="number">0</span>,
+<a href=#429 id=429 data-nosnippet>429</a>            viewport_height: <span class="self">self</span>.viewport.<span class="number">1</span>,
+<a href=#430 id=430 data-nosnippet>430</a>            tile_mercator_coords: mercator.into(),
+<a href=#431 id=431 data-nosnippet>431</a>            line_width_scale: <span class="number">1.0</span>,
+<a href=#432 id=432 data-nosnippet>432</a>            line_units_per_pixel: <span class="number">8.0
+<a href=#433 id=433 data-nosnippet>433</a>                </span>* <span class="self">self</span>.style_zoom.scale_to_zoom_level(shape.coords().z) <span class="kw">as </span>f32,
+<a href=#434 id=434 data-nosnippet>434</a>            globe_drape_transition: <span class="number">0.0</span>,
+<a href=#435 id=435 data-nosnippet>435</a>            clip_antimeridian: u32::from(u8::from(shape.coords().z) == <span class="number">0</span>),
+<a href=#436 id=436 data-nosnippet>436</a>            clip_region: clip_region(shape),
+<a href=#437 id=437 data-nosnippet>437</a>            _pad: <span class="number">0</span>,
+<a href=#438 id=438 data-nosnippet>438</a>            tile_mask_0,
+<a href=#439 id=439 data-nosnippet>439</a>            tile_mask_1,
+<a href=#440 id=440 data-nosnippet>440</a>        });
+<a href=#441 id=441 data-nosnippet>441</a>    }
+<a href=#442 id=442 data-nosnippet>442</a>}
+<a href=#443 id=443 data-nosnippet>443</a>
+<a href=#444 id=444 data-nosnippet>444</a><span class="kw">fn </span>hash_shape_topology(shape: <span class="kw-2">&amp;</span>TileShape, hasher: <span class="kw-2">&amp;mut </span>FxHasher) {
+<a href=#445 id=445 data-nosnippet>445</a>    shape.coords().hash(hasher);
+<a href=#446 id=446 data-nosnippet>446</a>    shape.wrap.hash(hasher);
+<a href=#447 id=447 data-nosnippet>447</a>    shape.is_drawn_within_another().hash(hasher);
+<a href=#448 id=448 data-nosnippet>448</a>    shape.stencil_reference().hash(hasher);
+<a href=#449 id=449 data-nosnippet>449</a>    shape.tile_mask().hash(hasher);
+<a href=#450 id=450 data-nosnippet>450</a>    shape.buffer_range().hash(hasher);
+<a href=#451 id=451 data-nosnippet>451</a>}
 </code></pre></div></section></main></body></html>

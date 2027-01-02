@@ -214,7 +214,7 @@
 <a href=#214 id=214 data-nosnippet>214</a>    }
 <a href=#215 id=215 data-nosnippet>215</a>}
 <a href=#216 id=216 data-nosnippet>216</a>
-<a href=#217 id=217 data-nosnippet>217</a><span class="kw">fn </span>plain_tile_layout(_globe: bool) -&gt; VertexBufferLayout {
+<a href=#217 id=217 data-nosnippet>217</a><span class="kw">fn </span>plain_tile_layout(globe: bool) -&gt; VertexBufferLayout {
 <a href=#218 id=218 data-nosnippet>218</a>    <span class="kw">let </span><span class="kw-2">mut </span>attrs = ShaderTileMetadata::transform_attributes().to_vec();
 <a href=#219 id=219 data-nosnippet>219</a>    attrs.extend([
 <a href=#220 id=220 data-nosnippet>220</a>        attribute(
@@ -233,39 +233,51 @@
 <a href=#233 id=233 data-nosnippet>233</a>            <span class="number">14</span>,
 <a href=#234 id=234 data-nosnippet>234</a>        ),
 <a href=#235 id=235 data-nosnippet>235</a>    ]);
-<a href=#236 id=236 data-nosnippet>236</a>    ShaderTileMetadata::instance_layout(attrs)
-<a href=#237 id=237 data-nosnippet>237</a>}
-<a href=#238 id=238 data-nosnippet>238</a>
-<a href=#239 id=239 data-nosnippet>239</a><span class="kw">fn </span>tile_layout() -&gt; VertexBufferLayout {
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">let </span><span class="kw-2">mut </span>attrs = ShaderTileMetadata::transform_attributes().to_vec();
-<a href=#241 id=241 data-nosnippet>241</a>    attrs.extend([
-<a href=#242 id=242 data-nosnippet>242</a>        attribute(
-<a href=#243 id=243 data-nosnippet>243</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, line_width_scale) <span class="kw">as </span>u64,
-<a href=#244 id=244 data-nosnippet>244</a>            wgpu::VertexFormat::Float32x3,
-<a href=#245 id=245 data-nosnippet>245</a>            <span class="number">9</span>,
-<a href=#246 id=246 data-nosnippet>246</a>        ),
-<a href=#247 id=247 data-nosnippet>247</a>        <span class="comment">// Viewport width and height, read together to leave a location for the clip region.
-<a href=#248 id=248 data-nosnippet>248</a>        </span>attribute(
-<a href=#249 id=249 data-nosnippet>249</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, viewport_width) <span class="kw">as </span>u64,
-<a href=#250 id=250 data-nosnippet>250</a>            wgpu::VertexFormat::Float32x2,
-<a href=#251 id=251 data-nosnippet>251</a>            <span class="number">11</span>,
-<a href=#252 id=252 data-nosnippet>252</a>        ),
-<a href=#253 id=253 data-nosnippet>253</a>        attribute(
-<a href=#254 id=254 data-nosnippet>254</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, clip_region) <span class="kw">as </span>u64,
-<a href=#255 id=255 data-nosnippet>255</a>            wgpu::VertexFormat::Float32x4,
-<a href=#256 id=256 data-nosnippet>256</a>            <span class="number">12</span>,
-<a href=#257 id=257 data-nosnippet>257</a>        ),
-<a href=#258 id=258 data-nosnippet>258</a>        attribute(
-<a href=#259 id=259 data-nosnippet>259</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, tile_mercator_coords) <span class="kw">as </span>u64,
-<a href=#260 id=260 data-nosnippet>260</a>            wgpu::VertexFormat::Float32x4,
-<a href=#261 id=261 data-nosnippet>261</a>            <span class="number">2</span>,
-<a href=#262 id=262 data-nosnippet>262</a>        ),
-<a href=#263 id=263 data-nosnippet>263</a>        attribute(
-<a href=#264 id=264 data-nosnippet>264</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, clip_antimeridian) <span class="kw">as </span>u64,
-<a href=#265 id=265 data-nosnippet>265</a>            wgpu::VertexFormat::Uint32,
-<a href=#266 id=266 data-nosnippet>266</a>            <span class="number">14</span>,
-<a href=#267 id=267 data-nosnippet>267</a>        ),
-<a href=#268 id=268 data-nosnippet>268</a>    ]);
-<a href=#269 id=269 data-nosnippet>269</a>    ShaderTileMetadata::instance_layout(attrs)
-<a href=#270 id=270 data-nosnippet>270</a>}
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">if </span>!globe {
+<a href=#237 id=237 data-nosnippet>237</a>        attrs.push(attribute(
+<a href=#238 id=238 data-nosnippet>238</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, tile_mask_0) <span class="kw">as </span>u64,
+<a href=#239 id=239 data-nosnippet>239</a>            wgpu::VertexFormat::Uint32x4,
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="number">11</span>,
+<a href=#241 id=241 data-nosnippet>241</a>        ));
+<a href=#242 id=242 data-nosnippet>242</a>        attrs.push(attribute(
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, tile_mask_1) <span class="kw">as </span>u64,
+<a href=#244 id=244 data-nosnippet>244</a>            wgpu::VertexFormat::Uint32x4,
+<a href=#245 id=245 data-nosnippet>245</a>            <span class="number">12</span>,
+<a href=#246 id=246 data-nosnippet>246</a>        ));
+<a href=#247 id=247 data-nosnippet>247</a>    }
+<a href=#248 id=248 data-nosnippet>248</a>    ShaderTileMetadata::instance_layout(attrs)
+<a href=#249 id=249 data-nosnippet>249</a>}
+<a href=#250 id=250 data-nosnippet>250</a>
+<a href=#251 id=251 data-nosnippet>251</a><span class="kw">fn </span>tile_layout() -&gt; VertexBufferLayout {
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">let </span><span class="kw-2">mut </span>attrs = ShaderTileMetadata::transform_attributes().to_vec();
+<a href=#253 id=253 data-nosnippet>253</a>    attrs.extend([
+<a href=#254 id=254 data-nosnippet>254</a>        attribute(
+<a href=#255 id=255 data-nosnippet>255</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, line_width_scale) <span class="kw">as </span>u64,
+<a href=#256 id=256 data-nosnippet>256</a>            wgpu::VertexFormat::Float32x3,
+<a href=#257 id=257 data-nosnippet>257</a>            <span class="number">9</span>,
+<a href=#258 id=258 data-nosnippet>258</a>        ),
+<a href=#259 id=259 data-nosnippet>259</a>        <span class="comment">// Viewport width and height, read together to leave a location for the clip region.
+<a href=#260 id=260 data-nosnippet>260</a>        </span>attribute(
+<a href=#261 id=261 data-nosnippet>261</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, viewport_width) <span class="kw">as </span>u64,
+<a href=#262 id=262 data-nosnippet>262</a>            wgpu::VertexFormat::Float32x2,
+<a href=#263 id=263 data-nosnippet>263</a>            <span class="number">11</span>,
+<a href=#264 id=264 data-nosnippet>264</a>        ),
+<a href=#265 id=265 data-nosnippet>265</a>        attribute(
+<a href=#266 id=266 data-nosnippet>266</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, clip_region) <span class="kw">as </span>u64,
+<a href=#267 id=267 data-nosnippet>267</a>            wgpu::VertexFormat::Float32x4,
+<a href=#268 id=268 data-nosnippet>268</a>            <span class="number">12</span>,
+<a href=#269 id=269 data-nosnippet>269</a>        ),
+<a href=#270 id=270 data-nosnippet>270</a>        attribute(
+<a href=#271 id=271 data-nosnippet>271</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, tile_mercator_coords) <span class="kw">as </span>u64,
+<a href=#272 id=272 data-nosnippet>272</a>            wgpu::VertexFormat::Float32x4,
+<a href=#273 id=273 data-nosnippet>273</a>            <span class="number">2</span>,
+<a href=#274 id=274 data-nosnippet>274</a>        ),
+<a href=#275 id=275 data-nosnippet>275</a>        attribute(
+<a href=#276 id=276 data-nosnippet>276</a>            <span class="macro">std::mem::offset_of!</span>(ShaderTileMetadata, clip_antimeridian) <span class="kw">as </span>u64,
+<a href=#277 id=277 data-nosnippet>277</a>            wgpu::VertexFormat::Uint32,
+<a href=#278 id=278 data-nosnippet>278</a>            <span class="number">14</span>,
+<a href=#279 id=279 data-nosnippet>279</a>        ),
+<a href=#280 id=280 data-nosnippet>280</a>    ]);
+<a href=#281 id=281 data-nosnippet>281</a>    ShaderTileMetadata::instance_layout(attrs)
+<a href=#282 id=282 data-nosnippet>282</a>}
 </code></pre></div></section></main></body></html>

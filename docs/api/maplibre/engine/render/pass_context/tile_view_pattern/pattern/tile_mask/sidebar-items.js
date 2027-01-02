@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_BITMASK_DEPTH"],"fn":["carve_descendant","compute_shape_mask","populate_vector_tile_masks"]};
