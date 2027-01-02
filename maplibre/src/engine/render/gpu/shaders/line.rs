@@ -214,7 +214,7 @@ fn line_fragment(
     }
 }
 
-fn plain_tile_layout(_globe: bool) -> VertexBufferLayout {
+fn plain_tile_layout(globe: bool) -> VertexBufferLayout {
     let mut attrs = ShaderTileMetadata::transform_attributes().to_vec();
     attrs.extend([
         attribute(
@@ -233,6 +233,18 @@ fn plain_tile_layout(_globe: bool) -> VertexBufferLayout {
             14,
         ),
     ]);
+    if !globe {
+        attrs.push(attribute(
+            std::mem::offset_of!(ShaderTileMetadata, tile_mask_0) as u64,
+            wgpu::VertexFormat::Uint32x4,
+            11,
+        ));
+        attrs.push(attribute(
+            std::mem::offset_of!(ShaderTileMetadata, tile_mask_1) as u64,
+            wgpu::VertexFormat::Uint32x4,
+            12,
+        ));
+    }
     ShaderTileMetadata::instance_layout(attrs)
 }
 

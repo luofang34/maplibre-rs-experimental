@@ -32,6 +32,7 @@ pub(super) struct PreparedFlags {
     pub(super) needs_extrusion_translucent: bool,
     pub(super) needs_extrusion_translucent_pattern: bool,
     pub(super) has_pattern_paint: bool,
+    pub(super) prewarm_pattern: bool,
     pub(super) has_dash_or_pattern_line: bool,
     pub(super) extrusion_vis_mask: u64,
 }
@@ -51,32 +52,35 @@ pub(super) fn collect_prepared_flags(
     world: &mut World,
     style: &crate::style::Style,
     style_zoom: f64,
+    view_zoom: f64,
     uses_globe: bool,
     terrain_active: bool,
 ) -> PreparedFlags {
+    let terrain_needed = style.terrain.is_some() || terrain_active;
+    let load_complete = crate::render::frame_signals::initial_load_complete(world);
+    let window = super::prewarm::ActiveZoomWindow::from_world(world, style_zoom, view_zoom);
     let prepared = world.resources.get_or_init_mut::<VectorPreparedState>();
     prepared.sync_style(style, terrain_active);
     let update_dashes = prepared.should_update_dashes(style);
     let update_patterns = prepared.should_update_patterns(style);
-    let needs_circle = prepared.needs_circle;
-    let needs_extrusion = prepared.needs_extrusion_at_zoom(style_zoom, uses_globe);
-    PreparedFlags {
+    let active = prepared.active_flags_for(style.revision(), window, terrain_needed);
+    let needs_extrusion = prepared.needs_extrusion_at_zoom(window, uses_globe, load_complete);
+    let needs_circle = active.needs_circle;
+    let mut flags = PreparedFlags {
         update_dashes,
         update_patterns,
-        needs_fill: prepared.needs_fill,
-        needs_fill_opaque: prepared.needs_fill_opaque,
-        needs_fill_blended: prepared.needs_fill_blended,
-        needs_flat_lines: prepared.needs_flat_lines,
-        needs_terrain_lines: prepared.needs_terrain_lines,
-        needs_elevated_lines: prepared.needs_elevated_lines,
-        needs_circle_standard: needs_circle && prepared.needs_circle_standard,
-        needs_circle_compact: needs_circle && prepared.needs_circle_compact,
-        needs_circle_feature_stroke: needs_circle && prepared.needs_circle_feature_stroke,
-        needs_circle_compact_feature_stroke: needs_circle
-            && prepared.needs_circle_compact_feature_stroke,
-        needs_circle_dynamic_radius: needs_circle && prepared.needs_circle_dynamic_radius,
-        needs_circle_compact_dynamic_radius: needs_circle
-            && prepared.needs_circle_compact_dynamic_radius,
+        needs_fill: active.needs_fill,
+        needs_fill_opaque: active.needs_fill_opaque,
+        needs_fill_blended: active.needs_fill_blended,
+        needs_flat_lines: active.needs_flat_lines,
+        needs_terrain_lines: active.needs_terrain_lines,
+        needs_elevated_lines: active.needs_elevated_lines,
+        needs_circle_standard: needs_circle && active.circle.standard,
+        needs_circle_compact: needs_circle && active.circle.compact,
+        needs_circle_feature_stroke: needs_circle && active.circle.feature_stroke,
+        needs_circle_compact_feature_stroke: needs_circle && active.circle.compact_feature_stroke,
+        needs_circle_dynamic_radius: needs_circle && active.circle.dynamic_radius,
+        needs_circle_compact_dynamic_radius: needs_circle && active.circle.compact_dynamic_radius,
         needs_extrusion,
         needs_extrusion_opaque: needs_extrusion && prepared.needs_extrusion_opaque,
         needs_extrusion_elevation: needs_extrusion && prepared.needs_extrusion_elevation,
@@ -84,10 +88,21 @@ pub(super) fn collect_prepared_flags(
         needs_extrusion_translucent: needs_extrusion && prepared.needs_extrusion_translucent,
         needs_extrusion_translucent_pattern: needs_extrusion
             && prepared.needs_extrusion_translucent_pattern,
-        has_pattern_paint: prepared.has_pattern_paint,
-        has_dash_or_pattern_line: prepared.has_dash_or_pattern_line,
+        has_pattern_paint: active.has_pattern_paint,
+        prewarm_pattern: false,
+        has_dash_or_pattern_line: active.has_dash_or_pattern_line,
         extrusion_vis_mask: prepared.extrusion_visibility_mask(style_zoom),
+    };
+    if load_complete && let Some(prepared) = world.resources.get::<VectorPreparedState>() {
+        super::prewarm::merge_next_prewarm_category(
+            world,
+            prepared,
+            uses_globe,
+            terrain_needed,
+            &mut flags,
+        );
     }
+    flags
 }
 
 fn is_extrusion_complete(world: &World, flags: &PreparedFlags, uses_globe: bool) -> bool {
@@ -225,7 +240,7 @@ fn check_pattern_needs(
     world: &World,
     style: &crate::style::Style,
     style_zoom: f64,
-    has_pattern_paint: bool,
+    flags: &PreparedFlags,
 ) -> (bool, bool) {
     let pattern_res = world
         .resources
@@ -233,14 +248,16 @@ fn check_pattern_needs(
     let missing_resources = pattern_res.is_none();
     let missing_pipeline = pattern_res.is_none_or(|patterns| !patterns.has_pipeline());
     let needs_pattern = missing_pipeline
-        && has_pattern_paint
-        && style.layers.iter().any(|layer| {
-            layer.paint.as_ref().is_some_and(|paint| {
-                crate::vector::pattern::pattern_name(paint, style_zoom).is_some()
-                    || crate::vector::pattern::per_feature_pattern(paint).is_some()
-            })
-        });
-    (needs_pattern, missing_resources && has_pattern_paint)
+        && flags.has_pattern_paint
+        && (flags.prewarm_pattern
+            || style.layers.iter().any(|layer| {
+                !layer.is_hidden()
+                    && layer.paint.as_ref().is_some_and(|paint| {
+                        crate::vector::pattern::pattern_name(paint, style_zoom).is_some()
+                            || crate::vector::pattern::per_feature_pattern(paint).is_some()
+                    })
+            }));
+    (needs_pattern, missing_resources && flags.has_pattern_paint)
 }
 
 fn vector_pipeline_needed(
@@ -330,7 +347,7 @@ pub(super) fn check_pipeline_needs(
     let need_extrusion_pipeline =
         check_extrusion_pipeline_needed(world, uses_globe, flags, extrusion_needs);
     let (needs_pattern, needs_pattern_resources) =
-        check_pattern_needs(world, style, style_zoom, flags.has_pattern_paint);
+        check_pattern_needs(world, style, style_zoom, flags);
 
     PipelineNeedsCheck {
         need_vector_pipeline,

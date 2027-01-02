@@ -152,6 +152,9 @@ pub struct TileShape {
     within: Option<WorldTileCoords>,
     /// Per-frame 7-bit stencil reference (`0..=123`) assigned during upload.
     stencil_reference: u8,
+    /// Low/high 128-bit halves of the 16x16 partial-tile fallback clip bitmask.
+    tile_mask_0: [u32; 4],
+    tile_mask_1: [u32; 4],
 }
 
 impl TileShape {
@@ -164,6 +167,8 @@ impl TileShape {
             buffer_range: None,
             within: None,
             stencil_reference: coords.stencil_reference_value_3d(),
+            tile_mask_0: crate::render::shaders::TILE_MASK_FULL,
+            tile_mask_1: crate::render::shaders::TILE_MASK_FULL,
         }
     }
 
@@ -189,6 +194,18 @@ impl TileShape {
     /// Assigns the 7-bit stencil reference (`0..=123`) used for this frame's upload.
     pub(crate) fn set_stencil_reference(&mut self, reference: u8) {
         self.stencil_reference = reference;
+    }
+
+    /// Assigns the 16x16 (`256`-bit) partial-tile fallback clip bitmask.
+    pub(crate) fn set_tile_mask(&mut self, mask_0: [u32; 4], mask_1: [u32; 4]) {
+        self.tile_mask_0 = mask_0;
+        self.tile_mask_1 = mask_1;
+    }
+
+    /// Active 16x16 (`256`-bit) partial-tile fallback clip bitmask halves.
+    #[inline]
+    pub fn tile_mask(&self) -> ([u32; 4], [u32; 4]) {
+        (self.tile_mask_0, self.tile_mask_1)
     }
 
     /// Whether the shape is drawn within another tile's mask and so needs none of its own.

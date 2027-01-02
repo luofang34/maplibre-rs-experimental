@@ -16,7 +16,7 @@ use crate::{
     render::{
         shaders::{
             AtmosphereLayerMetadata, BackgroundLayerMetadata, ShaderTileMetadata, SkyLayerMetadata,
-            WHOLE_TILE,
+            TILE_MASK_FULL, WHOLE_TILE,
         },
         upload_queue::UploadQueue,
         view_state::ViewState,
@@ -367,6 +367,8 @@ pub(crate) fn globe_tile_metadata_pure_globe(
         globe_drape_transition: 0.0,
         clip_region: WHOLE_TILE,
         _pad: 0,
+        tile_mask_0: TILE_MASK_FULL,
+        tile_mask_1: TILE_MASK_FULL,
     }
 }
 
@@ -395,6 +397,8 @@ pub fn globe_tile_metadata_with_vp(
         globe_drape_transition: 0.0,
         clip_region: WHOLE_TILE,
         _pad: 0,
+        tile_mask_0: TILE_MASK_FULL,
+        tile_mask_1: TILE_MASK_FULL,
     }
 }
 

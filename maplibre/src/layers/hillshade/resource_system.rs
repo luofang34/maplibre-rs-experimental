@@ -31,12 +31,15 @@ fn uniform_layout() -> Vec<wgpu::BindGroupLayoutEntry> {
 struct HillshadeStyleCache {
     rev: Option<u64>,
     has_dem_layers: bool,
+    active_key: Option<(u64, u64)>,
+    has_active_dem_layers: bool,
 }
 
 pub fn resource_system(
     MapContext {
         world,
         style,
+        view_state,
         renderer:
             Renderer {
                 device,
@@ -48,18 +51,47 @@ pub fn resource_system(
     }: &mut MapContext,
 ) -> SystemResult {
     let style_rev = style.revision();
-    let has_dem_layers = match world.resources.get::<HillshadeStyleCache>() {
-        Some(cache) if cache.rev == Some(style_rev) => cache.has_dem_layers,
-        _ => {
+    let style_zoom = view_state.style_zoom().value();
+    let load_complete = crate::render::frame_signals::initial_load_complete(world);
+    let (has_dem_layers, has_active_dem_layers) = {
+        let cache = world.resources.get_or_init_mut::<HillshadeStyleCache>();
+        let has_any = if cache.rev == Some(style_rev) {
+            cache.has_dem_layers
+        } else {
             let has = style
                 .layers
                 .iter()
-                .any(|layer| super::dem_layer_kind(&layer.type_).is_some());
-            let cache = world.resources.get_or_init_mut::<HillshadeStyleCache>();
+                .any(|layer| !layer.is_hidden() && super::dem_layer_kind(&layer.type_).is_some());
             cache.rev = Some(style_rev);
             cache.has_dem_layers = has;
+            cache.active_key = None;
             has
-        }
+        };
+        let active_key = (style_rev, style_zoom.to_bits());
+        let has_active = if !has_any {
+            false
+        } else if cache.active_key == Some(active_key) {
+            cache.has_active_dem_layers
+        } else {
+            let active = style.layers.iter().any(|layer| {
+                !layer.is_hidden()
+                    && super::dem_layer_kind(&layer.type_).is_some()
+                    && layer.is_visible_at(style_zoom)
+            });
+            cache.active_key = Some(active_key);
+            cache.has_active_dem_layers = active;
+            active
+        };
+        (has_any, has_active)
+    };
+    let has_dem_tiles = !world
+        .tiles
+        .pyramid_of::<crate::terrain::DemLayersComponent>()
+        .is_empty();
+    let should_init = if load_complete {
+        has_dem_layers
+    } else {
+        has_active_dem_layers || has_dem_tiles
     };
     let Some((hillshade_resources, Initialized(projection_resources))) =
         world.resources.query_mut::<(
@@ -69,7 +101,7 @@ pub fn resource_system(
     else {
         return Err(SystemError::Dependencies);
     };
-    if matches!(hillshade_resources, Eventually::Uninitialized) && !has_dem_layers {
+    if matches!(hillshade_resources, Eventually::Uninitialized) && !should_init {
         return Ok(());
     }
 

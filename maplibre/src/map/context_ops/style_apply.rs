@@ -138,6 +138,9 @@ impl MapContext {
         if !affected.is_empty() || !diff.removed_layers.is_empty() || diff.global_state_changed {
             DirtyVectorStyle::mark_style_edit(&mut self.world, affected);
         }
+        if diff.redraw_tiles {
+            crate::render::frame_signals::reset_initial_load(&mut self.world);
+        }
         if diff.redraw_tiles || widened || (cfg!(target_arch = "wasm32") && enabled_dem) {
             tile_retry::refresh(&mut self.world, RequestKind::Vector);
         } else {

@@ -297,6 +297,8 @@ pub(crate) fn record_finished_frame(
     let drawn = camera_of(view_state);
     let eye = eye_index(world);
     let host_frame = host_frame_in_progress(world);
+    let tile_loading = crate::io::tile_retry::needs_frame_at(world, None)
+        || crate::io::tile_backpressure::has_unrequested_visible_tiles(world);
     let signals = signals_mut(world);
     signals.host_frame = host_frame;
     signals.frame = signals.frame.wrapping_add(1);
@@ -310,6 +312,9 @@ pub(crate) fn record_finished_frame(
     signals.undrawn_camera = None;
     let animating = std::mem::take(&mut signals.animating);
     let deferring_uploads = std::mem::take(&mut signals.deferring_uploads);
+    if !tile_loading && !deferring_uploads {
+        signals.initial_load_complete = true;
+    }
     if eye == 0 {
         signals.dirty = animating;
         signals.uploads_deferred = deferring_uploads;

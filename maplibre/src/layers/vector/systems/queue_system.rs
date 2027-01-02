@@ -75,30 +75,18 @@ pub fn queue_system(
         specification.projection_type.globe_transition(zoom)
     });
     let external_view = view_state.has_external_view();
-    let needs_mask_borders = if transition <= 0.0 {
-        false
-    } else if transition < 1.0
-        || zoom >= crate::render::projection::PRECISE_GLOBE_ZOOM
-        || external_view
-    {
-        true
-    } else {
-        let (min_z, max_z) = tile_view_pattern.vector_zoom_bounds();
-        crate::render::projection::needs_vector_stencil_borders(
-            transition,
-            zoom,
-            external_view,
-            min_z,
-            max_z,
-        )
-    };
+    let needs_mask_borders =
+        phase_cache::needs_vector_mask_borders(transition, zoom, external_view, tile_view_pattern);
     let skip_draped =
         style.terrain.is_some() && crate::terrain::source::dem_source(style).is_some();
-    let all_exact_2d = transition <= 0.0
+    let flat_2d_eligible = transition <= 0.0
         && !needs_mask_borders
         && !skip_draped
-        && !renderer.settings.overdraw_inspector
-        && phase_cache::all_exact_2d_vector_tiles(tile_view_pattern);
+        && !renderer.settings.overdraw_inspector;
+    let all_exact_2d =
+        flat_2d_eligible && phase_cache::all_exact_2d_vector_tiles(tile_view_pattern);
+    let all_bitmask_2d =
+        all_exact_2d || (flat_2d_eligible && tile_view_pattern.can_bitmask_clip_2d());
 
     let trans_ref = paint_transitions
         .has_active_or_recent()
@@ -120,6 +108,7 @@ pub fn queue_system(
         needs_mask_borders,
         skip_draped,
         all_exact_2d,
+        all_bitmask_2d,
     };
     if scratch.try_replay_cached(cache_key, mask_phase, layer_item_phase) {
         return Ok(());
@@ -133,6 +122,7 @@ pub fn queue_system(
     let buffer_pool_index = buffer_pool.as_ref();
     let VectorQueueScratch {
         pattern_layers,
+        styled_line_layers,
         missing_image_layers,
         elevation_extrusion_layers,
         translucent_extrusion_layers,
@@ -146,6 +136,7 @@ pub fn queue_system(
         geojson_atomic_layers,
         source_maxzoom_by_layer,
         has_visible_heatmap,
+        has_visible_stencil_only_2d,
         cover_3d,
         atomic_siblings,
         queued_unclipped_3d,
@@ -212,7 +203,13 @@ pub fn queue_system(
                     });
                 }
             };
-            if (!skip_draped && !all_exact_2d) || *has_visible_heatmap {
+            if phase_cache::needs_eager_vector_mask(
+                skip_draped,
+                all_exact_2d,
+                all_bitmask_2d,
+                *has_visible_stencil_only_2d,
+                *has_visible_heatmap,
+            ) {
                 ensure_mask(mask_phase);
             }
 
@@ -284,9 +281,14 @@ pub fn queue_system(
                     if skip_unclipped {
                         continue;
                     }
-                    let unmasked_2d_flat = all_exact_2d
-                        && matches!(layer_entry.style_layer.type_.as_str(), "line" | "fill")
-                        && !pattern_layers.contains(&layer_id);
+                    let unmasked_2d_flat = phase_cache::is_unmasked_2d_flat(
+                        layer_entry.style_layer.type_.as_str(),
+                        layer_id,
+                        all_exact_2d,
+                        all_bitmask_2d,
+                        pattern_layers,
+                        styled_line_layers,
+                    );
                     let mask_group = if is_translucent
                         || is_fine_first
                         || is_terrain_overlay

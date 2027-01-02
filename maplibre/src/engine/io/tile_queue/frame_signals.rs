@@ -172,6 +172,8 @@ pub struct FrameSignals {
     pub(crate) undrawn_camera: Option<[f64; 24]>,
     /// Counts the frames whose first eye drew a camera other than the frame before.
     pub(crate) camera_revision: u64,
+    /// True after a finished frame completed with no loading tiles and no deferred uploads.
+    pub(crate) initial_load_complete: bool,
 }
 
 impl FrameSignals {
@@ -209,6 +211,19 @@ fn is_later_eye(world: &World) -> bool {
 
 pub(crate) fn signals(world: &mut World) -> &mut FrameSignals {
     world.resources.get_or_init_mut::<FrameSignals>()
+}
+
+/// Returns whether a previous finished frame completed initial tile loading and uploads.
+pub(crate) fn initial_load_complete(world: &World) -> bool {
+    world
+        .resources
+        .get::<FrameSignals>()
+        .is_some_and(|signals| signals.initial_load_complete)
+}
+
+/// Resets initial-load completion so out-of-zoom shader prewarming waits after a full style swap.
+pub(crate) fn reset_initial_load(world: &mut World) {
+    signals(world).initial_load_complete = false;
 }
 
 /// The map changed in a way the next frame shows.

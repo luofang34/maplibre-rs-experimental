@@ -56,6 +56,7 @@ pub fn resource_system(
                 .pyramid_of::<crate::raster::DemLayersComponent>()
                 .is_empty();
         if !has_raster_or_dem_tiles {
+            let load_complete = crate::render::frame_signals::initial_load_complete(world);
             let style_needs_raster = {
                 let cache = world.resources.get_or_init_mut::<RasterStyleCache>();
                 let has_any = if cache.rev_any_key == Some(style_rev) {
@@ -80,6 +81,8 @@ pub fn resource_system(
                 };
                 if !has_any {
                     false
+                } else if load_complete {
+                    true
                 } else {
                     let need_key = (style_rev, style_zoom.to_bits());
                     if cache.need_key == Some(need_key) {

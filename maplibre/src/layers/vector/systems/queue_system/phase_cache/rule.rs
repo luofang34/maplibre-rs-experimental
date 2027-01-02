@@ -23,6 +23,8 @@ pub(super) struct CompiledLayerRule {
     pub(super) is_geojson: bool,
     pub(super) is_drapeable: bool,
     pub(super) is_heatmap: bool,
+    pub(super) is_fill: bool,
+    pub(super) is_styled_line: bool,
     pub(super) is_extrusion_handoff_base: bool,
     pattern_prop: Option<StyleProperty<PatternName>>,
     missing_pattern_prop: Option<StyleProperty<PatternName>>,
@@ -92,6 +94,14 @@ impl CompiledLayerRule {
         let is_drapeable = crate::terrain::is_drapeable(&layer.type_)
             && layer.layer_blend().is_normal()
             && structure_kind.is_none();
+        let is_styled_line = matches!(
+            &layer.paint,
+            Some(paint @ LayerPaint::Line(line))
+                if line.line_dasharray.is_some()
+                    || line.line_gradient.is_some()
+                    || line.line_pattern.is_some()
+                    || crate::vector::pattern::per_feature_pattern(paint).is_some()
+        );
         let pattern_prop = layer_pattern_prop(layer);
         let missing_pattern_prop = pattern_prop
             .as_ref()
@@ -123,6 +133,8 @@ impl CompiledLayerRule {
             is_geojson,
             is_drapeable,
             is_heatmap: layer.type_ == "heatmap",
+            is_fill: layer.type_ == "fill",
+            is_styled_line,
             is_extrusion_handoff_base: crate::style::layer::classify::is_extrusion_handoff_base(
                 layer,
                 &style.layers,

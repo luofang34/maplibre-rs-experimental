@@ -52,6 +52,8 @@ pub(crate) use availability::{DeepestVectorZoom, VectorTilesDone};
 pub use systems::upload_system::policy::{
     DefaultVolumetricLayerPolicy, VolumetricLayerPolicy, VolumetricLayerPolicyHook,
 };
+#[cfg(all(test, feature = "headless"))]
+pub(crate) use systems::queue_system::queue_system as run_queue_system;
 pub mod feature_paint;
 pub use resource::{
     AllocationError, BackingBufferType, BufferPool, IndexEntry, LayerGeometryUpload, RingIndex,

@@ -99,6 +99,26 @@ fn main(
     return Output(color);
 }
 
+fn tile_mask_covers(
+    tile_pos: vec2<f32>,
+    tile_mask_0: vec4<u32>,
+    tile_mask_1: vec4<u32>,
+) -> bool {
+    if all((tile_mask_0 & tile_mask_1) == vec4<u32>(0xffffffffu)) {
+        return true;
+    }
+    if tile_pos.x < 0.0 || tile_pos.x >= 4096.0 || tile_pos.y < 0.0 || tile_pos.y >= 4096.0 {
+        return false;
+    }
+    let cx = min(u32(tile_pos.x * (1.0 / 256.0)), 15u);
+    let cy = min(u32(tile_pos.y * (1.0 / 256.0)), 15u);
+    let w = cy >> 1u;
+    let v = select(tile_mask_0, tile_mask_1, (w & 4u) != 0u);
+    let pair = select(v.xy, v.zw, (w & 2u) != 0u);
+    let word = select(pair.x, pair.y, (w & 1u) != 0u);
+    return (word & (1u << (((cy & 1u) << 4u) | cx))) != 0u;
+}
+
 @fragment
 fn main_flat(
     @builtin(position) frag_pos: vec4<f32>,
@@ -108,19 +128,39 @@ fn main_flat(
     @location(5) @interpolate(flat) shadow_tile_merc: vec4<f32>,
     @location(6) shadow_normal: vec3<f32>,
     @location(7) shadow_ambient_ratio: f32,
+    @location(8) @interpolate(flat) tile_mask_0: vec4<u32>,
+    @location(9) @interpolate(flat) tile_mask_1: vec4<u32>,
 ) -> Output {
-    return Output(apply_extrusion_shadow(
+    let shifted = shadow_local_pos.xy + fwidth(shadow_local_pos.xy) * 0.01;
+    let color = apply_extrusion_shadow(
         apply_extrusion_ao(v_color, v_ao),
         shadow_local_pos,
         shadow_tile_merc,
         shadow_normal,
         shadow_ambient_ratio,
         frag_pos,
-    ));
+    );
+    if !tile_mask_covers(shifted, tile_mask_0, tile_mask_1) {
+        discard;
+    }
+    return Output(color);
 }
 
 @fragment
 fn depth_flat() -> Output {
+    return Output(vec4<f32>(0.0));
+}
+
+@fragment
+fn depth_flat_masked(
+    @location(0) v_tile_pos: vec2<f32>,
+    @location(1) @interpolate(flat) tile_mask_0: vec4<u32>,
+    @location(2) @interpolate(flat) tile_mask_1: vec4<u32>,
+) -> Output {
+    let shifted = v_tile_pos + fwidth(v_tile_pos) * 0.01;
+    if !tile_mask_covers(shifted, tile_mask_0, tile_mask_1) {
+        discard;
+    }
     return Output(vec4<f32>(0.0));
 }
 

@@ -108,6 +108,7 @@ pub struct TileViewPattern<Q, B> {
     zoom_dirty: bool,
     cached_vector_zoom_bounds: (u8, u8),
     cached_all_zoom_bounds: (u8, u8),
+    can_bitmask_clip_2d: bool,
     last_upload_params: Option<(u64, u32, u32, u64, bool)>,
     last_vp_bits: Option<[u64; 16]>,
     last_capacity: usize,
@@ -155,6 +156,7 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
             zoom_dirty: true,
             cached_vector_zoom_bounds: (u8::MAX, 0),
             cached_all_zoom_bounds: (u8::MAX, 0),
+            can_bitmask_clip_2d: true,
             last_upload_params: None,
             last_vp_bits: None,
             last_capacity: 0,
@@ -350,6 +352,8 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
         }
         self.cached_vector_zoom_bounds = (v_min, v_max);
         self.cached_all_zoom_bounds = (a_min, a_max);
+        self.can_bitmask_clip_2d =
+            tile_mask::populate_vector_tile_masks(&mut self.view_tiles, (v_min, v_max));
         self.topology_dirty = true;
         self.zoom_dirty = true;
     }
@@ -364,6 +368,12 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
     #[inline]
     pub fn all_zoom_bounds(&self) -> (u8, u8) {
         self.cached_all_zoom_bounds
+    }
+
+    /// Whether all vector shapes can be clipped by their 16x16 bitmask without stencil masks.
+    #[inline]
+    pub fn can_bitmask_clip_2d(&self) -> bool {
+        self.can_bitmask_clip_2d
     }
 
     /// Iterates view tiles in covering order; source shapes may reference shared ancestors.
@@ -470,6 +480,7 @@ impl<Q: Queue<B>, B> TileViewPattern<Q, B> {
 mod cover;
 mod memo;
 mod raster;
+mod tile_mask;
 
 pub use cover::covering_shapes_for;
 use cover::{clip_region, source_shapes_bounded};

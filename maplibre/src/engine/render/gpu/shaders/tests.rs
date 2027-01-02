@@ -150,7 +150,7 @@ fn shader_tile_metadata_and_globe_mesh_vertex_satisfy_mobile_vulkan_alignments()
 
     use crate::render::tile_mesh::GpuTileMeshVertex;
 
-    assert_eq!(size_of::<ShaderTileMetadata>(), 128);
+    assert_eq!(size_of::<ShaderTileMetadata>(), 160);
     assert_eq!(size_of::<ShaderTileMetadata>() % 16, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, transform) % 16, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, tile_mercator_coords) % 16, 0);
@@ -171,6 +171,8 @@ fn shader_tile_metadata_and_globe_mesh_vertex_satisfy_mobile_vulkan_alignments()
     );
     assert_eq!(offset_of!(ShaderTileMetadata, zoom_factor) % 4, 0);
     assert_eq!(offset_of!(ShaderTileMetadata, clip_antimeridian) % 4, 0);
+    assert_eq!(offset_of!(ShaderTileMetadata, tile_mask_0) % 16, 0);
+    assert_eq!(offset_of!(ShaderTileMetadata, tile_mask_1) % 16, 0);
 
     // GlobeTileMesh vertices use 8-byte Float32x2 positions (32-bit aligned).
     assert_eq!(size_of::<GpuTileMeshVertex>(), 8);
@@ -206,6 +208,10 @@ fn domain_layer_metadata_records_preserve_abi_alignment_and_roundtrip() {
     assert_eq!(
         offset_of!(ExtrusionLayerMetadata, uniform_color) as u64,
         ShaderLayerMetadata::UNIFORM_COLOR_OFFSET
+    );
+    assert_eq!(
+        offset_of!(ExtrusionLayerMetadata, translate),
+        offset_of!(ExtrusionLayerMetadata, ao_params) + 8
     );
 
     let ext = ExtrusionLayerMetadata {

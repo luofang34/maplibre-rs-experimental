@@ -258,13 +258,20 @@ pub struct ShaderTileMetadata {
     pub zoom_factor: f32,
     /// One clips geometry outside the root tile at the antimeridian; zero disables clipping.
     pub clip_antimeridian: u32,
-    /// Explicit tail padding keeping `size_of::<ShaderTileMetadata>() == 128`.
+    /// Explicit tail padding keeping `tile_mask_0` on a 16-byte boundary.
     #[doc(hidden)]
     pub _pad: u32,
+    /// Low 128 bits (rows 0..8) of the 16x16 partial-tile fallback clip bitmask.
+    pub tile_mask_0: [u32; 4],
+    /// High 128 bits (rows 8..16) of the 16x16 partial-tile fallback clip bitmask.
+    pub tile_mask_1: [u32; 4],
 }
 
 /// The [`ShaderTileMetadata::clip_region`] of a shape that draws its whole tile.
 pub const WHOLE_TILE: Vec4f32 = [0.0, 0.0, 4096.0, 4096.0];
+
+/// Full 128-bit half-mask accepting all cells in a 16x16 fallback tile clip grid.
+pub const TILE_MASK_FULL: [u32; 4] = [u32::MAX; 4];
 
 impl ShaderTileMetadata {
     /// Creates root-tile metadata for a 512-pixel viewport without antimeridian clipping.
@@ -282,6 +289,8 @@ impl ShaderTileMetadata {
             zoom_factor,
             clip_antimeridian: 0,
             _pad: 0,
+            tile_mask_0: TILE_MASK_FULL,
+            tile_mask_1: TILE_MASK_FULL,
         }
     }
 

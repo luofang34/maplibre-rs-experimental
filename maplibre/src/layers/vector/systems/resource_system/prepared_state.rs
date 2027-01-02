@@ -1,5 +1,9 @@
 //! Memoized per-revision style requirements for [`resource_system`](super::resource_system).
 
+use super::prewarm::{
+    ActiveFlagsKey, ActiveLayerFlags, ActiveZoomWindow, CircleLayerFlags, LayerPipelineKind,
+    LayerPipelineReq, LayerZoomRange,
+};
 use crate::style::{
     layer::{LayerPaint, StyleLayer},
     Style,
@@ -43,6 +47,9 @@ pub(super) struct VectorPreparedState {
     pub(super) extrusion_layers: Vec<(String, Option<f64>, Option<f64>)>,
     pub(super) has_pattern_paint: bool,
     pub(super) has_dash_or_pattern_line: bool,
+    layer_reqs: Vec<LayerPipelineReq>,
+    pattern_zooms: Vec<LayerZoomRange>,
+    cached_active: Option<(ActiveFlagsKey, ActiveLayerFlags)>,
     last_dash_revision: Option<u64>,
     last_pattern_revision: Option<u64>,
     cached_extrusion: Option<(ExtrusionDetectionKey, (bool, bool))>,
@@ -84,8 +91,38 @@ impl VectorPreparedState {
         self.extrusion_layers = scan.extrusion_layers;
         self.has_pattern_paint = scan.has_pattern_paint;
         self.has_dash_or_pattern_line = scan.has_dash_or_pattern_line;
+        self.layer_reqs = scan.layer_reqs;
+        self.pattern_zooms = scan.pattern_zooms;
+        self.cached_active = None;
         self.cached_extrusion = None;
         true
+    }
+
+    pub(super) fn active_flags_for(
+        &mut self,
+        style_rev: u64,
+        window: ActiveZoomWindow,
+        terrain_needed: bool,
+    ) -> ActiveLayerFlags {
+        let key = ActiveFlagsKey {
+            style_rev,
+            terrain_needed,
+            lo_bits: window.lo.to_bits(),
+            hi_bits: window.hi.to_bits(),
+        };
+        if let Some((cached_key, flags)) = self.cached_active
+            && cached_key == key
+        {
+            return flags;
+        }
+        let flags = ActiveLayerFlags::compute(
+            &self.layer_reqs,
+            &self.pattern_zooms,
+            window,
+            terrain_needed,
+        );
+        self.cached_active = Some((key, flags));
+        flags
     }
 
     pub(super) fn extrusion_visibility_mask(&self, style_zoom: f64) -> u64 {
@@ -104,21 +141,37 @@ impl VectorPreparedState {
         mask
     }
 
-    pub(super) fn needs_extrusion_at_zoom(&mut self, style_zoom: f64, uses_globe: bool) -> bool {
+    pub(super) fn needs_extrusion_at_zoom(
+        &mut self,
+        window: ActiveZoomWindow,
+        uses_globe: bool,
+        load_complete: bool,
+    ) -> bool {
+        let active = self.extrusion_layers.iter().any(|(_, minz, maxz)| {
+            LayerZoomRange {
+                minzoom: *minz,
+                maxzoom: *maxz,
+            }
+            .overlaps(window.lo, window.hi)
+        });
+        if !load_complete {
+            return active;
+        }
         if !self.initial_zoom_checked {
             self.initial_zoom_checked = true;
             if !uses_globe
                 && self
                     .extrusion_minzoom
-                    .is_some_and(|m| style_zoom + 1.0 >= m)
+                    .is_some_and(|m| window.style_zoom + 1.0 >= m)
             {
                 self.eager_extrusion = true;
             }
         }
-        self.eager_extrusion
+        active
+            || self.eager_extrusion
             || self
                 .extrusion_minzoom
-                .is_some_and(|m| style_zoom + 0.5 >= m)
+                .is_some_and(|m| window.style_zoom + 0.5 >= m)
     }
 
     pub(super) fn is_visible_extrusion_layer(&self, id: &str, style_zoom: f64) -> bool {
@@ -180,6 +233,8 @@ struct StyleLayerScan {
     extrusion_layers: Vec<(String, Option<f64>, Option<f64>)>,
     has_pattern_paint: bool,
     has_dash_or_pattern_line: bool,
+    layer_reqs: Vec<LayerPipelineReq>,
+    pattern_zooms: Vec<LayerZoomRange>,
 }
 
 fn scan_style_layers(style: &Style) -> StyleLayerScan {
@@ -192,12 +247,30 @@ fn scan_style_layers(style: &Style) -> StyleLayerScan {
 
 impl StyleLayerScan {
     fn visit_layer(&mut self, _style: &Style, layer: &StyleLayer) {
+        if layer.is_hidden() {
+            return;
+        }
+        let zoom = LayerZoomRange {
+            minzoom: layer.minzoom,
+            maxzoom: layer.maxzoom,
+        };
+        let dash_or_pattern = layer
+            .paint
+            .as_ref()
+            .is_some_and(|paint| line_uses_dash_or_pattern(layer, paint));
         match layer.type_.as_str() {
             "fill" => {
                 self.needs_fill = true;
                 let (op, bl) = classify_fill_opacity(layer);
                 self.needs_fill_opaque |= op;
                 self.needs_fill_blended |= bl;
+                self.layer_reqs.push(LayerPipelineReq {
+                    zoom,
+                    kind: LayerPipelineKind::Fill {
+                        opaque: op,
+                        blended: bl,
+                    },
+                });
             }
             "line" => {
                 if matches!(
@@ -205,50 +278,69 @@ impl StyleLayerScan {
                     Some(crate::vector::structures::StructureKind::ElevatedLine)
                 ) {
                     self.needs_elevated_lines = true;
+                    self.layer_reqs.push(LayerPipelineReq {
+                        zoom,
+                        kind: LayerPipelineKind::ElevatedLine,
+                    });
                 } else {
                     self.has_flat_line = true;
+                    self.layer_reqs.push(LayerPipelineReq {
+                        zoom,
+                        kind: LayerPipelineKind::FlatLine { dash_or_pattern },
+                    });
                 }
             }
             "circle" => {
                 self.needs_circle = true;
-                if !layer.is_hidden() {
-                    let circle_paint = match layer.paint.as_ref() {
-                        Some(LayerPaint::Circle(c)) => Some(c),
-                        _ => None,
-                    };
-                    let uniform_geom = circle_paint.is_none_or(
-                        crate::style::circle::CirclePaint::uses_uniform_circle_geometry,
+                let circle_paint = match layer.paint.as_ref() {
+                    Some(LayerPaint::Circle(c)) => Some(c),
+                    _ => None,
+                };
+                let uniform_geom = circle_paint
+                    .is_none_or(crate::style::circle::CirclePaint::uses_uniform_circle_geometry);
+                let uniform_non_radius = circle_paint.is_none_or(
+                    crate::style::circle::CirclePaint::uses_uniform_circle_non_radius_geometry,
+                );
+                let feature_stroke =
+                    circle_paint.is_some_and(|c| c.stroke_color_per_feature().is_some());
+                #[cfg(feature = "geojson")]
+                let dynamic_radius =
+                    crate::vector::upload_system::dynamic_points::uses_dynamic_circle_metadata(
+                        _style, layer,
                     );
-                    let uniform_non_radius = circle_paint.is_none_or(
-                        crate::style::circle::CirclePaint::uses_uniform_circle_non_radius_geometry,
-                    );
-                    let feature_stroke =
-                        circle_paint.is_some_and(|c| c.stroke_color_per_feature().is_some());
-                    #[cfg(feature = "geojson")]
-                    let dynamic_radius =
-                        crate::vector::upload_system::dynamic_points::uses_dynamic_circle_metadata(
-                            _style, layer,
-                        );
-                    #[cfg(not(feature = "geojson"))]
-                    let dynamic_radius = false;
-                    if dynamic_radius {
-                        self.needs_circle_dynamic_radius |= !uniform_non_radius;
-                        self.needs_circle_compact_dynamic_radius |= uniform_non_radius;
-                    } else if feature_stroke {
-                        self.needs_circle_feature_stroke |= !uniform_geom;
-                        self.needs_circle_compact_feature_stroke |= uniform_geom;
-                    } else {
-                        self.needs_circle_standard |= !uniform_geom;
-                        self.needs_circle_compact |= uniform_geom;
-                    }
+                #[cfg(not(feature = "geojson"))]
+                let dynamic_radius = false;
+                let mut cf = CircleLayerFlags::default();
+                if dynamic_radius {
+                    cf.dynamic_radius = !uniform_non_radius;
+                    cf.compact_dynamic_radius = uniform_non_radius;
+                } else if feature_stroke {
+                    cf.feature_stroke = !uniform_geom;
+                    cf.compact_feature_stroke = uniform_geom;
+                } else {
+                    cf.standard = !uniform_geom;
+                    cf.compact = uniform_geom;
                 }
+                self.needs_circle_dynamic_radius |= cf.dynamic_radius;
+                self.needs_circle_compact_dynamic_radius |= cf.compact_dynamic_radius;
+                self.needs_circle_feature_stroke |= cf.feature_stroke;
+                self.needs_circle_compact_feature_stroke |= cf.compact_feature_stroke;
+                self.needs_circle_standard |= cf.standard;
+                self.needs_circle_compact |= cf.compact;
+                self.layer_reqs.push(LayerPipelineReq {
+                    zoom,
+                    kind: LayerPipelineKind::Circle(cf),
+                });
             }
-            "fill-extrusion" if !layer.is_hidden() => self.visit_extrusion_layer(layer),
+            "fill-extrusion" => self.visit_extrusion_layer(layer),
             _ => {}
         }
         if let Some(paint) = layer.paint.as_ref() {
-            self.has_pattern_paint |= layer_uses_pattern(paint);
-            self.has_dash_or_pattern_line |= line_uses_dash_or_pattern(layer, paint);
+            if layer_uses_pattern(paint) {
+                self.has_pattern_paint = true;
+                self.pattern_zooms.push(zoom);
+            }
+            self.has_dash_or_pattern_line |= dash_or_pattern;
         }
     }
 

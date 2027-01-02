@@ -54,6 +54,19 @@ pub struct FillShader {
     pub format: wgpu::TextureFormat,
 }
 
+fn append_tile_masks(attrs: &mut Vec<wgpu::VertexAttribute>) {
+    attrs.push(attribute(
+        std::mem::offset_of!(ShaderTileMetadata, tile_mask_0) as u64,
+        wgpu::VertexFormat::Uint32x4,
+        11,
+    ));
+    attrs.push(attribute(
+        std::mem::offset_of!(ShaderTileMetadata, tile_mask_1) as u64,
+        wgpu::VertexFormat::Uint32x4,
+        12,
+    ));
+}
+
 fn fill_flat_tile_layout() -> VertexBufferLayout {
     let mut attrs = ShaderTileMetadata::transform_attributes().to_vec();
     attrs.push(attribute(
@@ -61,6 +74,13 @@ fn fill_flat_tile_layout() -> VertexBufferLayout {
         wgpu::VertexFormat::Float32,
         9,
     ));
+    append_tile_masks(&mut attrs);
+    ShaderTileMetadata::instance_layout(attrs)
+}
+
+fn fill_flat_compact_tile_layout() -> VertexBufferLayout {
+    let mut attrs = ShaderTileMetadata::transform_attributes().to_vec();
+    append_tile_masks(&mut attrs);
     ShaderTileMetadata::instance_layout(attrs)
 }
 
@@ -119,7 +139,7 @@ impl FillShader {
         } else if outlined {
             fill_flat_tile_layout()
         } else {
-            ShaderTileMetadata::instance_layout(ShaderTileMetadata::transform_attributes().to_vec())
+            fill_flat_compact_tile_layout()
         };
         let (entry_point, vertex_layout, layer_layout) = if outlined {
             (

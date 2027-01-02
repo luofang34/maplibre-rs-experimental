@@ -234,6 +234,58 @@ fn extrusion_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
     }
 }
 
+fn extrusion_flat_tile_layout() -> VertexBufferLayout {
+    let mut layout = ShaderTileMetadata::basic_layout();
+    layout.attributes.push(attribute(
+        std::mem::offset_of!(ShaderTileMetadata, tile_mask_0) as u64,
+        wgpu::VertexFormat::Uint32x4,
+        3,
+    ));
+    layout.attributes.push(attribute(
+        std::mem::offset_of!(ShaderTileMetadata, tile_mask_1) as u64,
+        wgpu::VertexFormat::Uint32x4,
+        11,
+    ));
+    layout
+}
+
+fn extrusion_flat_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
+    let mut attributes = vec![
+        attribute(
+            std::mem::offset_of!(ExtrusionLayerMetadata, ao_params) as u64,
+            wgpu::VertexFormat::Float32x4,
+            15,
+        ),
+        attribute(
+            std::mem::offset_of!(ExtrusionLayerMetadata, light_color) as u64,
+            wgpu::VertexFormat::Float32x4,
+            12,
+        ),
+        attribute(
+            std::mem::offset_of!(ExtrusionLayerMetadata, shading_params) as u64,
+            wgpu::VertexFormat::Float32x4,
+            13,
+        ),
+        attribute(
+            std::mem::offset_of!(ExtrusionLayerMetadata, light_position) as u64,
+            wgpu::VertexFormat::Float32x4,
+            14,
+        ),
+    ];
+    if include_uniform_color {
+        attributes.push(attribute(
+            std::mem::offset_of!(ExtrusionLayerMetadata, uniform_color) as u64,
+            wgpu::VertexFormat::Float32x4,
+            8,
+        ));
+    }
+    VertexBufferLayout {
+        array_stride: std::mem::size_of::<ExtrusionLayerMetadata>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
+    }
+}
+
 /// Compact 8-byte vertex layout for uniform-height/base extruded polygons (`FillExtrusionCompactShader`).
 pub struct FillExtrusionCompactShader {
     /// Format of the color attachment used by the render pipeline.
@@ -249,7 +301,7 @@ fn extrusion_fragment_entry(pass: ExtrusionPass, globe: bool) -> &'static str {
             if globe {
                 "depth_globe"
             } else {
-                "depth_flat"
+                "depth_flat_masked"
             }
         }
         ExtrusionPass::TranslucentBack | ExtrusionPass::TranslucentFront => "translucent_main",
@@ -301,13 +353,26 @@ impl FillExtrusionShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
         let (source, entry_point) = standard_vertex_stage(self.pass, globe);
+        let flat_masked =
+            !globe && matches!(self.pass, ExtrusionPass::Depth | ExtrusionPass::Color);
+        let (tile_layout, layer_layout) = if flat_masked {
+            (
+                extrusion_flat_tile_layout(),
+                extrusion_flat_layer_layout(false),
+            )
+        } else {
+            (
+                ShaderTileMetadata::basic_layout(),
+                extrusion_layer_layout(false),
+            )
+        };
         VertexState {
             source,
             entry_point,
             buffers: vec![
                 extrusion_vertex_layout(),
-                ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(false),
+                tile_layout,
+                layer_layout,
                 extrusion_feature_layout(),
             ],
         }
@@ -368,13 +433,26 @@ impl FillExtrusionCompactShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
         let (source, entry_point) = compact_vertex_stage(self.pass, globe);
+        let flat_masked =
+            !globe && matches!(self.pass, ExtrusionPass::Depth | ExtrusionPass::Color);
+        let (tile_layout, layer_layout) = if flat_masked {
+            (
+                extrusion_flat_tile_layout(),
+                extrusion_flat_layer_layout(false),
+            )
+        } else {
+            (
+                ShaderTileMetadata::basic_layout(),
+                extrusion_layer_layout(false),
+            )
+        };
         VertexState {
             source,
             entry_point,
             buffers: vec![
                 extrusion_compact_vertex_layout(),
-                ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(false),
+                tile_layout,
+                layer_layout,
                 extrusion_feature_layout(),
             ],
         }

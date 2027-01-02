@@ -26,6 +26,7 @@ pub(super) struct VectorPhaseCacheKey {
     pub(super) needs_mask_borders: bool,
     pub(super) skip_draped: bool,
     pub(super) all_exact_2d: bool,
+    pub(super) all_bitmask_2d: bool,
 }
 
 /// Returns `true` when flat 2D Mercator tiles are exact, disjoint `[0, 4096)` squares with no
@@ -57,6 +58,7 @@ pub(super) struct CachedVectorPhases {
 
 struct StyleSetsMut<'a> {
     pattern_layers: &'a mut FxHashSet<StyleLayerId>,
+    styled_line_layers: &'a mut FxHashSet<StyleLayerId>,
     missing_image_layers: &'a mut FxHashSet<StyleLayerId>,
     elevation_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
     translucent_extrusion_layers: &'a mut FxHashSet<StyleLayerId>,
@@ -70,6 +72,7 @@ struct StyleSetsMut<'a> {
     geojson_atomic_layers: &'a mut FxHashSet<StyleLayerId>,
     source_maxzoom_by_layer: &'a mut FxHashMap<StyleLayerId, u8>,
     has_visible_heatmap: &'a mut bool,
+    has_visible_stencil_only_2d: &'a mut bool,
 }
 
 #[derive(Default)]
@@ -135,19 +138,27 @@ impl CompiledStyleRules {
         handoff_active.hash(&mut hasher);
         self.rules.len().hash(&mut hasher);
         for (rule, has_per_feature) in &self.rules {
-            let bits = u8::from(rule.is_visible_at(style_zoom))
-                | (u8::from(rule.has_pattern(*has_per_feature, style_zoom)) << 1)
+            let has_pattern = rule.has_pattern(*has_per_feature, style_zoom);
+            let is_visible = rule.is_visible_at(style_zoom);
+            let bits = u8::from(is_visible)
+                | (u8::from(has_pattern) << 1)
                 | (u8::from(rule.names_missing_image(style, style_zoom)) << 2)
                 | (u8::from(rule.is_zero_opacity(style_zoom, transitions)) << 3)
                 | (u8::from(rule.is_translucent_extrusion) << 4)
                 | (u8::from(rule.is_unclipped_3d) << 5)
                 | (u8::from(rule.is_drapeable) << 6)
                 | (u8::from(rule.is_heatmap) << 7);
+            let stencil_only_2d =
+                is_visible && (rule.is_styled_line || (rule.is_fill && has_pattern));
+            let extra_bits = u8::from(rule.is_fill)
+                | (u8::from(rule.is_styled_line) << 1)
+                | (u8::from(stencil_only_2d) << 2);
             let keep_handoff_base = handoff_active && rule.is_extrusion_handoff_base;
             (
                 rule.id,
                 rule.index,
                 bits,
+                extra_bits,
                 keep_handoff_base,
                 rule.is_elevation_color_extrusion,
                 rule.is_translucent_pattern_extrusion,
@@ -171,6 +182,7 @@ impl CompiledStyleRules {
         let handoff_active =
             transitions.is_some_and(PaintTransitionState::is_extrusion_handoff_active);
         sets.pattern_layers.clear();
+        sets.styled_line_layers.clear();
         sets.missing_image_layers.clear();
         sets.elevation_extrusion_layers.clear();
         sets.translucent_extrusion_layers.clear();
@@ -184,12 +196,22 @@ impl CompiledStyleRules {
         sets.geojson_atomic_layers.clear();
         sets.source_maxzoom_by_layer.clear();
         *sets.has_visible_heatmap = false;
+        *sets.has_visible_stencil_only_2d = false;
         for (rule, has_per_feature) in &self.rules {
+            let has_pattern = rule.has_pattern(*has_per_feature, style_zoom);
             if let Some(max_z) = rule.source_maxzoom {
                 sets.source_maxzoom_by_layer.insert(rule.id, max_z);
             }
-            if rule.has_pattern(*has_per_feature, style_zoom) {
+            if has_pattern {
                 sets.pattern_layers.insert(rule.id);
+            }
+            if rule.is_styled_line {
+                sets.styled_line_layers.insert(rule.id);
+            }
+            if rule.is_visible_at(style_zoom)
+                && (rule.is_styled_line || (rule.is_fill && has_pattern))
+            {
+                *sets.has_visible_stencil_only_2d = true;
             }
             if rule.names_missing_image(style, style_zoom) {
                 sets.missing_image_layers.insert(rule.id);
@@ -258,6 +280,7 @@ pub(super) struct VectorQueueScratch {
     valid_zoom_interval: Option<(f64, f64)>,
     pub(super) layer_state_digest: u64,
     pub(super) pattern_layers: FxHashSet<StyleLayerId>,
+    pub(super) styled_line_layers: FxHashSet<StyleLayerId>,
     pub(super) missing_image_layers: FxHashSet<StyleLayerId>,
     pub(super) elevation_extrusion_layers: FxHashSet<StyleLayerId>,
     pub(super) translucent_extrusion_layers: FxHashSet<StyleLayerId>,
@@ -271,6 +294,7 @@ pub(super) struct VectorQueueScratch {
     pub(super) geojson_atomic_layers: FxHashSet<StyleLayerId>,
     pub(super) source_maxzoom_by_layer: FxHashMap<StyleLayerId, u8>,
     pub(super) has_visible_heatmap: bool,
+    pub(super) has_visible_stencil_only_2d: bool,
     pub(super) cover_3d: UnmaskedCover,
     pub(super) atomic_siblings: AtomicSiblingWait,
     pub(super) queued_unclipped_3d: FxHashSet<(i32, crate::coords::WorldTileCoords, u32)>,
@@ -350,6 +374,7 @@ impl VectorQueueScratch {
             transitions,
             StyleSetsMut {
                 pattern_layers: &mut self.pattern_layers,
+                styled_line_layers: &mut self.styled_line_layers,
                 missing_image_layers: &mut self.missing_image_layers,
                 elevation_extrusion_layers: &mut self.elevation_extrusion_layers,
                 translucent_extrusion_layers: &mut self.translucent_extrusion_layers,
@@ -363,6 +388,7 @@ impl VectorQueueScratch {
                 geojson_atomic_layers: &mut self.geojson_atomic_layers,
                 source_maxzoom_by_layer: &mut self.source_maxzoom_by_layer,
                 has_visible_heatmap: &mut self.has_visible_heatmap,
+                has_visible_stencil_only_2d: &mut self.has_visible_stencil_only_2d,
             },
         );
         digest
@@ -401,6 +427,60 @@ impl VectorQueueScratch {
         cached.masks.extend_from_slice(mask_slice);
         cached.layers.clear();
         cached.layers.extend_from_slice(layer_slice);
+    }
+}
+
+pub(super) fn needs_vector_mask_borders(
+    transition: f32,
+    zoom: f64,
+    external_view: bool,
+    tile_view_pattern: &crate::render::tile_view_pattern::WgpuTileViewPattern,
+) -> bool {
+    if transition <= 0.0 {
+        false
+    } else if transition < 1.0
+        || zoom >= crate::render::projection::PRECISE_GLOBE_ZOOM
+        || external_view
+    {
+        true
+    } else {
+        let (min_z, max_z) = tile_view_pattern.vector_zoom_bounds();
+        crate::render::projection::needs_vector_stencil_borders(
+            transition,
+            zoom,
+            external_view,
+            min_z,
+            max_z,
+        )
+    }
+}
+
+pub(super) fn needs_eager_vector_mask(
+    skip_draped: bool,
+    all_exact_2d: bool,
+    all_bitmask_2d: bool,
+    has_visible_stencil_only_2d: bool,
+    has_visible_heatmap: bool,
+) -> bool {
+    (!skip_draped && (!all_bitmask_2d || (!all_exact_2d && has_visible_stencil_only_2d)))
+        || has_visible_heatmap
+}
+
+pub(super) fn is_unmasked_2d_flat(
+    layer_type: &str,
+    layer_id: StyleLayerId,
+    all_exact_2d: bool,
+    all_bitmask_2d: bool,
+    pattern_layers: &FxHashSet<StyleLayerId>,
+    styled_line_layers: &FxHashSet<StyleLayerId>,
+) -> bool {
+    if pattern_layers.contains(&layer_id) {
+        return false;
+    }
+    match layer_type {
+        "fill" => all_bitmask_2d,
+        "line" => all_exact_2d || (all_bitmask_2d && !styled_line_layers.contains(&layer_id)),
+        _ => false,
     }
 }
 

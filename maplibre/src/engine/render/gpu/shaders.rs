@@ -50,7 +50,8 @@ pub use crate::render::resource::vertex_buffer::{
         f32_to_f16_bits, CircleLayerMetadata, ExtrusionLayerMetadata, FillLayerMetadata,
         FillShaderFeatureMetadata, HeatmapLayerMetadata, LineLayerMetadata, Mat4x4f32,
         MeshLayerMetadata, SDFShaderFeatureMetadata, ShaderLayerMetadata, ShaderTileMetadata,
-        ShaderVertex, SymbolPlacementMetadata, Vec2f32, Vec4f32, POSED_GLYPH, WHOLE_TILE,
+        ShaderVertex, SymbolPlacementMetadata, Vec2f32, Vec4f32, POSED_GLYPH, TILE_MASK_FULL,
+        WHOLE_TILE,
     },
     gpu_vertex::{
         can_encode_compact_circle, can_encode_compact_extrusion, can_encode_compact_fill,

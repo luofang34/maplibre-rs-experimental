@@ -105,6 +105,8 @@ pub(super) fn drape_metadata_sized(
                 },
                 clip_region: crate::render::shaders::WHOLE_TILE,
                 _pad: 0,
+                tile_mask_0: crate::render::shaders::TILE_MASK_FULL,
+                tile_mask_1: crate::render::shaders::TILE_MASK_FULL,
             });
         }
         slots.push(target_slots);

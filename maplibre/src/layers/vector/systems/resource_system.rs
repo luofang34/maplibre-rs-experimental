@@ -3,6 +3,7 @@ mod circle_setup;
 mod extrusion_setup;
 mod pipeline_checks;
 mod prepared_state;
+mod prewarm;
 mod setup;
 
 use self::{
@@ -50,9 +51,17 @@ pub fn resource_system(
         .is_some_and(|frame| frame.active);
     // A low external eye looking up can have a far gaze center. Pipelines must
     // match the view projection even when eye-local styling is above the globe cutoff.
-    let uses_globe = style.uses_globe_at(view_state.zoom().value());
+    let view_zoom = view_state.zoom().value();
+    let uses_globe = style.uses_globe_at(view_zoom);
     let terrain_needed = style.terrain.is_some() || terrain_active;
-    let flags = collect_prepared_flags(world, style, style_zoom, uses_globe, terrain_active);
+    let flags = collect_prepared_flags(
+        world,
+        style,
+        style_zoom,
+        view_zoom,
+        uses_globe,
+        terrain_active,
+    );
     let extrusion_needs = resolve_extrusion_needs(
         world,
         style.revision(),

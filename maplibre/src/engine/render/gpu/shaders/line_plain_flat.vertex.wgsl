@@ -6,6 +6,8 @@ struct PlainLineVertexOutput {
     @location(3) @interpolate(flat) blur: f32,
     @location(4) tile_pos: vec2<f32>,
     @location(5) @interpolate(flat) clip_antimeridian: u32,
+    @location(6) @interpolate(flat) tile_mask_0: vec4<u32>,
+    @location(7) @interpolate(flat) tile_mask_1: vec4<u32>,
 };
 
 @vertex
@@ -21,6 +23,8 @@ fn main(
     @location(8) color: vec4<f32>,
     @location(9) line_scale: vec3<f32>,
     @location(10) v_meta: vec2<u32>,
+    @location(11) tile_mask_0: vec4<u32>,
+    @location(12) tile_mask_1: vec4<u32>,
     @location(13) line_width: f32,
     @location(14) clip_antimeridian: u32,
     @location(15) layer_translate: vec2<f32>,
@@ -76,5 +80,7 @@ fn main(
         blur_width,
         tile_pos,
         clip_antimeridian,
+        tile_mask_0,
+        tile_mask_1,
     );
 }

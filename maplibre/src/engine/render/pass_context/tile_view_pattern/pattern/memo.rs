@@ -421,6 +421,7 @@ impl PatternUpload<'_> {
         );
         // A copy of the world lies whole worlds over in Mercator units.
         mercator.x += shape.wrap as f32;
+        let (tile_mask_0, tile_mask_1) = shape.tile_mask();
         self.buffer.push(ShaderTileMetadata {
             transform,
             zoom_factor: shape.zoom_factor as f32,
@@ -434,6 +435,8 @@ impl PatternUpload<'_> {
             clip_antimeridian: u32::from(u8::from(shape.coords().z) == 0),
             clip_region: clip_region(shape),
             _pad: 0,
+            tile_mask_0,
+            tile_mask_1,
         });
     }
 }
@@ -443,5 +446,6 @@ fn hash_shape_topology(shape: &TileShape, hasher: &mut FxHasher) {
     shape.wrap.hash(hasher);
     shape.is_drawn_within_another().hash(hasher);
     shape.stencil_reference().hash(hasher);
+    shape.tile_mask().hash(hasher);
     shape.buffer_range().hash(hasher);
 }

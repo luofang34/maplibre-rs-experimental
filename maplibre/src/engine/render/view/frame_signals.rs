@@ -7,8 +7,8 @@
 //! statistics are gathered as its stages run and closed at the end of the schedule.
 
 pub(crate) use crate::io::frame_signals::{
-    count_drape_redraws, defer_uploads, eye_index, host_frame_in_progress, keep_animating,
-    mark_dirty, resource_ready, signals, FrameSignals,
+    count_drape_redraws, defer_uploads, eye_index, host_frame_in_progress, initial_load_complete,
+    keep_animating, mark_dirty, reset_initial_load, resource_ready, signals, FrameSignals,
 };
 #[cfg(feature = "headless")]
 pub(crate) use crate::io::frame_signals::{total_frame_stats, FollowUp};
