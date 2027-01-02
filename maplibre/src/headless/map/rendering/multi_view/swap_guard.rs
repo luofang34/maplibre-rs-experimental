@@ -5,7 +5,7 @@ use crate::{
     render::{
         eventually::Eventually,
         resource::{Surface, Texture},
-        Renderer,
+        AttachmentKey, Renderer,
     },
     sdf::SymbolDepth,
     tcs::world::World,
@@ -27,6 +27,7 @@ pub(super) struct ViewSlotSwapState {
     pub(super) depth_texture: Eventually<Texture>,
     pub(super) depth_readout_texture: Eventually<Texture>,
     pub(super) multisampling_texture: Eventually<Option<Texture>>,
+    pub(super) prepared_for: Option<AttachmentKey>,
     pub(super) symbol_depth: Eventually<SymbolDepth>,
     #[cfg(feature = "experimental")]
     pub(super) sun_depth: Eventually<SunDepth>,
@@ -48,6 +49,7 @@ impl ViewSlotSwapState {
             depth_texture: Eventually::Uninitialized,
             depth_readout_texture: Eventually::Uninitialized,
             multisampling_texture: Eventually::Uninitialized,
+            prepared_for: None,
             symbol_depth: Eventually::Uninitialized,
             #[cfg(feature = "experimental")]
             sun_depth: Eventually::Uninitialized,
@@ -68,6 +70,7 @@ impl ViewSlotSwapState {
             depth_texture,
             depth_readout_texture,
             multisampling_texture,
+            prepared_for,
             symbol_depth,
             #[cfg(feature = "experimental")]
             sun_depth,
@@ -91,6 +94,7 @@ impl ViewSlotSwapState {
             multisampling_texture,
             &mut renderer.resources.multisampling_texture,
         );
+        std::mem::swap(prepared_for, &mut renderer.resources.prepared_for);
         if let Some(world_symbol_depth) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
             std::mem::swap(symbol_depth, world_symbol_depth);
         }

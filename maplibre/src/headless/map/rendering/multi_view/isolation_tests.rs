@@ -2,6 +2,7 @@
 //! other views as they were.
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod attachment_tests;
 mod phase_tests;
 
 use std::time::Duration;
