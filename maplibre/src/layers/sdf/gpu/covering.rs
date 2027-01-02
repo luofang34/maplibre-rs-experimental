@@ -80,6 +80,15 @@ impl Drop for SymbolCovering {
     }
 }
 
+/// The symbol tiles of the view that is shown and of the others that keep their own.
+#[cfg(any(test, feature = "geojson"))]
+pub(crate) fn of_every_view(world: &World) -> Vec<&SymbolCovering> {
+    let shown = world.resources.get::<SymbolCovering>().into_iter();
+    #[cfg(feature = "headless")]
+    let shown = shown.chain(crate::sdf::PlacedViews::other_coverings(world));
+    shown.collect()
+}
+
 pub(in crate::layers::sdf) fn targets(world: &World) -> Vec<WorldTileCoords> {
     let mut seen = HashSet::default();
     let mut targets = Vec::new();

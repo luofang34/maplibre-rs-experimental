@@ -178,7 +178,7 @@ struct MultiViewRegistry {
 
 impl HeadlessMap {
     /// Registers a new lightweight viewport slot owning its own `(width, height)` attachments,
-    /// LOD history, raster fades, and optional overlay / depth-probe state.
+    /// LOD history, raster fades, label placement, and optional overlay / depth-probe state.
     pub fn register_view_slot(&mut self, config: ViewSlotConfig) -> ViewSlotId {
         let surface = Surface::from_slot_size(
             &self.map_context.renderer.device,
@@ -287,28 +287,52 @@ impl HeadlessMap {
         Ok(())
     }
 
-    /// Unregisters `slot` and releases its per-slot GPU attachments and terrain drapes.
-    pub fn remove_view_slot(&mut self, slot: ViewSlotId) -> bool {
-        let resources = &mut self.map_context.world.resources;
-        let removed = resources
-            .get_mut::<MultiViewRegistry>()
-            .is_some_and(|registry| registry.slots.remove(&slot).is_some());
-        if removed {
-            if let Some(pending) =
-                resources.get_mut::<crate::terrain::queue_system::PendingDrapes>()
-            {
-                pending.forget(Some(slot));
-            }
-            if let Some(hud) = resources.get_mut::<crate::hud::HudViewSlots>() {
-                hud.set(slot, false);
-            }
-            if let Some(Eventually::Initialized(terrain)) =
-                resources.get_mut::<Eventually<crate::terrain::resources::TerrainResources>>()
-            {
-                terrain.release_drapes_of(Some(slot));
-            }
+    /// Replaces the screen areas the host draws over `slot`, where no label is placed; see
+    /// [`LabelObstacles`](crate::sdf::obstacles::LabelObstacles).
+    ///
+    /// The boxes are in the logical pixels of the slot, from its top left. A slot starts with
+    /// none: the boxes of [`Self::set_label_obstacles`] lie over the map's own view and hold
+    /// for that view alone. A slot drawn with [`CoveringPolicy::StereoReuse`] shows the labels
+    /// of its primary slot, so the boxes of the primary hold for both.
+    pub fn set_view_slot_label_obstacles(
+        &mut self,
+        slot: ViewSlotId,
+        boxes: Vec<[f64; 4]>,
+    ) -> Result<(), MultiViewError> {
+        self.slot_mut(slot)?;
+        let world = &mut self.map_context.world;
+        if crate::sdf::PlacedViews::set_obstacles(world, slot, boxes) {
+            crate::render::frame_signals::mark_dirty(world);
         }
-        removed
+        Ok(())
+    }
+
+    /// Unregisters `slot` and releases its GPU attachments, its terrain drapes and what it
+    /// placed of labels.
+    pub fn remove_view_slot(&mut self, slot: ViewSlotId) -> bool {
+        if self.slot_ref(slot).is_none() {
+            return false;
+        }
+        // A frame that failed can leave writes waiting for buffers that go with the slot.
+        self.map_context.renderer.queue.submit([]);
+        let world = &mut self.map_context.world;
+        crate::sdf::PlacedViews::forget(world, slot);
+        let resources = &mut world.resources;
+        if let Some(registry) = resources.get_mut::<MultiViewRegistry>() {
+            registry.slots.remove(&slot);
+        }
+        if let Some(pending) = resources.get_mut::<crate::terrain::queue_system::PendingDrapes>() {
+            pending.forget(Some(slot));
+        }
+        if let Some(hud) = resources.get_mut::<crate::hud::HudViewSlots>() {
+            hud.set(slot, false);
+        }
+        if let Some(Eventually::Initialized(terrain)) =
+            resources.get_mut::<Eventually<crate::terrain::resources::TerrainResources>>()
+        {
+            terrain.release_drapes_of(Some(slot));
+        }
+        true
     }
 
     /// Borrows `slot`'s resolved single-sample color [`wgpu::Texture`].

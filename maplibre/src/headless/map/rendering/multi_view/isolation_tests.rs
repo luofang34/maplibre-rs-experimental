@@ -4,6 +4,7 @@
 
 mod attachment_tests;
 mod failure_tests;
+mod label_tests;
 mod motion_tests;
 mod own_view_tests;
 mod phase_tests;
