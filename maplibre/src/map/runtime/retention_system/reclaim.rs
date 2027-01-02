@@ -39,6 +39,10 @@ pub(super) fn reduce_memory_use_with_queue(
     queue: Option<&UploadQueue>,
 ) {
     let mut combined = drawn_tiles(world);
+    #[cfg(feature = "headless")]
+    for covering in crate::sdf::PlacedViews::other_coverings(world) {
+        combined.extend(covering.tiles.iter().chain(&covering.held_tiles));
+    }
     if let Some(floor) = world.resources.get::<SlotResidencyFloor>() {
         combined.extend(floor.retained_tiles.iter().copied());
         combined.extend(floor.retained_drapes.iter().copied());
