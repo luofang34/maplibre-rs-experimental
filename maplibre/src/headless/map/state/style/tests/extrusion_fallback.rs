@@ -92,6 +92,11 @@ fn flat_buildings_of_a_coarse_tile_stay_out_of_the_area_of_a_finer_tile() {
     assert_coarse_buildings_stay_out_of_the_finer_tile("mercator");
 }
 
+#[test]
+fn globe_buildings_of_a_coarse_tile_stay_out_of_the_area_of_a_finer_tile() {
+    assert_coarse_buildings_stay_out_of_the_finer_tile("vertical-perspective");
+}
+
 /// Translucent volumes have no clip test. Where two tiles overlap, the coarse one draws whole and
 /// the finer one waits, so that their volumes never blend over each other.
 #[test]

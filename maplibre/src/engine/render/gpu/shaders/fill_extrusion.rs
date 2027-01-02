@@ -234,7 +234,7 @@ fn extrusion_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
     }
 }
 
-fn extrusion_flat_tile_layout() -> VertexBufferLayout {
+fn extrusion_masked_tile_layout() -> VertexBufferLayout {
     let mut layout = ShaderTileMetadata::basic_layout();
     layout.attributes.push(attribute(
         std::mem::offset_of!(ShaderTileMetadata, tile_mask_0) as u64,
@@ -249,7 +249,7 @@ fn extrusion_flat_tile_layout() -> VertexBufferLayout {
     layout
 }
 
-fn extrusion_flat_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
+fn extrusion_masked_layer_layout(include_uniform_color: bool) -> VertexBufferLayout {
     let mut attributes = vec![
         attribute(
             std::mem::offset_of!(ExtrusionLayerMetadata, ao_params) as u64,
@@ -349,36 +349,40 @@ fn extrusion_compact_vertex_layout() -> VertexBufferLayout {
     }
 }
 
+/// The depth pass and the flat colour pass read the tile's bitmask to clip to it.
+fn extrusion_buffers(
+    pass: ExtrusionPass,
+    globe: bool,
+    vertices: VertexBufferLayout,
+) -> Vec<VertexBufferLayout> {
+    let clips = pass == ExtrusionPass::Depth || (pass == ExtrusionPass::Color && !globe);
+    let (tile, layer) = if clips {
+        (
+            extrusion_masked_tile_layout(),
+            extrusion_masked_layer_layout(false),
+        )
+    } else {
+        (
+            ShaderTileMetadata::basic_layout(),
+            extrusion_layer_layout(false),
+        )
+    };
+    vec![vertices, tile, layer, extrusion_feature_layout()]
+}
+
 impl FillExtrusionShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
         let (source, entry_point) = standard_vertex_stage(self.pass, globe);
-        let flat_masked =
-            !globe && matches!(self.pass, ExtrusionPass::Depth | ExtrusionPass::Color);
-        let (tile_layout, layer_layout) = if flat_masked {
-            (
-                extrusion_flat_tile_layout(),
-                extrusion_flat_layer_layout(false),
-            )
-        } else {
-            (
-                ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(false),
-            )
-        };
         VertexState {
             source,
             entry_point,
-            buffers: vec![
-                extrusion_vertex_layout(),
-                tile_layout,
-                layer_layout,
-                extrusion_feature_layout(),
-            ],
+            buffers: extrusion_buffers(self.pass, globe, extrusion_vertex_layout()),
         }
     }
 
-    /// Selects the flat fragment entry points, which clip to the tile's bitmask, or the globe ones.
+    /// Selects the flat or the globe fragment entry points. Those of the depth pass and of the flat
+    /// colour pass clip to the tile's bitmask.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
         let source = match self.pass {
             ExtrusionPass::ElevationColor => {
@@ -446,32 +450,15 @@ impl FillExtrusionCompactShader {
     /// Selects either the flat zero-globe vertex entry points or the globe-aware variants.
     pub fn describe_vertex_for_globe(&self, globe: bool) -> VertexState {
         let (source, entry_point) = compact_vertex_stage(self.pass, globe);
-        let flat_masked =
-            !globe && matches!(self.pass, ExtrusionPass::Depth | ExtrusionPass::Color);
-        let (tile_layout, layer_layout) = if flat_masked {
-            (
-                extrusion_flat_tile_layout(),
-                extrusion_flat_layer_layout(false),
-            )
-        } else {
-            (
-                ShaderTileMetadata::basic_layout(),
-                extrusion_layer_layout(false),
-            )
-        };
         VertexState {
             source,
             entry_point,
-            buffers: vec![
-                extrusion_compact_vertex_layout(),
-                tile_layout,
-                layer_layout,
-                extrusion_feature_layout(),
-            ],
+            buffers: extrusion_buffers(self.pass, globe, extrusion_compact_vertex_layout()),
         }
     }
 
-    /// Selects the flat fragment entry points, which clip to the tile's bitmask, or the globe ones.
+    /// Selects the flat or the globe fragment entry points. Those of the depth pass and of the flat
+    /// colour pass clip to the tile's bitmask.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
         FillExtrusionShader {
             format: self.format,
