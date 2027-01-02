@@ -31,6 +31,23 @@ fn constraints_override_insertion_order() {
 }
 
 #[test]
+fn a_constraint_may_be_added_more_than_once() {
+    let mut graph = RenderGraph::default();
+    graph.add_node("late", EmptyNode).expect("unique pass");
+    graph.add_node("early", EmptyNode).expect("unique pass");
+    graph.add_node("last", EmptyNode).expect("unique pass");
+    for _ in 0..3 {
+        graph.add_node_edge("early", "late").expect("passes exist");
+        graph.add_node_edge("late", "last").expect("passes exist");
+    }
+
+    assert_eq!(
+        graph.node_order().expect("acyclic"),
+        ["early", "late", "last"]
+    );
+}
+
+#[test]
 fn a_cycle_is_an_error_naming_its_passes() {
     let mut graph = RenderGraph::default();
     graph.add_node("free", EmptyNode).expect("unique pass");
