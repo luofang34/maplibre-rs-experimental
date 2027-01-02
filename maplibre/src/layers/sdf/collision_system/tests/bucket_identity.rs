@@ -131,6 +131,7 @@ fn step_epoch(
             style,
             queue,
             history: state.0,
+            records: &mut FxHashMap::default(),
             uploaded: state.1,
             scratch: state.2,
             sliced: true,
@@ -201,6 +202,7 @@ async fn flush_skips_stale_allocation_recycles_buffer_and_requests_followup() {
         &pool,
         &mut pending,
         &renderer.queue,
+        &mut FxHashMap::default(),
         &mut uploaded,
         &mut scratch,
     ));
