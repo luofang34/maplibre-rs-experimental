@@ -149,10 +149,12 @@ fn main(in: FragmentInput) -> Output {
         out_rgb = ramp.rgb / max(ramp.a, 1e-4);
         coverage *= ramp.a;
     }
-    if in.tile_bounds.w > 0.5 && shadow.cascade_splits.w > 0.001 {
+    // Sampling the shadow takes derivatives, which WGSL allows only where all pixels take the same
+    // branch. So the branch depends on the uniform alone, and the line's own flag on the result.
+    if shadow.cascade_splits.w > 0.001 {
         let world_pos_m = shadow_world_pos_m(in.shadow_tile_merc, in.tile_bounds.xy, in.tile_bounds.z);
         let vis = sample_shadow_visibility(world_pos_m, vec3<f32>(0.0, 0.0, 1.0), 0.0);
-        out_rgb *= apply_shadow_factor(vis);
+        out_rgb *= select(1.0, apply_shadow_factor(vis), in.tile_bounds.w > 0.5);
     }
     let final_alpha = select(0.0, coverage, stroke.y > 0.5 && (is_gradient || coverage >= 0.01));
     return Output(vec4<f32>(out_rgb, final_alpha));
