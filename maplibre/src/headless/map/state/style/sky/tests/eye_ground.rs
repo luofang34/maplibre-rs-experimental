@@ -89,9 +89,7 @@ async fn standing_view() -> HeadlessMap {
     map.restore_globe_pose(standing_pose()).expect("pose");
     for _ in 0..10 {
         map.run_frame().expect("frame");
-        for _ in 0..8 {
-            crate::headless::map::test_async::yield_once().await;
-        }
+        crate::headless::map::test_async::finish_worker_calls(&map).await;
     }
     map
 }

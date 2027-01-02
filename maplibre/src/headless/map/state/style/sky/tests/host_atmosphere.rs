@@ -228,9 +228,7 @@ fn the_dawn_atmosphere_does_not_tint_the_ground() {
         let mut pixels = Vec::new();
         for _ in 0..40 {
             pixels = frame(&mut map);
-            for _ in 0..8 {
-                crate::headless::map::test_async::yield_once().await;
-            }
+            crate::headless::map::test_async::finish_worker_calls(&map).await;
         }
         let (ground, ground_saturation) = rows_colour(&pixels, SIZE * 9 / 10..SIZE);
         let horizon_row = (0..SIZE)
