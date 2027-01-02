@@ -2,6 +2,7 @@
 
 mod feature_state;
 mod vector_pool;
+mod vertex_updates;
 
 use feature_state::recolor_cpu_bucket;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -62,16 +63,26 @@ impl DirtyVectorStyle {
     }
 }
 
+/// Outcome of applying queued style and `feature-state` edits to resident GPU pools.
+pub(super) struct DirtyStyleOutcome {
+    pub applied: bool,
+    pub promoted_reupload: bool,
+}
+
 pub(super) fn apply_dirty_style(
     world: &mut World,
     style: &Style,
     queue: &UploadQueue,
     frame: VectorPaintFrame,
-) -> bool {
+) -> DirtyStyleOutcome {
     let Some(dirty) = world.resources.remove::<DirtyVectorStyle>() else {
-        return false;
+        return DirtyStyleOutcome {
+            applied: false,
+            promoted_reupload: false,
+        };
     };
     let mut needs_worker_refresh = false;
+    let mut promoted_reupload = false;
     let mut recolor_layers = dirty.paint_layers;
     recolor_layers.retain(|id| {
         !style
@@ -121,7 +132,7 @@ pub(super) fn apply_dirty_style(
     }
 
     if dirty.sync_layers || !recolor_layers.is_empty() {
-        refresh_vector_pool(
+        promoted_reupload = refresh_vector_pool(
             world,
             style,
             queue,
@@ -135,7 +146,10 @@ pub(super) fn apply_dirty_style(
     if needs_worker_refresh {
         tile_retry::refresh(world, RequestKind::Vector);
     }
-    true
+    DirtyStyleOutcome {
+        applied: true,
+        promoted_reupload,
+    }
 }
 
 fn sync_symbol_pool_layers(world: &mut World, style: &Style) {

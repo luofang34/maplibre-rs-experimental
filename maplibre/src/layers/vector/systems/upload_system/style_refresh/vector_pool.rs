@@ -1,9 +1,16 @@
-use super::*;
+use super::{
+    vertex_updates::{
+        apply_gpu_vertex_updates, collect_paint_changes, overscaling_for,
+        queue_vertex_update_if_changed, refresh_bucket_vertices, GpuVertexUpdate,
+    },
+    *,
+};
 
 struct VectorPoolSyncMaps {
     touched_by_layer: HashMap<String, HashSet<WorldTileCoords>>,
     paint_changed_by_layer: HashMap<String, HashSet<WorldTileCoords>>,
     uploaded_by_layer: HashMap<String, HashSet<WorldTileCoords>>,
+    prev_paint_layers: HashMap<String, std::sync::Arc<crate::style::layer::StyleLayer>>,
 }
 
 struct GpuPaintUpdate {
@@ -22,13 +29,14 @@ pub(super) fn refresh_vector_pool(
     sync_all_layers: bool,
     recolor_layers: &HashSet<String>,
     needs_worker_refresh: &mut bool,
-) {
+) -> bool {
     let Some(maps) = collect_vector_pool_sync_maps(world, style, sync_all_layers, recolor_layers)
     else {
-        return;
+        return false;
     };
     let all_tile_coords: Vec<WorldTileCoords> = world.tiles.coords().collect();
     let mut gpu_updates = Vec::new();
+    let mut vertex_updates = Vec::new();
     for style_layer in &style.layers {
         if !recolor_layers.contains(&style_layer.id) {
             continue;
@@ -46,7 +54,7 @@ pub(super) fn refresh_vector_pool(
             frame,
             &all_tile_coords,
             &maps,
-            &mut gpu_updates,
+            (&mut gpu_updates, &mut vertex_updates),
             needs_worker_refresh,
         );
     }
@@ -58,6 +66,7 @@ pub(super) fn refresh_vector_pool(
         &maps.touched_by_layer,
         gpu_updates,
     );
+    apply_gpu_vertex_updates(world, style, queue, vertex_updates)
 }
 
 fn collect_vector_pool_sync_maps(
@@ -73,17 +82,12 @@ fn collect_vector_pool_sync_maps(
     let mut touched_by_layer: HashMap<String, HashSet<WorldTileCoords>> = HashMap::default();
     let mut paint_changed_by_layer: HashMap<String, HashSet<WorldTileCoords>> = HashMap::default();
     let mut uploaded_by_layer: HashMap<String, HashSet<WorldTileCoords>> = HashMap::default();
+    let mut prev_paint_layers: HashMap<String, std::sync::Arc<crate::style::layer::StyleLayer>> =
+        HashMap::default();
     if sync_all_layers {
         for style_layer in &style.layers {
-            let paint_coords: HashSet<WorldTileCoords> = vector_pool
-                .as_ref()
-                .iter()
-                .flatten()
-                .filter(|e| {
-                    e.style_layer.id == style_layer.id && !e.style_layer.same_paint(style_layer)
-                })
-                .map(|e| e.coords)
-                .collect();
+            let paint_coords =
+                collect_paint_changes(vector_pool, style_layer, &mut prev_paint_layers);
             if !paint_coords.is_empty() {
                 paint_changed_by_layer.insert(style_layer.id.clone(), paint_coords);
             }
@@ -112,6 +116,7 @@ fn collect_vector_pool_sync_maps(
         touched_by_layer,
         paint_changed_by_layer,
         uploaded_by_layer,
+        prev_paint_layers,
     })
 }
 
@@ -121,7 +126,7 @@ fn refresh_style_layer_buckets(
     frame: VectorPaintFrame,
     all_tile_coords: &[WorldTileCoords],
     maps: &VectorPoolSyncMaps,
-    gpu_updates: &mut Vec<GpuPaintUpdate>,
+    (gpu_updates, vertex_updates): (&mut Vec<GpuPaintUpdate>, &mut Vec<GpuVertexUpdate>),
     needs_worker_refresh: &mut bool,
 ) {
     let uniform = crate::vector::uniform_paint::uniform_color(style_layer, f64::from(frame.zoom));
@@ -142,7 +147,7 @@ fn refresh_style_layer_buckets(
             coords,
             (uniform, fallback_color),
             maps,
-            gpu_updates,
+            (gpu_updates, vertex_updates),
             needs_worker_refresh,
         );
     }
@@ -154,7 +159,7 @@ fn refresh_tile_layer_bucket(
     coords: WorldTileCoords,
     (uniform, fallback_color): (Option<[f32; 4]>, [f32; 4]),
     maps: &VectorPoolSyncMaps,
-    gpu_updates: &mut Vec<GpuPaintUpdate>,
+    (gpu_updates, vertex_updates): (&mut Vec<GpuPaintUpdate>, &mut Vec<GpuVertexUpdate>),
     needs_worker_refresh: &mut bool,
 ) {
     let is_uploaded = maps
@@ -169,6 +174,10 @@ fn refresh_tile_layer_bucket(
         .paint_changed_by_layer
         .get(&style_layer.id)
         .is_some_and(|set| set.contains(&coords));
+    let prev_layer = maps
+        .prev_paint_layers
+        .get(&style_layer.id)
+        .map(std::sync::Arc::as_ref);
     let (committed_entries, pending_entries) = world
         .tiles
         .query::<&TileFeaturePaintComponent>(coords)
@@ -184,6 +193,7 @@ fn refresh_tile_layer_bucket(
         .query::<&VectorLayerBucketComponent>(coords)
         .map_or(0, |b| b.overscaled_zoom);
     let style_zoom = f64::from(overscaled_zoom.max(u8::from(coords.z)));
+    let overscaling = overscaling_for(coords, overscaled_zoom);
 
     if let Some(pending) = world.tiles.query_mut::<&mut LayerReplacements>(coords) {
         if let Some(bucket) = pending
@@ -199,16 +209,23 @@ fn refresh_tile_layer_bucket(
                 style_zoom,
                 needs_worker_refresh,
             );
+            let _ = refresh_bucket_vertices(
+                style_layer,
+                bucket,
+                pending_entries.as_deref(),
+                (prev_layer, None, style_zoom, overscaling),
+                needs_worker_refresh,
+            );
         }
     }
     let handled = refresh_committed_cpu_bucket(
         world,
         style_layer,
-        coords,
+        (coords, prev_layer, overscaling),
         committed_entries.as_deref(),
         (uniform, fallback_color, style_zoom),
         (is_uploaded, is_paint_changed, is_layer_touched),
-        (gpu_updates, needs_worker_refresh),
+        (gpu_updates, vertex_updates, needs_worker_refresh),
     );
     if !handled && is_uploaded && is_paint_changed {
         if let Some(color) = uniform {
@@ -227,15 +244,24 @@ fn refresh_tile_layer_bucket(
 fn refresh_committed_cpu_bucket(
     world: &mut World,
     style_layer: &crate::style::layer::StyleLayer,
-    coords: WorldTileCoords,
+    (coords, prev_layer, overscaling): (
+        WorldTileCoords,
+        Option<&crate::style::layer::StyleLayer>,
+        f64,
+    ),
     committed_entries: Option<&[crate::vector::feature_paint::BucketFeatureEntry]>,
     (uniform, fallback_color, style_zoom): (Option<[f32; 4]>, [f32; 4], f64),
     (is_uploaded, is_paint_changed, is_layer_touched): (bool, bool, bool),
-    (gpu_updates, needs_worker_refresh): (&mut Vec<GpuPaintUpdate>, &mut bool),
+    (gpu_updates, vertex_updates, needs_worker_refresh): (
+        &mut Vec<GpuPaintUpdate>,
+        &mut Vec<GpuVertexUpdate>,
+        &mut bool,
+    ),
 ) -> bool {
     let entry_info = is_uploaded
         .then(|| entry_uniform_info(world, coords, &style_layer.id))
         .flatten();
+    let entry_compact = entry_info.map(|(_, _, fmt)| fmt);
     let Some(buckets) = world
         .tiles
         .query_mut::<&mut VectorLayerBucketComponent>(coords)
@@ -250,6 +276,14 @@ fn refresh_committed_cpu_bucket(
     }) else {
         return false;
     };
+    queue_vertex_update_if_changed(
+        style_layer,
+        bucket,
+        committed_entries,
+        (coords, prev_layer, entry_compact, style_zoom, overscaling),
+        (is_uploaded, is_layer_touched),
+        (vertex_updates, needs_worker_refresh),
+    );
     if bucket.feature_indices.is_empty() && bucket.buffer.usable_indices > 0 {
         if uniform.is_none() {
             *needs_worker_refresh = true;
@@ -267,7 +301,7 @@ fn refresh_committed_cpu_bucket(
     if !ok || !is_uploaded || (!colors_changed && !is_paint_changed) {
         return true;
     }
-    let Some((entry_is_uniform, allocated_count)) = entry_info else {
+    let Some((entry_is_uniform, allocated_count, _)) = entry_info else {
         return true;
     };
     if entry_is_uniform && uniform.is_none() {
@@ -322,7 +356,7 @@ fn entry_uniform_info(
     world: &World,
     coords: WorldTileCoords,
     layer_id: &str,
-) -> Option<(bool, usize)> {
+) -> Option<(bool, usize, crate::render::shaders::CompactVertexFormat)> {
     let Some(Initialized(pool)) = world.resources.get::<Eventually<VectorBufferPool>>() else {
         return None;
     };
@@ -333,7 +367,7 @@ fn entry_uniform_info(
             let count = (e.feature_metadata_buffer_range().end
                 - e.feature_metadata_buffer_range().start) as usize
                 / size_of::<FillShaderFeatureMetadata>();
-            (e.is_uniform_feature_metadata(), count)
+            (e.is_uniform_feature_metadata(), count, e.compact_format())
         })
 }
 
@@ -345,7 +379,7 @@ fn push_uniform_only_update(
     is_layer_touched: bool,
     gpu_updates: &mut Vec<GpuPaintUpdate>,
 ) {
-    if let Some((_, count)) = entry_uniform_info(world, coords, &style_layer.id) {
+    if let Some((_, count, _)) = entry_uniform_info(world, coords, &style_layer.id) {
         gpu_updates.push(GpuPaintUpdate {
             coords,
             layer_id: style_layer.id.clone(),

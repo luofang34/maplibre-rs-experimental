@@ -328,12 +328,19 @@ pub(crate) fn refresh_gpu(
                 promoted_compact = true;
             }
             Some(false) => {
-                if let Some(entry) = pool
+                let updated = pool
                     .as_ref()
                     .get_layers(*coords)
                     .and_then(|layers| layers.iter().find(|entry| entry.style_layer.id == *id))
-                {
-                    pool.update_vertices(queue, entry, &buffer.vertices);
+                    .is_some_and(|entry| pool.update_vertices(queue, entry, &buffer.vertices));
+                if !updated {
+                    pool.remove_layer(*coords, id);
+                    if let Some(comp) =
+                        tiles.query_mut::<&mut super::VectorLayerBucketComponent>(*coords)
+                    {
+                        comp.uploaded_stamp = None;
+                    }
+                    promoted_compact = true;
                 }
             }
             None => {}
@@ -397,6 +404,9 @@ pub(super) fn bucket_signature(bucket: &AvailableVectorLayerBucket, replacement_
         (
             v.position[0].to_bits(),
             v.position[1].to_bits(),
+            v.normal[0].to_bits(),
+            v.normal[1].to_bits(),
+            v.edge_distance.to_bits(),
             v.corner_code.to_bits(),
             v.elevation.to_bits(),
             v.distance.to_bits(),

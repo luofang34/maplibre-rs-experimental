@@ -89,6 +89,7 @@ fn streaming_compact_extrusion_upgrades_cleanly_for_tall_skyscrapers() {
             clip_buffer: None,
             has_pattern: false,
             overscale: 0,
+            keep_walls_when_flat: false,
         }),
         ..Default::default()
     };

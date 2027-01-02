@@ -340,17 +340,39 @@ pub(crate) fn layer_geometry_reads_feature_state(layer: &StyleLayer) -> bool {
                     inner.remove("fill-outline-color");
                 }
                 LayerPaint::Line(_) => {
-                    inner.remove("line-color");
-                    inner.remove("line-opacity");
+                    for key in [
+                        "line-color",
+                        "line-opacity",
+                        "line-width",
+                        "line-offset",
+                        "line-gap-width",
+                        "line-blur",
+                    ] {
+                        inner.remove(key);
+                    }
                 }
                 LayerPaint::Circle(_) => {
-                    inner.remove("circle-color");
-                    inner.remove("circle-opacity");
-                    inner.remove("circle-stroke-color");
+                    for key in [
+                        "circle-color",
+                        "circle-opacity",
+                        "circle-stroke-color",
+                        "circle-radius",
+                        "circle-stroke-width",
+                        "circle-blur",
+                        "circle-stroke-opacity",
+                    ] {
+                        inner.remove(key);
+                    }
                 }
                 LayerPaint::FillExtrusion(_) => {
-                    inner.remove("fill-extrusion-color");
-                    inner.remove("fill-extrusion-opacity");
+                    for key in [
+                        "fill-extrusion-color",
+                        "fill-extrusion-opacity",
+                        "fill-extrusion-height",
+                        "fill-extrusion-base",
+                    ] {
+                        inner.remove(key);
+                    }
                 }
                 LayerPaint::Symbol(_) => {
                     for key in [

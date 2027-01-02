@@ -137,7 +137,63 @@ where
             .map_or([0.0, 0.0, 0.0, 1.0], |color| color.to_array());
         pack_circle_colors(fill, stroke)
     }
+}
 
+/// Per-vertex circle attributes evaluated from a [`CircleOptions`] and feature properties.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CircleVertexAttrs {
+    pub(crate) radius: f32,
+    pub(crate) radius_next: f32,
+    pub(crate) stroke_width: f32,
+    pub(crate) blur: f32,
+    pub(crate) stroke_opacity_frac: f32,
+}
+
+/// Evaluates circle vertex attributes matching [`ZeroTessellator::emit_circle`].
+pub(crate) fn evaluate_circle_vertex_attrs(
+    options: &CircleOptions,
+    props: &crate::style::expression::FeatureProperties,
+) -> CircleVertexAttrs {
+    let radius = options
+        .radius
+        .evaluate_for(props, options.zoom)
+        .unwrap_or(options.radius_default)
+        .max(0.0);
+    // A radius that varies by feature and by zoom is stored for the tile's zoom and the one
+    // above it, which the shader blends by the fractional zoom, as GL JS does.
+    let radius_next = if options.radius.is_feature_constant() {
+        radius
+    } else {
+        options
+            .radius
+            .evaluate_for(props, options.zoom + 1.0)
+            .unwrap_or(options.radius_default)
+            .max(0.0)
+    };
+    let stroke_width = options
+        .stroke_width
+        .evaluate_for(props, options.zoom)
+        .unwrap_or(options.stroke_width_default)
+        .max(0.0);
+    // Negative values tell the shader to keep the layer's own blur and stroke opacity.
+    let per_feature = |property: &Option<StyleProperty<f32>>| {
+        property
+            .as_ref()
+            .and_then(|property| property.evaluate_for(props, options.zoom))
+            .map_or(-1.0, |value| value.max(0.0))
+    };
+    let blur = per_feature(&options.blur);
+    let stroke_opacity = per_feature(&options.stroke_opacity);
+    CircleVertexAttrs {
+        radius,
+        radius_next,
+        stroke_width,
+        blur,
+        stroke_opacity_frac: stroke_opacity_fraction(stroke_opacity),
+    }
+}
+
+impl<I: MaxIndex + From<VertexId> + std::ops::Add + Copy + Into<u32>> ZeroTessellator<I> {
     pub(super) fn emit_circle(&mut self, x: f32, y: f32) {
         let Some(options) = &self.circle else {
             return;
@@ -146,46 +202,13 @@ where
         if !(0.0..extent).contains(&x) || !(0.0..extent).contains(&y) {
             return;
         }
-        let props = self.props();
-        let radius = options
-            .radius
-            .evaluate_for(props, options.zoom)
-            .unwrap_or(options.radius_default)
-            .max(0.0);
-        // A radius that varies by feature and by zoom is stored for the tile's zoom and the one
-        // above it, which the shader blends by the fractional zoom, as GL JS does.
-        let radius_next = if options.radius.is_feature_constant() {
-            radius
-        } else {
-            options
-                .radius
-                .evaluate_for(props, options.zoom + 1.0)
-                .unwrap_or(options.radius_default)
-                .max(0.0)
-        };
-        let stroke_width = options
-            .stroke_width
-            .evaluate_for(props, options.zoom)
-            .unwrap_or(options.stroke_width_default)
-            .max(0.0);
-
-        // Negative values tell the shader to keep the layer's own blur and stroke opacity.
-        let per_feature = |property: &Option<StyleProperty<f32>>| {
-            property
-                .as_ref()
-                .and_then(|property| property.evaluate_for(props, options.zoom))
-                .map_or(-1.0, |value| value.max(0.0))
-        };
-        let (blur, stroke_opacity) = (
-            per_feature(&options.blur),
-            per_feature(&options.stroke_opacity),
-        );
+        let attrs = evaluate_circle_vertex_attrs(options, self.props());
         let base = self.buffer.vertices.len() as u32;
         let push = |code: f32, buffer: &mut Vec<ShaderVertex>| {
-            let mut vertex = ShaderVertex::new([x, y], [radius, stroke_width]);
-            vertex.distance = blur;
-            vertex.edge_distance = radius_next;
-            vertex.corner_code = code + stroke_opacity_fraction(stroke_opacity);
+            let mut vertex = ShaderVertex::new([x, y], [attrs.radius, attrs.stroke_width]);
+            vertex.distance = attrs.blur;
+            vertex.edge_distance = attrs.radius_next;
+            vertex.corner_code = code + attrs.stroke_opacity_frac;
             buffer.push(vertex);
         };
         if options.instanced {

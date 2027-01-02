@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use crate::style::layer::{
     FillExtrusionPaint, LayerPaint, PatternName, StyleLayer, StyleProperty,
-    FLAG_READS_FEATURE_STATE,
+    FLAG_READS_FEATURE_STATE, FLAG_VERTEX_PAINT_READS_FEATURE_STATE,
 };
 
 pub(crate) fn push_unique(ids: &mut Vec<String>, id: &str) {
@@ -115,9 +115,7 @@ pub(crate) fn needs_tile_redraw(before: &StyleLayer, after: &StyleLayer) -> bool
 }
 
 fn extrusion_geometry_changed(a: &FillExtrusionPaint, b: &FillExtrusionPaint) -> bool {
-    !same_prop(&a.fill_extrusion_height, &b.fill_extrusion_height)
-        || !same_prop(&a.fill_extrusion_base, &b.fill_extrusion_base)
-        || !same_prop(&a.fill_extrusion_base_datum, &b.fill_extrusion_base_datum)
+    !same_prop(&a.fill_extrusion_base_datum, &b.fill_extrusion_base_datum)
         || !same_prop(
             &a.fill_extrusion_height_min_agl,
             &b.fill_extrusion_height_min_agl,
@@ -149,20 +147,7 @@ fn needs_paint_retessellation(before: &StyleLayer, after: &StyleLayer) -> bool {
                     && a.fill_pattern != b.fill_pattern)
         }
         (Some(bp @ LayerPaint::Line(a)), Some(ap @ LayerPaint::Line(b))) => {
-            let per_feature_stroke = is_data_driven(a.line_width.as_ref())
-                || is_data_driven(b.line_width.as_ref())
-                || is_data_driven(a.line_offset.as_ref())
-                || is_data_driven(b.line_offset.as_ref())
-                || is_data_driven(a.line_gap_width.as_ref())
-                || is_data_driven(b.line_gap_width.as_ref())
-                || is_data_driven(a.line_blur.as_ref())
-                || is_data_driven(b.line_blur.as_ref());
-            (per_feature_stroke
-                && (!same_prop(&a.line_width, &b.line_width)
-                    || !same_prop(&a.line_offset, &b.line_offset)
-                    || !same_prop(&a.line_gap_width, &b.line_gap_width)
-                    || !same_prop(&a.line_blur, &b.line_blur)))
-                || a.line_gradient.is_some() != b.line_gradient.is_some()
+            a.line_gradient.is_some() != b.line_gradient.is_some()
                 || a.line_dasharray.is_some() != b.line_dasharray.is_some()
                 || a.line_pattern.is_some() != b.line_pattern.is_some()
                 || ((per_feature_pattern(bp).is_some() || per_feature_pattern(ap).is_some())
@@ -171,16 +156,7 @@ fn needs_paint_retessellation(before: &StyleLayer, after: &StyleLayer) -> bool {
                 || !same_prop(&a.line_elevation_datum, &b.line_elevation_datum)
                 || !same_prop(&a.line_elevation_min_agl, &b.line_elevation_min_agl)
         }
-        (Some(LayerPaint::Circle(a)), Some(LayerPaint::Circle(b))) => {
-            !same_prop(&a.circle_radius, &b.circle_radius)
-                || !same_prop(&a.circle_stroke_width, &b.circle_stroke_width)
-                || ((is_data_driven(a.circle_blur.as_ref())
-                    || is_data_driven(b.circle_blur.as_ref()))
-                    && !same_prop(&a.circle_blur, &b.circle_blur))
-                || ((is_data_driven(a.circle_stroke_opacity.as_ref())
-                    || is_data_driven(b.circle_stroke_opacity.as_ref()))
-                    && !same_prop(&a.circle_stroke_opacity, &b.circle_stroke_opacity))
-        }
+        (Some(LayerPaint::Circle(_)), Some(LayerPaint::Circle(_))) => false,
         (Some(LayerPaint::FillExtrusion(a)), Some(LayerPaint::FillExtrusion(b))) => {
             extrusion_geometry_changed(a, b)
         }
@@ -256,6 +232,79 @@ pub(crate) fn layer_paint_reads_feature_state(layer: &StyleLayer) -> bool {
     }
 }
 
+/// Returns `true` when any non-color vertex-baked paint property reads `["feature-state", ...]`.
+pub(crate) fn layer_vertex_paint_reads_feature_state(layer: &StyleLayer) -> bool {
+    if let Some(flags) = layer.input_flags {
+        return (flags & FLAG_VERTEX_PAINT_READS_FEATURE_STATE) != 0;
+    }
+    #[cfg(not(any(test, not(target_arch = "wasm32"))))]
+    {
+        false
+    }
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    {
+        use crate::style::{expression::json_reads_feature_state, layer::is_vertex_paint_key};
+        let Some(paint) = layer.paint.as_ref() else {
+            return false;
+        };
+        let Ok(Value::Object(mut fields)) = serde_json::to_value(paint) else {
+            return false;
+        };
+        fields
+            .remove("paint")
+            .and_then(|v| match v {
+                Value::Object(map) => Some(map),
+                _ => None,
+            })
+            .is_some_and(|map| {
+                map.iter().any(|(k, v)| {
+                    is_vertex_paint_key(&layer.type_, k) && json_reads_feature_state(v)
+                })
+            })
+    }
+}
+
+/// Returns `true` when a line, circle, or extrusion layer has data-driven non-color vertex paint.
+#[cfg(not(target_arch = "wasm32"))]
+fn layer_has_per_feature_vertex_paint(layer: &StyleLayer) -> bool {
+    match layer.paint.as_ref() {
+        Some(LayerPaint::Line(line)) => {
+            is_data_driven(line.line_width.as_ref())
+                || is_data_driven(line.line_offset.as_ref())
+                || is_data_driven(line.line_gap_width.as_ref())
+                || is_data_driven(line.line_blur.as_ref())
+        }
+        Some(LayerPaint::Circle(circle)) => {
+            is_data_driven(circle.circle_radius.as_ref())
+                || is_data_driven(circle.circle_stroke_width.as_ref())
+                || is_data_driven(circle.circle_blur.as_ref())
+                || is_data_driven(circle.circle_stroke_opacity.as_ref())
+        }
+        Some(LayerPaint::FillExtrusion(ext)) => {
+            is_data_driven(ext.fill_extrusion_height.as_ref())
+                || is_data_driven(ext.fill_extrusion_base.as_ref())
+        }
+        _ => false,
+    }
+}
+
+/// Returns `true` when CPU `ShaderVertex` buffers must remain resident for in-place paint edits.
+pub(crate) fn layer_keeps_cpu_vertices_for_paint(layer: &StyleLayer) -> bool {
+    if layer_vertex_paint_reads_feature_state(layer)
+        || (layer.type_ == "circle" && layer_retains_feature_paint(layer))
+    {
+        return true;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        layer_has_per_feature_vertex_paint(layer)
+    }
+}
+
 /// Returns `true` when `layer` is a non-symbol vector layer whose GPU feature paint depends on
 /// per-feature properties or runtime `feature-state`, requiring retained feature entries.
 pub(crate) fn layer_retains_feature_paint(layer: &StyleLayer) -> bool {
@@ -296,21 +345,26 @@ pub(crate) fn layer_paint_varies_by_feature(paint: &LayerPaint) -> bool {
                     .as_ref()
                     .is_some_and(|prop| !prop.is_feature_constant())
         }
-        LayerPaint::Line(line) => line
-            .line_color
-            .as_ref()
-            .is_some_and(|prop| !prop.is_feature_constant()),
-        LayerPaint::Circle(circle) => {
-            circle
-                .circle_color
-                .as_ref()
-                .is_some_and(|prop| !prop.is_feature_constant())
-                || circle.stroke_color_per_feature().is_some()
+        LayerPaint::Line(line) => {
+            is_data_driven(line.line_color.as_ref())
+                || is_data_driven(line.line_width.as_ref())
+                || is_data_driven(line.line_offset.as_ref())
+                || is_data_driven(line.line_gap_width.as_ref())
+                || is_data_driven(line.line_blur.as_ref())
         }
-        LayerPaint::FillExtrusion(ext) => ext
-            .fill_extrusion_color
-            .as_ref()
-            .is_some_and(|prop| !prop.is_feature_constant()),
+        LayerPaint::Circle(circle) => {
+            is_data_driven(circle.circle_color.as_ref())
+                || circle.stroke_color_per_feature().is_some()
+                || is_data_driven(circle.circle_radius.as_ref())
+                || is_data_driven(circle.circle_stroke_width.as_ref())
+                || is_data_driven(circle.circle_blur.as_ref())
+                || is_data_driven(circle.circle_stroke_opacity.as_ref())
+        }
+        LayerPaint::FillExtrusion(ext) => {
+            is_data_driven(ext.fill_extrusion_color.as_ref())
+                || is_data_driven(ext.fill_extrusion_height.as_ref())
+                || is_data_driven(ext.fill_extrusion_base.as_ref())
+        }
         LayerPaint::Mesh(mesh) => mesh
             .mesh_color
             .as_ref()

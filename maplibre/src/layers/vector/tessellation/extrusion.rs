@@ -69,6 +69,9 @@ pub struct ExtrusionOptions {
     /// Zoom levels the tile is drawn past its own: the zoom the heights are evaluated at less
     /// the zoom of the tile's coordinates.
     pub overscale: u8,
+    /// When `true`, emit degenerate zero-height walls so `feature-state` height edits can raise
+    /// flat features in place without worker re-tessellation.
+    pub keep_walls_when_flat: bool,
 }
 
 impl ExtrusionOptions {
@@ -89,6 +92,7 @@ impl ExtrusionOptions {
             clip_buffer: translucent.then_some(0.0),
             has_pattern: paint.fill_extrusion_pattern.is_some(),
             overscale: overscaling.log2().round().clamp(0.0, f64::from(u8::MAX)) as u8,
+            keep_walls_when_flat: false,
         }
     }
 }
@@ -124,6 +128,8 @@ pub struct ExtrusionHeights {
     pub suppress_tile_boundary_walls: bool,
     /// Whether wall vertices should preserve non-zero `edge_distance` for textured patterns.
     pub has_pattern: bool,
+    /// Whether zero-height features still emit wall quads for in-place `feature-state` updates.
+    pub keep_walls_when_flat: bool,
 }
 
 impl ExtrusionHeights {
@@ -183,6 +189,7 @@ impl ExtrusionHeights {
             translucent: options.translucent,
             suppress_tile_boundary_walls: options.clip_buffer == Some(0.0),
             has_pattern: options.has_pattern,
+            keep_walls_when_flat: options.keep_walls_when_flat,
         }
     }
 
@@ -204,6 +211,7 @@ impl ExtrusionHeights {
             translucent: false,
             suppress_tile_boundary_walls: false,
             has_pattern: false,
+            keep_walls_when_flat: false,
         }
     }
 
@@ -216,6 +224,13 @@ impl ExtrusionHeights {
             || self.height_datum == ElevationDatum::VertexAgl
             || self.base_min_agl.is_some()
             || self.height_min_agl.is_some()
+    }
+
+    /// Rewrites an existing extrusion vertex's base/roof heights using its normal role marker.
+    pub(crate) fn apply_to_vertex(&self, vertex: &mut ShaderVertex) {
+        let len_sq = vertex.normal[0] * vertex.normal[0] + vertex.normal[1] * vertex.normal[1];
+        let top = len_sq <= 0.01 || len_sq > 2.25;
+        self.apply(vertex, top);
     }
 
     fn apply(&self, vertex: &mut ShaderVertex, top: bool) {

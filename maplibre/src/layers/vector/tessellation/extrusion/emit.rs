@@ -66,7 +66,8 @@ where
 
 #[inline]
 pub(super) fn is_flat_extrusion(heights: ExtrusionHeights) -> bool {
-    heights.base_datum == heights.height_datum
+    !heights.keep_walls_when_flat
+        && heights.base_datum == heights.height_datum
         && heights.base_min_agl.is_none()
         && heights.height_min_agl.is_none()
         && (heights.height - heights.base).abs() <= 1e-4

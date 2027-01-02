@@ -119,10 +119,10 @@ pub fn upload_system(
             }
         }
     }
-    let spatial = crate::vector::structures::for_frame(world, style, &upload_sources.painted_tiles);
     #[cfg(feature = "geojson")]
     dynamic_points::ensure_seeded_for_style(world, style);
-    let dirty_style_applied = style_refresh::apply_dirty_style(world, style, queue, paint_frame);
+    let dirty_style = style_refresh::apply_dirty_style(world, style, queue, paint_frame);
+    let spatial = crate::vector::structures::for_frame(world, style, &upload_sources.painted_tiles);
     let retain_loaded_tiles = world
         .resources
         .get::<crate::render::RetainLoadedTiles>()
@@ -162,7 +162,7 @@ pub fn upload_system(
         style,
         &upload_sources.active_painted_tiles,
         buffer_pool.eviction_generation(),
-        (dirty_style_applied, refresh_paint, moving),
+        (dirty_style.applied, refresh_paint, moving),
     );
     if run_paint_refresh {
         paint_scratch.refresh_layer_paint(
@@ -190,39 +190,41 @@ pub fn upload_system(
             &mut world.tiles,
         );
     let spatial_deferred = spatial.deferred;
-    let (deferred, needs_refetch, any_stamp_mutated) = if has_pending_uploads || promoted_compact {
-        let allow_cpu_release = !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
-        let shared_style_layers = shared_layers.sync(style);
-        let volumetric_policy = volumetric_hook
-            .as_deref()
-            .unwrap_or(&policy::DEFAULT_VOLUMETRIC_LAYER_POLICY);
-        upload_tessellated_layer_with_uncovered(
-            buffer_pool,
-            queue,
-            &mut world.tiles,
-            TessellatedUploadPlan {
-                style,
-                shared_style_layers,
-                source_tiles: &upload_sources.source_tiles,
-                uncovered_sources: &upload_sources.uncovered,
-                spatial: &spatial.all,
-                deferred_spatial: &spatial.deferred_geometry,
-                paint: paint_frame,
-                paint_transitions: paint_transitions
-                    .has_active_or_recent()
-                    .then_some(paint_transitions),
-                allow_cpu_release,
-                volumetric_policy,
-            },
-            TessellatedUploadState {
-                budget,
-                dyn_points,
-                paint_scratch: Some(paint_scratch),
-            },
-        )
-    } else {
-        (false, false, false)
-    };
+    let (deferred, needs_refetch, any_stamp_mutated) =
+        if has_pending_uploads || promoted_compact || dirty_style.promoted_reupload {
+            let allow_cpu_release =
+                !retain_loaded_tiles && settings.buffer_pools.vertices >= 1_000_000;
+            let shared_style_layers = shared_layers.sync(style);
+            let volumetric_policy = volumetric_hook
+                .as_deref()
+                .unwrap_or(&policy::DEFAULT_VOLUMETRIC_LAYER_POLICY);
+            upload_tessellated_layer_with_uncovered(
+                buffer_pool,
+                queue,
+                &mut world.tiles,
+                TessellatedUploadPlan {
+                    style,
+                    shared_style_layers,
+                    source_tiles: &upload_sources.source_tiles,
+                    uncovered_sources: &upload_sources.uncovered,
+                    spatial: &spatial.all,
+                    deferred_spatial: &spatial.deferred_geometry,
+                    paint: paint_frame,
+                    paint_transitions: paint_transitions
+                        .has_active_or_recent()
+                        .then_some(paint_transitions),
+                    allow_cpu_release,
+                    volumetric_policy,
+                },
+                TessellatedUploadState {
+                    budget,
+                    dyn_points,
+                    paint_scratch: Some(paint_scratch),
+                },
+            )
+        } else {
+            (false, false, false)
+        };
     if any_stamp_mutated {
         crate::vector::bump_upload_stamp_epoch(world);
         if world

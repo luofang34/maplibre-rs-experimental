@@ -1,5 +1,6 @@
 //! Retained per-entry feature attributes for in-place GPU paint and `feature-state` updates.
 
+pub(crate) mod vertex_paint;
 /// Binary wire encoding of [`BucketFeatureEntry`] slices for worker transport.
 pub mod wire;
 

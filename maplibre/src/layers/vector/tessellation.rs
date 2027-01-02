@@ -35,10 +35,13 @@ pub(crate) mod line;
 mod outline;
 mod prepack;
 mod sort_key;
+pub(crate) use circle::evaluate_circle_vertex_attrs;
 pub(crate) use config::{
     ZeroTessellatorFinishOptions, ZeroTessellatorPaintConfig, ZeroTessellatorTileInput,
 };
-pub(crate) use extrusion::extrusion_clearance;
+#[cfg(test)]
+pub(crate) use extrusion::FLOOR_NORMAL;
+pub(crate) use extrusion::{extrusion_clearance, ExtrusionHeights};
 pub use extrusion::{pack_extrusion_code, unpack_datum_pair, ExtrusionOptions};
 pub use line::{
     line_elevation::LineElevationOptions,

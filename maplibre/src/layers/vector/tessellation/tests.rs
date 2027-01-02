@@ -191,6 +191,7 @@ fn later_extrusion_polygons_leave_both_poles_exact() {
                 rounded_corner_distance: None,
                 has_pattern: false,
                 overscale: 0,
+                keep_walls_when_flat: false,
             });
         assert_poles_survive_later_polygons(tessellator, multipolygon);
     }
@@ -212,6 +213,7 @@ fn extrusion_skips_linestring_and_multilinestring_geometries() {
             rounded_corner_distance: None,
             has_pattern: false,
             overscale: 0,
+            keep_walls_when_flat: false,
         });
 
     // Acute-angle (< 83.6 deg) LineString that could emit degenerate extrusion spikes.

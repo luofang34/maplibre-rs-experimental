@@ -99,6 +99,26 @@ pub(crate) fn sync_arriving_vector_bucket_for_layer(
         if entries.len() == bucket.feature_indices.len() {
             bucket.feature_colors = evaluate_bucket_colors(style_layer, entries, style_zoom);
         }
+        let overscaling = 2.0_f64.powi(i32::from(
+            overscaled_zoom.saturating_sub(u8::from(bucket.coords.z)),
+        ));
+        let vr = crate::vector::feature_paint::vertex_paint::refresh_bucket_vertex_paint(
+            style_layer,
+            bucket,
+            Some(entries),
+            crate::vector::feature_paint::vertex_paint::VertexPaintContext {
+                prev_layer: None,
+                entry_compact: None,
+                style_zoom,
+                overscaling,
+            },
+        );
+        if matches!(
+            vr,
+            crate::vector::feature_paint::vertex_paint::VertexPaintRefresh::NeedsWorkerRefresh
+        ) {
+            return true;
+        }
     }
     any_state_changed && layer_geometry_reads_feature_state(style_layer)
 }

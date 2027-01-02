@@ -162,6 +162,7 @@ fn allow_prepack_for_style_inner(
                 .is_none_or(|k| matches!(k, crate::vector::structures::StructureKind::Extrusion))
         }
         && !has_shared_geometry
+        && !crate::style::layer::classify::layer_keeps_cpu_vertices_for_paint(style)
 }
 
 pub(super) fn allow_prepack_for_style(

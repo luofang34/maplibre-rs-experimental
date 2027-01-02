@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::shaders::CompactVertexFormat;
 
 impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V, I, TM, FM> {
     /// Returns `(bytes, copy_aligned_bytes)` for `elements` items of `stride` bytes.
@@ -14,28 +15,46 @@ impl<Q: Queue<B>, B, V: PoolVertex, I: Pod, TM: Pod, FM: Pod> BufferPool<Q, B, V
         (bytes, usable_bytes + padding)
     }
 
-    /// Rewrites a layer's vertices in place when spatial elevations change without changing vertex
-    /// count.
-    pub fn update_vertices(&self, queue: &Q, entry: &IndexEntry, vertices: &[V]) {
+    /// Rewrites a layer's vertices in place when attributes change without changing vertex count
+    /// or compact packing format. Returns `false` if the caller must remove and re-upload.
+    pub fn update_vertices(&self, queue: &Q, entry: &IndexEntry, vertices: &[V]) -> bool {
         let mut scratch = Vec::new();
-        let gpu_vertices = V::encode_vertices(&entry.style_layer.type_, vertices, &mut scratch);
+        let gpu_vertices = match entry.compact_format {
+            CompactVertexFormat::Standard => {
+                V::encode_vertices(&entry.style_layer.type_, vertices, &mut scratch)
+            }
+            CompactVertexFormat::Extrusion => {
+                let Some(encoded) = V::try_encode_compact_extrusion(
+                    &entry.style_layer.type_,
+                    vertices,
+                    &mut scratch,
+                ) else {
+                    return false;
+                };
+                encoded
+            }
+            CompactVertexFormat::Circle => {
+                let Some(encoded) =
+                    V::try_encode_compact_circle(&entry.style_layer.type_, vertices, &mut scratch)
+                else {
+                    return false;
+                };
+                encoded
+            }
+            CompactVertexFormat::Fill | CompactVertexFormat::OutlinedFill => return false,
+        };
         let bytes = bytemuck::cast_slice(gpu_vertices);
         let allocated = entry.buffer_vertices.end - entry.buffer_vertices.start;
         if bytes.len() as u64 != allocated
             || !(bytes.len() as u64).is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
         {
-            tracing::error!(
-                coords = %entry.coords,
-                layer = %entry.style_layer.id,
-                allocated,
-                offered = bytes.len(),
-                "vertex update skipped: size differs from the allocation"
-            );
-            return;
+            return false;
         }
         if let Some(buf) = self.vertices_for(entry) {
             queue.write_buffer(buf, entry.buffer_vertices.start, bytes);
+            return true;
         }
+        false
     }
 
     /// Rewrites a layer's per-layer paint metadata in place.

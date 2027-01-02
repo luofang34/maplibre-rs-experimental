@@ -13,6 +13,7 @@ use crate::{
 
 fn build_base_tessellator(
     paint: &LayerPaint,
+    style_layer: &StyleLayer,
     coords: WorldTileCoords,
     projection: &ProjectionType,
     (style_zoom, overscaling, buffer): (f64, f64, Option<u32>),
@@ -38,9 +39,12 @@ fn build_base_tessellator(
             let clip_buffer = defaults
                 .clip_buffer
                 .or_else(|| Some(buffer.unwrap_or(128) as f32 * EXTENT as f32 / 512.0));
+            let keep_walls_when_flat =
+                crate::style::layer::classify::layer_vertex_paint_reads_feature_state(style_layer);
             let tessellator =
                 ZeroTessellator::<IndexDataType>::default().with_extrusion(ExtrusionOptions {
                     clip_buffer,
+                    keep_walls_when_flat,
                     ..defaults
                 });
             tessellator.with_extrusion_grid(coords, use_globe_geometry, extrusion)
@@ -62,8 +66,13 @@ pub(super) fn build_tessellator(
     (style_zoom, overscaling, buffer): (f64, f64, Option<u32>),
     source_ids: Vec<Option<u64>>,
 ) -> ZeroTessellator<IndexDataType> {
-    let mut tessellator =
-        build_base_tessellator(paint, coords, projection, (style_zoom, overscaling, buffer));
+    let mut tessellator = build_base_tessellator(
+        paint,
+        style_layer,
+        coords,
+        projection,
+        (style_zoom, overscaling, buffer),
+    );
     let mut cfg = ZeroTessellatorPaintConfig::default();
     let mut is_line = false;
     match paint {

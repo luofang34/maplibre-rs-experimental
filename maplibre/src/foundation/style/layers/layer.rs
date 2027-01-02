@@ -24,6 +24,8 @@ mod paint;
 mod paint_from_value;
 mod referenced_keys;
 mod serialization;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(crate) use serialization::is_vertex_paint_key;
 mod symbol_serde;
 pub(crate) mod uniform_paint;
 pub use blend::LayerBlend;
@@ -175,6 +177,8 @@ pub(crate) const FLAG_READS_GEOMETRY: u8 = 2;
 pub(crate) const FLAG_READS_FEATURE_STATE: u8 = 4;
 /// Bitflag: layer geometry-affecting properties read `["feature-state", ...]`.
 pub(crate) const FLAG_GEOM_READS_FEATURE_STATE: u8 = 8;
+/// Bitflag: layer non-color vertex-baked paint properties read `["feature-state", ...]`.
+pub(crate) const FLAG_VERTEX_PAINT_READS_FEATURE_STATE: u8 = 16;
 
 /// One entry in the style's painter order. Equality and hashing use only the layer ID.
 /// Zoom bounds control display visibility independently of source tile zoom limits.

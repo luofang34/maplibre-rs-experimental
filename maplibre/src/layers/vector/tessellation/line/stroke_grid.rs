@@ -45,6 +45,10 @@ where
         ) {
             self.subdivision_granularity = self.subdivision_granularity.max(32);
         }
+        if let Some(ext) = self.extrusion.as_mut() {
+            ext.keep_walls_when_flat =
+                crate::style::layer::classify::layer_vertex_paint_reads_feature_state(layer);
+        }
     }
 
     #[inline]

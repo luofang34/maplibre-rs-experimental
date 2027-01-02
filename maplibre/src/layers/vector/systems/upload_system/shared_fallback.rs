@@ -28,6 +28,7 @@ pub(super) fn can_release_cpu_geometry(
             .and_then(crate::vector::pattern::per_feature_pattern)
             .is_none()
         && !(style_layer.type_ == "circle" && !bucket.feature_sort_keys.is_empty())
+        && !crate::style::layer::classify::layer_keeps_cpu_vertices_for_paint(style_layer)
 }
 
 /// Finds raw sibling CPU vertices within the same upload lane (`pending.vector` when

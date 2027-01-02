@@ -169,7 +169,25 @@ fn json_reads_geometry(value: &Value) -> bool {
     }
 }
 
+pub(crate) fn is_vertex_paint_key(layer_type: &str, key: &str) -> bool {
+    match layer_type {
+        "line" => matches!(
+            key,
+            "line-width" | "line-offset" | "line-gap-width" | "line-blur"
+        ),
+        "circle" => matches!(
+            key,
+            "circle-radius" | "circle-stroke-width" | "circle-blur" | "circle-stroke-opacity"
+        ),
+        "fill-extrusion" => matches!(key, "fill-extrusion-height" | "fill-extrusion-base"),
+        _ => false,
+    }
+}
+
 fn is_gpu_feature_state_paint_key(layer_type: &str, key: &str) -> bool {
+    if is_vertex_paint_key(layer_type, key) {
+        return true;
+    }
     match layer_type {
         "fill" => matches!(key, "fill-color" | "fill-opacity" | "fill-outline-color"),
         "line" => matches!(key, "line-color" | "line-opacity"),
@@ -203,7 +221,7 @@ fn compute_input_flags(
 ) -> u8 {
     use super::{
         FLAG_GEOM_READS_FEATURE_STATE, FLAG_READS_FEATURE_STATE, FLAG_READS_GEOMETRY,
-        FLAG_READS_IDENTITY,
+        FLAG_READS_IDENTITY, FLAG_VERTEX_PAINT_READS_FEATURE_STATE,
     };
     use crate::style::expression::{json_reads_feature_state, reads_identity};
 
@@ -226,6 +244,12 @@ fn compute_input_flags(
     }
     if paint.is_some_and(json_reads_feature_state) || sym_layout_reads(json_reads_feature_state) {
         flags |= FLAG_READS_FEATURE_STATE;
+    }
+    if paint.and_then(Value::as_object).is_some_and(|map| {
+        map.iter()
+            .any(|(k, v)| is_vertex_paint_key(layer_type, k) && json_reads_feature_state(v))
+    }) {
+        flags |= FLAG_VERTEX_PAINT_READS_FEATURE_STATE;
     }
     let geom_fs = filter.is_some_and(json_reads_feature_state)
         || layout.is_some_and(|map| {
