@@ -21,6 +21,8 @@ use crate::{
 mod lod_snapshot;
 mod raster;
 pub(crate) use lod_snapshot::snapshot_lod_history;
+#[cfg(feature = "headless")]
+pub(crate) use lod_snapshot::sync_raster_history;
 pub use raster::raster_source_regions;
 pub(crate) use raster::{
     promote_terrain_to_resident_detail, ReferenceDetailMode, ResidentDetailHooks,

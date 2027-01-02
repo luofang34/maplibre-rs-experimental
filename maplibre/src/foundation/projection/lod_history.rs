@@ -5,7 +5,7 @@ use crate::coords::{TileCoords, WorldTileCoords};
 
 const ZOOM_MARGIN: f64 = 0.15;
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub(crate) struct LodHistory {
     leaves: FxHashSet<WorldTileCoords>,
     refined: FxHashSet<WorldTileCoords>,

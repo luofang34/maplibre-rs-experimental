@@ -4,6 +4,7 @@ use super::{FrameLodHistory, RasterCoverings};
 use crate::{
     coords::{WorldTileCoords, TILE_SIZE},
     io::tile_sources::{raster_source_layer_indices, RasterSourceId, RASTER_LAYER_TYPES},
+    projection::lod_history::LodHistory,
     render::{
         error::ProjectionStateError,
         projection::{covering_region_with_history, CoveringRequest},
@@ -20,7 +21,12 @@ type RasterRegionMemoKey = (
     crate::projection::globe::covering_tiles::SourceZoomRange,
     bool,
 );
-type RasterRegionMemo = Vec<(RasterRegionMemoKey, Option<crate::coords::ViewRegion>)>;
+/// The regions already selected for other sources, with the history each was selected with.
+type RasterRegionMemo<'a> = Vec<(
+    RasterRegionMemoKey,
+    Option<&'a LodHistory>,
+    Option<crate::coords::ViewRegion>,
+)>;
 
 /// When active on [`World::resources`], raster coverings promote their zoom level to the finest
 /// resident source tiles so small reference render targets still use high-detail supplied data.
@@ -49,7 +55,7 @@ pub fn raster_source_regions(
     let zoom = view_state.zoom().value();
     let style_zoom = view_state.style_zoom().value();
     let mut regions = Vec::new();
-    let mut memo: RasterRegionMemo = Vec::new();
+    let mut memo = RasterRegionMemo::new();
     let histories = world.resources.get::<FrameLodHistory>();
     let reference_detail = world
         .resources
@@ -217,16 +223,13 @@ fn image_bounds(image: &crate::style::source::ImageSource) -> Option<(f64, f64, 
     (west >= -180.0 && east <= 180.0).then_some((west, south, east, north))
 }
 
-fn covering_tiles_for_source(
+fn covering_tiles_for_source<'a>(
     style: &Style,
     view_state: &ViewState,
     world: &World,
     source: &RasterSourceId,
     (request, padding): (CoveringRequest, ViewStatePadding),
-    (history, memo): (
-        Option<&crate::projection::lod_history::LodHistory>,
-        &mut RasterRegionMemo,
-    ),
+    (history, memo): (Option<&'a LodHistory>, &mut RasterRegionMemo<'a>),
 ) -> Result<Vec<WorldTileCoords>, ProjectionStateError> {
     let bounds = source_bounds(style, source);
     let key = (
@@ -236,22 +239,18 @@ fn covering_tiles_for_source(
         request.zoom_range,
         request.is_raster && style.terrain.is_some(),
     );
-    let computed_region;
-    let region_ref = if history.is_none() {
-        if let Some((_, cached)) = memo.iter().find(|(k, _)| *k == key) {
-            cached.as_ref()
-        } else {
-            let fresh =
-                covering_region_with_history(style, view_state, world, request, padding, None)?;
-            memo.push((key, fresh));
-            memo.last().and_then(|(_, r)| r.as_ref())
-        }
+    let selected = memo
+        .iter()
+        .find(|(settings, with, _)| *settings == key && *with == history);
+    let region = if let Some((_, _, region)) = selected {
+        region.as_ref()
     } else {
-        computed_region =
+        let region =
             covering_region_with_history(style, view_state, world, request, padding, history)?;
-        computed_region.as_ref()
+        memo.push((key, history, region));
+        memo.last().and_then(|(_, _, region)| region.as_ref())
     };
-    let tiles: Vec<_> = region_ref.map_or_else(Vec::new, |region| {
+    let tiles: Vec<_> = region.map_or_else(Vec::new, |region| {
         region
             .iter()
             .filter(|coords| {
@@ -287,8 +286,44 @@ fn raster_covering_request(
 
 #[cfg(test)]
 mod tests {
-    use super::{nadir_zoom_bias_for_pitch, raster_covering_request};
-    use crate::style::source::{ImageSource, Source};
+    use super::{covering_tiles_for_source, nadir_zoom_bias_for_pitch, raster_covering_request};
+    use crate::{
+        coords::WorldTileCoords,
+        io::tile_sources::RasterSourceId,
+        projection::lod_history::LodHistory,
+        render::view_state::ViewStatePadding,
+        style::source::{ImageSource, Source},
+        tcs::world::World,
+    };
+
+    #[test]
+    fn sources_with_equal_settings_and_history_share_one_selection() {
+        let (style, view) = crate::render::projection::sea_eye();
+        let world = World::default();
+        let request = raster_covering_request(view.zoom().value(), None, 1.0);
+        let drawn = [WorldTileCoords::default()];
+        let [north, south] = [(); 2].map(|()| LodHistory::new(&drawn));
+        let mut memo = Vec::new();
+        let mut select = |name: &str, history| {
+            let source = RasterSourceId::new(Some(name.to_owned()));
+            let settings = (request, ViewStatePadding::Loose);
+            let memo_of_frame = (Some(history), &mut memo);
+            let tiles =
+                covering_tiles_for_source(&style, &view, &world, &source, settings, memo_of_frame);
+            (tiles.unwrap_or_default(), memo.len())
+        };
+        let (tiles, selections) = select("north", &north);
+        assert!(!tiles.is_empty());
+        assert_eq!(selections, 1);
+        let (shared, selections) = select("south", &south);
+        assert!(shared == tiles);
+        assert_eq!(
+            selections, 1,
+            "the second source takes the tiles of the first"
+        );
+        let (_, selections) = select("undrawn", &LodHistory::default());
+        assert_eq!(selections, 2, "another history may select other tiles");
+    }
 
     #[test]
     fn nadir_zoom_bias_tapers_smoothly_to_zero_at_steep_pitch() {

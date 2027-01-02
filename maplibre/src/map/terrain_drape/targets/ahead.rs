@@ -1,5 +1,12 @@
 //! Drapes planned ahead: of the requests of their frame, and of the view itself.
 #[cfg(feature = "headless")]
+mod planned_raster;
+#[cfg(feature = "headless")]
+pub(crate) use planned_raster::PlannedRaster;
+#[cfg(all(test, feature = "headless"))]
+mod tests;
+
+#[cfg(feature = "headless")]
 use crate::schedule::system::SystemError;
 use crate::{
     coords::WorldTileCoords,
@@ -72,6 +79,10 @@ fn cached_loose_raster_regions(
 ) -> Option<crate::render::eye_covering::RasterCoverings> {
     let host_frame = crate::render::frame_signals::host_frame_in_progress(world);
     let terrain_key = crate::render::eye_covering::terrain_index_key(world);
+    #[cfg(feature = "headless")]
+    if let Some(planned) = PlannedRaster::take_for_current_slot(world) {
+        return Some(planned);
+    }
     if let Some(cached) = world
         .resources
         .get::<crate::render::eye_covering::FrameLooseCovering>()

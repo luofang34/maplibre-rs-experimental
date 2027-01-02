@@ -16,7 +16,8 @@ struct LodHistoryStamp {
     view: Option<Arc<[WorldTileCoords]>>,
 }
 
-fn sync_raster_history(
+/// Makes `dst` hold the tiles each raster source selected last, reusing its storage.
+pub(crate) fn sync_raster_history(
     dst: &mut FxHashMap<RasterSourceId, LodHistory>,
     src: &[(RasterSourceId, Vec<WorldTileCoords>)],
 ) {

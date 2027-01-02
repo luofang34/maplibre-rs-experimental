@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::{CoveringPolicy, SlotState, SlotView, ViewSlotEntry, ViewSlotId};
 use crate::{
@@ -10,13 +10,13 @@ use crate::{
     io::tile_sources::RasterSourceId,
     map::{
         runtime::retention_system::{drawn_tiles, finish_tiles_in_use, tiles_in_use_from_loose},
-        terrain_drape::targets::planned_drape_tiles,
+        terrain_drape::targets::{planned_drape_tiles, PlannedRaster},
     },
     projection::ProjectionType,
     render::{
         eye_covering::{
-            raster_source_regions, DrapeView, FrameLodHistory, MultiViewExtractCovering,
-            RasterCoverings, SharedCovering, SlotResidencyFloor,
+            raster_source_regions, sync_raster_history, DrapeView, FrameLodHistory,
+            MultiViewExtractCovering, RasterCoverings, SharedCovering, SlotResidencyFloor,
         },
         projection::{terrain_region, view_region_for_projection},
         tile_view_pattern::DEFAULT_TILE_SIZE,
@@ -297,14 +297,14 @@ fn collect_slot_covering(
 
     let mut slot_wanted_ras = FxHashSet::default();
     if let Ok(regions) = raster_source_regions(style, slot_view, world, ViewStatePadding::Loose) {
-        for (source_id, tiles) in regions {
-            for &coords in &tiles {
-                slot_wanted_ras.insert(coords);
-            }
+        for (source_id, tiles) in &regions {
+            slot_wanted_ras.extend(tiles);
             if !tiles.is_empty() {
-                acc.raster_slots.entry(source_id).or_default().push(tiles);
+                let lists = acc.raster_slots.entry(source_id.clone()).or_default();
+                lists.push(tiles.clone());
             }
         }
+        PlannedRaster::keep(world, entry.slot, regions);
     }
 
     let (slot_wanted_dem, prepared_for_slot, drape_vec) =
@@ -340,6 +340,7 @@ pub(super) fn build_multi_view_coverings(
         .resources
         .remove::<crate::terrain::request_system::TerrainWantedDems>();
     world.resources.remove::<DrapeRequests>();
+    world.resources.remove::<PlannedRaster>();
     let mut acc = CoveringAccum::default();
     acc.extract.active = true;
     grant_drape_shares(world, registry, active, &active_ids);
@@ -398,22 +399,18 @@ pub(super) fn record_slot_post_render(
         .cloned()
         .unwrap_or_default();
 
+    let mut raster = std::mem::take(&mut slot_state.lod_history.raster);
+    sync_raster_history(
+        &mut raster,
+        shared.as_ref().map_or(&[], |covering| covering.as_ref()),
+    );
     slot_state.lod_history = FrameLodHistory {
         view: crate::projection::lod_history::LodHistory::new(
             shared.as_ref().and_then(|s| s.tiles()).unwrap_or(&[]),
         ),
-        raster: shared
-            .as_ref()
-            .map(|s| {
-                let _ = s;
-                FxHashMap::default()
-            })
-            .unwrap_or_default(),
+        raster,
         terrain: crate::projection::lod_history::LodHistory::new(&surface_tiles.0),
     };
-    if let Some(current_history) = world.resources.get::<FrameLodHistory>() {
-        let _ = current_history;
-    }
     slot_state.stereo_snapshot = Some(StereoSnapshot {
         shared,
         surface_tiles,
