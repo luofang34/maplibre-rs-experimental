@@ -52,7 +52,7 @@
 <a href=#52 id=52 data-nosnippet>52</a>        <span class="self">Self </span>{
 <a href=#53 id=53 data-nosnippet>53</a>            device,
 <a href=#54 id=54 data-nosnippet>54</a>            command_encoder,
-<a href=#55 id=55 data-nosnippet>55</a>            finished: Default::default(),
+<a href=#55 id=55 data-nosnippet>55</a>            finished: <span class="kw">super</span>::encoder_pool::FinishedPasses::new(),
 <a href=#56 id=56 data-nosnippet>56</a>            inline_translucent_pass: <span class="bool-val">false</span>,
 <a href=#57 id=57 data-nosnippet>57</a>            between_main_and_translucent_has_work: <span class="bool-val">false</span>,
 <a href=#58 id=58 data-nosnippet>58</a>        }
@@ -238,7 +238,7 @@
 <a href=#238 id=238 data-nosnippet>238</a>            pass.node.run(render_context, resources, world);
 <a href=#239 id=239 data-nosnippet>239</a>            render_context
 <a href=#240 id=240 data-nosnippet>240</a>                .finished
-<a href=#241 id=241 data-nosnippet>241</a>                .hand_over(render_context.device, <span class="kw-2">&amp;mut </span>render_context.command_encoder);
+<a href=#241 id=241 data-nosnippet>241</a>                .pass_recorded(render_context.device, <span class="kw-2">&amp;mut </span>render_context.command_encoder);
 <a href=#242 id=242 data-nosnippet>242</a>        }
 <a href=#243 id=243 data-nosnippet>243</a>        <span class="prelude-val">Ok</span>(())
 <a href=#244 id=244 data-nosnippet>244</a>    }
