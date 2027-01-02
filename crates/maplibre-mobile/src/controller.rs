@@ -1,7 +1,10 @@
 //! Thread-safe UniFFI `MapController` wrapping [`maplibre_ffi::MapEngine`].
 
+use std::sync::Arc;
+
 use maplibre_ffi::MapEngine;
 
+use crate::image_provider::{MobileImageProvider, MobileProviderAdapter};
 use crate::types::{
     CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
     MobileMapError, ViewportSize,
@@ -363,6 +366,23 @@ impl MapController {
         Ok(self
             .engine
             .add_image_rgba8(&image_id, width, height, &rgba, pixel_ratio, sdf)?)
+    }
+
+    /// Registers a thread-safe dynamic image provider for `namespace:<id>` icons resolved inside
+    /// tile workers without mutating the style or reloading symbol tiles.
+    pub fn register_image_provider(
+        &self,
+        namespace: String,
+        generation: String,
+        provider: Box<dyn MobileImageProvider>,
+    ) -> Result<bool, MobileMapError> {
+        let adapter = Arc::new(MobileProviderAdapter::new(generation, provider));
+        Ok(self.engine.register_image_provider(&namespace, adapter)?)
+    }
+
+    /// Forgets cached images under `namespace` and re-requests tiles that drew one.
+    pub fn invalidate_provided_images(&self, namespace: String) -> Result<u64, MobileMapError> {
+        Ok(self.engine.invalidate_provided_images(&namespace)? as u64)
     }
 
     /// Queries rendered features intersecting logical screen box `[min_x, min_y, max_x, max_y]`.

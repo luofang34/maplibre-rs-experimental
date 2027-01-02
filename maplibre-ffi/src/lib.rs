@@ -27,6 +27,13 @@ pub use custom_layer_api::{
     MaplibreCustomLayerCallbacks,
 };
 pub use engine::MapEngine;
+pub use maplibre::{
+    sdf::assets::{
+        ImageProviderError, ImageRequest, ImageResolution, ProvideFuture, ProvidedImage,
+        StyleImageProvider,
+    },
+    style::StyleImage,
+};
 pub use lifecycle::{
     maplibre_handle_destroy, maplibre_handle_set_camera, maplibre_handle_set_feature_state_json,
     maplibre_handle_set_style_json, maplibre_last_error_message, maplibre_map_clone_handle,

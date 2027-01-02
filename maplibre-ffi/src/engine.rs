@@ -21,7 +21,7 @@ use maplibre::{
     },
     map::handle::MapClosed,
     sdf::query::{QueryGeometry, QueryOptions},
-    style::{feature_state::FeatureId, StyleImage},
+    style::feature_state::FeatureId,
     window::PhysicalSize,
 };
 use serde::Deserialize;
@@ -36,6 +36,7 @@ mod camera;
 mod frame;
 mod geojson;
 mod globe_pose;
+mod images;
 
 #[derive(Default, Deserialize)]
 struct QueryOptionsWire {
@@ -109,15 +110,6 @@ impl MapEngine {
             packed_size: Arc::new(AtomicU64::new(pack_size(config.width, config.height))),
             missing_images,
         })
-    }
-
-    /// Drains deduplicated icon IDs reported via `MapEvent::StyleImageMissing`.
-    pub fn drain_missing_images(&self) -> Result<Vec<String>, FfiError> {
-        let mut queue = self
-            .missing_images
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Ok(std::mem::take(&mut *queue))
     }
 
     /// Current `(width, height)` in physical pixels.
@@ -310,49 +302,6 @@ impl MapEngine {
         self.runtime.handle().call_blocking(move |map| {
             map.remove_feature_state(&target, id, key.as_deref());
         })?;
-        Ok(())
-    }
-
-    /// Adds or replaces a named sprite/icon image from straight-alpha RGBA8 pixels.
-    pub fn add_image_rgba8(
-        &self,
-        image_id: &str,
-        width: u32,
-        height: u32,
-        rgba: &[u8],
-        pixel_ratio: f32,
-        sdf: bool,
-    ) -> Result<(), FfiError> {
-        if width == 0 || height == 0 {
-            return Err(FfiError::InvalidSize { width, height });
-        }
-        if !pixel_ratio.is_finite() {
-            return Err(FfiError::InvalidNumber("pixel_ratio"));
-        }
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|px| px.checked_mul(4))
-            .ok_or(FfiError::InvalidSize { width, height })?;
-        if rgba.len() != expected {
-            return Err(FfiError::InvalidBufferLength {
-                expected,
-                actual: rgba.len(),
-            });
-        }
-        let ratio = if pixel_ratio > 0.0 { pixel_ratio } else { 1.0 };
-        let id = image_id.to_owned();
-        let image = StyleImage {
-            width,
-            height,
-            data: rgba.to_vec(),
-            pixel_ratio: ratio,
-            sdf,
-        };
-        self.runtime.handle().call_blocking(move |map| {
-            map.mutate_style(|style| Ok(style.add_image(&id, image)))
-                .map(|_| ())
-                .map_err(FfiError::from)
-        })??;
         Ok(())
     }
 
