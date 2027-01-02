@@ -251,26 +251,25 @@
 <a href=#251 id=251 data-nosnippet>251</a>    style_layer: <span class="kw">crate</span>::style::StyleLayerId,
 <a href=#252 id=252 data-nosnippet>252</a>    coords: WorldTileCoords,
 <a href=#253 id=253 data-nosnippet>253</a>    source_shape: <span class="kw">crate</span>::render::tile_view_pattern::ShapeDrawData,
-<a href=#254 id=254 data-nosnippet>254</a>    mask_group: <span class="kw">crate</span>::render::render_phase::MaskGroup,
-<a href=#255 id=255 data-nosnippet>255</a>) {
-<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">if </span>list.iter().any(|item| item.style_layer == style_layer) {
-<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">return</span>;
-<a href=#258 id=258 data-nosnippet>258</a>    }
-<a href=#259 id=259 data-nosnippet>259</a>    list.push(<span class="kw">crate</span>::render::render_phase::LayerItem {
-<a href=#260 id=260 data-nosnippet>260</a>        projection: <span class="kw">crate</span>::render::render_phase::ProjectionBinding::View,
-<a href=#261 id=261 data-nosnippet>261</a>        draw_function: <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::render_phase::DrawState::&lt;
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">crate</span>::render::render_phase::LayerItem,
-<a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">crate</span>::vector::render_commands::DrawExtrusionStencilClear,
-<a href=#264 id=264 data-nosnippet>264</a>        &gt;::INSTANCE,
-<a href=#265 id=265 data-nosnippet>265</a>        index,
-<a href=#266 id=266 data-nosnippet>266</a>        generate_borders: <span class="bool-val">false</span>,
-<a href=#267 id=267 data-nosnippet>267</a>        style_layer,
-<a href=#268 id=268 data-nosnippet>268</a>        entry_slot: <span class="kw">crate</span>::render::render_phase::UNSET_ENTRY_SLOT,
-<a href=#269 id=269 data-nosnippet>269</a>        tile: <span class="kw">crate</span>::tcs::tiles::Tile { coords },
-<a href=#270 id=270 data-nosnippet>270</a>        source_shape,
-<a href=#271 id=271 data-nosnippet>271</a>        mask_group,
-<a href=#272 id=272 data-nosnippet>272</a>        draw_kind: <span class="kw">crate</span>::render::render_phase::LayerDrawKind::Other,
-<a href=#273 id=273 data-nosnippet>273</a>        run: <span class="prelude-val">None</span>,
-<a href=#274 id=274 data-nosnippet>274</a>    });
-<a href=#275 id=275 data-nosnippet>275</a>}
+<a href=#254 id=254 data-nosnippet>254</a>) {
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="kw">if </span>list.iter().any(|item| item.style_layer == style_layer) {
+<a href=#256 id=256 data-nosnippet>256</a>        <span class="kw">return</span>;
+<a href=#257 id=257 data-nosnippet>257</a>    }
+<a href=#258 id=258 data-nosnippet>258</a>    list.push(<span class="kw">crate</span>::render::render_phase::LayerItem {
+<a href=#259 id=259 data-nosnippet>259</a>        projection: <span class="kw">crate</span>::render::render_phase::ProjectionBinding::View,
+<a href=#260 id=260 data-nosnippet>260</a>        draw_function: <span class="kw-2">&amp;</span><span class="kw">crate</span>::render::render_phase::DrawState::&lt;
+<a href=#261 id=261 data-nosnippet>261</a>            <span class="kw">crate</span>::render::render_phase::LayerItem,
+<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">crate</span>::vector::render_commands::DrawExtrusionStencilClear,
+<a href=#263 id=263 data-nosnippet>263</a>        &gt;::INSTANCE,
+<a href=#264 id=264 data-nosnippet>264</a>        index,
+<a href=#265 id=265 data-nosnippet>265</a>        generate_borders: <span class="bool-val">false</span>,
+<a href=#266 id=266 data-nosnippet>266</a>        style_layer,
+<a href=#267 id=267 data-nosnippet>267</a>        entry_slot: <span class="kw">crate</span>::render::render_phase::UNSET_ENTRY_SLOT,
+<a href=#268 id=268 data-nosnippet>268</a>        tile: <span class="kw">crate</span>::tcs::tiles::Tile { coords },
+<a href=#269 id=269 data-nosnippet>269</a>        source_shape,
+<a href=#270 id=270 data-nosnippet>270</a>        mask_group: <span class="kw">crate</span>::render::render_phase::MaskGroup::Unmasked,
+<a href=#271 id=271 data-nosnippet>271</a>        draw_kind: <span class="kw">crate</span>::render::render_phase::LayerDrawKind::Other,
+<a href=#272 id=272 data-nosnippet>272</a>        run: <span class="prelude-val">None</span>,
+<a href=#273 id=273 data-nosnippet>273</a>    });
+<a href=#274 id=274 data-nosnippet>274</a>}
 </code></pre></div></section></main></body></html>

@@ -23,7 +23,7 @@
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use crate</span>::{
 <a href=#24 id=24 data-nosnippet>24</a>    coords::{WorldTileCoords, Zoom, ZoomLevel},
 <a href=#25 id=25 data-nosnippet>25</a>    io::tile_sources::{RasterSourceId, TileKind},
-<a href=#26 id=26 data-nosnippet>26</a>    render::resource::vertex_buffer::formats::ShaderTileMetadata,
+<a href=#26 id=26 data-nosnippet>26</a>    render::resource::vertex_buffer::formats::{ShaderTileMetadata, TILE_MASK_FULL},
 <a href=#27 id=27 data-nosnippet>27</a>};
 <a href=#28 id=28 data-nosnippet>28</a>
 <a href=#29 id=29 data-nosnippet>29</a><span class="doccomment">/// Tile pattern backed by a wgpu metadata buffer and queue.
@@ -167,8 +167,8 @@
 <a href=#167 id=167 data-nosnippet>167</a>            buffer_range: <span class="prelude-val">None</span>,
 <a href=#168 id=168 data-nosnippet>168</a>            within: <span class="prelude-val">None</span>,
 <a href=#169 id=169 data-nosnippet>169</a>            stencil_reference: coords.stencil_reference_value_3d(),
-<a href=#170 id=170 data-nosnippet>170</a>            tile_mask_0: <span class="kw">crate</span>::render::shaders::TILE_MASK_FULL,
-<a href=#171 id=171 data-nosnippet>171</a>            tile_mask_1: <span class="kw">crate</span>::render::shaders::TILE_MASK_FULL,
+<a href=#170 id=170 data-nosnippet>170</a>            tile_mask_0: TILE_MASK_FULL,
+<a href=#171 id=171 data-nosnippet>171</a>            tile_mask_1: TILE_MASK_FULL,
 <a href=#172 id=172 data-nosnippet>172</a>        }
 <a href=#173 id=173 data-nosnippet>173</a>    }
 <a href=#174 id=174 data-nosnippet>174</a>
@@ -308,150 +308,160 @@
 <a href=#308 id=308 data-nosnippet>308</a>            within_z,
 <a href=#309 id=309 data-nosnippet>309</a>            stencil_reference: <span class="self">self</span>.stencil_reference,
 <a href=#310 id=310 data-nosnippet>310</a>            has_buffer_range,
-<a href=#311 id=311 data-nosnippet>311</a>        }
-<a href=#312 id=312 data-nosnippet>312</a>    }
-<a href=#313 id=313 data-nosnippet>313</a>}
-<a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// Compact `Copy` draw descriptor extracted from [`TileShape`] for [`PhaseItem`](crate::render::render_phase::PhaseItem)s.
-<a href=#316 id=316 data-nosnippet>316</a>///
-<a href=#317 id=317 data-nosnippet>317</a>/// Drops [`TileShape`]'s 128-byte CPU `Matrix4&lt;f64&gt;` transform once its GPU metadata slot has
-<a href=#318 id=318 data-nosnippet>318</a>/// been uploaded, shrinking phase items onto a single cache line with zero `Drop` glue.
-<a href=#319 id=319 data-nosnippet>319</a></span><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-<a href=#320 id=320 data-nosnippet>320</a></span><span class="kw">pub struct </span>ShapeDrawData {
-<a href=#321 id=321 data-nosnippet>321</a>    coords_x: i32,
-<a href=#322 id=322 data-nosnippet>322</a>    coords_y: i32,
-<a href=#323 id=323 data-nosnippet>323</a>    within_x: i32,
-<a href=#324 id=324 data-nosnippet>324</a>    within_y: i32,
-<a href=#325 id=325 data-nosnippet>325</a>    buffer_start: u32,
-<a href=#326 id=326 data-nosnippet>326</a>    <span class="doccomment">/// How many worlds from the tile's own this shape is drawn, for a copy of the world.
-<a href=#327 id=327 data-nosnippet>327</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) wrap: i32,
-<a href=#328 id=328 data-nosnippet>328</a>    buffer_len: u16,
-<a href=#329 id=329 data-nosnippet>329</a>    coords_z: u8,
-<a href=#330 id=330 data-nosnippet>330</a>    within_z: u8,
-<a href=#331 id=331 data-nosnippet>331</a>    stencil_reference: u8,
-<a href=#332 id=332 data-nosnippet>332</a>    has_buffer_range: bool,
-<a href=#333 id=333 data-nosnippet>333</a>}
-<a href=#334 id=334 data-nosnippet>334</a>
-<a href=#335 id=335 data-nosnippet>335</a><span class="kw">impl </span>Default <span class="kw">for </span>ShapeDrawData {
-<a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#337 id=337 data-nosnippet>337</a>        <span class="self">Self </span>{
-<a href=#338 id=338 data-nosnippet>338</a>            coords_x: <span class="number">0</span>,
-<a href=#339 id=339 data-nosnippet>339</a>            coords_y: <span class="number">0</span>,
-<a href=#340 id=340 data-nosnippet>340</a>            within_x: <span class="number">0</span>,
-<a href=#341 id=341 data-nosnippet>341</a>            within_y: <span class="number">0</span>,
-<a href=#342 id=342 data-nosnippet>342</a>            buffer_start: <span class="number">0</span>,
-<a href=#343 id=343 data-nosnippet>343</a>            wrap: <span class="number">0</span>,
-<a href=#344 id=344 data-nosnippet>344</a>            buffer_len: <span class="number">0</span>,
-<a href=#345 id=345 data-nosnippet>345</a>            coords_z: <span class="number">0</span>,
-<a href=#346 id=346 data-nosnippet>346</a>            within_z: u8::MAX,
-<a href=#347 id=347 data-nosnippet>347</a>            stencil_reference: <span class="number">0</span>,
-<a href=#348 id=348 data-nosnippet>348</a>            has_buffer_range: <span class="bool-val">false</span>,
-<a href=#349 id=349 data-nosnippet>349</a>        }
-<a href=#350 id=350 data-nosnippet>350</a>    }
-<a href=#351 id=351 data-nosnippet>351</a>}
-<a href=#352 id=352 data-nosnippet>352</a>
-<a href=#353 id=353 data-nosnippet>353</a><span class="kw">impl </span>ShapeDrawData {
-<a href=#354 id=354 data-nosnippet>354</a>    <span class="doccomment">/// Builds draw metadata directly from a tile coordinate and pre-uploaded buffer range
-<a href=#355 id=355 data-nosnippet>355</a>    /// without constructing a temporary `TileShape` or `Matrix4&lt;f64&gt;`.
-<a href=#356 id=356 data-nosnippet>356</a>    </span><span class="attr">#[inline]
-<a href=#357 id=357 data-nosnippet>357</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>from_buffer_range(
-<a href=#358 id=358 data-nosnippet>358</a>        coords: WorldTileCoords,
-<a href=#359 id=359 data-nosnippet>359</a>        buffer_range: Range&lt;wgpu::BufferAddress&gt;,
-<a href=#360 id=360 data-nosnippet>360</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">let </span>len = buffer_range.end.saturating_sub(buffer_range.start);
-<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">let </span>(buffer_start, buffer_len, has_buffer_range) =
-<a href=#363 id=363 data-nosnippet>363</a>            <span class="kw">match </span>(u32::try_from(buffer_range.start), u16::try_from(len)) {
-<a href=#364 id=364 data-nosnippet>364</a>                (<span class="prelude-val">Ok</span>(start), <span class="prelude-val">Ok</span>(len)) =&gt; (start, len, <span class="bool-val">true</span>),
-<a href=#365 id=365 data-nosnippet>365</a>                <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>, <span class="bool-val">false</span>),
-<a href=#366 id=366 data-nosnippet>366</a>            };
-<a href=#367 id=367 data-nosnippet>367</a>        <span class="self">Self </span>{
-<a href=#368 id=368 data-nosnippet>368</a>            coords_x: coords.x,
-<a href=#369 id=369 data-nosnippet>369</a>            coords_y: coords.y,
-<a href=#370 id=370 data-nosnippet>370</a>            within_x: <span class="number">0</span>,
-<a href=#371 id=371 data-nosnippet>371</a>            within_y: <span class="number">0</span>,
-<a href=#372 id=372 data-nosnippet>372</a>            buffer_start,
-<a href=#373 id=373 data-nosnippet>373</a>            wrap: <span class="number">0</span>,
-<a href=#374 id=374 data-nosnippet>374</a>            buffer_len,
-<a href=#375 id=375 data-nosnippet>375</a>            coords_z: u8::from(coords.z),
-<a href=#376 id=376 data-nosnippet>376</a>            within_z: u8::MAX,
-<a href=#377 id=377 data-nosnippet>377</a>            stencil_reference: coords.stencil_reference_value_3d(),
-<a href=#378 id=378 data-nosnippet>378</a>            has_buffer_range,
-<a href=#379 id=379 data-nosnippet>379</a>        }
-<a href=#380 id=380 data-nosnippet>380</a>    }
-<a href=#381 id=381 data-nosnippet>381</a>
-<a href=#382 id=382 data-nosnippet>382</a>    <span class="doccomment">/// Tile coordinate represented by this entry.
-<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="attr">#[inline]
-<a href=#384 id=384 data-nosnippet>384</a>    </span><span class="kw">pub fn </span>coords(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; WorldTileCoords {
-<a href=#385 id=385 data-nosnippet>385</a>        WorldTileCoords {
-<a href=#386 id=386 data-nosnippet>386</a>            x: <span class="self">self</span>.coords_x,
-<a href=#387 id=387 data-nosnippet>387</a>            y: <span class="self">self</span>.coords_y,
-<a href=#388 id=388 data-nosnippet>388</a>            z: ZoomLevel::new(<span class="self">self</span>.coords_z),
-<a href=#389 id=389 data-nosnippet>389</a>        }
+<a href=#311 id=311 data-nosnippet>311</a>            partly_covered: <span class="self">self</span>.tile_mask() != (TILE_MASK_FULL, TILE_MASK_FULL),
+<a href=#312 id=312 data-nosnippet>312</a>        }
+<a href=#313 id=313 data-nosnippet>313</a>    }
+<a href=#314 id=314 data-nosnippet>314</a>}
+<a href=#315 id=315 data-nosnippet>315</a>
+<a href=#316 id=316 data-nosnippet>316</a><span class="doccomment">/// Compact `Copy` draw descriptor extracted from [`TileShape`] for [`PhaseItem`](crate::render::render_phase::PhaseItem)s.
+<a href=#317 id=317 data-nosnippet>317</a>///
+<a href=#318 id=318 data-nosnippet>318</a>/// Drops [`TileShape`]'s 128-byte CPU `Matrix4&lt;f64&gt;` transform once its GPU metadata slot has
+<a href=#319 id=319 data-nosnippet>319</a>/// been uploaded, shrinking phase items onto a single cache line with zero `Drop` glue.
+<a href=#320 id=320 data-nosnippet>320</a></span><span class="attr">#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+<a href=#321 id=321 data-nosnippet>321</a></span><span class="kw">pub struct </span>ShapeDrawData {
+<a href=#322 id=322 data-nosnippet>322</a>    coords_x: i32,
+<a href=#323 id=323 data-nosnippet>323</a>    coords_y: i32,
+<a href=#324 id=324 data-nosnippet>324</a>    within_x: i32,
+<a href=#325 id=325 data-nosnippet>325</a>    within_y: i32,
+<a href=#326 id=326 data-nosnippet>326</a>    buffer_start: u32,
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="doccomment">/// How many worlds from the tile's own this shape is drawn, for a copy of the world.
+<a href=#328 id=328 data-nosnippet>328</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) wrap: i32,
+<a href=#329 id=329 data-nosnippet>329</a>    buffer_len: u16,
+<a href=#330 id=330 data-nosnippet>330</a>    coords_z: u8,
+<a href=#331 id=331 data-nosnippet>331</a>    within_z: u8,
+<a href=#332 id=332 data-nosnippet>332</a>    stencil_reference: u8,
+<a href=#333 id=333 data-nosnippet>333</a>    has_buffer_range: bool,
+<a href=#334 id=334 data-nosnippet>334</a>    partly_covered: bool,
+<a href=#335 id=335 data-nosnippet>335</a>}
+<a href=#336 id=336 data-nosnippet>336</a>
+<a href=#337 id=337 data-nosnippet>337</a><span class="kw">impl </span>Default <span class="kw">for </span>ShapeDrawData {
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="self">Self </span>{
+<a href=#340 id=340 data-nosnippet>340</a>            coords_x: <span class="number">0</span>,
+<a href=#341 id=341 data-nosnippet>341</a>            coords_y: <span class="number">0</span>,
+<a href=#342 id=342 data-nosnippet>342</a>            within_x: <span class="number">0</span>,
+<a href=#343 id=343 data-nosnippet>343</a>            within_y: <span class="number">0</span>,
+<a href=#344 id=344 data-nosnippet>344</a>            buffer_start: <span class="number">0</span>,
+<a href=#345 id=345 data-nosnippet>345</a>            wrap: <span class="number">0</span>,
+<a href=#346 id=346 data-nosnippet>346</a>            buffer_len: <span class="number">0</span>,
+<a href=#347 id=347 data-nosnippet>347</a>            coords_z: <span class="number">0</span>,
+<a href=#348 id=348 data-nosnippet>348</a>            within_z: u8::MAX,
+<a href=#349 id=349 data-nosnippet>349</a>            stencil_reference: <span class="number">0</span>,
+<a href=#350 id=350 data-nosnippet>350</a>            has_buffer_range: <span class="bool-val">false</span>,
+<a href=#351 id=351 data-nosnippet>351</a>            partly_covered: <span class="bool-val">false</span>,
+<a href=#352 id=352 data-nosnippet>352</a>        }
+<a href=#353 id=353 data-nosnippet>353</a>    }
+<a href=#354 id=354 data-nosnippet>354</a>}
+<a href=#355 id=355 data-nosnippet>355</a>
+<a href=#356 id=356 data-nosnippet>356</a><span class="kw">impl </span>ShapeDrawData {
+<a href=#357 id=357 data-nosnippet>357</a>    <span class="doccomment">/// Builds draw metadata directly from a tile coordinate and pre-uploaded buffer range
+<a href=#358 id=358 data-nosnippet>358</a>    /// without constructing a temporary `TileShape` or `Matrix4&lt;f64&gt;`.
+<a href=#359 id=359 data-nosnippet>359</a>    </span><span class="attr">#[inline]
+<a href=#360 id=360 data-nosnippet>360</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>from_buffer_range(
+<a href=#361 id=361 data-nosnippet>361</a>        coords: WorldTileCoords,
+<a href=#362 id=362 data-nosnippet>362</a>        buffer_range: Range&lt;wgpu::BufferAddress&gt;,
+<a href=#363 id=363 data-nosnippet>363</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">let </span>len = buffer_range.end.saturating_sub(buffer_range.start);
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span>(buffer_start, buffer_len, has_buffer_range) =
+<a href=#366 id=366 data-nosnippet>366</a>            <span class="kw">match </span>(u32::try_from(buffer_range.start), u16::try_from(len)) {
+<a href=#367 id=367 data-nosnippet>367</a>                (<span class="prelude-val">Ok</span>(start), <span class="prelude-val">Ok</span>(len)) =&gt; (start, len, <span class="bool-val">true</span>),
+<a href=#368 id=368 data-nosnippet>368</a>                <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>, <span class="bool-val">false</span>),
+<a href=#369 id=369 data-nosnippet>369</a>            };
+<a href=#370 id=370 data-nosnippet>370</a>        <span class="self">Self </span>{
+<a href=#371 id=371 data-nosnippet>371</a>            coords_x: coords.x,
+<a href=#372 id=372 data-nosnippet>372</a>            coords_y: coords.y,
+<a href=#373 id=373 data-nosnippet>373</a>            within_x: <span class="number">0</span>,
+<a href=#374 id=374 data-nosnippet>374</a>            within_y: <span class="number">0</span>,
+<a href=#375 id=375 data-nosnippet>375</a>            buffer_start,
+<a href=#376 id=376 data-nosnippet>376</a>            wrap: <span class="number">0</span>,
+<a href=#377 id=377 data-nosnippet>377</a>            buffer_len,
+<a href=#378 id=378 data-nosnippet>378</a>            coords_z: u8::from(coords.z),
+<a href=#379 id=379 data-nosnippet>379</a>            within_z: u8::MAX,
+<a href=#380 id=380 data-nosnippet>380</a>            stencil_reference: coords.stencil_reference_value_3d(),
+<a href=#381 id=381 data-nosnippet>381</a>            has_buffer_range,
+<a href=#382 id=382 data-nosnippet>382</a>            partly_covered: <span class="bool-val">false</span>,
+<a href=#383 id=383 data-nosnippet>383</a>        }
+<a href=#384 id=384 data-nosnippet>384</a>    }
+<a href=#385 id=385 data-nosnippet>385</a>
+<a href=#386 id=386 data-nosnippet>386</a>    <span class="doccomment">/// Whether finer tiles cover part of this tile, so that its draws must clip to its bitmask.
+<a href=#387 id=387 data-nosnippet>387</a>    </span><span class="attr">#[inline]
+<a href=#388 id=388 data-nosnippet>388</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_partly_covered(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#389 id=389 data-nosnippet>389</a>        <span class="self">self</span>.partly_covered
 <a href=#390 id=390 data-nosnippet>390</a>    }
 <a href=#391 id=391 data-nosnippet>391</a>
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="doccomment">/// Target sub-tile clip region when drawing a coarse fallback across child tiles.
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="doccomment">/// Tile coordinate represented by this entry.
 <a href=#393 id=393 data-nosnippet>393</a>    </span><span class="attr">#[inline]
-<a href=#394 id=394 data-nosnippet>394</a>    </span><span class="kw">pub fn </span>within_tile(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;WorldTileCoords&gt; {
-<a href=#395 id=395 data-nosnippet>395</a>        (<span class="self">self</span>.within_z != u8::MAX).then(|| WorldTileCoords {
-<a href=#396 id=396 data-nosnippet>396</a>            x: <span class="self">self</span>.within_x,
-<a href=#397 id=397 data-nosnippet>397</a>            y: <span class="self">self</span>.within_y,
-<a href=#398 id=398 data-nosnippet>398</a>            z: ZoomLevel::new(<span class="self">self</span>.within_z),
-<a href=#399 id=399 data-nosnippet>399</a>        })
+<a href=#394 id=394 data-nosnippet>394</a>    </span><span class="kw">pub fn </span>coords(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; WorldTileCoords {
+<a href=#395 id=395 data-nosnippet>395</a>        WorldTileCoords {
+<a href=#396 id=396 data-nosnippet>396</a>            x: <span class="self">self</span>.coords_x,
+<a href=#397 id=397 data-nosnippet>397</a>            y: <span class="self">self</span>.coords_y,
+<a href=#398 id=398 data-nosnippet>398</a>            z: ZoomLevel::new(<span class="self">self</span>.coords_z),
+<a href=#399 id=399 data-nosnippet>399</a>        }
 <a href=#400 id=400 data-nosnippet>400</a>    }
 <a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// Active 7-bit stencil reference (`0..=123`) for clipping this shape's draws.
+<a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// Target sub-tile clip region when drawing a coarse fallback across child tiles.
 <a href=#403 id=403 data-nosnippet>403</a>    </span><span class="attr">#[inline]
-<a href=#404 id=404 data-nosnippet>404</a>    </span><span class="kw">pub fn </span>stencil_reference(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u8 {
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="self">self</span>.stencil_reference
-<a href=#406 id=406 data-nosnippet>406</a>    }
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="doccomment">/// Whether the shape is drawn within another tile's mask and so needs none of its own.
-<a href=#409 id=409 data-nosnippet>409</a>    </span><span class="attr">#[inline]
-<a href=#410 id=410 data-nosnippet>410</a>    </span><span class="kw">pub fn </span>is_drawn_within_another(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#411 id=411 data-nosnippet>411</a>        <span class="self">self</span>.within_z != u8::MAX
-<a href=#412 id=412 data-nosnippet>412</a>    }
-<a href=#413 id=413 data-nosnippet>413</a>
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="doccomment">/// Byte range populated by the latest upload, or `None` before upload or on overflow.
-<a href=#415 id=415 data-nosnippet>415</a>    </span><span class="attr">#[inline]
-<a href=#416 id=416 data-nosnippet>416</a>    </span><span class="kw">pub fn </span>buffer_range(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Range&lt;wgpu::BufferAddress&gt;&gt; {
-<a href=#417 id=417 data-nosnippet>417</a>        <span class="self">self</span>.has_buffer_range.then_some(
-<a href=#418 id=418 data-nosnippet>418</a>            u64::from(<span class="self">self</span>.buffer_start)..u64::from(<span class="self">self</span>.buffer_start) + u64::from(<span class="self">self</span>.buffer_len),
-<a href=#419 id=419 data-nosnippet>419</a>        )
-<a href=#420 id=420 data-nosnippet>420</a>    }
-<a href=#421 id=421 data-nosnippet>421</a>
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="doccomment">/// Element index inside [`WgpuTileViewPattern::buffer`] for whole-buffer `first_instance` draws.
-<a href=#423 id=423 data-nosnippet>423</a>    </span><span class="attr">#[inline]
-<a href=#424 id=424 data-nosnippet>424</a>    </span><span class="kw">pub fn </span>instance_index(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
-<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">if </span>!<span class="self">self</span>.has_buffer_range {
-<a href=#426 id=426 data-nosnippet>426</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#427 id=427 data-nosnippet>427</a>        }
-<a href=#428 id=428 data-nosnippet>428</a>        u32::try_from(u64::from(<span class="self">self</span>.buffer_start) / size_of::&lt;ShaderTileMetadata&gt;() <span class="kw">as </span>u64).ok()
-<a href=#429 id=429 data-nosnippet>429</a>    }
-<a href=#430 id=430 data-nosnippet>430</a>}
+<a href=#404 id=404 data-nosnippet>404</a>    </span><span class="kw">pub fn </span>within_tile(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;WorldTileCoords&gt; {
+<a href=#405 id=405 data-nosnippet>405</a>        (<span class="self">self</span>.within_z != u8::MAX).then(|| WorldTileCoords {
+<a href=#406 id=406 data-nosnippet>406</a>            x: <span class="self">self</span>.within_x,
+<a href=#407 id=407 data-nosnippet>407</a>            y: <span class="self">self</span>.within_y,
+<a href=#408 id=408 data-nosnippet>408</a>            z: ZoomLevel::new(<span class="self">self</span>.within_z),
+<a href=#409 id=409 data-nosnippet>409</a>        })
+<a href=#410 id=410 data-nosnippet>410</a>    }
+<a href=#411 id=411 data-nosnippet>411</a>
+<a href=#412 id=412 data-nosnippet>412</a>    <span class="doccomment">/// Active 7-bit stencil reference (`0..=123`) for clipping this shape's draws.
+<a href=#413 id=413 data-nosnippet>413</a>    </span><span class="attr">#[inline]
+<a href=#414 id=414 data-nosnippet>414</a>    </span><span class="kw">pub fn </span>stencil_reference(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u8 {
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="self">self</span>.stencil_reference
+<a href=#416 id=416 data-nosnippet>416</a>    }
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a>    <span class="doccomment">/// Whether the shape is drawn within another tile's mask and so needs none of its own.
+<a href=#419 id=419 data-nosnippet>419</a>    </span><span class="attr">#[inline]
+<a href=#420 id=420 data-nosnippet>420</a>    </span><span class="kw">pub fn </span>is_drawn_within_another(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="self">self</span>.within_z != u8::MAX
+<a href=#422 id=422 data-nosnippet>422</a>    }
+<a href=#423 id=423 data-nosnippet>423</a>
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="doccomment">/// Byte range populated by the latest upload, or `None` before upload or on overflow.
+<a href=#425 id=425 data-nosnippet>425</a>    </span><span class="attr">#[inline]
+<a href=#426 id=426 data-nosnippet>426</a>    </span><span class="kw">pub fn </span>buffer_range(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Range&lt;wgpu::BufferAddress&gt;&gt; {
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="self">self</span>.has_buffer_range.then_some(
+<a href=#428 id=428 data-nosnippet>428</a>            u64::from(<span class="self">self</span>.buffer_start)..u64::from(<span class="self">self</span>.buffer_start) + u64::from(<span class="self">self</span>.buffer_len),
+<a href=#429 id=429 data-nosnippet>429</a>        )
+<a href=#430 id=430 data-nosnippet>430</a>    }
 <a href=#431 id=431 data-nosnippet>431</a>
-<a href=#432 id=432 data-nosnippet>432</a><span class="kw">impl </span>From&lt;<span class="kw-2">&amp;</span>TileShape&gt; <span class="kw">for </span>ShapeDrawData {
-<a href=#433 id=433 data-nosnippet>433</a>    <span class="attr">#[inline]
-<a href=#434 id=434 data-nosnippet>434</a>    </span><span class="kw">fn </span>from(shape: <span class="kw-2">&amp;</span>TileShape) -&gt; <span class="self">Self </span>{
-<a href=#435 id=435 data-nosnippet>435</a>        shape.draw_data()
-<a href=#436 id=436 data-nosnippet>436</a>    }
-<a href=#437 id=437 data-nosnippet>437</a>}
-<a href=#438 id=438 data-nosnippet>438</a>
-<a href=#439 id=439 data-nosnippet>439</a><span class="kw">impl </span>From&lt;TileShape&gt; <span class="kw">for </span>ShapeDrawData {
-<a href=#440 id=440 data-nosnippet>440</a>    <span class="attr">#[inline]
-<a href=#441 id=441 data-nosnippet>441</a>    </span><span class="kw">fn </span>from(shape: TileShape) -&gt; <span class="self">Self </span>{
-<a href=#442 id=442 data-nosnippet>442</a>        shape.draw_data()
-<a href=#443 id=443 data-nosnippet>443</a>    }
-<a href=#444 id=444 data-nosnippet>444</a>}
-<a href=#445 id=445 data-nosnippet>445</a>
-<a href=#446 id=446 data-nosnippet>446</a><span class="kw">impl </span>Default <span class="kw">for </span>TileShape {
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#448 id=448 data-nosnippet>448</a>        <span class="self">Self</span>::new(
-<a href=#449 id=449 data-nosnippet>449</a>            <span class="kw">crate</span>::coords::WorldTileCoords::default(),
-<a href=#450 id=450 data-nosnippet>450</a>            <span class="kw">crate</span>::coords::Zoom::default(),
-<a href=#451 id=451 data-nosnippet>451</a>        )
-<a href=#452 id=452 data-nosnippet>452</a>    }
-<a href=#453 id=453 data-nosnippet>453</a>}
-<a href=#454 id=454 data-nosnippet>454</a>
-<a href=#455 id=455 data-nosnippet>455</a><span class="attr">#[cfg(test)]
-<a href=#456 id=456 data-nosnippet>456</a></span><span class="kw">mod </span>tests;
+<a href=#432 id=432 data-nosnippet>432</a>    <span class="doccomment">/// Element index inside [`WgpuTileViewPattern::buffer`] for whole-buffer `first_instance` draws.
+<a href=#433 id=433 data-nosnippet>433</a>    </span><span class="attr">#[inline]
+<a href=#434 id=434 data-nosnippet>434</a>    </span><span class="kw">pub fn </span>instance_index(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw">if </span>!<span class="self">self</span>.has_buffer_range {
+<a href=#436 id=436 data-nosnippet>436</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#437 id=437 data-nosnippet>437</a>        }
+<a href=#438 id=438 data-nosnippet>438</a>        u32::try_from(u64::from(<span class="self">self</span>.buffer_start) / size_of::&lt;ShaderTileMetadata&gt;() <span class="kw">as </span>u64).ok()
+<a href=#439 id=439 data-nosnippet>439</a>    }
+<a href=#440 id=440 data-nosnippet>440</a>}
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a><span class="kw">impl </span>From&lt;<span class="kw-2">&amp;</span>TileShape&gt; <span class="kw">for </span>ShapeDrawData {
+<a href=#443 id=443 data-nosnippet>443</a>    <span class="attr">#[inline]
+<a href=#444 id=444 data-nosnippet>444</a>    </span><span class="kw">fn </span>from(shape: <span class="kw-2">&amp;</span>TileShape) -&gt; <span class="self">Self </span>{
+<a href=#445 id=445 data-nosnippet>445</a>        shape.draw_data()
+<a href=#446 id=446 data-nosnippet>446</a>    }
+<a href=#447 id=447 data-nosnippet>447</a>}
+<a href=#448 id=448 data-nosnippet>448</a>
+<a href=#449 id=449 data-nosnippet>449</a><span class="kw">impl </span>From&lt;TileShape&gt; <span class="kw">for </span>ShapeDrawData {
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="attr">#[inline]
+<a href=#451 id=451 data-nosnippet>451</a>    </span><span class="kw">fn </span>from(shape: TileShape) -&gt; <span class="self">Self </span>{
+<a href=#452 id=452 data-nosnippet>452</a>        shape.draw_data()
+<a href=#453 id=453 data-nosnippet>453</a>    }
+<a href=#454 id=454 data-nosnippet>454</a>}
+<a href=#455 id=455 data-nosnippet>455</a>
+<a href=#456 id=456 data-nosnippet>456</a><span class="kw">impl </span>Default <span class="kw">for </span>TileShape {
+<a href=#457 id=457 data-nosnippet>457</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#458 id=458 data-nosnippet>458</a>        <span class="self">Self</span>::new(
+<a href=#459 id=459 data-nosnippet>459</a>            <span class="kw">crate</span>::coords::WorldTileCoords::default(),
+<a href=#460 id=460 data-nosnippet>460</a>            <span class="kw">crate</span>::coords::Zoom::default(),
+<a href=#461 id=461 data-nosnippet>461</a>        )
+<a href=#462 id=462 data-nosnippet>462</a>    }
+<a href=#463 id=463 data-nosnippet>463</a>}
+<a href=#464 id=464 data-nosnippet>464</a>
+<a href=#465 id=465 data-nosnippet>465</a><span class="attr">#[cfg(test)]
+<a href=#466 id=466 data-nosnippet>466</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

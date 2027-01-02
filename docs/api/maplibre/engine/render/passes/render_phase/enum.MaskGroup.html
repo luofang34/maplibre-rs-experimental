@@ -4,10 +4,10 @@
     Mutating,
     Custom,
 }</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>How a <a href="struct.LayerItem.html" title="struct maplibre::engine::render::passes::render_phase::LayerItem"><code>LayerItem</code></a> interacts with tile stencil masks in the active render pass.</p>
-</div></details><h2 id="variants" class="variants section-header">Variants<a href="#variants" class="anchor">§</a></h2><div class="variants"><section id="variant.Unmasked" class="variant"><a href="#variant.Unmasked" class="anchor">§</a><h3 class="code-header">Unmasked</h3></section><div class="docblock"><p>Neither tests nor mutates tile stencil masks (<code>background</code>, <code>sky</code>, <code>heatmap</code> composite,
-<code>ElevatedLine</code>, translucent 3D extrusions).</p>
-</div><section id="variant.Vector" class="variant"><a href="#variant.Vector" class="anchor">§</a><h3 class="code-header">Vector</h3></section><div class="docblock"><p>Tests against the shared <code>TileKind::Vector</code> pyramid stencil (<code>0..=123</code>) without mutating
-bits <code>0..=6</code> (and restores bit <code>7</code> to <code>0</code> before the layer group finishes).</p>
+</div></details><h2 id="variants" class="variants section-header">Variants<a href="#variants" class="anchor">§</a></h2><div class="variants"><section id="variant.Unmasked" class="variant"><a href="#variant.Unmasked" class="anchor">§</a><h3 class="code-header">Unmasked</h3></section><div class="docblock"><p>Neither tests nor mutates tile stencil masks: <code>background</code>, <code>sky</code>, <code>heatmap</code> composite,
+<code>ElevatedLine</code>, flat fills and lines that clip in the shader, 3D extrusions and meshes.
+The last two use only bit <code>7</code>, and leave it at <code>0</code> behind their layer.</p>
+</div><section id="variant.Vector" class="variant"><a href="#variant.Vector" class="anchor">§</a><h3 class="code-header">Vector</h3></section><div class="docblock"><p>Tests against the shared <code>TileKind::Vector</code> pyramid stencil (<code>0..=123</code>) without mutating it.</p>
 </div><section id="variant.Mutating" class="variant"><a href="#variant.Mutating" class="anchor">§</a><h3 class="code-header">Mutating</h3></section><div class="docblock"><p>Tests against its own source’s <a href="struct.TileMaskItem.html" title="struct maplibre::engine::render::passes::render_phase::TileMaskItem"><code>TileMaskItem</code></a>s and mutates stencil via bitwise inversion
 (<code>raster</code>, <code>hillshade</code>, <code>color-relief</code>).</p>
 </div><section id="variant.Custom" class="variant"><a href="#variant.Custom" class="anchor">§</a><h3 class="code-header">Custom</h3></section><div class="docblock"><p>Invokes custom render commands that may leave arbitrary stencil values.</p>

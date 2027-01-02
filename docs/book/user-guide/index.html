@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
+            window.path_to_searchindex_js = "../searchindex-bf50ab1d.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-d127cdf1.js"></script>
@@ -277,6 +277,12 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 maplibre = { version = "0.1.0", features = ["headless"] }
 </code></pre>
 <p><code>create_headless_renderer(width, height, cache_path)</code> initializes an offscreen <code>Kernel</code> and <code>Renderer</code> (backed by Metal on macOS, DX12/Vulkan on Windows, or Vulkan/Lavapipe on Linux CI), and <code>HeadlessMap</code> renders deterministic frames once all requested tiles settle.</p>
+<p>The view slots of a map share its tiles and its style, but each has a camera, labels and host graphics of its own. What the host sets for the map’s own view does not reach a slot, so a host that draws over a slot sets it there:</p>
+<ul>
+<li><code>set_view_slot_overlay</code> draws host graphics in a slot (with the <code>experimental</code> feature), as <code>set_overlay</code> does in the map’s own view.</li>
+<li><code>set_view_slot_navigation_hud</code> shows the navigation HUD in a slot.</li>
+<li><code>set_view_slot_label_obstacles</code> names the areas of a slot, in its own logical pixels, where the map places no label, as <code>set_label_obstacles</code> does for the map’s own view. Every slot starts without any.</li>
+</ul>
 <p>See the <a href="../examples/index.html">Examples</a> chapter for runnable style, terrain, globe, clustering, heatmap, and interactive <code>MapHandle</code> examples.</p>
 
                     </main>

@@ -59,60 +59,59 @@
 <a href=#59 id=59 data-nosnippet>59</a>        <span class="kw">let </span>signals = <span class="self">self</span>.world.resources.get::&lt;FrameSignals&gt;();
 <a href=#60 id=60 data-nosnippet>60</a>        RedrawReasons {
 <a href=#61 id=61 data-nosnippet>61</a>            changed: signals.is_none_or(|signals| signals.dirty),
-<a href=#62 id=62 data-nosnippet>62</a>            loading: <span class="kw">crate</span>::io::tile_retry::needs_frame_at(<span class="kw-2">&amp;</span><span class="self">self</span>.world, now)
-<a href=#63 id=63 data-nosnippet>63</a>                || <span class="kw">crate</span>::io::tile_backpressure::has_unrequested_visible_tiles(<span class="kw-2">&amp;</span><span class="self">self</span>.world),
-<a href=#64 id=64 data-nosnippet>64</a>            awaiting_images: <span class="kw">crate</span>::sdf::provided::awaiting(<span class="kw-2">&amp;</span><span class="self">self</span>.world),
-<a href=#65 id=65 data-nosnippet>65</a>            camera_moved: own_camera_moved(<span class="kw-2">&amp;</span><span class="self">self</span>.world, <span class="kw-2">&amp;</span><span class="self">self</span>.view_state),
-<a href=#66 id=66 data-nosnippet>66</a>            worker_results: <span class="bool-val">false</span>,
-<a href=#67 id=67 data-nosnippet>67</a>            uploads_deferred: signals.is_some_and(|signals| signals.uploads_deferred),
-<a href=#68 id=68 data-nosnippet>68</a>        }
-<a href=#69 id=69 data-nosnippet>69</a>    }
-<a href=#70 id=70 data-nosnippet>70</a>
-<a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// Whether the map has immediately actionable frame work: it has never drawn, something
-<a href=#72 id=72 data-nosnippet>72</a>    /// changed or continues animating since the last frame, a retry backoff timer is due,
-<a href=#73 id=73 data-nosnippet>73</a>    /// backpressure-deferred visible tiles now have in-flight budget available, or the camera
-<a href=#74 id=74 data-nosnippet>74</a>    /// moved — excluding remote tile fetches that are merely in flight on the wire.
-<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>has_ready_work(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#76 id=76 data-nosnippet>76</a>        <span class="self">self</span>.has_ready_work_at(<span class="prelude-val">None</span>)
-<a href=#77 id=77 data-nosnippet>77</a>    }
-<a href=#78 id=78 data-nosnippet>78</a>
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
-<a href=#80 id=80 data-nosnippet>80</a>    </span><span class="kw">pub fn </span>has_ready_work_at(<span class="kw-2">&amp;</span><span class="self">self</span>, now: <span class="prelude-ty">Option</span>&lt;Duration&gt;) -&gt; bool {
-<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">let </span>retry_due = <span class="self">self</span>.next_retry_delay_at(now) == <span class="prelude-val">Some</span>(Duration::ZERO);
-<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">let </span>deferred_ready = <span class="kw">crate</span>::io::tile_backpressure::has_ready_deferred_requests(<span class="kw-2">&amp;</span><span class="self">self</span>.world);
-<a href=#83 id=83 data-nosnippet>83</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(signals) = <span class="self">self</span>.world.resources.get::&lt;FrameSignals&gt;() <span class="kw">else </span>{
-<a href=#84 id=84 data-nosnippet>84</a>            <span class="kw">return </span><span class="bool-val">true</span>;
-<a href=#85 id=85 data-nosnippet>85</a>        };
-<a href=#86 id=86 data-nosnippet>86</a>        signals.dirty
-<a href=#87 id=87 data-nosnippet>87</a>            || retry_due
-<a href=#88 id=88 data-nosnippet>88</a>            || deferred_ready
-<a href=#89 id=89 data-nosnippet>89</a>            || <span class="self">self</span>.has_pending_drapes()
-<a href=#90 id=90 data-nosnippet>90</a>            || own_camera_moved(<span class="kw-2">&amp;</span><span class="self">self</span>.world, <span class="kw-2">&amp;</span><span class="self">self</span>.view_state)
-<a href=#91 id=91 data-nosnippet>91</a>    }
-<a href=#92 id=92 data-nosnippet>92</a>
-<a href=#93 id=93 data-nosnippet>93</a>    <span class="doccomment">/// Changes whenever a frame draws the camera somewhere other than the frame before, from a
-<a href=#94 id=94 data-nosnippet>94</a>    /// gesture, a jump or a move; a host watching the camera compares it with the one it saw.
-<a href=#95 id=95 data-nosnippet>95</a>    /// Each view slot is compared with its own last frame, and a frame in which several slots
-<a href=#96 id=96 data-nosnippet>96</a>    /// moved is one change.
-<a href=#97 id=97 data-nosnippet>97</a>    </span><span class="kw">pub fn </span>camera_revision(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="self">self</span>.world
-<a href=#99 id=99 data-nosnippet>99</a>            .resources
-<a href=#100 id=100 data-nosnippet>100</a>            .get::&lt;FrameSignals&gt;()
-<a href=#101 id=101 data-nosnippet>101</a>            .map_or(<span class="number">0</span>, |signals| signals.camera_revision)
-<a href=#102 id=102 data-nosnippet>102</a>    }
-<a href=#103 id=103 data-nosnippet>103</a>
-<a href=#104 id=104 data-nosnippet>104</a>    <span class="doccomment">/// The statistics of the last finished frame.
-<a href=#105 id=105 data-nosnippet>105</a>    </span><span class="kw">pub fn </span>last_frame_stats(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FrameStats {
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="self">self</span>.world
-<a href=#107 id=107 data-nosnippet>107</a>            .resources
-<a href=#108 id=108 data-nosnippet>108</a>            .get::&lt;FrameSignals&gt;()
-<a href=#109 id=109 data-nosnippet>109</a>            .map(|signals| signals.last.clone())
-<a href=#110 id=110 data-nosnippet>110</a>            .unwrap_or_default()
-<a href=#111 id=111 data-nosnippet>111</a>    }
-<a href=#112 id=112 data-nosnippet>112</a>
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// The resources that became ready since the last call.
-<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub fn </span>take_ready_resources(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;ResourceReady&gt; {
-<a href=#115 id=115 data-nosnippet>115</a>        std::mem::take(<span class="kw-2">&amp;mut </span>signals(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world).events)
-<a href=#116 id=116 data-nosnippet>116</a>    }
-<a href=#117 id=117 data-nosnippet>117</a>}
+<a href=#62 id=62 data-nosnippet>62</a>            loading: <span class="kw">crate</span>::io::tile_backpressure::awaits_tiles(<span class="kw-2">&amp;</span><span class="self">self</span>.world, now),
+<a href=#63 id=63 data-nosnippet>63</a>            awaiting_images: <span class="kw">crate</span>::sdf::provided::awaiting(<span class="kw-2">&amp;</span><span class="self">self</span>.world),
+<a href=#64 id=64 data-nosnippet>64</a>            camera_moved: own_camera_moved(<span class="kw-2">&amp;</span><span class="self">self</span>.world, <span class="kw-2">&amp;</span><span class="self">self</span>.view_state),
+<a href=#65 id=65 data-nosnippet>65</a>            worker_results: <span class="bool-val">false</span>,
+<a href=#66 id=66 data-nosnippet>66</a>            uploads_deferred: signals.is_some_and(|signals| signals.uploads_deferred),
+<a href=#67 id=67 data-nosnippet>67</a>        }
+<a href=#68 id=68 data-nosnippet>68</a>    }
+<a href=#69 id=69 data-nosnippet>69</a>
+<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// Whether the map has immediately actionable frame work: it has never drawn, something
+<a href=#71 id=71 data-nosnippet>71</a>    /// changed or continues animating since the last frame, a retry backoff timer is due,
+<a href=#72 id=72 data-nosnippet>72</a>    /// backpressure-deferred visible tiles now have in-flight budget available, or the camera
+<a href=#73 id=73 data-nosnippet>73</a>    /// moved — excluding remote tile fetches that are merely in flight on the wire.
+<a href=#74 id=74 data-nosnippet>74</a>    </span><span class="kw">pub fn </span>has_ready_work(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#75 id=75 data-nosnippet>75</a>        <span class="self">self</span>.has_ready_work_at(<span class="prelude-val">None</span>)
+<a href=#76 id=76 data-nosnippet>76</a>    }
+<a href=#77 id=77 data-nosnippet>77</a>
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="doccomment">/// [`Self::has_ready_work`] evaluated at optional host-supplied monotonic timestamp `now`.
+<a href=#79 id=79 data-nosnippet>79</a>    </span><span class="kw">pub fn </span>has_ready_work_at(<span class="kw-2">&amp;</span><span class="self">self</span>, now: <span class="prelude-ty">Option</span>&lt;Duration&gt;) -&gt; bool {
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="kw">let </span>retry_due = <span class="self">self</span>.next_retry_delay_at(now) == <span class="prelude-val">Some</span>(Duration::ZERO);
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">let </span>deferred_ready = <span class="kw">crate</span>::io::tile_backpressure::has_ready_deferred_requests(<span class="kw-2">&amp;</span><span class="self">self</span>.world);
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(signals) = <span class="self">self</span>.world.resources.get::&lt;FrameSignals&gt;() <span class="kw">else </span>{
+<a href=#83 id=83 data-nosnippet>83</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#84 id=84 data-nosnippet>84</a>        };
+<a href=#85 id=85 data-nosnippet>85</a>        signals.dirty
+<a href=#86 id=86 data-nosnippet>86</a>            || retry_due
+<a href=#87 id=87 data-nosnippet>87</a>            || deferred_ready
+<a href=#88 id=88 data-nosnippet>88</a>            || <span class="self">self</span>.has_pending_drapes()
+<a href=#89 id=89 data-nosnippet>89</a>            || own_camera_moved(<span class="kw-2">&amp;</span><span class="self">self</span>.world, <span class="kw-2">&amp;</span><span class="self">self</span>.view_state)
+<a href=#90 id=90 data-nosnippet>90</a>    }
+<a href=#91 id=91 data-nosnippet>91</a>
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="doccomment">/// Changes whenever a frame draws the camera somewhere other than the frame before, from a
+<a href=#93 id=93 data-nosnippet>93</a>    /// gesture, a jump or a move; a host watching the camera compares it with the one it saw.
+<a href=#94 id=94 data-nosnippet>94</a>    /// Each view slot is compared with its own last frame, and a frame in which several slots
+<a href=#95 id=95 data-nosnippet>95</a>    /// moved is one change.
+<a href=#96 id=96 data-nosnippet>96</a>    </span><span class="kw">pub fn </span>camera_revision(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="self">self</span>.world
+<a href=#98 id=98 data-nosnippet>98</a>            .resources
+<a href=#99 id=99 data-nosnippet>99</a>            .get::&lt;FrameSignals&gt;()
+<a href=#100 id=100 data-nosnippet>100</a>            .map_or(<span class="number">0</span>, |signals| signals.camera_revision)
+<a href=#101 id=101 data-nosnippet>101</a>    }
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="doccomment">/// The statistics of the last finished frame.
+<a href=#104 id=104 data-nosnippet>104</a>    </span><span class="kw">pub fn </span>last_frame_stats(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FrameStats {
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="self">self</span>.world
+<a href=#106 id=106 data-nosnippet>106</a>            .resources
+<a href=#107 id=107 data-nosnippet>107</a>            .get::&lt;FrameSignals&gt;()
+<a href=#108 id=108 data-nosnippet>108</a>            .map(|signals| signals.last.clone())
+<a href=#109 id=109 data-nosnippet>109</a>            .unwrap_or_default()
+<a href=#110 id=110 data-nosnippet>110</a>    }
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// The resources that became ready since the last call.
+<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub fn </span>take_ready_resources(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; Vec&lt;ResourceReady&gt; {
+<a href=#114 id=114 data-nosnippet>114</a>        std::mem::take(<span class="kw-2">&amp;mut </span>signals(<span class="kw-2">&amp;mut </span><span class="self">self</span>.world).events)
+<a href=#115 id=115 data-nosnippet>115</a>    }
+<a href=#116 id=116 data-nosnippet>116</a>}
 </code></pre></div></section></main></body></html>

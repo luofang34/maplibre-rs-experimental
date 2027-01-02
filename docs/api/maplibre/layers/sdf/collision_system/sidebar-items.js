@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["active","controller","layer_pass","policy","sliced","temporal","upload_flush","volume_filter"],"struct":["CollisionStats","CollisionSystem"],"type":["ViewSignature"]};
+window.SIDEBAR_ITEMS = {"fn":["spent_this_frame"],"mod":["active","controller","layer_pass","policy","sliced","temporal","trim","upload_flush","view_placement","volume_filter"],"struct":["CollisionStats","CollisionSystem"]};

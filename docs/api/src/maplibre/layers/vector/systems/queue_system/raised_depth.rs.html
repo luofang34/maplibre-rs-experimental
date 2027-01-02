@@ -136,22 +136,28 @@
 <a href=#136 id=136 data-nosnippet>136</a>}
 <a href=#137 id=137 data-nosnippet>137</a>
 <a href=#138 id=138 data-nosnippet>138</a><span class="doccomment">/// Appends deferred extrusion, translucent shell, and grouped line-depth items after the tile loop.
-<a href=#139 id=139 data-nosnippet>139</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>drain_deferred(
-<a href=#140 id=140 data-nosnippet>140</a>    phase: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::render::render_phase::RenderPhase&lt;LayerItem&gt;,
-<a href=#141 id=141 data-nosnippet>141</a>    extrusion_colors: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
-<a href=#142 id=142 data-nosnippet>142</a>    extrusion_clears: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
-<a href=#143 id=143 data-nosnippet>143</a>    translucent_fronts: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
-<a href=#144 id=144 data-nosnippet>144</a>    translucent_clears: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
-<a href=#145 id=145 data-nosnippet>145</a>    elevated_line_depths: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
-<a href=#146 id=146 data-nosnippet>146</a>) {
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="kw">for </span>item <span class="kw">in </span>extrusion_colors
-<a href=#148 id=148 data-nosnippet>148</a>        .drain(..)
-<a href=#149 id=149 data-nosnippet>149</a>        .chain(extrusion_clears.drain(..))
-<a href=#150 id=150 data-nosnippet>150</a>        .chain(translucent_fronts.drain(..))
-<a href=#151 id=151 data-nosnippet>151</a>        .chain(translucent_clears.drain(..))
-<a href=#152 id=152 data-nosnippet>152</a>        .chain(elevated_line_depths.drain(..))
-<a href=#153 id=153 data-nosnippet>153</a>    {
-<a href=#154 id=154 data-nosnippet>154</a>        phase.add(item);
-<a href=#155 id=155 data-nosnippet>155</a>    }
-<a href=#156 id=156 data-nosnippet>156</a>}
+<a href=#139 id=139 data-nosnippet>139</a>///
+<a href=#140 id=140 data-nosnippet>140</a>/// Raster and custom layers can leave the stencil mark set, and extrusion colours skip marked
+<a href=#141 id=141 data-nosnippet>141</a>/// pixels, so the mark is cleared both before and after the colours of a layer.
+<a href=#142 id=142 data-nosnippet>142</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>drain_deferred(
+<a href=#143 id=143 data-nosnippet>143</a>    phase: <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::render::render_phase::RenderPhase&lt;LayerItem&gt;,
+<a href=#144 id=144 data-nosnippet>144</a>    extrusion_colors: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
+<a href=#145 id=145 data-nosnippet>145</a>    extrusion_clears: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
+<a href=#146 id=146 data-nosnippet>146</a>    translucent_fronts: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
+<a href=#147 id=147 data-nosnippet>147</a>    translucent_clears: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
+<a href=#148 id=148 data-nosnippet>148</a>    elevated_line_depths: <span class="kw-2">&amp;mut </span>Vec&lt;LayerItem&gt;,
+<a href=#149 id=149 data-nosnippet>149</a>) {
+<a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">for </span>item <span class="kw">in </span>extrusion_clears
+<a href=#151 id=151 data-nosnippet>151</a>        .iter()
+<a href=#152 id=152 data-nosnippet>152</a>        .copied()
+<a href=#153 id=153 data-nosnippet>153</a>        .chain(extrusion_colors.drain(..))
+<a href=#154 id=154 data-nosnippet>154</a>        .chain(extrusion_clears.iter().copied())
+<a href=#155 id=155 data-nosnippet>155</a>        .chain(translucent_fronts.drain(..))
+<a href=#156 id=156 data-nosnippet>156</a>        .chain(translucent_clears.drain(..))
+<a href=#157 id=157 data-nosnippet>157</a>        .chain(elevated_line_depths.drain(..))
+<a href=#158 id=158 data-nosnippet>158</a>    {
+<a href=#159 id=159 data-nosnippet>159</a>        phase.add(item);
+<a href=#160 id=160 data-nosnippet>160</a>    }
+<a href=#161 id=161 data-nosnippet>161</a>    extrusion_clears.clear();
+<a href=#162 id=162 data-nosnippet>162</a>}
 </code></pre></div></section></main></body></html>
