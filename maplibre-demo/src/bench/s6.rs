@@ -22,7 +22,8 @@ use maplibre::{
 };
 
 use super::{
-    current_rss_mib, percentile,
+    percentile,
+    process::{larger_mib, mib_text, resident_mib},
     s6_tiles::{SyntheticMultiLodTileClient, SKY_SENTINEL_RGB},
     warmup_bench_map, PhaseMetrics, ScenarioReport,
 };
@@ -72,7 +73,7 @@ pub struct S6Metrics {
     pub dropped_frame_rate_pct: f64,
     pub blank_frame_ratio_pct: f64,
     pub prefetch_hit_ratio_pct: f64,
-    pub peak_rss_mib: f64,
+    pub peak_rss_mib: Option<f64>,
     pub total_mesh_requests: usize,
     pub high_alt_cruise: S6RegimeMetrics,
     pub urban_canyon: S6RegimeMetrics,
@@ -93,11 +94,11 @@ impl S6Metrics {
 
     pub fn print_stdout(&self) {
         println!(
-            "  S6 Summary     dropped={:.1}% blank={:.1}% prefetch_hit={:.1}% rss={:.1}MiB reqs={}",
+            "  S6 Summary     dropped={:.1}% blank={:.1}% prefetch_hit={:.1}% rss={}MiB reqs={}",
             self.dropped_frame_rate_pct,
             self.blank_frame_ratio_pct,
             self.prefetch_hit_ratio_pct,
-            self.peak_rss_mib,
+            mib_text(self.peak_rss_mib),
             self.total_mesh_requests
         );
         for (label, r) in [
@@ -261,7 +262,7 @@ struct FlightState<'a> {
     pixels: &'a mut [u8],
     sim_time: &'a mut Duration,
     frame_cursor: &'a mut usize,
-    peak_rss_mib: &'a mut f64,
+    peak_rss_mib: &'a mut Option<f64>,
     size: (u32, u32),
 }
 
@@ -380,7 +381,7 @@ fn step_flight_frame(
             state.size.1,
         ));
     }
-    *state.peak_rss_mib = state.peak_rss_mib.max(current_rss_mib());
+    *state.peak_rss_mib = larger_mib(*state.peak_rss_mib, resident_mib());
     Ok(())
 }
 
@@ -413,7 +414,7 @@ fn assemble_s6_metrics(
     canyon: S6RegimeMetrics,
     (c_drop, d_drop): (usize, usize),
     (c_blank, d_blank): (usize, usize),
-    peak_rss_mib: f64,
+    peak_rss_mib: Option<f64>,
     total_mesh_requests: usize,
 ) -> S6Metrics {
     let total_f = (cruise.phase.frames + canyon.phase.frames).max(1) as f64;
@@ -466,7 +467,7 @@ pub async fn run_s6_scenario(
     let (cruise_poses, canyon_poses) = build_flight_poses(frames);
     let mut readback = FrameReadback::new(&map, width, height);
     let mut pixels = vec![0_u8; readback.frame_len(PixelLayout::Rgba8)];
-    let (mut frame_cursor, mut peak_rss_mib) = (1_usize, current_rss_mib());
+    let (mut frame_cursor, mut peak_rss_mib) = (1_usize, resident_mib());
     client.set_current_frame(0);
     let mut seen: HashSet<(u8, u32, u32)> = tight_visible_tiles(&map).into_iter().collect();
     let mut st = FlightState {

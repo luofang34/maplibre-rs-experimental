@@ -1,0 +1,41 @@
+{
+  "scene_version": 1,
+  "name": "small",
+  "description": "A grey ground and a blue square, without any files",
+  "width": 64,
+  "height": 48,
+  "pixel_ratio": 1,
+  "msaa": 1,
+  "frame_interval_ns": 16666667,
+  "fixture": null,
+  "style": {
+    "version": 8,
+    "sources": {
+      "square": {
+        "type": "geojson",
+        "data": {
+          "type": "Feature",
+          "properties": {},
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[-20, -20], [20, -20], [20, 20], [-20, 20], [-20, -20]]]
+          }
+        }
+      }
+    },
+    "layers": [
+      { "id": "ground", "type": "background", "paint": { "background-color": "#808080" } },
+      { "id": "square", "type": "fill", "source": "square", "paint": { "fill-color": "#0000ff" } }
+    ]
+  },
+  "requires": ["layer:background", "layer:fill", "source:geojson"],
+  "warmup_laps": 1,
+  "evict_tiles_before_lap": false,
+  "measured_laps": 1,
+  "save_frames": [1],
+  "pose": ["lon", "lat", "zoom", "bearing", "pitch"],
+  "frames": [
+    [0, 0, 1, 0, 0],
+    [1, 0, 1, 0, 0]
+  ]
+}

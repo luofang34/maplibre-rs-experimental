@@ -165,12 +165,22 @@ fn write_snapshot_png(
             std::fs::create_dir_all(parent)?;
         }
     }
-    let file = File::create(opts.out_path)?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), opts.width, opts.height);
+    write_png(opts.out_path, opts.width, opts.height, &pixels)
+}
+
+/// Writes tightly packed RGBA rows with straight alpha.
+pub fn write_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header()?;
-    writer.write_image_data(&pixels)?;
+    writer.write_image_data(pixels)?;
+    writer.finish()?;
     Ok(())
 }
 
