@@ -95,9 +95,9 @@
 <a href=#95 id=95 data-nosnippet>95</a>        .and_then(|r| r.get(item.tile.coords, item.style_layer, entry.allocation_id()));
 <a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(runs) = runs {
 <a href=#97 id=97 data-nosnippet>97</a>        <span class="kw">if </span>whole {
-<a href=#98 id=98 data-nosnippet>98</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(first) = res
-<a href=#99 id=99 data-nosnippet>99</a>                .pool
-<a href=#100 id=100 data-nosnippet>100</a>                .bind_instanced_layer_cached(pass, entry, (<span class="number">1</span>, <span class="bool-val">true</span>), slabs)
+<a href=#98 id=98 data-nosnippet>98</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(first) =
+<a href=#99 id=99 data-nosnippet>99</a>                res.pool
+<a href=#100 id=100 data-nosnippet>100</a>                    .bind_instanced_layer_cached(pass, entry, (<span class="prelude-val">Some</span>(<span class="number">1</span>), <span class="bool-val">true</span>), slabs)
 <a href=#101 id=101 data-nosnippet>101</a>            <span class="kw">else </span>{
 <a href=#102 id=102 data-nosnippet>102</a>                <span class="kw">return</span>;
 <a href=#103 id=103 data-nosnippet>103</a>            };
@@ -109,7 +109,7 @@
 <a href=#109 id=109 data-nosnippet>109</a>            <span class="kw">for </span>run <span class="kw">in </span>runs {
 <a href=#110 id=110 data-nosnippet>110</a>                <span class="kw">if </span>!res
 <a href=#111 id=111 data-nosnippet>111</a>                    .pool
-<a href=#112 id=112 data-nosnippet>112</a>                    .bind_instanced_slice(pass, entry, <span class="number">1</span>, run.start..run.end)
+<a href=#112 id=112 data-nosnippet>112</a>                    .bind_instanced_slice(pass, entry, <span class="prelude-val">Some</span>(<span class="number">1</span>), run.start..run.end)
 <a href=#113 id=113 data-nosnippet>113</a>                {
 <a href=#114 id=114 data-nosnippet>114</a>                    <span class="kw">return</span>;
 <a href=#115 id=115 data-nosnippet>115</a>                }
@@ -117,9 +117,9 @@
 <a href=#117 id=117 data-nosnippet>117</a>            }
 <a href=#118 id=118 data-nosnippet>118</a>        }
 <a href=#119 id=119 data-nosnippet>119</a>    } <span class="kw">else </span>{
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(first) = res
-<a href=#121 id=121 data-nosnippet>121</a>            .pool
-<a href=#122 id=122 data-nosnippet>122</a>            .bind_instanced_layer_cached(pass, entry, (<span class="number">1</span>, whole), slabs)
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(first) =
+<a href=#121 id=121 data-nosnippet>121</a>            res.pool
+<a href=#122 id=122 data-nosnippet>122</a>                .bind_instanced_layer_cached(pass, entry, (<span class="prelude-val">Some</span>(<span class="number">1</span>), whole), slabs)
 <a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">else </span>{
 <a href=#124 id=124 data-nosnippet>124</a>            <span class="kw">return</span>;
 <a href=#125 id=125 data-nosnippet>125</a>        };

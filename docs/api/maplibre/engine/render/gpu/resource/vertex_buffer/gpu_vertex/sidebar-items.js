@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["CompactVertexFormat","GpuVertexKind"],"mod":["compact","pack"],"struct":["EmptyLayerMetadata","GpuShaderVertex"],"trait":["PoolVertex"]};
+window.SIDEBAR_ITEMS = {"enum":["CompactVertexFormat","GpuVertexKind"],"fn":["pack_four_per_word"],"mod":["compact","pack"],"struct":["EmptyLayerMetadata","GpuShaderVertex"],"trait":["PoolVertex"]};

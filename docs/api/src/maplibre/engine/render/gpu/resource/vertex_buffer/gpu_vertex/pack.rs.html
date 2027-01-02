@@ -393,4 +393,24 @@
 <a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">let </span>w3 = elev_f16 | ((cell | (u32::from(has_stroke_op) &lt;&lt; <span class="number">7</span>)) &lt;&lt; <span class="number">16</span>) | (stroke_op_u8 &lt;&lt; <span class="number">24</span>);
 <a href=#394 id=394 data-nosnippet>394</a>    [w0, w1, w2, w3]
 <a href=#395 id=395 data-nosnippet>395</a>}
+<a href=#396 id=396 data-nosnippet>396</a>
+<a href=#397 id=397 data-nosnippet>397</a><span class="attr">#[inline]
+<a href=#398 id=398 data-nosnippet>398</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>is_compact_circle_fields(distance: f32, elevation: f32, corner_code: f32) -&gt; bool {
+<a href=#399 id=399 data-nosnippet>399</a>    elevation &lt;= -<span class="number">1e20 </span>&amp;&amp; distance &lt; <span class="number">0.0 </span>&amp;&amp; (corner_code - corner_code.floor()) &lt;= <span class="number">0.125
+<a href=#400 id=400 data-nosnippet>400</a></span>}
+<a href=#401 id=401 data-nosnippet>401</a>
+<a href=#402 id=402 data-nosnippet>402</a><span class="attr">#[inline]
+<a href=#403 id=403 data-nosnippet>403</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>encode_compact_circle_word(position: [f32; <span class="number">2</span>]) -&gt; u32 {
+<a href=#404 id=404 data-nosnippet>404</a>    pack_tile_pos_q2(position)
+<a href=#405 id=405 data-nosnippet>405</a>}
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a><span class="attr">#[inline]
+<a href=#408 id=408 data-nosnippet>408</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>unpack_compact_circle_words(word: u32) -&gt; [u32; <span class="number">4</span>] {
+<a href=#409 id=409 data-nosnippet>409</a>    [
+<a href=#410 id=410 data-nosnippet>410</a>        word,
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="number">0</span>,
+<a href=#412 id=412 data-nosnippet>412</a>        pack_f16_pair(-<span class="number">1.0</span>, <span class="number">0.0</span>),
+<a href=#413 id=413 data-nosnippet>413</a>        encode_point_elev_f16(-<span class="number">1e30</span>),
+<a href=#414 id=414 data-nosnippet>414</a>    ]
+<a href=#415 id=415 data-nosnippet>415</a>}
 </code></pre></div></section></main></body></html>

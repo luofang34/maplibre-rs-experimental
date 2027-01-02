@@ -431,12 +431,17 @@
 <a href=#431 id=431 data-nosnippet>431</a>            }
 <a href=#432 id=432 data-nosnippet>432</a>            <span class="kw">return </span>prepack.finish(<span class="self">self</span>.buffer.indices);
 <a href=#433 id=433 data-nosnippet>433</a>        }
-<a href=#434 id=434 data-nosnippet>434</a>        <span class="self">self</span>.buffer.vertices.shrink_to_fit();
-<a href=#435 id=435 data-nosnippet>435</a>        <span class="self">self</span>.buffer.indices.shrink_to_fit();
-<a href=#436 id=436 data-nosnippet>436</a>        <span class="self">self</span>.buffer.into()
-<a href=#437 id=437 data-nosnippet>437</a>    }
-<a href=#438 id=438 data-nosnippet>438</a>}
-<a href=#439 id=439 data-nosnippet>439</a>
-<a href=#440 id=440 data-nosnippet>440</a><span class="attr">#[cfg(test)]
-<a href=#441 id=441 data-nosnippet>441</a></span><span class="kw">mod </span>tests;
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">if </span><span class="self">self</span>.circle.as_ref().is_some_and(|c| c.instanced) {
+<a href=#435 id=435 data-nosnippet>435</a>            <span class="self">self</span>.buffer.vertices.shrink_to_fit();
+<a href=#436 id=436 data-nosnippet>436</a>            <span class="kw">let </span>count = u32::try_from(<span class="self">self</span>.buffer.vertices.len()).unwrap_or(u32::MAX);
+<a href=#437 id=437 data-nosnippet>437</a>            <span class="kw">return </span>OverAlignedVertexBuffer::from_vecs(<span class="self">self</span>.buffer.vertices, Vec::new(), count);
+<a href=#438 id=438 data-nosnippet>438</a>        }
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="self">self</span>.buffer.vertices.shrink_to_fit();
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="self">self</span>.buffer.indices.shrink_to_fit();
+<a href=#441 id=441 data-nosnippet>441</a>        <span class="self">self</span>.buffer.into()
+<a href=#442 id=442 data-nosnippet>442</a>    }
+<a href=#443 id=443 data-nosnippet>443</a>}
+<a href=#444 id=444 data-nosnippet>444</a>
+<a href=#445 id=445 data-nosnippet>445</a><span class="attr">#[cfg(test)]
+<a href=#446 id=446 data-nosnippet>446</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

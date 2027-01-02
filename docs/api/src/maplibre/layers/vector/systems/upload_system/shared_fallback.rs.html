@@ -92,11 +92,11 @@
 <a href=#92 id=92 data-nosnippet>92</a>                .is_some_and(|(layers, pending)| {
 <a href=#93 id=93 data-nosnippet>93</a>                    pending.vector.iter().any(|sib| {
 <a href=#94 id=94 data-nosnippet>94</a>                        sib.buffer.shared_geometry_key() == <span class="prelude-val">Some</span>(key)
-<a href=#95 id=95 data-nosnippet>95</a>                            &amp;&amp; sib.buffer.has_cpu_indices()
+<a href=#95 id=95 data-nosnippet>95</a>                            &amp;&amp; sib.buffer.has_cpu_geometry()
 <a href=#96 id=96 data-nosnippet>96</a>                    }) || layers.layers.iter().any(|sib| <span class="kw">match </span>sib {
 <a href=#97 id=97 data-nosnippet>97</a>                        VectorLayerBucket::AvailableLayer(sib) =&gt; {
 <a href=#98 id=98 data-nosnippet>98</a>                            sib.buffer.shared_geometry_key() == <span class="prelude-val">Some</span>(key)
-<a href=#99 id=99 data-nosnippet>99</a>                                &amp;&amp; sib.buffer.has_cpu_indices()
+<a href=#99 id=99 data-nosnippet>99</a>                                &amp;&amp; sib.buffer.has_cpu_geometry()
 <a href=#100 id=100 data-nosnippet>100</a>                                &amp;&amp; !buffer_pool.has_layer(coords, <span class="kw-2">&amp;</span>sib.style_layer_id)
 <a href=#101 id=101 data-nosnippet>101</a>                        }
 <a href=#102 id=102 data-nosnippet>102</a>                        <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,

@@ -20,8 +20,8 @@
 <a href=#20 id=20 data-nosnippet>20</a>    SkyLayerMetadata, SkyShader,
 <a href=#21 id=21 data-nosnippet>21</a>};
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">pub use </span>circle::{
-<a href=#23 id=23 data-nosnippet>23</a>    pack_dynamic_circle_radii, pack_dynamic_circle_radius_uniform, CircleDynamicRadiusShader,
-<a href=#24 id=24 data-nosnippet>24</a>    CircleFeatureStrokeShader, CircleShader,
+<a href=#23 id=23 data-nosnippet>23</a>    pack_dynamic_circle_radii, pack_dynamic_circle_radius_uniform, CircleDrawUniform,
+<a href=#24 id=24 data-nosnippet>24</a>    CircleDynamicRadiusShader, CircleFeatureStrokeShader, CircleShader,
 <a href=#25 id=25 data-nosnippet>25</a>};
 <a href=#26 id=26 data-nosnippet>26</a><span class="kw">pub use </span>fill::{FillPatternShader, FillShader};
 <a href=#27 id=27 data-nosnippet>27</a><span class="kw">pub use </span>fill_extrusion::{
@@ -53,28 +53,29 @@
 <a href=#53 id=53 data-nosnippet>53</a>        ShaderVertex, SymbolPlacementMetadata, Vec2f32, Vec4f32, POSED_GLYPH, WHOLE_TILE,
 <a href=#54 id=54 data-nosnippet>54</a>    },
 <a href=#55 id=55 data-nosnippet>55</a>    gpu_vertex::{
-<a href=#56 id=56 data-nosnippet>56</a>        can_encode_compact_extrusion, can_encode_compact_fill, encode_prepacked_vertices,
-<a href=#57 id=57 data-nosnippet>57</a>        unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
-<a href=#58 id=58 data-nosnippet>58</a>        unpack_compact_outlined_fill_vertices, CompactVertexFormat, EmptyLayerMetadata,
-<a href=#59 id=59 data-nosnippet>59</a>        GpuShaderVertex, PoolVertex,
-<a href=#60 id=60 data-nosnippet>60</a>    },
-<a href=#61 id=61 data-nosnippet>61</a>    mesh_vertex::{decode_octahedral_normal, encode_octahedral_normal, MeshVertex},
-<a href=#62 id=62 data-nosnippet>62</a>    symbol_vertex::{GpuSymbolQuad, SymbolTileUniform},
-<a href=#63 id=63 data-nosnippet>63</a>};
-<a href=#64 id=64 data-nosnippet>64</a><span class="kw">use </span><span class="kw">crate</span>::render::resource::{FragmentState, VertexBufferLayout, VertexState};
-<a href=#65 id=65 data-nosnippet>65</a>
-<a href=#66 id=66 data-nosnippet>66</a><span class="doccomment">/// Three-component GPU vector; world-coordinate conversion sets its third component to zero.
-<a href=#67 id=67 data-nosnippet>67</a></span><span class="kw">pub type </span>Vec3f32 = [f32; <span class="number">3</span>];
-<a href=#68 id=68 data-nosnippet>68</a>
-<a href=#69 id=69 data-nosnippet>69</a><span class="doccomment">/// Describes WGSL stages and their vertex, attachment and blend interfaces for pipeline creation.
-<a href=#70 id=70 data-nosnippet>70</a>/// Descriptors must match the data uploaded by the corresponding rendering path.
-<a href=#71 id=71 data-nosnippet>71</a></span><span class="kw">pub trait </span>Shader {
-<a href=#72 id=72 data-nosnippet>72</a>    <span class="doccomment">/// Vertex entry point and buffer strides, step modes, formats and shader locations.
-<a href=#73 id=73 data-nosnippet>73</a>    </span><span class="kw">fn </span>describe_vertex(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; VertexState;
-<a href=#74 id=74 data-nosnippet>74</a>    <span class="doccomment">/// Fragment entry point with render-target formats, write masks and blending.
-<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">fn </span>describe_fragment(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FragmentState;
-<a href=#76 id=76 data-nosnippet>76</a>}
-<a href=#77 id=77 data-nosnippet>77</a>
-<a href=#78 id=78 data-nosnippet>78</a><span class="attr">#[cfg(test)]
-<a href=#79 id=79 data-nosnippet>79</a></span><span class="kw">mod </span>tests;
+<a href=#56 id=56 data-nosnippet>56</a>        can_encode_compact_circle, can_encode_compact_extrusion, can_encode_compact_fill,
+<a href=#57 id=57 data-nosnippet>57</a>        encode_prepacked_vertices, unpack_compact_circle_vertices,
+<a href=#58 id=58 data-nosnippet>58</a>        unpack_compact_extrusion_vertices, unpack_compact_fill_vertices,
+<a href=#59 id=59 data-nosnippet>59</a>        unpack_compact_outlined_fill_vertices, CompactVertexFormat, EmptyLayerMetadata,
+<a href=#60 id=60 data-nosnippet>60</a>        GpuShaderVertex, PoolVertex,
+<a href=#61 id=61 data-nosnippet>61</a>    },
+<a href=#62 id=62 data-nosnippet>62</a>    mesh_vertex::{decode_octahedral_normal, encode_octahedral_normal, MeshVertex},
+<a href=#63 id=63 data-nosnippet>63</a>    symbol_vertex::{GpuSymbolQuad, SymbolTileUniform},
+<a href=#64 id=64 data-nosnippet>64</a>};
+<a href=#65 id=65 data-nosnippet>65</a><span class="kw">use </span><span class="kw">crate</span>::render::resource::{FragmentState, VertexBufferLayout, VertexState};
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a><span class="doccomment">/// Three-component GPU vector; world-coordinate conversion sets its third component to zero.
+<a href=#68 id=68 data-nosnippet>68</a></span><span class="kw">pub type </span>Vec3f32 = [f32; <span class="number">3</span>];
+<a href=#69 id=69 data-nosnippet>69</a>
+<a href=#70 id=70 data-nosnippet>70</a><span class="doccomment">/// Describes WGSL stages and their vertex, attachment and blend interfaces for pipeline creation.
+<a href=#71 id=71 data-nosnippet>71</a>/// Descriptors must match the data uploaded by the corresponding rendering path.
+<a href=#72 id=72 data-nosnippet>72</a></span><span class="kw">pub trait </span>Shader {
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// Vertex entry point and buffer strides, step modes, formats and shader locations.
+<a href=#74 id=74 data-nosnippet>74</a>    </span><span class="kw">fn </span>describe_vertex(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; VertexState;
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// Fragment entry point with render-target formats, write masks and blending.
+<a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">fn </span>describe_fragment(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; FragmentState;
+<a href=#77 id=77 data-nosnippet>77</a>}
+<a href=#78 id=78 data-nosnippet>78</a>
+<a href=#79 id=79 data-nosnippet>79</a><span class="attr">#[cfg(test)]
+<a href=#80 id=80 data-nosnippet>80</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -336,7 +336,7 @@
 <a href=#336 id=336 data-nosnippet>336</a>    layers.layers.iter().any(|layer| <span class="kw">match </span>layer {
 <a href=#337 id=337 data-nosnippet>337</a>        VectorLayerBucket::AvailableLayer(bucket) =&gt; {
 <a href=#338 id=338 data-nosnippet>338</a>            bucket.buffer.usable_indices &gt; <span class="number">0
-<a href=#339 id=339 data-nosnippet>339</a>                </span>&amp;&amp; !bucket.buffer.has_cpu_indices()
+<a href=#339 id=339 data-nosnippet>339</a>                </span>&amp;&amp; !bucket.buffer.has_cpu_geometry()
 <a href=#340 id=340 data-nosnippet>340</a>                &amp;&amp; !pool.has_layer(coords, <span class="kw-2">&amp;</span>bucket.style_layer_id)
 <a href=#341 id=341 data-nosnippet>341</a>                &amp;&amp; !pending.is_some_and(|p| {
 <a href=#342 id=342 data-nosnippet>342</a>                    p.vector
@@ -387,7 +387,7 @@
 <a href=#387 id=387 data-nosnippet>387</a>                        <span class="kw">let </span>evicted_vector = layers.layers.iter().any(|layer| <span class="kw">match </span>layer {
 <a href=#388 id=388 data-nosnippet>388</a>                            VectorLayerBucket::AvailableLayer(bucket) =&gt; {
 <a href=#389 id=389 data-nosnippet>389</a>                                bucket.buffer.usable_indices &gt; <span class="number">0
-<a href=#390 id=390 data-nosnippet>390</a>                                    </span>&amp;&amp; !bucket.buffer.has_cpu_indices()
+<a href=#390 id=390 data-nosnippet>390</a>                                    </span>&amp;&amp; !bucket.buffer.has_cpu_geometry()
 <a href=#391 id=391 data-nosnippet>391</a>                                    &amp;&amp; !pool.has_layer(coords, <span class="kw-2">&amp;</span>bucket.style_layer_id)
 <a href=#392 id=392 data-nosnippet>392</a>                                    &amp;&amp; !pending.is_some_and(|p| {
 <a href=#393 id=393 data-nosnippet>393</a>                                        p.vector.iter().any(|item| {

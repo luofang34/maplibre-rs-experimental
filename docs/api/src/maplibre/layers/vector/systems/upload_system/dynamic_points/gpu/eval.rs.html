@@ -389,60 +389,66 @@
 <a href=#389 id=389 data-nosnippet>389</a>        populate_eval_cache(cache, <span class="kw-2">&amp;</span>input, use_fast);
 <a href=#390 id=390 data-nosnippet>390</a>    }
 <a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>pairs = <span class="kw-2">&amp;</span>cache.pairs;
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">if </span>input.verts_per_circle == <span class="number">4 </span>{
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">if </span>input.verts_per_circle == <span class="number">1 </span>{
 <a href=#393 id=393 data-nosnippet>393</a>        <span class="kw">for </span><span class="kw-2">&amp;</span>feat_idx <span class="kw">in </span>input.hits {
 <a href=#394 id=394 data-nosnippet>394</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>pair) = pairs.get(feat_idx <span class="kw">as </span>usize) {
-<a href=#395 id=395 data-nosnippet>395</a>                out.extend_from_slice(<span class="kw-2">&amp;</span>[
-<a href=#396 id=396 data-nosnippet>396</a>                    pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>],
-<a href=#397 id=397 data-nosnippet>397</a>                ]);
-<a href=#398 id=398 data-nosnippet>398</a>            }
-<a href=#399 id=399 data-nosnippet>399</a>        }
-<a href=#400 id=400 data-nosnippet>400</a>    } <span class="kw">else </span>{
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">for </span><span class="kw-2">&amp;</span>feat_idx <span class="kw">in </span>input.hits {
-<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>pair) = pairs.get(feat_idx <span class="kw">as </span>usize) {
-<a href=#403 id=403 data-nosnippet>403</a>                <span class="kw">for _ in </span><span class="number">0</span>..input.verts_per_circle {
-<a href=#404 id=404 data-nosnippet>404</a>                    out.extend_from_slice(<span class="kw-2">&amp;</span>pair);
-<a href=#405 id=405 data-nosnippet>405</a>                }
-<a href=#406 id=406 data-nosnippet>406</a>            }
-<a href=#407 id=407 data-nosnippet>407</a>        }
-<a href=#408 id=408 data-nosnippet>408</a>    }
-<a href=#409 id=409 data-nosnippet>409</a>}
-<a href=#410 id=410 data-nosnippet>410</a>
-<a href=#411 id=411 data-nosnippet>411</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>fallback_dynamic_circle_from_vertices(
-<a href=#412 id=412 data-nosnippet>412</a>    out: <span class="kw-2">&amp;mut </span>Vec&lt;FillShaderFeatureMetadata&gt;,
-<a href=#413 id=413 data-nosnippet>413</a>    feature_indices: <span class="kw-2">&amp;</span>[u32],
-<a href=#414 id=414 data-nosnippet>414</a>    active_colors: <span class="kw-2">&amp;</span>[[f32; <span class="number">4</span>]],
-<a href=#415 id=415 data-nosnippet>415</a>    fallback_color: [f32; <span class="number">4</span>],
-<a href=#416 id=416 data-nosnippet>416</a>    vertices: <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::render::ShaderVertex],
-<a href=#417 id=417 data-nosnippet>417</a>) {
-<a href=#418 id=418 data-nosnippet>418</a>    out.clear();
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">let </span>needed = vertices.len() * <span class="number">2</span>;
-<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">if </span>out.capacity() &lt; needed {
-<a href=#421 id=421 data-nosnippet>421</a>        out.reserve(needed - out.len());
-<a href=#422 id=422 data-nosnippet>422</a>    }
-<a href=#423 id=423 data-nosnippet>423</a>    <span class="kw">let </span><span class="kw-2">mut </span>vert_cursor = <span class="number">0_usize</span>;
-<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">for </span>(feat_idx, <span class="kw-2">&amp;</span>count) <span class="kw">in </span>feature_indices.iter().enumerate() {
-<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">let </span>color = active_colors
-<a href=#426 id=426 data-nosnippet>426</a>            .get(feat_idx)
-<a href=#427 id=427 data-nosnippet>427</a>            .copied()
-<a href=#428 id=428 data-nosnippet>428</a>            .unwrap_or(fallback_color);
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span>fill_meta = FillShaderFeatureMetadata::from_rgba(color);
-<a href=#430 id=430 data-nosnippet>430</a>        <span class="kw">for _ in </span><span class="number">0</span>..count {
-<a href=#431 id=431 data-nosnippet>431</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(v) = vertices.get(vert_cursor) <span class="kw">else </span>{
-<a href=#432 id=432 data-nosnippet>432</a>                <span class="kw">break</span>;
-<a href=#433 id=433 data-nosnippet>433</a>            };
-<a href=#434 id=434 data-nosnippet>434</a>            vert_cursor += <span class="number">1</span>;
-<a href=#435 id=435 data-nosnippet>435</a>            out.extend_from_slice(<span class="kw-2">&amp;</span>[
-<a href=#436 id=436 data-nosnippet>436</a>                fill_meta,
-<a href=#437 id=437 data-nosnippet>437</a>                pack_dynamic_circle_radii(v.normal[<span class="number">0</span>], v.edge_distance),
-<a href=#438 id=438 data-nosnippet>438</a>            ]);
-<a href=#439 id=439 data-nosnippet>439</a>        }
-<a href=#440 id=440 data-nosnippet>440</a>    }
-<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">for </span>v <span class="kw">in </span>vertices.get(vert_cursor..).unwrap_or(<span class="kw-2">&amp;</span>[]) {
-<a href=#442 id=442 data-nosnippet>442</a>        out.extend_from_slice(<span class="kw-2">&amp;</span>[
-<a href=#443 id=443 data-nosnippet>443</a>            FillShaderFeatureMetadata::from_rgba(fallback_color),
-<a href=#444 id=444 data-nosnippet>444</a>            pack_dynamic_circle_radii(v.normal[<span class="number">0</span>], v.edge_distance),
-<a href=#445 id=445 data-nosnippet>445</a>        ]);
+<a href=#395 id=395 data-nosnippet>395</a>                out.extend_from_slice(<span class="kw-2">&amp;</span>pair);
+<a href=#396 id=396 data-nosnippet>396</a>            }
+<a href=#397 id=397 data-nosnippet>397</a>        }
+<a href=#398 id=398 data-nosnippet>398</a>    } <span class="kw">else if </span>input.verts_per_circle == <span class="number">4 </span>{
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw">for </span><span class="kw-2">&amp;</span>feat_idx <span class="kw">in </span>input.hits {
+<a href=#400 id=400 data-nosnippet>400</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>pair) = pairs.get(feat_idx <span class="kw">as </span>usize) {
+<a href=#401 id=401 data-nosnippet>401</a>                out.extend_from_slice(<span class="kw-2">&amp;</span>[
+<a href=#402 id=402 data-nosnippet>402</a>                    pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>], pair[<span class="number">0</span>], pair[<span class="number">1</span>],
+<a href=#403 id=403 data-nosnippet>403</a>                ]);
+<a href=#404 id=404 data-nosnippet>404</a>            }
+<a href=#405 id=405 data-nosnippet>405</a>        }
+<a href=#406 id=406 data-nosnippet>406</a>    } <span class="kw">else </span>{
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">for </span><span class="kw-2">&amp;</span>feat_idx <span class="kw">in </span>input.hits {
+<a href=#408 id=408 data-nosnippet>408</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>pair) = pairs.get(feat_idx <span class="kw">as </span>usize) {
+<a href=#409 id=409 data-nosnippet>409</a>                <span class="kw">for _ in </span><span class="number">0</span>..input.verts_per_circle {
+<a href=#410 id=410 data-nosnippet>410</a>                    out.extend_from_slice(<span class="kw-2">&amp;</span>pair);
+<a href=#411 id=411 data-nosnippet>411</a>                }
+<a href=#412 id=412 data-nosnippet>412</a>            }
+<a href=#413 id=413 data-nosnippet>413</a>        }
+<a href=#414 id=414 data-nosnippet>414</a>    }
+<a href=#415 id=415 data-nosnippet>415</a>}
+<a href=#416 id=416 data-nosnippet>416</a>
+<a href=#417 id=417 data-nosnippet>417</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>fallback_dynamic_circle_from_vertices(
+<a href=#418 id=418 data-nosnippet>418</a>    out: <span class="kw-2">&amp;mut </span>Vec&lt;FillShaderFeatureMetadata&gt;,
+<a href=#419 id=419 data-nosnippet>419</a>    feature_indices: <span class="kw-2">&amp;</span>[u32],
+<a href=#420 id=420 data-nosnippet>420</a>    active_colors: <span class="kw-2">&amp;</span>[[f32; <span class="number">4</span>]],
+<a href=#421 id=421 data-nosnippet>421</a>    fallback_color: [f32; <span class="number">4</span>],
+<a href=#422 id=422 data-nosnippet>422</a>    vertices: <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::render::ShaderVertex],
+<a href=#423 id=423 data-nosnippet>423</a>) {
+<a href=#424 id=424 data-nosnippet>424</a>    out.clear();
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span>needed = vertices.len() * <span class="number">2</span>;
+<a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">if </span>out.capacity() &lt; needed {
+<a href=#427 id=427 data-nosnippet>427</a>        out.reserve(needed - out.len());
+<a href=#428 id=428 data-nosnippet>428</a>    }
+<a href=#429 id=429 data-nosnippet>429</a>    <span class="kw">let </span><span class="kw-2">mut </span>vert_cursor = <span class="number">0_usize</span>;
+<a href=#430 id=430 data-nosnippet>430</a>    <span class="kw">for </span>(feat_idx, <span class="kw-2">&amp;</span>count) <span class="kw">in </span>feature_indices.iter().enumerate() {
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw">let </span>color = active_colors
+<a href=#432 id=432 data-nosnippet>432</a>            .get(feat_idx)
+<a href=#433 id=433 data-nosnippet>433</a>            .copied()
+<a href=#434 id=434 data-nosnippet>434</a>            .unwrap_or(fallback_color);
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw">let </span>fill_meta = FillShaderFeatureMetadata::from_rgba(color);
+<a href=#436 id=436 data-nosnippet>436</a>        <span class="kw">for _ in </span><span class="number">0</span>..count {
+<a href=#437 id=437 data-nosnippet>437</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(v) = vertices.get(vert_cursor) <span class="kw">else </span>{
+<a href=#438 id=438 data-nosnippet>438</a>                <span class="kw">break</span>;
+<a href=#439 id=439 data-nosnippet>439</a>            };
+<a href=#440 id=440 data-nosnippet>440</a>            vert_cursor += <span class="number">1</span>;
+<a href=#441 id=441 data-nosnippet>441</a>            out.extend_from_slice(<span class="kw-2">&amp;</span>[
+<a href=#442 id=442 data-nosnippet>442</a>                fill_meta,
+<a href=#443 id=443 data-nosnippet>443</a>                pack_dynamic_circle_radii(v.normal[<span class="number">0</span>], v.edge_distance),
+<a href=#444 id=444 data-nosnippet>444</a>            ]);
+<a href=#445 id=445 data-nosnippet>445</a>        }
 <a href=#446 id=446 data-nosnippet>446</a>    }
-<a href=#447 id=447 data-nosnippet>447</a>}
+<a href=#447 id=447 data-nosnippet>447</a>    <span class="kw">for </span>v <span class="kw">in </span>vertices.get(vert_cursor..).unwrap_or(<span class="kw-2">&amp;</span>[]) {
+<a href=#448 id=448 data-nosnippet>448</a>        out.extend_from_slice(<span class="kw-2">&amp;</span>[
+<a href=#449 id=449 data-nosnippet>449</a>            FillShaderFeatureMetadata::from_rgba(fallback_color),
+<a href=#450 id=450 data-nosnippet>450</a>            pack_dynamic_circle_radii(v.normal[<span class="number">0</span>], v.edge_distance),
+<a href=#451 id=451 data-nosnippet>451</a>        ]);
+<a href=#452 id=452 data-nosnippet>452</a>    }
+<a href=#453 id=453 data-nosnippet>453</a>}
 </code></pre></div></section></main></body></html>
