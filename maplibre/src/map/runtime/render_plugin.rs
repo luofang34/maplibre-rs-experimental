@@ -8,7 +8,9 @@ use super::{
     frame::{frame_input_system, resolve_frame_view_system},
     resource_system::ResourceSystem,
     retention_system::{evict_before_upload, retention_system},
-    stage_systems::{cleanup_system, sort_phase_system, upload_system, GraphRunnerSystem},
+    stage_systems::{
+        begin_phases_system, cleanup_system, sort_phase_system, upload_system, GraphRunnerSystem,
+    },
     tile_memory::tile_bytes,
     tile_view_pattern_system::tile_view_pattern_system,
 };
@@ -101,6 +103,7 @@ impl<E: Environment> Plugin<E> for RenderPlugin {
         schedule.add_stage(RenderStageLabel::Request, SystemStage::default())?;
         let mut prepare_stage = SystemStage::default();
         prepare_stage
+            .add_early_system(begin_phases_system)
             .add_early_system(crate::render::scene_lighting::resolve_frame_lighting_system)
             .add_system(SystemContainer::new(ResourceSystem));
         schedule.add_stage(RenderStageLabel::Prepare, prepare_stage)?;
