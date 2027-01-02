@@ -36,8 +36,6 @@ jobs:
           targets: x86_64-unknown-linux-gnu
       - name: Install Dependencies
         uses: ./.github/actions/install-system-dependencies
-      - name: Install flatbuffers
-        uses: ./.github/actions/install-flatbuffers
       - name: Run looped mutation fuzzing and pure-CPU suites under AddressSanitizer
         shell: bash
         env:
