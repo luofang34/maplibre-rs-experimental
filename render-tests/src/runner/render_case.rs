@@ -136,6 +136,7 @@ fn configure_map_view(map: &mut HeadlessMap, meta: &TestMeta) {
         right: meta.padding.right,
     });
     map.set_terrain_skirts(meta.terrain_skirts);
+    map.set_cross_source_collisions(meta.cross_source_collisions);
     if let Some(meters) = meta.center_elevation {
         map.pin_center_elevation(meters);
     }
@@ -251,7 +252,11 @@ async fn render_fixture(
     test_dir: &Path,
 ) -> Result<(Difference, Difference, FixtureTelemetry), String> {
     let (mut style, meta) = load_style_blocking(test_dir)?;
-    let images = crate::sources::image_sources::lower(&mut style)?;
+    let images = crate::sources::image_sources::lower(
+        &mut style,
+        meta.fake_canvas.as_ref(),
+        &meta.canvas_updates,
+    )?;
     let mut map = create_map(&style, &meta).await?;
     configure_map_view(&mut map, &meta);
     let frame_count = fixture_frame_count(&style);
@@ -308,11 +313,12 @@ fn load_style_blocking(test_dir: &Path) -> Result<(Style, TestMeta), String> {
     super::operations::apply(
         &mut style,
         &super::operations::operations_of(&value),
-        (
-            &mut transitions,
-            &mut meta.paused_tiles,
-            &mut meta.zoom_change,
-        ),
+        super::operations::OperationState {
+            transitions: &mut transitions,
+            paused_tiles: &mut meta.paused_tiles,
+            canvas_updates: &mut meta.canvas_updates,
+            zoom_change: &mut meta.zoom_change,
+        },
     )?;
     meta.waited = transitions.now();
     transitions.settle(&mut style)?;

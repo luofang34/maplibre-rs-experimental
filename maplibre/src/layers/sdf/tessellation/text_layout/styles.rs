@@ -17,6 +17,16 @@ pub(super) struct CharStyle<'a> {
     pub(super) glyphs: &'a HashMap<u32, AtlasEntry>,
     /// The image the character is, with its size in layout pixels.
     pub(super) image: Option<(&'a AtlasEntry, [f32; 2], [f32; 2])>,
+    /// Factor in `0.0..=1.0` aligning shorter glyphs or images within the line (`top=0`, `center=0.5`, `bottom=1`).
+    pub(super) vertical_align_factor: f32,
+}
+
+fn vertical_align_factor(align: Option<&str>) -> f32 {
+    match align {
+        Some("top") => 0.0,
+        Some("center") => 0.5,
+        _ => 1.0,
+    }
 }
 
 impl CharStyle<'_> {
@@ -94,6 +104,7 @@ pub(super) fn char_styles<'a>(
                 color: section.color,
                 glyphs,
                 image,
+                vertical_align_factor: vertical_align_factor(section.vertical_align.as_deref()),
             },
             section.length,
         ));
@@ -105,6 +116,7 @@ pub(super) fn char_styles<'a>(
             color: None,
             glyphs: default,
             image: None,
+            vertical_align_factor: 1.0,
         },
     );
     styles.truncate(count);

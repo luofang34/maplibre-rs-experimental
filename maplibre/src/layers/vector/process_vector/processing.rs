@@ -322,6 +322,7 @@ fn symbol_layer<T: VectorTransferables, C: Context>(
         tessellator.configure_input(crate::sdf::tessellation::TextTessellationInput {
             coordinate_scale: extent_scale(layer),
             overscaling: request.overscaling(),
+            clip_buffer: None,
             source_ids: source_ids_for_slice(layer, slice),
             source_indices: crate::sdf::tessellation::source_feature_indices(
                 layer.features.len(),

@@ -260,6 +260,7 @@ fn process_symbol_layer<T: VectorTransferables, C: Context>(
     let mut tessellator = TextTessellator::with_assets(symbol_paint.clone(), zoom, atlas.clone());
     tessellator.configure_input(TextTessellationInput {
         overscaling: request.overscaling(),
+        clip_buffer: Some(f64::from(request.buffer.unwrap_or(128)) * crate::coords::EXTENT / 512.0),
         source_ids: selection.into_ids(),
         ..Default::default()
     });

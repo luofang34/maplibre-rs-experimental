@@ -29,6 +29,7 @@ pub(in crate::layers::sdf::collision_system) type EpochLayer<'a> = (
 
 pub(in crate::layers::sdf::collision_system) struct EpochGroup {
     pub(in crate::layers::sdf::collision_system) style_layer_id: String,
+    pub(in crate::layers::sdf::collision_system) source_name: Option<String>,
     pub(in crate::layers::sdf::collision_system) layer_id: crate::style::StyleLayerId,
     pub(in crate::layers::sdf::collision_system) style_layer_idx: Option<usize>,
     pub(in crate::layers::sdf::collision_system) zoom_limits: [f64; 2],
@@ -105,9 +106,11 @@ pub(in crate::layers::sdf::collision_system) fn build_epoch_groups(
                     .property_for(l.source_layer.as_deref())
                     .map(str::to_owned)
             });
+            let source_name = style_layer.and_then(|l| l.source.clone());
             let layer_id = crate::style::StyleLayerId::intern(&id);
             EpochGroup {
                 style_layer_id: id,
+                source_name,
                 layer_id,
                 style_layer_idx,
                 zoom_limits,

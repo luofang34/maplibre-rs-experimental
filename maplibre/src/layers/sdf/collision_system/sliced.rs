@@ -12,16 +12,19 @@ use rustc_hash::FxHashMap as HashMap;
 
 mod lookup;
 mod mirror;
+mod source_grids;
 
 use self::{
     lookup::{resolve_layer, resolve_paint_by_idx},
     mirror::{process_mirrored_group, MirrorOutputs, PinnedOutcome},
+    source_grids::{build_volume_filter, EpochGrids},
 };
 use super::{
     layer_pass::slice::{LayerSliceProgress, SlicePlacementState, SliceStepContext},
     signatures::{build_epoch_groups, populate_obstructed_grid, EpochGroup, EpochLayer},
     temporal, upload_diff,
     upload_flush::{resolve_allocation_id, PendingMetadataUpload},
+    volume_filter::CollisionVolumeFilter,
 };
 use crate::{
     coords::WorldTileCoords,
@@ -76,7 +79,7 @@ pub(super) struct ActiveEpoch {
     epoch_start_clock_ms: f32,
     pub(super) has_symbols: bool,
     saw_background_change: bool,
-    boxes: CollisionGrid,
+    grids: EpochGrids,
     placed: PlacedSymbols,
     groups: Vec<EpochGroup>,
     group_idx: usize,
@@ -84,7 +87,7 @@ pub(super) struct ActiveEpoch {
     outcomes: HashMap<String, PinnedOutcome>,
     mirrored: VecDeque<MirroredLayerGroup>,
     pending_uploads: VecDeque<PendingMetadataUpload>,
-    volume_filter: Option<Box<dyn super::volume_filter::CollisionVolumeFilter>>,
+    volume_filter: Option<Box<dyn CollisionVolumeFilter>>,
 }
 
 /// Shared frame resources and caches used while stepping a sliced collision epoch.
@@ -109,38 +112,17 @@ impl ActiveEpoch {
         mut boxes: CollisionGrid,
         epoch_start_clock_ms: f32,
     ) -> Self {
-        populate_obstructed_grid(
-            &mut boxes,
-            view_state.width(),
-            view_state.height(),
-            world.resources.get(),
-        );
+        let (w, h) = (view_state.width(), view_state.height());
+        populate_obstructed_grid(&mut boxes, w, h, world.resources.get());
+        let cross_source = world
+            .resources
+            .get::<super::CrossSourceCollisions>()
+            .is_none_or(|c| c.0);
         let has_symbols = layers.iter().any(|(_, _, _, in_range)| *in_range);
         let groups = build_epoch_groups(style, layers);
         let gpu_vp = crate::sdf::covering::frame_gpu_view_projection(world, style, view_state);
-        let volume_groups: Vec<super::volume_filter::CollisionVolumeLayerGroup<'_>> = groups
-            .iter()
-            .map(|g| super::volume_filter::CollisionVolumeLayerGroup {
-                layer_id: g.layer_id,
-                style_layer_id: &g.style_layer_id,
-                style_layer_idx: g.style_layer_idx,
-                coords: &g.coords,
-            })
-            .collect();
-        let volume_filter = world
-            .resources
-            .get::<super::volume_filter::CollisionVolumeFilterHook>()
-            .and_then(|hook| {
-                hook.0
-                    .build_epoch_filter(&super::volume_filter::CollisionVolumeEpochContext {
-                        world,
-                        style,
-                        view_state,
-                        gpu_vp,
-                        projection: &projection,
-                        groups: &volume_groups,
-                    })
-            });
+        let volume_filter =
+            build_volume_filter(world, style, view_state, gpu_vp, &projection, &groups);
 
         Self {
             style_revision: style.revision(),
@@ -153,7 +135,7 @@ impl ActiveEpoch {
             epoch_start_clock_ms,
             has_symbols,
             saw_background_change: false,
-            boxes,
+            grids: EpochGrids::new(boxes, cross_source),
             placed: PlacedSymbols::default(),
             groups,
             group_idx: 0,
@@ -312,7 +294,12 @@ impl ActiveEpoch {
                 volume_filter: self.volume_filter.as_deref(),
             },
             SlicePlacementState {
-                boxes: &mut self.boxes,
+                boxes: self.grids.grid_for_mut(
+                    group.source_name.as_deref(),
+                    self.view_state.width(),
+                    self.view_state.height(),
+                    ctx.world.resources.get(),
+                ),
                 placed: &mut self.placed,
                 history: ctx.history,
                 scratch: ctx.scratch,
@@ -429,7 +416,7 @@ impl ActiveEpoch {
     pub(super) fn into_committed(self) -> CommittedEpoch {
         CommittedEpoch {
             placed: self.placed,
-            grid: self.boxes,
+            grid: self.grids.into_shared(),
             zoom: self.zoom,
             bearing: self.bearing,
             pitch: self.pitch,
@@ -443,7 +430,7 @@ impl ActiveEpoch {
             group.recycle(scratch);
         }
         self.recycle_pending_uploads(scratch);
-        std::mem::take(&mut self.boxes)
+        self.grids.into_shared()
     }
 
     fn recycle_pending_uploads(&mut self, scratch: &mut upload_diff::MetadataScratchPool) {
@@ -470,10 +457,11 @@ impl ActiveEpoch {
             epoch_start_clock_ms: 0.0,
             has_symbols: true,
             saw_background_change: false,
-            boxes: CollisionGrid::new(0.0, 0.0),
+            grids: EpochGrids::new(CollisionGrid::new(0.0, 0.0), true),
             placed: PlacedSymbols::default(),
             groups: vec![EpochGroup {
                 style_layer_id: "follower".to_owned(),
+                source_name: None,
                 layer_id: StyleLayerId::intern("follower"),
                 style_layer_idx: Some(0),
                 zoom_limits: [f64::NEG_INFINITY, 24.0],

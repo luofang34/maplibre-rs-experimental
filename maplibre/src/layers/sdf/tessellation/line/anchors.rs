@@ -70,14 +70,35 @@ fn length(line: &[Point]) -> f64 {
 
 /// The parts of `lines` inside the tile square.
 pub(in crate::layers::sdf::tessellation) fn clip_to_tile(lines: &[Vec<Point>]) -> Vec<Vec<Point>> {
-    let extent = EXTENT;
+    clip_lines(lines, 0.0, EXTENT, false)
+}
+
+/// The parts of `lines` inside the tile plus its `clip_buffer` margin for `line-center` labels.
+pub(in crate::layers::sdf::tessellation) fn clip_for_center(
+    lines: &[Vec<Point>],
+    clip_buffer: Option<f64>,
+) -> Vec<Vec<Point>> {
+    match clip_buffer {
+        Some(margin) => clip_lines(lines, -margin, EXTENT + margin, true)
+            .into_iter()
+            .filter(|line| line.len() > 1)
+            .collect(),
+        None => lines
+            .iter()
+            .filter(|line| line.len() > 1)
+            .cloned()
+            .collect(),
+    }
+}
+
+fn clip_lines(lines: &[Vec<Point>], min: f64, max: f64, inclusive_max: bool) -> Vec<Vec<Point>> {
     let mut clipped: Vec<Vec<Point>> = Vec::new();
     for line in lines {
         let mut current: Option<usize> = None;
         for pair in line.windows(2) {
             let [a, b] = pair else { continue };
             let (mut from, mut to) = (*a, *b);
-            if !clip_segment(&mut from, &mut to, extent) {
+            if !clip_segment(&mut from, &mut to, min, max, inclusive_max) {
                 continue;
             }
             let continues = current
@@ -95,14 +116,16 @@ pub(in crate::layers::sdf::tessellation) fn clip_to_tile(lines: &[Vec<Point>]) -
     clipped
 }
 
-/// Trims a segment to the square `0..extent` in each axis; false when nothing remains.
-fn clip_segment(from: &mut Point, to: &mut Point, extent: f64) -> bool {
+/// Trims a segment to `[min, max)` (or `[min, max]` when `inclusive_max`) in each axis.
+fn clip_segment(from: &mut Point, to: &mut Point, min: f64, max: f64, inclusive_max: bool) -> bool {
     for is_y in [false, true] {
         let coord = |p: &Point| if is_y { p[1] } else { p[0] };
-        for bound in [0.0, extent] {
+        for (bound, is_min) in [(min, true), (max, false)] {
             let inside = |value: f64| {
-                if bound == 0.0 {
+                if is_min {
                     value >= bound
+                } else if inclusive_max {
+                    value <= bound
                 } else {
                     value < bound
                 }

@@ -57,6 +57,7 @@ pub struct TextTessellator {
     /// How many times the tile is magnified past the zoom its source stops at; zero or one when
     /// it is not.
     pub overscaling: f64,
+    clip_buffer: Option<f64>,
     /// Source IDs indexed by the feature order supplied to the geometry processor.
     pub source_ids: Vec<Option<u64>>,
     /// Original MVT/MLT feature indices indexed by slice feature order.
@@ -98,6 +99,7 @@ impl TextTessellator {
             features: Vec::new(),
             coordinate_scale: 1.0,
             overscaling: 1.0,
+            clip_buffer: None,
             source_ids: Vec::new(),
             source_indices: Vec::new(),
             feature_state_ctx: None,
@@ -362,7 +364,7 @@ impl TextTessellator {
         };
         let parts: Vec<Vec<[f64; 2]>> = match placement {
             LinePlacement::Line => line::anchors::clip_to_tile(&lines),
-            LinePlacement::Center => lines.into_iter().filter(|line| line.len() > 1).collect(),
+            LinePlacement::Center => line::anchors::clip_for_center(&lines, self.clip_buffer),
         };
         let repeat_key: Option<Arc<str>> = match placement {
             LinePlacement::Line => {

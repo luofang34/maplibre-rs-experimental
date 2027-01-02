@@ -220,7 +220,14 @@ impl ViewState {
         padding: ViewStatePadding,
     ) -> Option<ViewRegion> {
         self.view_region_bounding_box(&self.inverted_view_projection().ok()?)
-            .map(|bounding_box| {
+            .map(|mut bounding_box| {
+                let tile_width = TILE_SIZE / self.zoom.scale_to_zoom_level(visible_level);
+                if tile_width > 0.0 {
+                    let min_frac = (bounding_box.min.x / tile_width).rem_euclid(1.0);
+                    if min_frac <= 1e-6 || (1.0 - min_frac) <= 1e-6 {
+                        bounding_box.min.x -= tile_width * 1e-6;
+                    }
+                }
                 ViewRegion::new(
                     bounding_box,
                     match padding {
@@ -470,3 +477,6 @@ pub(crate) use pose::{
     camera_direction, distance_to_center_from_altitude, DISTANCE_TO_CENTER_WHEN_LOOKING_UP_METERS,
 };
 pub use pose::{camera_ground_position, CameraOptions, CameraPose};
+
+#[cfg(test)]
+mod tests;

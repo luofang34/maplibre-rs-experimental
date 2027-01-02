@@ -152,6 +152,7 @@ pub(super) fn reorder(quads: &mut Vec<GpuSymbolQuad>, features: &mut [Feature]) 
 pub(crate) struct TextTessellationInput {
     pub coordinate_scale: f64,
     pub overscaling: f64,
+    pub clip_buffer: Option<f64>,
     pub source_ids: Vec<Option<u64>>,
     pub source_indices: Vec<Option<u32>>,
     pub shared_properties: Vec<std::sync::Arc<FeatureProperties>>,
@@ -178,6 +179,7 @@ impl super::TextTessellator {
         if input.overscaling > 0.0 {
             self.overscaling = input.overscaling;
         }
+        self.clip_buffer = input.clip_buffer;
         self.source_ids = input.source_ids;
         self.source_indices = input.source_indices;
         self.shared_properties = input.shared_properties;

@@ -359,8 +359,11 @@ fn place_line(
         .zip(block.chars.get(line).into_iter().flatten())
     {
         if let Some((entry, size, hang)) = style.image {
-            // An image sits on the bottom of the line's content.
-            let (x, y) = (pen + hang[0], baseline + content - size[1] + hang[1]);
+            // An image aligns vertically within the line's content using `vertical-align`.
+            let (x, y) = (
+                pen + hang[0],
+                baseline + (content - size[1]) * style.vertical_align_factor + hang[1],
+            );
             let entry = AtlasEntry {
                 kind: 3,
                 ..entry.clone()
@@ -378,9 +381,10 @@ fn place_line(
         };
         let scale = style.scale;
         if glyph.rect[2] > 0 && glyph.rect[3] > 0 {
-            // Smaller glyphs of a line sit on its bottom, where the largest one does.
+            // Smaller glyphs align vertically within the line's content using `vertical-align`.
             let x = pen + glyph.metrics[0] * scale;
-            let y = baseline - glyph.metrics[1] * scale + content - scale * 24.0;
+            let y = baseline - glyph.metrics[1] * scale
+                + (content - scale * 24.0) * style.vertical_align_factor;
             let first_index = emit.quads.len() * 6;
             let bounds = [
                 x,

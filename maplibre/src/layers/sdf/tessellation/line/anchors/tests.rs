@@ -158,3 +158,24 @@ fn a_magnified_tile_starts_its_repeats_where_the_tile_it_magnifies_would() {
     assert_eq!(plain.first().map(|a| a.point[0]), Some(400.0));
     assert_eq!(magnified.first().map(|a| a.point[0]), Some(300.0));
 }
+
+#[test]
+fn clip_for_center_trims_to_source_buffer_and_shifts_midpoint() {
+    let line = vec![[1000.0, 2000.0], [7000.0, 2000.0]];
+    let spacing = AnchorSpacing {
+        max_angle: 180.0_f64.to_radians(),
+        ..params(1000.0, 200.0)
+    };
+    let clipped = clip_for_center(std::slice::from_ref(&line), Some(1024.0));
+    assert_eq!(clipped, vec![vec![[1000.0, 2000.0], [5120.0, 2000.0]]]);
+    assert_eq!(
+        center_anchor(&clipped[0], spacing).map(|a| a.point[0]),
+        Some(3060.0)
+    );
+    let unclipped = clip_for_center(&[line], None);
+    assert_eq!(unclipped, vec![vec![[1000.0, 2000.0], [7000.0, 2000.0]]]);
+    assert_eq!(
+        center_anchor(&unclipped[0], spacing).map(|a| a.point[0]),
+        Some(4000.0)
+    );
+}

@@ -51,6 +51,12 @@ use runner::{operations, render_case::run_test_with_telemetry};
 // Test metadata
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FakeCanvas {
+    id: String,
+    image: String,
+}
+
 #[derive(Debug)]
 struct TestMeta {
     width: u32,
@@ -65,6 +71,12 @@ struct TestMeta {
     show_padding: bool,
     /// Whether each layer counts its draws instead of shading, as `showOverdrawInspector` asks.
     show_overdraw: bool,
+    /// Whether symbols from different sources collide against each other.
+    cross_source_collisions: bool,
+    /// Fake canvas element registered by `metadata.test.addFakeCanvas`.
+    fake_canvas: Option<FakeCanvas>,
+    /// Updated fake canvas image paths recorded by `updateFakeCanvas` operations.
+    canvas_updates: std::collections::HashMap<String, String>,
     /// The test metadata of a query fixture, which carries `queryGeometry`.
     query: Option<serde_json::Map<String, Value>>,
     /// Whether terrain tiles hang skirts, from `terrainSkirtLength`.
@@ -94,6 +106,9 @@ impl Default for TestMeta {
             pixel_ratio: 1.0,
             show_padding: false,
             show_overdraw: false,
+            cross_source_collisions: true,
+            fake_canvas: None,
+            canvas_updates: std::collections::HashMap::new(),
             terrain_skirts: maplibre::terrain::TerrainSkirts::Auto,
             query: None,
             padding: camera_options::Padding::default(),
@@ -152,6 +167,20 @@ fn parse_test_meta(style_value: &Value) -> TestMeta {
             .get("showOverdrawInspector")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        cross_source_collisions: test
+            .get("crossSourceCollisions")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        fake_canvas: test
+            .get("addFakeCanvas")
+            .and_then(Value::as_object)
+            .and_then(|obj| {
+                Some(FakeCanvas {
+                    id: obj.get("id")?.as_str()?.to_owned(),
+                    image: obj.get("image")?.as_str()?.to_owned(),
+                })
+            }),
+        canvas_updates: std::collections::HashMap::new(),
         query: test.contains_key("queryGeometry").then(|| test.clone()),
         terrain_skirts: match test.get("terrainSkirtLength").and_then(Value::as_str) {
             Some("none") => maplibre::terrain::TerrainSkirts::None,

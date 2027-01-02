@@ -302,6 +302,11 @@ impl HeadlessMap {
         self.map_context.set_placement_config(config);
     }
 
+    /// Configures whether symbols from different sources collide against each other.
+    pub fn set_cross_source_collisions(&mut self, enabled: bool) {
+        self.map_context.set_cross_source_collisions(enabled);
+    }
+
     /// Whether terrain tiles hang skirts below their edges, as GL JS `terrainSkirtLength`.
     pub fn set_terrain_skirts(&mut self, skirts: crate::terrain::TerrainSkirts) {
         self.map_context.world.resources.insert(skirts);

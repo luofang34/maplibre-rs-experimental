@@ -19,6 +19,8 @@ pub struct TextSection {
     pub font: Option<String>,
     /// The image the run is, drawn in the line of text in place of a character.
     pub image: Option<String>,
+    /// Vertical alignment (`"top"`, `"center"`, or `"bottom"`) within the line.
+    pub vertical_align: Option<String>,
 }
 
 /// The text of a symbol: a `{token}` template, a literal, or an expression producing text, in
@@ -85,8 +87,9 @@ impl TextField {
             .split(FORMAT_SECTION)
             .filter(|section| !section.is_empty())
         {
-            let mut fields = section.splitn(5, FORMAT_FIELD);
-            let (scale, color, font, content, image) = (
+            let mut fields = section.splitn(6, FORMAT_FIELD);
+            let (scale, color, font, content, image, vertical_align) = (
+                fields.next().unwrap_or_default(),
                 fields.next().unwrap_or_default(),
                 fields.next().unwrap_or_default(),
                 fields.next().unwrap_or_default(),
@@ -100,6 +103,7 @@ impl TextField {
                 color: crate::util::css_color::parse_css_color(color),
                 font: crate::style::property::text::parse_font_list(font),
                 image: (!image.is_empty()).then(|| image.to_owned()),
+                vertical_align: (!vertical_align.is_empty()).then(|| vertical_align.to_owned()),
             });
         }
         plain_if_unstyled(plain, sections)
@@ -129,6 +133,10 @@ fn push_encoded_section(encoded: &mut String, section: &TextSection, content: &s
     }
     encoded.push(FORMAT_FIELD);
     encoded.push_str(section.image.as_deref().unwrap_or_default());
+    if let Some(align) = &section.vertical_align {
+        encoded.push(FORMAT_FIELD);
+        encoded.push_str(align);
+    }
 }
 
 fn section_from_formatted(
@@ -147,6 +155,7 @@ fn section_from_formatted(
             .filter(|fonts| !fonts.is_empty())
             .map(|fonts| fonts.join(",")),
         image: section.image.as_ref().map(|image| image.name.clone()),
+        vertical_align: section.vertical_align.clone(),
     }
 }
 
@@ -156,6 +165,7 @@ fn plain_if_unstyled(plain: String, sections: Vec<TextSection>) -> TextField {
             && section.color.is_none()
             && section.font.is_none()
             && section.image.is_none()
+            && section.vertical_align.is_none()
     }) {
         return TextField::plain(plain);
     }
@@ -242,6 +252,7 @@ impl FormattedText {
             section.color.map(|c| c.map(f32::to_bits)).hash(hasher);
             section.font.hash(hasher);
             section.image.hash(hasher);
+            section.vertical_align.hash(hasher);
         }
     }
 
@@ -267,26 +278,32 @@ impl FormattedText {
 }
 
 fn push_section_json(format: &mut Vec<serde_json::Value>, section: &TextSection, content: &str) {
-    let Some(image) = &section.image else {
-        let mut options = serde_json::Map::new();
-        if let Some(scale) = section.scale {
-            options.insert("font-scale".into(), serde_json::json!(scale));
+    let mut options = serde_json::Map::new();
+    if let Some(scale) = section.scale {
+        options.insert("font-scale".into(), serde_json::json!(scale));
+    }
+    if let Some([r, g, b, a]) = section.color {
+        let color = csscolorparser::Color::new(r, g, b, a);
+        options.insert("text-color".into(), color.to_css_hex().to_string().into());
+    }
+    if let Some(font) = &section.font {
+        let fonts: Vec<&str> = font.split(',').collect();
+        options.insert("text-font".into(), serde_json::json!(["literal", fonts]));
+    }
+    if let Some(align) = &section.vertical_align {
+        options.insert("vertical-align".into(), serde_json::json!(align));
+    }
+    if let Some(image) = &section.image {
+        format.push(serde_json::json!(["image", image]));
+        if !options.is_empty() {
+            format.push(serde_json::Value::Object(options));
         }
-        if let Some([r, g, b, a]) = section.color {
-            let color = csscolorparser::Color::new(r, g, b, a);
-            options.insert("text-color".into(), color.to_css_hex().to_string().into());
-        }
-        if let Some(font) = &section.font {
-            let fonts: Vec<&str> = font.split(',').collect();
-            options.insert("text-font".into(), serde_json::json!(["literal", fonts]));
-        }
-        format.extend([
-            serde_json::json!(content),
-            serde_json::Value::Object(options),
-        ]);
         return;
-    };
-    format.push(serde_json::json!(["image", image]));
+    }
+    format.extend([
+        serde_json::json!(content),
+        serde_json::Value::Object(options),
+    ]);
 }
 
 /// Parses a serialized JSON string array of font names into a comma-joined font stack.
@@ -335,5 +352,57 @@ impl PropertyValue for FormattedText {
             Value::String(text) => Some(Self(TextField::decode(text))),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vertical_align_roundtrips_through_encode_decode_and_json() {
+        let sections = vec![
+            TextSection {
+                length: 1,
+                image: Some("icon".into()),
+                vertical_align: Some("top".into()),
+                ..Default::default()
+            },
+            TextSection {
+                length: 2,
+                scale: Some(0.8),
+                vertical_align: Some("center".into()),
+                ..Default::default()
+            },
+            TextSection {
+                length: 1,
+                vertical_align: Some("bottom".into()),
+                ..Default::default()
+            },
+            TextSection {
+                length: 1,
+                vertical_align: None,
+                ..Default::default()
+            },
+        ];
+        let original = TextField("\u{FFFC}Hi!?".into(), sections);
+        let decoded = TextField::decode(&original.encode());
+        assert_eq!(decoded, original);
+
+        let json = FormattedText(original).to_json();
+        assert_eq!(
+            json,
+            serde_json::json!([
+                "format",
+                ["image", "icon"],
+                {"vertical-align": "top"},
+                "Hi",
+                {"font-scale": 0.8_f32, "vertical-align": "center"},
+                "!",
+                {"vertical-align": "bottom"},
+                "?",
+                {}
+            ])
+        );
     }
 }

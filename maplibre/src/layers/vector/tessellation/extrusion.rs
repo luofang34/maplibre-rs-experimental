@@ -187,7 +187,7 @@ impl ExtrusionHeights {
             part,
             rounded_corner_distance: evaluate(&options.rounded_corner_distance, zoom),
             translucent: options.translucent,
-            suppress_tile_boundary_walls: options.clip_buffer == Some(0.0),
+            suppress_tile_boundary_walls: options.translucent && options.clip_buffer == Some(0.0),
             has_pattern: options.has_pattern,
             keep_walls_when_flat: options.keep_walls_when_flat,
         }

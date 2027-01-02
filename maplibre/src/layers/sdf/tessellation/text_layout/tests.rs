@@ -163,3 +163,77 @@ fn a_bidirectional_mark_is_not_drawn_even_where_the_font_has_a_glyph_for_it() {
     };
     assert_eq!(laid_out("A\u{200E}A"), laid_out("AA"));
 }
+
+#[test]
+fn vertical_align_orders_shorter_glyphs_and_inline_images_top_to_bottom() {
+    let glyph = AtlasEntry {
+        rect: [0, 0, 10, 18],
+        metrics: [0., -9., 10., 1.],
+        kind: 0,
+        ..Default::default()
+    };
+    let icon = AtlasEntry {
+        rect: [0, 0, 12, 12],
+        metrics: [0., 0., 12., 1.],
+        kind: 1,
+        ..Default::default()
+    };
+    let atlas = SymbolAtlas {
+        glyphs: [("test".into(), [('A' as u32, glyph)].into_iter().collect())]
+            .into_iter()
+            .collect(),
+        icons: [("dot".into(), icon)].into_iter().collect(),
+        ..Default::default()
+    };
+    let symbol = CollectedSymbol {
+        source: Default::default(),
+        line: None,
+        anchor: geo_types::Point::new(100., 100.),
+        properties: Default::default(),
+        angle: 0.,
+        vertical: None,
+        fallback: false,
+        repeat_key: None,
+        polygon: None,
+    };
+    let min_y = |field: serde_json::Value, quad_idx: usize| {
+        let paint: SymbolPaint = serde_json::from_value(serde_json::json!({
+            "text-field": field, "text-font": ["test"], "text-size": 24
+        }))
+        .expect("paint");
+        let mut quads = Vec::new();
+        append(&symbol, &paint, 12., &atlas, &mut quads);
+        quads[quad_idx]
+            .corner_offsets_q5()
+            .into_iter()
+            .map(|[_, y]| i32::from(y))
+            .min()
+            .expect("min y")
+    };
+    let image_ys: Vec<i32> = ["top", "center", "bottom"]
+        .into_iter()
+        .map(|align| {
+            min_y(
+                serde_json::json!(["format", ["image", "dot"], {"vertical-align": align}, "A", {"font-scale": 1.5}]),
+                0,
+            )
+        })
+        .collect();
+    assert!(
+        image_ys[0] < image_ys[1] && image_ys[1] < image_ys[2],
+        "expected image top < center < bottom, got {image_ys:?}"
+    );
+    let glyph_ys: Vec<i32> = ["top", "center", "bottom"]
+        .into_iter()
+        .map(|align| {
+            min_y(
+                serde_json::json!(["format", "A", {"font-scale": 1.5}, "A", {"font-scale": 0.5, "vertical-align": align}]),
+                1,
+            )
+        })
+        .collect();
+    assert!(
+        glyph_ys[0] < glyph_ys[1] && glyph_ys[1] < glyph_ys[2],
+        "expected glyph top < center < bottom, got {glyph_ys:?}"
+    );
+}

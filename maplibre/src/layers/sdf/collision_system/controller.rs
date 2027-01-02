@@ -44,6 +44,16 @@ impl PlacementConfig {
     }
 }
 
+/// World resource controlling whether symbols from different sources collide against each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrossSourceCollisions(pub bool);
+
+impl Default for CrossSourceCollisions {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
 /// Frame-level signals inspected by [`PlacementController::should_place`].
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct PlacementTriggers {

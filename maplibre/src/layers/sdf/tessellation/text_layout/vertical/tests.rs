@@ -56,6 +56,7 @@ fn a_vertical_line_counts_an_em_for_an_upright_glyph() {
         color: None,
         glyphs: &glyphs,
         image: None,
+        vertical_align_factor: 1.0,
     };
     let text = chars("ボن");
     let styles = vec![style.clone(), style];
@@ -131,6 +132,7 @@ fn vertical_glyph_stacking_offsets_advance_downward_by_em() {
         color: None,
         glyphs: &glyphs,
         image: None,
+        vertical_align_factor: 1.0,
     };
     let text = chars("東京駅");
     let styles = vec![style.clone(), style.clone(), style];

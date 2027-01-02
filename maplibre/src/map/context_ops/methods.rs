@@ -9,6 +9,14 @@ impl MapContext {
         crate::render::frame_signals::mark_dirty(&mut self.world);
     }
 
+    /// Configures whether symbols from different sources collide against each other.
+    pub fn set_cross_source_collisions(&mut self, enabled: bool) {
+        self.world
+            .resources
+            .insert(crate::sdf::CrossSourceCollisions(enabled));
+        crate::render::frame_signals::mark_dirty(&mut self.world);
+    }
+
     /// Updates the logical viewport and resizes the physical presentation surface.
     /// `scale_factor` is the number of physical pixels per logical unit.
     /// Logical dimensions remain at least one unit even below the device scale.

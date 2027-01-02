@@ -1,7 +1,7 @@
 //! Places elevated text and icons on discrete placement epochs, interpolating fades on the GPU.
 use std::borrow::Cow;
 
-pub use controller::PlacementConfig;
+pub use controller::{CrossSourceCollisions, PlacementConfig};
 use controller::{PlacementController, PlacementTriggers};
 use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]

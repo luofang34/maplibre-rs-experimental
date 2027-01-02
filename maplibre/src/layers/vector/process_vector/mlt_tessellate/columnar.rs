@@ -127,6 +127,7 @@ pub(super) fn tessellate_columnar_symbol<T: VectorTransferables, C: Context>(
     tessellator.configure_input(TextTessellationInput {
         coordinate_scale: col.extent_scale,
         overscaling: request.overscaling(),
+        clip_buffer: None,
         source_ids: sliced_ids,
         source_indices: crate::sdf::tessellation::source_feature_indices(prop_count, sel_slice),
         shared_properties: sliced_props,

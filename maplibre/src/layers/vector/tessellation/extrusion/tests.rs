@@ -426,3 +426,27 @@ fn compact_extrusion_allows_overscale_and_tall_base_without_rise_or_pattern() {
         assert!(!can_encode_compact_extrusion(&[other]));
     }
 }
+
+#[test]
+fn zero_clip_buffer_only_suppresses_tile_boundary_walls_when_translucent() {
+    let props = crate::style::expression::FeatureProperties::default();
+    let opts = |translucent| crate::vector::tessellation::ExtrusionOptions {
+        height: None,
+        base: None,
+        base_min_agl: None,
+        height_min_agl: None,
+        base_datum: None,
+        height_datum: None,
+        part: None,
+        rounded_corner_distance: None,
+        translucent,
+        clip_buffer: Some(0.0),
+        has_pattern: false,
+        overscale: 0,
+        keep_walls_when_flat: false,
+    };
+    let opaque = ExtrusionHeights::for_feature(&opts(false), &props, 14.0);
+    let translucent = ExtrusionHeights::for_feature(&opts(true), &props, 14.0);
+    assert!(!opaque.suppress_tile_boundary_walls);
+    assert!(translucent.suppress_tile_boundary_walls);
+}

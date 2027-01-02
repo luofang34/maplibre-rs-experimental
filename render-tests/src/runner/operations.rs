@@ -109,9 +109,18 @@ pub(crate) struct ZoomChange {
     pub at: f64,
 }
 
+/// Mutable harness state updated while applying runtime operations.
+pub(crate) struct OperationState<'a> {
+    pub transitions: &'a mut super::transitions::Transitions,
+    pub paused_tiles: &'a mut std::collections::HashMap<String, f64>,
+    pub canvas_updates: &'a mut std::collections::HashMap<String, String>,
+    pub zoom_change: &'a mut Option<ZoomChange>,
+}
+
 struct ApplyContext<'a> {
     transitions: &'a mut super::transitions::Transitions,
     paused_tiles: &'a mut std::collections::HashMap<String, f64>,
+    canvas_updates: &'a mut std::collections::HashMap<String, String>,
     zoom_change: &'a mut Option<ZoomChange>,
 }
 
@@ -176,8 +185,26 @@ fn apply_camera_op(
             Some(Ok(()))
         }
         ("setCenter", _) => Some(apply_set_center(style, arg_value(items, 1))),
+        ("updateFakeCanvas", Some(source)) => {
+            Some(apply_update_fake_canvas(style, source, items, ctx))
+        }
         _ => None,
     }
+}
+
+fn apply_update_fake_canvas(
+    style: &Style,
+    source: &str,
+    items: &[Value],
+    ctx: &mut ApplyContext<'_>,
+) -> Result<(), String> {
+    if !style.sources.contains_key(source) {
+        return Err(format!("unknown source `{source}`"));
+    }
+    let image = arg_text(items, 2).ok_or_else(|| "needs an image path".to_owned())?;
+    ctx.canvas_updates
+        .insert(source.to_owned(), image.to_owned());
+    Ok(())
 }
 
 fn apply_style_op(
@@ -286,8 +313,13 @@ fn apply_set_style(style: &mut Style, arg: Value) -> Result<(), String> {
         other => other,
     };
     crate::sources::tilesets::resolve_sources(&mut replacement)?;
+    let explicit_ideograph = replacement.get("localIdeographFontFamily").is_some()
+        || replacement.get("local-ideograph-font-family").is_some();
     let mut replaced: Style = serde_json::from_value(replacement)
         .map_err(|error| format!("setStyle: invalid style: {error}"))?;
+    if !explicit_ideograph {
+        replaced.local_ideograph_font_family = None;
+    }
     // A style that does not place the camera leaves it where it is.
     replaced.center = replaced.center.or(style.center);
     replaced.zoom = replaced.zoom.or(style.zoom);
@@ -387,16 +419,13 @@ fn apply_one(
 pub(crate) fn apply(
     style: &mut Style,
     operations: &[Value],
-    (transitions, paused_tiles, zoom_change): (
-        &mut super::transitions::Transitions,
-        &mut std::collections::HashMap<String, f64>,
-        &mut Option<ZoomChange>,
-    ),
+    state: OperationState<'_>,
 ) -> Result<(), String> {
     let mut ctx = ApplyContext {
-        transitions,
-        paused_tiles,
-        zoom_change,
+        transitions: state.transitions,
+        paused_tiles: state.paused_tiles,
+        canvas_updates: state.canvas_updates,
+        zoom_change: state.zoom_change,
     };
     for operation in operations {
         apply_one(style, operation, &mut ctx)?;

@@ -245,7 +245,16 @@ impl super::CollisionSystem {
         let (content_sig, vis_hash) =
             self.sig_cache
                 .resolve_content_sig(world, style, (zoom, pitch_rad), &self.seen);
-        let terrain_sig = signatures::terrain_signature(world);
+        let cross_source = world
+            .resources
+            .get::<super::CrossSourceCollisions>()
+            .is_none_or(|c| c.0);
+        let terrain_sig = signatures::terrain_signature(world)
+            ^ if cross_source {
+                0
+            } else {
+                0x9E37_79B9_7F4A_7C15
+            };
         (content_sig, vis_hash, terrain_sig)
     }
 

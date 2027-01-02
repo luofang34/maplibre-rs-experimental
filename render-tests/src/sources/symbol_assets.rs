@@ -15,6 +15,7 @@ struct LocalAssets;
 fn asset_path(url: &str) -> Option<PathBuf> {
     let relative = url.strip_prefix("local://")?;
     let (directory, rest) = relative.split_once('/')?;
+    let rest = rest.split_once('?').map_or(rest, |(path, _)| path);
     if !matches!(directory, "glyphs" | "sprites" | "fonts") {
         return None;
     }
@@ -76,4 +77,19 @@ pub(crate) fn load_atlas_blocking(
     })
     .map_err(|error| format!("Cannot load symbol assets: {error:?}"))?;
     Ok(Some(atlas))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_path_strips_query_string() {
+        assert_eq!(
+            asset_path("local://glyphs/NotoCJK/0-255.pbf?ignore=NotoCJK&hat_tip=jfirebaugh"),
+            Some(PathBuf::from(
+                "render-tests/src/assets/glyphs/NotoCJK/0-255.pbf"
+            ))
+        );
+    }
 }

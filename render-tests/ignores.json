@@ -1,29 +1,23 @@
 {
   "baseline": {
     "total": 1701,
-    "passed": 1643,
-    "ignored": 58,
+    "passed": 1652,
+    "ignored": 49,
     "render_total": 1564,
-    "render_passed": 1507,
+    "render_passed": 1516,
     "query_total": 137,
     "query_passed": 136
   },
   "ignores": {
-    "background-color/colorSpace-hcl": "HCL color-space interpolation curve on `background-color` differs from the GL JS reference",
-    "canvas/default": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
-    "canvas/power-of-two": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
-    "canvas/update": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
-    "circle-radius/antimeridian": "Circle wrap-around across the antimeridian clips differently from GL JS",
+    "background-color/colorSpace-hcl": "`color.rs` matches `@maplibre/maplibre-gl-style-spec` / `mln-rs` D65 HCL; vendored GL JS `expected.png` is a pre-D50 2016 artifact passing only under `pixelmatch(0.1285)`",
     "custom-layer-js/depth": "Style-level JS `addCustomLayer` operation is not supported; custom passes use Rust `Plugin` / host GPU hooks",
     "custom-layer-js/null-island": "Style-level JS `addCustomLayer` operation is not supported; custom passes use Rust `Plugin` / host GPU hooks",
     "custom-layer-js/tent-3d": "Style-level JS `addCustomLayer` operation is not supported; custom passes use Rust `Plugin` / host GPU hooks",
     "debug/collision-lines": "Debug `showCollisionBoxes` line-symbol box inspector styling differs from GL JS",
     "debug/collision-pitched-wrapped": "Debug `showCollisionBoxes` wrapped pitched collision overlay differs from GL JS",
-    "fill-extrusion-pattern/function-2": "Data-driven `fill-extrusion-pattern` wall UV/cross-fade shading differs from GL JS",
     "high-pitch/terrain-pitch95": "Above-horizon 95-degree terrain pitch near-plane clipping differs from GL JS",
-    "icon-no-cross-source-collision/default": "Cross-source symbol collision ordering differs from GL JS placement priority",
-    "icon-text-fit/textFit-grid-long-vertical": "Vertical writing-mode `icon-text-fit` stretch calculation differs from GL JS",
-    "icon-text-fit/textFit-grid-short-vertical": "Vertical writing-mode `icon-text-fit` stretch calculation differs from GL JS",
+    "icon-text-fit/textFit-grid-long-vertical": "External `render-tests/src/assets/glyphs/NotoCJK/` lacks `19968-20223.pbf` and `22016-22271.pbf` CJK ranges",
+    "icon-text-fit/textFit-grid-short-vertical": "External `render-tests/src/assets/glyphs/NotoCJK/` lacks `19968-20223.pbf` and `22016-22271.pbf` CJK ranges",
     "is-supported-script/layout": "GL JS reference expects `\"Not renderable\"` for Devanagari because GL JS lacks Indic shaping, whereas `maplibre-rs` supports Devanagari shaping via `harfrust`",
     "pixel-ratio/veryhigh": "Physical 8960x1280 target exceeds the guaranteed 8192 px WebGPU texture dimension limit",
     "projection-globe/atmosphere-blend-interpolate-0-5": "GL JS `atmosphere-blend` interpolation differs from `maplibre-rs` physical Rayleigh/Mie atmosphere",
@@ -53,9 +47,8 @@
     "real-world/norway": "External `local://styles/norway.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
     "real-world/sanfrancisco": "External `local://styles/sanfrancisco.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
     "real-world/uruguay": "External `local://styles/uruguay.json` basemap asset is not vendored in `render-tests/src/assets/styles/`",
-    "regressions/mapbox-gl-js#7302": "Canvas source (`type: \"canvas\"`) is not implemented (GAPS.md)",
     "regressions/mapbox-gl-js#7708": "Style-level JS `addCustomLayer` operation is not supported",
-    "runtime-styling/set-style-glyphs": "Whole-style `glyphs` URL replacement (`setStyle`) relayout differs from GL JS (GAPS.md)",
+    "runtime-styling/set-style-glyphs": "External `render-tests/src/assets/glyphs/NotoCJK/` only vendors `0-255.pbf` (missing CJK ranges for `chinese.geojson`)",
     "satellite-v9/z0": "Remote `mapbox://mapbox.satellite` TileJSON source is not vendored offline",
     "terrain/fog-sky-blend-globe": "GL JS terrain `fog` / `sky` horizon blend differs from `maplibre-rs` physical atmosphere",
     "terrain/heatmap": "Heatmap kernel screen-space projection over 3D terrain differs from GL JS",
@@ -63,9 +56,7 @@
     "terrain/skirts-none": "DEM mesh rendering with `terrainSkirtLength: none` differs from GL JS reference",
     "terrain/symbol-add-terrain": "Runtime `setTerrain` dynamic symbol elevation re-draping differs from GL JS",
     "terrain/tile-stiching": "DEM cross-zoom border vertex stitching differs from GL JS",
-    "text-field/formatted-vertical-align": "Inline image `vertical-align` baseline offset in `format` sections differs from GL JS",
-    "text-field/formatted-vertical-align-line": "Line-placed inline image `vertical-align` offset in `format` sections differs from GL JS",
     "text-font/chinese": "External `local://glyphs/NotoCJK/{range}.pbf` CJK ranges above `0-255` are not vendored in `render-tests/src/assets/glyphs/NotoCJK/`",
-    "video/default": "Video source (`type: \"video\"`) is not implemented (GAPS.md)"
+    "video/default": "`render-tests/src/assets/video/0.webm` is not vendored offline and `type: \"video\"` media playback is not implemented"
   }
 }
