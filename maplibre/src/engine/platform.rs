@@ -12,8 +12,8 @@ pub(crate) use noweb::run_current_thread;
 pub use noweb::trace;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
 pub use noweb::{
-    native_http_client, run_multithreaded, NativeHttpClient, ReqwestOffscreenKernelEnvironment,
-    RUNTIME_BLOCKING_THREADS, RUNTIME_WORKER_THREADS,
+    native_http_client, run_multithreaded, runtime_threads, NativeHttpClient,
+    ReqwestOffscreenKernelEnvironment,
 };
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]

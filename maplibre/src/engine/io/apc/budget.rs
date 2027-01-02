@@ -9,16 +9,19 @@ use crate::coords::WorldTileCoords;
 /// Maximum distinct tile attempts admitted per frame during steady-state `wasm32` ingestion.
 #[cfg(target_arch = "wasm32")]
 pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize = 2;
-/// Maximum distinct tile attempts admitted per frame during steady-state native ingestion.
+/// Maximum distinct tile attempts admitted per frame during steady-state native ingestion: half
+/// of those in flight, so a burst of arrivals is spread over frames.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize = 8;
+pub const DEFAULT_MAX_ATTEMPTS_PER_FRAME: usize =
+    crate::io::tile_backpressure::MAX_TILES_IN_FLIGHT / 2;
 
 /// Maximum approximate payload bytes admitted per frame during steady-state `wasm32` ingestion.
 #[cfg(target_arch = "wasm32")]
 pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = 512 * 1024;
-/// Maximum approximate payload bytes admitted per frame during steady-state native ingestion.
+/// Maximum payload bytes admitted per frame during steady-state native ingestion, which is what
+/// one frame uploads.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = 4 * 1024 * 1024;
+pub const DEFAULT_MAX_BYTES_PER_FRAME: usize = crate::tcs::memory_budget::FRAME_UPLOAD_BYTES;
 
 /// Maximum CPU microseconds spent draining replies per frame on `wasm32`.
 #[cfg(target_arch = "wasm32")]
@@ -27,7 +30,7 @@ pub const DEFAULT_MAX_CPU_MICROS_PER_FRAME: u64 = 1_500;
 #[cfg(not(target_arch = "wasm32"))]
 pub const DEFAULT_MAX_CPU_MICROS_PER_FRAME: u64 = 2_000;
 
-/// Conservative byte estimate per type-erased in-process message when no exact wire size exists.
+/// What a message counts for when its sender did not note its size.
 pub(super) const DEFAULT_MESSAGE_BYTES_ESTIMATE: usize = 64 * 1024;
 
 /// Consecutive viewport-only budgeted frames before one off-viewport attempt is admitted.

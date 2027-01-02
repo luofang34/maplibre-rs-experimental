@@ -53,6 +53,7 @@ pub struct Message {
     transferable: Box<dyn Any + Send>,
     attempt: Option<u64>,
     intermediate: bool,
+    bytes: Option<usize>,
     attachment: Option<Box<dyn Any + Send>>,
 }
 
@@ -64,6 +65,7 @@ impl Message {
             transferable,
             attempt: None,
             intermediate: false,
+            bytes: None,
             attachment: None,
         }
     }
@@ -79,6 +81,17 @@ impl Message {
     #[inline]
     pub fn is_intermediate(&self) -> bool {
         self.intermediate
+    }
+
+    /// Notes how many bytes the payload holds, which counts against what a frame takes in.
+    pub(crate) fn with_bytes(mut self, bytes: usize) -> Self {
+        self.bytes = Some(bytes);
+        self
+    }
+
+    /// Bytes the payload holds, when its sender noted them.
+    pub(crate) fn bytes(&self) -> Option<usize> {
+        self.bytes
     }
 
     /// Associates this result with the request that produced it, including partial payloads.

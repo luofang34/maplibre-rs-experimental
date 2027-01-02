@@ -127,7 +127,7 @@ fn dem_budget_leaves_headroom_for_raster_requests() {
     assert_eq!(dem_request_budget(&world, false), MAX_TILES_IN_FLIGHT);
     assert_eq!(
         dem_request_budget(&world, true),
-        MAX_TILES_IN_FLIGHT - (MAX_TILES_IN_FLIGHT / 3).min(8)
+        MAX_TILES_IN_FLIGHT - MAX_TILES_IN_FLIGHT / 3
     );
 }
 
@@ -135,18 +135,18 @@ fn dem_budget_leaves_headroom_for_raster_requests() {
 fn vector_budget_reserves_headroom_when_raster_or_dem_is_present() {
     let world = World::default();
     assert_eq!(vector_request_budget(&world, false), MAX_TILES_IN_FLIGHT);
-    let shared = vector_request_budget(&world, true);
-    assert!(shared > 0 && shared < MAX_TILES_IN_FLIGHT);
+    assert_eq!(vector_request_budget(&world, true), MAX_TILES_IN_FLIGHT / 2);
 }
 
 #[cfg(feature = "raster")]
 #[test]
 fn deferred_raster_receives_freed_slot_when_vector_and_dem_hold_in_flight() {
     let mut world = World::default();
-    let vec_attempts: Vec<_> = (0..10)
+    let terrain = MAX_TILES_IN_FLIGHT as i32 / 3;
+    let vec_attempts: Vec<_> = (0..MAX_TILES_IN_FLIGHT as i32 - terrain)
         .map(|x| request(&mut world, coords(x, 0, 10), RequestKind::Vector))
         .collect();
-    for x in 0..6 {
+    for x in 0..terrain {
         request(&mut world, coords(x, 1, 10), RequestKind::Dem);
     }
     assert_eq!(request_budget(&world), 0);

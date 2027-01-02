@@ -5,6 +5,8 @@ use std::sync::Arc;
 use bytemuck::Pod;
 use lyon::tessellation::VertexBuffers;
 
+use crate::util::heap::vec_bytes;
+
 pub mod formats;
 pub mod gpu_vertex;
 pub mod mesh_vertex;
@@ -313,8 +315,12 @@ impl<V, I> OverAlignedVertexBuffer<V, I> {
         }
     }
 
-    pub(crate) fn icon_bits_bytes(&self) -> usize {
-        icon_bits_storage_bytes(self.icon_bits.capacity())
+    /// Bytes the geometry holds in CPU memory, raw and pre-packed.
+    pub(crate) fn cpu_bytes(&self) -> usize {
+        vec_bytes(&self.buffer.vertices)
+            + vec_bytes(&self.buffer.indices)
+            + self.prepacked_bytes()
+            + icon_bits_storage_bytes(self.icon_bits.capacity())
     }
 }
 

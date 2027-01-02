@@ -64,6 +64,7 @@ pub(crate) use passes::{
     translucent_pass,
 };
 pub use passes::{graph, render_commands, render_phase};
+pub(crate) use view::reply_priority;
 pub use view::{
     camera, eye_covering, frame_signals, frame_trace, projection, resolved_view, view_state, xr,
 };

@@ -4,8 +4,22 @@ use crate::{
     coords::WorldTileCoords,
     render::ShaderVertex,
     tcs::tiles::TileComponent,
+    util::heap::vec_bytes,
     vector::tessellation::{IndexDataType, OverAlignedVertexBuffer},
 };
+
+/// Bytes the geometry and the per-feature paint of one style layer hold in CPU memory.
+pub(crate) fn layer_geometry_bytes(
+    buffer: &OverAlignedVertexBuffer<ShaderVertex, IndexDataType>,
+    feature_indices: &Vec<u32>,
+    feature_colors: &Vec<[f32; 4]>,
+    feature_sort_keys: &Vec<f32>,
+) -> usize {
+    buffer.cpu_bytes()
+        + vec_bytes(feature_indices)
+        + vec_bytes(feature_colors)
+        + vec_bytes(feature_sort_keys)
+}
 
 /// Tessellated geometry and paint for one style layer of a source tile, before GPU upload.
 pub struct AvailableVectorLayerBucket {
@@ -24,6 +38,18 @@ pub struct AvailableVectorLayerBucket {
     pub feature_colors: Vec<[f32; 4]>,
     /// The sort key of each feature, in the same order; empty without a sort key.
     pub feature_sort_keys: Vec<f32>,
+}
+
+impl AvailableVectorLayerBucket {
+    /// Bytes of CPU memory the bucket holds, without what its tile shares between layers.
+    pub(crate) fn cpu_bytes(&self) -> usize {
+        layer_geometry_bytes(
+            &self.buffer,
+            &self.feature_indices,
+            &self.feature_colors,
+            &self.feature_sort_keys,
+        )
+    }
 }
 
 /// Records a source layer without usable tessellated geometry at the requested tile.

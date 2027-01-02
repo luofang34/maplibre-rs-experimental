@@ -96,6 +96,21 @@ fn visible_headroom_reserves_half_of_in_flight_budget() {
 }
 
 #[test]
+fn speculative_tiles_take_half_of_what_the_memory_left_allows() {
+    use crate::{io::tile_backpressure::request_budget, render::memory_budget::LOW_MEMORY_BYTES};
+
+    let mut world = World::default();
+    world.resources.insert(MemoryBudget {
+        available_bytes: Some(LOW_MEMORY_BYTES - 1),
+    });
+    let allowed = request_budget(&world);
+    let still = velocity::MotionState::default();
+    let mut budget = velocity::FrameRequestBudget::new(&world, allowed, still, false);
+    let taken = (0..allowed).filter(|_| budget.take(true)).count();
+    assert_eq!(taken, allowed / 2, "of {allowed} tiles in flight");
+}
+
+#[test]
 fn wasm_gates_prefetch_by_mesh_gpu_headroom_and_fast_jump_while_native_keeps_canyon() {
     let flat_json = concat!(
         r#"{"version":8,"sources":{"v":{"type":"vector","#,

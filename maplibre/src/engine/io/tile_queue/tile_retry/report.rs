@@ -82,7 +82,7 @@ impl From<TileRequestOutcome> for TileRequestReport {
 
 impl IntoMessage for TileRequestReport {
     fn into(self) -> Message {
-        Message::new(self.outcome.kind.message_tag(), Box::new(self))
+        Message::new(self.outcome.kind.message_tag(), Box::new(self)).with_bytes(0)
     }
 }
 

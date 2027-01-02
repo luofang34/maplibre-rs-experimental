@@ -9,6 +9,8 @@ use crate::{
     vector::tessellation::OverAlignedVertexBuffer,
 };
 
+mod message_sizes;
+
 fn layer(coords: WorldTileCoords, atlas: Arc<SymbolAtlas>) -> SymbolLayerData {
     SymbolLayerData {
         coords,

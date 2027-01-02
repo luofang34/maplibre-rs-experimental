@@ -8,20 +8,17 @@ use crate::raster::{RasterLayerData, RasterLayersDataComponent};
 use crate::{
     coords::WorldTileCoords,
     mesh::MeshLayerBucketComponent,
-    sdf::{SymbolLayerReplacements, SymbolLayersDataComponent},
+    sdf::{symbol_layer_bytes, SymbolLayerReplacements, SymbolLayersDataComponent},
     style::expression::FeatureProperties,
     tcs::tiles::Tiles,
     terrain::{DemLayersComponent, DemTileComponent},
+    util::heap::vec_bytes,
     vector::{
         content::LayerReplacements,
         feature_paint::{BucketFeatureEntry, TileFeaturePaintComponent},
-        AvailableVectorLayerBucket, VectorLayerBucket, VectorLayerBucketComponent,
+        VectorLayerBucket, VectorLayerBucketComponent,
     },
 };
-
-fn capacity<T>(values: &Vec<T>) -> usize {
-    values.capacity().saturating_mul(size_of::<T>())
-}
 
 /// Bytes owned by this tile, including an estimate for nested metadata and its query index.
 pub(crate) fn tile_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
@@ -32,7 +29,7 @@ pub(crate) fn tile_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
                 .layers
                 .iter()
                 .map(|layer| match layer {
-                    VectorLayerBucket::AvailableLayer(layer) => vector_bytes(layer),
+                    VectorLayerBucket::AvailableLayer(layer) => layer.cpu_bytes(),
                     VectorLayerBucket::Missing(_) => 0,
                 })
                 .sum::<usize>()
@@ -45,7 +42,7 @@ pub(crate) fn tile_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
                 .layers
                 .iter()
                 .map(|layer| match layer {
-                    RasterLayerData::Available(layer) => capacity(layer.image.as_raw()),
+                    RasterLayerData::Available(layer) => vec_bytes(layer.image.as_raw()),
                     RasterLayerData::Missing(_) | RasterLayerData::Empty(_) => 0,
                 })
                 .sum::<usize>()
@@ -56,20 +53,24 @@ pub(crate) fn tile_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
     let mut dem = 0;
     if let Some(DemTileComponent::Loaded(loaded)) = tiles.query::<&DemTileComponent>(coords) {
         if seen_dems.insert(Arc::as_ptr(loaded.as_ref())) {
-            dem += loaded.pixels().len();
+            dem += loaded.cpu_bytes();
         }
     }
     if let Some(layers) = tiles.query::<&DemLayersComponent>(coords) {
         for (_, loaded) in layers.iter() {
             if seen_dems.insert(Arc::as_ptr(loaded.as_ref())) {
-                dem += loaded.pixels().len();
+                dem += loaded.cpu_bytes();
             }
         }
     }
     let pending = tiles
         .query::<&LayerReplacements>(coords)
         .map_or(0, |pending| {
-            pending.vector.iter().map(vector_bytes).sum::<usize>()
+            pending
+                .vector
+                .iter()
+                .map(|layer| layer.cpu_bytes())
+                .sum::<usize>()
         });
     let meshes = tiles
         .query::<&MeshLayerBucketComponent>(coords)
@@ -104,7 +105,7 @@ fn feature_paint_bytes(tiles: &Tiles, coords: WorldTileCoords) -> usize {
         total = total
             .saturating_add(size_of::<(String, Vec<BucketFeatureEntry>)>())
             .saturating_add(layer_id.capacity())
-            .saturating_add(capacity(entries));
+            .saturating_add(vec_bytes(entries));
         for entry in entries {
             if seen_props.insert(Arc::as_ptr(&entry.properties)) {
                 let props_bytes: usize = entry
@@ -146,38 +147,29 @@ fn symbols(tiles: &Tiles, coords: WorldTileCoords) -> usize {
                 .flat_map(|pending| &pending.symbols),
         )
         .map(|layer| {
-            let geometry = capacity(&layer.buffer.vertices)
-                + capacity(&layer.buffer.indices)
-                + layer.buffer.icon_bits_bytes()
-                + capacity(&layer.features)
-                + layer
-                    .features
-                    .iter()
-                    .map(|feature| {
-                        let props = if !feature.data.properties.is_empty()
-                            && seen_props.insert(Arc::as_ptr(&feature.data.properties))
-                        {
-                            size_of::<FeatureProperties>()
-                                + feature
-                                    .data
-                                    .properties
-                                    .iter()
-                                    .map(|(key, value)| {
-                                        key.capacity() + value_bytes(value) + ENTRY_OVERHEAD
-                                    })
-                                    .sum::<usize>()
-                        } else {
-                            0
-                        };
-                        feature.str.capacity() + props
-                    })
-                    .sum::<usize>();
+            let properties = layer
+                .features
+                .iter()
+                .map(|feature| &feature.data.properties)
+                .filter(|properties| {
+                    !properties.is_empty() && seen_props.insert(Arc::as_ptr(properties))
+                })
+                .map(|properties| {
+                    size_of::<FeatureProperties>()
+                        + properties
+                            .iter()
+                            .map(|(key, value)| {
+                                key.capacity() + value_bytes(value) + ENTRY_OVERHEAD
+                            })
+                            .sum::<usize>()
+                })
+                .sum::<usize>();
             let atlas = layer
                 .atlas
                 .as_ref()
                 .filter(|atlas| atlases.insert(Arc::as_ptr(atlas)))
                 .map_or(0, |atlas| atlas.approximate_bytes());
-            geometry + atlas
+            symbol_layer_bytes(&layer.buffer, &layer.features) + properties + atlas
         })
         .sum()
 }
@@ -189,20 +181,11 @@ fn value_bytes(value: &crate::style::expression::Value) -> usize {
     use crate::style::expression::Value;
     match value {
         Value::String(value) => value.capacity(),
-        Value::Array(values) => capacity(values) + values.iter().map(value_bytes).sum::<usize>(),
+        Value::Array(values) => vec_bytes(values) + values.iter().map(value_bytes).sum::<usize>(),
         Value::Object(values) => values
             .iter()
             .map(|(key, value)| size_of::<(String, Value)>() + key.capacity() + value_bytes(value))
             .sum(),
         _ => 0,
     }
-}
-
-fn vector_bytes(layer: &AvailableVectorLayerBucket) -> usize {
-    capacity(&layer.buffer.vertices)
-        + capacity(&layer.buffer.indices)
-        + layer.buffer.prepacked_bytes()
-        + capacity(&layer.feature_indices)
-        + capacity(&layer.feature_colors)
-        + capacity(&layer.feature_sort_keys)
 }

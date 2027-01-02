@@ -78,7 +78,9 @@ impl ProvidedImagesReport {
 
 impl IntoMessage for ProvidedImagesReport {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(0)
+            .with_intermediate(true)
     }
 }
 

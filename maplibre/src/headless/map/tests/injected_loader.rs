@@ -94,6 +94,62 @@ async fn map_with(recorder: &Recorder) -> HeadlessMap {
 }
 
 #[test]
+fn fewer_tiles_are_decoded_at_once_while_a_map_is_short_of_memory() {
+    use std::{
+        future::Future as _,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    use crate::{
+        headless::map::test_async::timeout,
+        io::source_client::limiter::{
+            acquire_every_slot, acquire_heavy_tile_slot, current_heavy_tile_limit,
+        },
+        tcs::memory_budget::CRITICAL_MEMORY_BYTES,
+    };
+
+    #[derive(Default)]
+    struct Woken(AtomicBool);
+
+    impl std::task::Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    // Maps of tests running beside this one may be short of memory for a while, too.
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+    crate::headless::map::test_async::run_async(async {
+        let mut map = map_with(&Recorder::default()).await;
+        let mut other = map_with(&Recorder::default()).await;
+        map.set_available_memory(Some(CRITICAL_MEMORY_BYTES - 1));
+        other.set_available_memory(None);
+        assert_eq!(current_heavy_tile_limit(), 1);
+        map.set_available_memory(None);
+        let every_slot = timeout(PATIENCE, acquire_every_slot()).await;
+        drop(every_slot.expect("the host has memory again"));
+
+        map.set_available_memory(Some(CRITICAL_MEMORY_BYTES - 1));
+        assert_eq!(current_heavy_tile_limit(), 1);
+        let decoding = timeout(PATIENCE, acquire_heavy_tile_slot()).await;
+        let decoding = decoding.expect("one tile at a time is decoded");
+        let woken = Arc::new(Woken::default());
+        let waker = std::task::Waker::from(woken.clone());
+        let mut waiting = std::pin::pin!(acquire_heavy_tile_slot());
+        let turn = waiting
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&waker));
+        assert!(turn.is_pending(), "the next tile waits");
+        drop(map);
+        assert!(
+            woken.0.load(Ordering::Acquire),
+            "the waiting tile looks again once the map short of memory is gone"
+        );
+        drop(decoding);
+    });
+}
+
+#[test]
 fn the_map_thread_and_tile_workers_fetch_through_the_injected_loader() {
     crate::headless::map::test_async::run_async(async {
         let recorder = Recorder::default();
@@ -239,8 +295,8 @@ fn requests_for_tiles_out_of_view_stop_and_free_their_slots() {
         use crate::io::tile_backpressure::{tiles_in_flight, MAX_TILES_IN_FLIGHT};
         let stalled = Stalled::default();
         let (kernel, renderer) = create_headless_renderer_with_loader(
-            256,
-            256,
+            1280,
+            1280,
             Default::default(),
             SharedLoader::new(stalled.clone()),
         )

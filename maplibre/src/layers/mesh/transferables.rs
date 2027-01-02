@@ -10,7 +10,9 @@ use crate::{
         apc::{IntoMessage, Message, MessageTag},
         vector_tile::MeshHeightMode,
     },
-    mesh::{AvailableMeshLayerBucket, MeshCluster, MeshFeatureSpan, EMPTY_BOUNDS_3D},
+    mesh::{
+        mesh_layer_bytes, AvailableMeshLayerBucket, MeshCluster, MeshFeatureSpan, EMPTY_BOUNDS_3D,
+    },
     render::{
         resource::{IndexDataType, OverAlignedVertexBuffer},
         shaders::{FillShaderFeatureMetadata, MeshVertex},
@@ -133,7 +135,15 @@ impl Debug for DefaultMeshLayerTessellated {
 
 impl IntoMessage for DefaultMeshLayerTessellated {
     fn into(self) -> Message {
-        Message::new(Self::message_tag(), Box::new(self)).with_intermediate(true)
+        let bytes = mesh_layer_bytes(
+            &self.buffer,
+            &self.vertex_colors,
+            &self.features,
+            &self.clusters,
+        );
+        Message::new(Self::message_tag(), Box::new(self))
+            .with_bytes(bytes)
+            .with_intermediate(true)
     }
 }
 
