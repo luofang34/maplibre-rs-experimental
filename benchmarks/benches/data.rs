@@ -48,19 +48,19 @@ fn bench_process_vector_tile(c: &mut Criterion) {
         Ok(data) => data.into_boxed_slice(),
         Err(error) => {
             eprintln!("static tile fixture failed: {error:?}");
-            return;
+            std::process::exit(1);
         }
     };
     let mlt_data = match encode_mvt_as_mlt(&mvt_data) {
         Ok(data) => data,
         Err(error) => {
             eprintln!("MLT encoding fixture failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let Some(coords) = MUNICH_COORDS.into_world_tile(TileAddressingScheme::XYZ) else {
         eprintln!("invalid Munich tile coordinates");
-        return;
+        std::process::exit(1);
     };
     let layers = VectorTileRequest {
         coords,
