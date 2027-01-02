@@ -7,24 +7,39 @@
 //! statistics are gathered as its stages run and closed at the end of the schedule.
 
 pub(crate) use crate::io::frame_signals::{
-    count_drape_redraws, defer_uploads, eye_index, host_frame_in_progress, initial_load_complete,
+    count_drape_redraws, defer_uploads, host_frame_in_progress, initial_load_complete,
     keep_animating, mark_dirty, reset_initial_load, resource_ready, signals, FrameSignals,
 };
 #[cfg(feature = "headless")]
 pub(crate) use crate::io::frame_signals::{total_frame_stats, FollowUp};
 pub use crate::io::frame_signals::{EyeInFrame, FrameStats, RedrawReasons, ResourceReady};
-use crate::tcs::world::World;
+use crate::{render::eye_covering::CurrentViewSlot, tcs::world::World};
 
-/// Whether the camera differs from the one the last frame drew, as while a gesture runs.
+/// The eye being drawn: its index in an XR frame, 0 otherwise. A view slot is a view of its own,
+/// also where it reuses the covering of another.
+pub(crate) fn eye_index(world: &World) -> usize {
+    let slot = world.resources.get::<CurrentViewSlot>();
+    if slot.is_some_and(|slot| slot.0.is_some()) {
+        return 0;
+    }
+    world
+        .resources
+        .get::<EyeInFrame>()
+        .map_or(0, |eye| eye.index)
+}
+
+/// The camera the view being drawn had when it was drawn last.
+pub(crate) fn last_camera(world: &World) -> Option<&[f64; 24]> {
+    let signals = world.resources.get::<FrameSignals>()?;
+    signals.cameras.get(eye_index(world))
+}
+
+/// Whether the camera differs from the one its view drew last, as while a gesture runs.
 pub(crate) fn camera_moved(
     world: &World,
     view_state: &crate::render::view_state::ViewState,
 ) -> bool {
-    world
-        .resources
-        .get::<FrameSignals>()
-        .and_then(|signals| signals.cameras.get(eye_index(world)))
-        .is_some_and(|drawn| *drawn != camera_of(view_state))
+    last_camera(world).is_some_and(|drawn| *drawn != camera_of(view_state))
 }
 
 /// Whether the map's own camera changed since the last frame, or was never part of one.
@@ -55,6 +70,16 @@ pub(crate) fn remember_own_camera(
     view_state: &crate::render::view_state::ViewState,
 ) {
     signals(world).undrawn_camera = Some(camera_of(view_state));
+}
+
+/// Makes the camera changes since `revision`, one for each view that moved in a frame of several
+/// views, a single change.
+#[cfg(feature = "headless")]
+pub(crate) fn count_one_camera_change(world: &mut World, revision: u64) {
+    let signals = signals(world);
+    if signals.camera_revision != revision {
+        signals.camera_revision = revision.wrapping_add(1);
+    }
 }
 
 pub(crate) fn camera_of(view_state: &crate::render::view_state::ViewState) -> [f64; 24] {

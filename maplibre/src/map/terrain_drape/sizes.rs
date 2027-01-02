@@ -4,6 +4,7 @@ use crate::{
     coords::{TileCoords, WorldTileCoords},
     render::{
         eventually::{Eventually, Eventually::Initialized},
+        eye_covering::{DrapeView, MultiViewExtractCovering},
         projection::covering::eye_detail,
         view_state::ViewState,
     },
@@ -24,6 +25,7 @@ struct DrapeSizeScratch {
     edges: Vec<u32>,
     large: Vec<(f64, usize)>,
     last_tiles: Vec<WorldTileCoords>,
+    last_view: DrapeView,
     last_drape_size: u32,
     last_pixel_ratio_bits: u32,
     last_steep_pitch: bool,
@@ -136,10 +138,16 @@ pub(super) fn follow_view(
         Some(Initialized(terrain)) => terrain.drape_size(),
         _ => 0,
     };
+    let view = world
+        .resources
+        .get::<DrapeView>()
+        .copied()
+        .unwrap_or_default();
     let mut scratch = std::mem::take(world.resources.get_or_init_mut::<DrapeSizeScratch>());
     let still_cache_hit = !camera_moved
         && !is_placed_eye
         && scratch.has_populated
+        && scratch.last_view == view
         && scratch.last_drape_size == drape_size
         && scratch.last_pixel_ratio_bits == pixel_ratio_bits
         && scratch.last_steep_pitch == steep_pitch
@@ -164,6 +172,7 @@ pub(super) fn follow_view(
         scratch
             .last_tiles
             .extend(specs.iter().map(|spec| spec.coords));
+        scratch.last_view = view;
         scratch.last_drape_size = drape_size;
         scratch.last_pixel_ratio_bits = pixel_ratio_bits;
         scratch.last_steep_pitch = steep_pitch;
@@ -224,7 +233,8 @@ fn is_steep_pitch(view_state: &ViewState) -> bool {
     pitch_deg.abs() >= 25.0
 }
 
-/// The drapes a frame draws, and the most it draws when tiles would be blank without them.
+/// The drapes a view draws in a frame, and the most it draws when tiles would be blank without
+/// them.
 pub(super) fn frame_budget(
     world: &World,
     view_state: &ViewState,
@@ -240,26 +250,33 @@ pub(super) fn frame_budget(
     } else {
         budget.per_frame
     };
-    // A moving view draws what fits its time; the view at rest draws the rest at full pace,
-    // capping settled low-pitch frames so progressive 2048px upgrades do not burst together.
-    let effective = if camera_moved {
-        let moving_limit = if cfg!(target_arch = "wasm32") && !view_state.has_external_view() {
-            limit.min(2)
-        } else {
-            limit
-        };
-        world
-            .resources
-            .get::<crate::terrain::drape_timing::DrapeCost>()
-            .copied()
-            .unwrap_or_default()
-            .drapes_within(budget.moving_time, moving_limit)
-    } else if !is_steep_pitch(view_state) {
-        limit.min(2)
-    } else {
+    // A settled view of low pitch takes few, so progressive 2048px upgrades do not burst together.
+    let pace = if camera_moved || is_steep_pitch(view_state) {
         limit
+    } else {
+        limit.min(2)
     };
-    (effective, limit)
+    // The drapes of a still view take the time of a view that moves in the same frame.
+    let frame_moves = camera_moved
+        || world
+            .resources
+            .get::<MultiViewExtractCovering>()
+            .is_some_and(|views| views.camera_moved);
+    if !frame_moves {
+        return (pace, limit);
+    }
+    let moving_pace = if cfg!(target_arch = "wasm32") && !view_state.has_external_view() {
+        pace.min(2)
+    } else {
+        pace
+    };
+    let fitting = world
+        .resources
+        .get::<crate::terrain::drape_timing::DrapeCost>()
+        .copied()
+        .unwrap_or_default()
+        .drapes_within(budget.moving_time, moving_pace);
+    (fitting, limit)
 }
 
 #[cfg(test)]
