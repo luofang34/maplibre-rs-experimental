@@ -108,7 +108,7 @@ tracing = { version = "0.1.37", features = ["release_max_level_off"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-wgpu = { version = "30.0.1", default-features = false, features = ["std"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["std"] }
 web-sys = { workspace = true, features = [
     "AbortController", "AbortSignal",
     "Blob", "Cache", "CacheStorage", "ImageBitmap", "Request", "RequestCache", "RequestInit",

@@ -59,7 +59,7 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 futures.workspace = true
 instant.workspace = true
-wgpu = { version = "30.0.1", default-features = false, optional = true, features = ["std"] }
+wgpu = { version = "31.0.1", default-features = false, optional = true, features = ["std"] }
 console_log.workspace = true
 tracing-wasm = { workspace = true, optional = true }
 # For passing Inputs in AsyncProcedureCalls
