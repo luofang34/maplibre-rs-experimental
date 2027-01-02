@@ -8,9 +8,7 @@ use maplibre::{
     render::view_state::{CameraOptions, GlobePose},
 };
 
-use super::{
-    apply_so3_turn, ensure_free_globe, pose_from_north_locked_center, MERCATOR_LAT_LIMIT,
-};
+use super::{apply_so3_turn, pose_from_north_locked_center, MERCATOR_LAT_LIMIT};
 use crate::types::FfiError;
 
 fn pick_zoom_anchor(cam: &GlobeCameraState, pixel: Point2<f64>, anchor_elev: f64) -> Option<LatLon> {
@@ -93,7 +91,6 @@ pub(super) fn zoom_globe_impl(
     max_pitch_deg: f64,
     north_locked: bool,
 ) {
-    ensure_free_globe(map);
     let (Some(pose), Some(pv)) = (map.view_state().globe_pose(), map.view_state().pose_view())
     else {
         return;

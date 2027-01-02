@@ -12,8 +12,7 @@ use maplibre::{
 };
 
 use super::{
-    apply_so3_turn, ensure_free_globe, inside_inner_disk, pose_from_north_locked_center,
-    MERCATOR_LAT_LIMIT,
+    apply_so3_turn, inside_inner_disk, pose_from_north_locked_center, MERCATOR_LAT_LIMIT,
 };
 use crate::types::FfiError;
 
@@ -184,7 +183,6 @@ pub(super) fn pan_globe_impl(
     north_locked: bool,
     started_on_globe: bool,
 ) -> bool {
-    ensure_free_globe(map);
     if !north_locked {
         if let Some((anchor_ll, elev)) = anchor
             && try_anchor_pan_free(map, anchor_ll, elev, to_px)

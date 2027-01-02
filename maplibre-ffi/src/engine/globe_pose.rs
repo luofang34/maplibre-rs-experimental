@@ -37,9 +37,20 @@ fn is_globe_projection(map: &HeadlessMap) -> bool {
     )
 }
 
-fn ensure_free_globe(map: &mut HeadlessMap) {
+fn try_enter_free_globe(map: &mut HeadlessMap) -> bool {
+    if !matches!(
+        map.context()
+            .style
+            .projection
+            .as_ref()
+            .map(|p| &p.projection_type),
+        Some(ProjectionType::VerticalPerspective)
+    ) {
+        return false;
+    }
     map.clear_external_view();
-    map.set_navigation_mode(NavigationMode::FreeGlobe).ok();
+    map.set_navigation_mode(NavigationMode::FreeGlobe).is_ok()
+        && map.view_state().globe_pose().is_some()
 }
 
 fn shortest_signed_angle_deg(from: f64, to: f64) -> f64 {
@@ -142,7 +153,7 @@ fn orbit_globe_impl(
     north_locked: bool,
 ) -> Result<(), FfiError> {
     let max_pitch = max_pitch_deg.clamp(0.0, 89.0);
-    if !is_globe_projection(map) {
+    if !try_enter_free_globe(map) {
         let view = map.view_state();
         let cur_bearing = Deg::from(view.camera().get_bearing()).0;
         let cur_pitch = Deg::from(view.camera().get_pitch()).0;
@@ -161,7 +172,6 @@ fn orbit_globe_impl(
             .map(|_| ())
             .map_err(FfiError::from);
     }
-    ensure_free_globe(map);
     let (Some(pose), Some(pv)) = (map.view_state().globe_pose(), map.view_state().pose_view())
     else {
         return Ok(());
@@ -256,7 +266,7 @@ impl MapEngine {
         let from_px = Point2::new(from_x, from_y);
         let to_px = Point2::new(to_x, to_y);
         self.runtime.handle().call_blocking(move |map| {
-            if is_globe_projection(map) {
+            if try_enter_free_globe(map) {
                 Ok(pan::pan_globe_impl(
                     map,
                     anchor_ll,
@@ -302,7 +312,7 @@ impl MapEngine {
         }
         let pixel = Point2::new(anchor_x, anchor_y);
         self.runtime.handle().call_blocking(move |map| {
-            if is_globe_projection(map) {
+            if try_enter_free_globe(map) {
                 zoom::zoom_globe_impl(
                     map,
                     pixel,
