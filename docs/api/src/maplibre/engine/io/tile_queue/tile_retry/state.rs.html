@@ -98,7 +98,7 @@
 <a href=#98 id=98 data-nosnippet>98</a>    /// `all` if `everything` is needed, without the sources that wait out a pause.
 <a href=#99 id=99 data-nosnippet>99</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>ask(<span class="kw-2">&amp;</span><span class="self">self</span>, everything: bool, all: <span class="kw">impl </span>FnOnce() -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;String&gt;&gt;) -&gt; Ask {
 <a href=#100 id=100 data-nosnippet>100</a>        <span class="kw">let </span>wanted = <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.scope {
-<a href=#101 id=101 data-nosnippet>101</a>            Scope::Sources(scope) <span class="kw">if </span>!everything =&gt; scope.iter().cloned().collect(),
+<a href=#101 id=101 data-nosnippet>101</a>            Scope::Sources(scope) <span class="kw">if </span>!everything =&gt; scope.clone(),
 <a href=#102 id=102 data-nosnippet>102</a>            <span class="kw">_ if </span>!<span class="self">self</span>.sources.holds_any() =&gt; <span class="kw">return </span>Ask::Every,
 <a href=#103 id=103 data-nosnippet>103</a>            <span class="kw">_ </span>=&gt; <span class="kw">match </span>all() {
 <a href=#104 id=104 data-nosnippet>104</a>                <span class="prelude-val">Some</span>(sources) =&gt; sources,
@@ -120,7 +120,7 @@
 <a href=#120 id=120 data-nosnippet>120</a>    </span><span class="attr">#[cfg(any(test, feature = <span class="string">"raster"</span>))]
 <a href=#121 id=121 data-nosnippet>121</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>has_in_scope(<span class="kw-2">&amp;</span><span class="self">self</span>, source: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; bool {
 <a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">match </span>(<span class="kw-2">&amp;</span><span class="self">self</span>.scope, source) {
-<a href=#123 id=123 data-nosnippet>123</a>            (Scope::Sources(scope), <span class="prelude-val">Some</span>(source)) =&gt; scope.contains(source),
+<a href=#123 id=123 data-nosnippet>123</a>            (Scope::Sources(scope), <span class="prelude-val">Some</span>(source)) =&gt; scope.iter().any(|name| name == source),
 <a href=#124 id=124 data-nosnippet>124</a>            (Scope::Sources(<span class="kw">_</span>), <span class="prelude-val">None</span>) =&gt; <span class="bool-val">false</span>,
 <a href=#125 id=125 data-nosnippet>125</a>            (Scope::Nothing | Scope::Everything, <span class="kw">_</span>) =&gt; <span class="bool-val">true</span>,
 <a href=#126 id=126 data-nosnippet>126</a>        }
