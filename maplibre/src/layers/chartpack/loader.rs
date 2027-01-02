@@ -6,7 +6,6 @@
 use std::{
     collections::{HashSet, VecDeque},
     fs::File,
-    os::unix::fs::FileExt,
     path::Path,
     sync::{
         mpsc::{channel, Receiver, Sender},
@@ -189,7 +188,7 @@ impl Drop for Loader {
 fn read_at(file: &File, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
     let len = usize::try_from(len).map_err(std::io::Error::other)?;
     let mut buf = vec![0u8; len];
-    file.read_exact_at(&mut buf, offset)?;
+    crate::util::positioned_read::read_exact_at(file, &mut buf, offset)?;
     Ok(buf)
 }
 

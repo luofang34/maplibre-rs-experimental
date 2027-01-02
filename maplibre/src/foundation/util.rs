@@ -16,6 +16,8 @@ pub mod grid;
 pub mod json;
 pub mod label;
 pub mod math;
+#[cfg(any(unix, windows))]
+pub(crate) mod positioned_read;
 pub(crate) mod sync;
 
 /// Tracks a mutable value against an explicitly saved reference snapshot.

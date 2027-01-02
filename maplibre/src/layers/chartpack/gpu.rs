@@ -107,7 +107,8 @@ fn pipeline(
         include_str!(concat!(
             env!("OUT_DIR"),
             "/wgsl/layers/chartpack/chart.wgsl"
-        )),
+        ))
+        .into(),
     );
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

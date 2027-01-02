@@ -45,7 +45,6 @@ impl LocalFileCache {
         });
     }
 
-    #[cfg(unix)]
     fn remove(&mut self, path: &Path) {
         if let Some(pos) = self.entries.iter().position(|entry| entry.path == path) {
             self.entries.remove(pos);
@@ -126,26 +125,9 @@ fn read_local_range(
     }
     let len = usize::try_from(range.length).map_err(|err| SourceFetchError(Box::new(err)))?;
     let mut buf = vec![0_u8; len];
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileExt;
-        if let Err(err) = file.read_exact_at(&mut buf, range.offset) {
-            crate::util::sync::lock_unpoisoned(local_files).remove(decoded);
-            return Err(SourceFetchError(Box::new(err)));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = file;
-        use std::io::{Read, Seek, SeekFrom};
-        let mut fresh =
-            std::fs::File::open(decoded).map_err(|err| SourceFetchError(Box::new(err)))?;
-        fresh
-            .seek(SeekFrom::Start(range.offset))
-            .map_err(|err| SourceFetchError(Box::new(err)))?;
-        fresh
-            .read_exact(&mut buf)
-            .map_err(|err| SourceFetchError(Box::new(err)))?;
+    if let Err(err) = crate::util::positioned_read::read_exact_at(&file, &mut buf, range.offset) {
+        crate::util::sync::lock_unpoisoned(local_files).remove(decoded);
+        return Err(SourceFetchError(Box::new(err)));
     }
     Ok(buf)
 }
