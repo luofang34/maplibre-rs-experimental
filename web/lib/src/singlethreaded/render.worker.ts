@@ -90,7 +90,7 @@ if (!WEBGL) {
 }
 
 const preloadInterceptor = installPreloadFetchInterceptor(self);
-const pmtilesBroker = createWorkerPmtilesBrokerClient(self, msg => postMessage(msg));
+const pmtilesBroker = !MULTITHREADED ? createWorkerPmtilesBrokerClient(self, msg => postMessage(msg)) : null;
 let wasmInitialized = false;
 const pendingWasmSeeds: Array<() => void> = [];
 
@@ -171,11 +171,39 @@ const createPortAcquirer = (
     };
 };
 
+const prepareRunnerBoot = async (
+    msg: PreinitMessage | PreinitDeferredMessage | InitMessage,
+) => {
+    if (!MULTITHREADED && msg.pmtilesBroker) pmtilesBroker?.enable();
+    activeCanvas = msg.canvas;
+    const eagerCount = MULTITHREADED
+        ? Math.min(msg.eagerWorkerCount ?? msg.ports.length, msg.ports.length)
+        : msg.ports.length;
+    await instantiateAndStartPorts(msg.module, msg.ports, eagerCount, msg.memory);
+    return createPortAcquirer(msg.module, msg.ports, msg.eagerWorkerCount, Boolean(msg.memory));
+};
+
+const runInitReply = async (id: number, startRunner: () => Promise<any>) => {
+    const initPromise = (async () => {
+        runner = await startRunner();
+        controller = runner.controller();
+    })();
+    ready = initPromise;
+    try {
+        await initPromise;
+        ready = null;
+        if (!destroyed) postReply(id, true, undefined);
+    } catch (err) {
+        ready = null;
+        if (!destroyed) postReply(id, false, err);
+    }
+};
+
 onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
     const msg = event.data;
     if (!msg) return;
 
-    if (pmtilesBroker.handleMessage(msg)) {
+    if (!MULTITHREADED && pmtilesBroker?.handleMessage(msg)) {
         return;
     }
 
@@ -184,7 +212,7 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
         wasmInitialized = false;
         pendingWasmSeeds.length = 0;
         preloadInterceptor.reset();
-        pmtilesBroker.reset();
+        if (!MULTITHREADED) pmtilesBroker?.reset();
         if (pendingStyleDeferred && !pendingStyleDeferred.settled) {
             pendingStyleDeferred.settled = true;
             pendingStyleDeferred.reject(new Error("Offscreen map destroyed"));
@@ -295,9 +323,6 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
     }
 
     if (msg.type === "preinit_deferred") {
-        if (msg.pmtilesBroker) {
-            pmtilesBroker.enable();
-        }
         let resolveStyle: (styleJson?: string) => void = () => {};
         let rejectStyle: (reason: unknown) => void = () => {};
         const stylePromise = new Promise<string | undefined>((resolve, reject) => {
@@ -305,56 +330,20 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
             rejectStyle = reject;
         });
         pendingStyleDeferred = {resolve: resolveStyle, reject: rejectStyle, settled: false};
-        const {id, module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount} = msg;
-        activeCanvas = canvas;
-        const hasSharedMemory = Boolean(memory);
-        const initPromise = (async () => {
-            const eagerCount = MULTITHREADED
-                ? Math.min(eagerWorkerCount ?? ports.length, ports.length)
-                : ports.length;
-            await instantiateAndStartPorts(module, ports, eagerCount, memory);
-            const acquirePort = createPortAcquirer(module, ports, eagerWorkerCount, hasSharedMemory);
-            runner = await (maplibre as any).run_maplibre_offscreen_deferred(
-                canvas,
-                width,
-                height,
-                scaleFactor,
-                acquirePort,
-                stylePromise,
+        await runInitReply(msg.id, async () => {
+            const acquirePort = await prepareRunnerBoot(msg);
+            return (maplibre as any).run_maplibre_offscreen_deferred(
+                msg.canvas, msg.width, msg.height, msg.scaleFactor, acquirePort, stylePromise,
             );
-            controller = runner.controller();
-        })();
-        ready = initPromise;
-        try {
-            await initPromise;
-            ready = null;
-            if (!destroyed) postReply(id, true, undefined);
-        } catch (err) {
-            ready = null;
-            if (!destroyed) postReply(id, false, err);
-        }
+        });
         return;
     }
 
     if (msg.type === "preinit") {
-        if (msg.pmtilesBroker) {
-            pmtilesBroker.enable();
-        }
-        const {module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount} = msg;
-        activeCanvas = canvas;
-        const hasSharedMemory = Boolean(memory);
         preinitPromise = (async () => {
-            const eagerCount = MULTITHREADED
-                ? Math.min(eagerWorkerCount ?? ports.length, ports.length)
-                : ports.length;
-            await instantiateAndStartPorts(module, ports, eagerCount, memory);
-            const acquirePort = createPortAcquirer(module, ports, eagerWorkerCount, hasSharedMemory);
+            const acquirePort = await prepareRunnerBoot(msg);
             return (maplibre as any).preinit_maplibre_offscreen(
-                canvas,
-                width,
-                height,
-                scaleFactor,
-                acquirePort,
+                msg.canvas, msg.width, msg.height, msg.scaleFactor, acquirePort,
             );
         })();
         preinitPromise.catch(() => {});
@@ -362,60 +351,24 @@ onmessage = async (event: MessageEvent<RenderWorkerMessage>) => {
     }
 
     if (msg.type === "finish_init") {
-        const initPromise = (async () => {
+        await runInitReply(msg.id, async () => {
             const activePreinit = preinitPromise;
             preinitPromise = null;
             if (!activePreinit) {
                 throw new Error("Missing preinit state for finish_init");
             }
-            const pre = await activePreinit;
-            runner = await (maplibre as any).finish_maplibre_offscreen(pre, msg.styleJson);
-            controller = runner.controller();
-        })();
-        ready = initPromise;
-        try {
-            await initPromise;
-            ready = null;
-            if (!destroyed) postReply(msg.id, true, undefined);
-        } catch (err) {
-            ready = null;
-            if (!destroyed) postReply(msg.id, false, err);
-        }
+            return (maplibre as any).finish_maplibre_offscreen(await activePreinit, msg.styleJson);
+        });
         return;
     }
 
     if (msg.type === "init") {
-        if (msg.pmtilesBroker) {
-            pmtilesBroker.enable();
-        }
-        const {id, module, memory, canvas, width, height, scaleFactor, ports, eagerWorkerCount, styleJson} = msg;
-        activeCanvas = canvas;
-        const hasSharedMemory = Boolean(memory);
-        const initPromise = (async () => {
-            const eagerCount = MULTITHREADED
-                ? Math.min(eagerWorkerCount ?? ports.length, ports.length)
-                : ports.length;
-            await instantiateAndStartPorts(module, ports, eagerCount, memory);
-            const acquirePort = createPortAcquirer(module, ports, eagerWorkerCount, hasSharedMemory);
-            runner = await (maplibre as any).run_maplibre_offscreen(
-                canvas,
-                width,
-                height,
-                scaleFactor,
-                acquirePort,
-                styleJson,
+        await runInitReply(msg.id, async () => {
+            const acquirePort = await prepareRunnerBoot(msg);
+            return (maplibre as any).run_maplibre_offscreen(
+                msg.canvas, msg.width, msg.height, msg.scaleFactor, acquirePort, msg.styleJson,
             );
-            controller = runner.controller();
-        })();
-        ready = initPromise;
-        try {
-            await initPromise;
-            ready = null;
-            if (!destroyed) postReply(id, true, undefined);
-        } catch (err) {
-            ready = null;
-            if (!destroyed) postReply(id, false, err);
-        }
+        });
         return;
     }
 

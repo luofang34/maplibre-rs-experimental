@@ -5,8 +5,11 @@ import {
     ensureWebGpuCompatibility,
     isWebGLSupported,
     selectGraphicsBackend,
+    selectRenderMode,
+    type RenderMode,
 } from "./browser";
 import {preventDefaultTouchActions} from "./canvas";
+import {startMainThreadController} from "./main-thread-client";
 import {MapLibreMap} from "./map";
 import {
     compileWasmModule,
@@ -23,6 +26,8 @@ import MultithreadedPoolWorker from './multithreaded/multithreaded-pool.worker.j
 import PoolWorker from './singlethreaded/pool.worker.js';
 // @ts-ignore esbuild plugin is handling this
 import RenderWorker from './singlethreaded/render.worker.js';
+
+export {selectRenderMode, type RenderMode};
 
 let activeMainThreadMaps = 0;
 
@@ -49,10 +54,9 @@ export interface StartMapOptions {
     webglWasmPath?: WasmModuleSource;
     /** Optional request rewriter applied when `styleJson` is passed as a style URL string. */
     transformRequest?: TransformRequestFn;
+    /** Canvas rendering mode: `"worker"` (default), `"main-thread"`, or `"auto"` (Safari/mobile main-thread). */
+    renderMode?: RenderMode;
 }
-
-let mtWasmPrimed = false;
-const prewarmedMtWorkers: Worker[] = [];
 
 const loadWebGlFallback = async (
     workerPath: string | undefined,
@@ -76,7 +80,7 @@ const loadWebGlFallback = async (
                 resolvedStyle,
                 imageProviderModules,
                 canvasId,
-                {workerWasmPath: options?.workerWasmPath},
+                {workerWasmPath: options?.workerWasmPath, renderMode: options?.renderMode},
             );
         }
     } catch (err) {
@@ -181,13 +185,23 @@ export const startMapLibre = async (
                       new URL("./wasm/maplibre_tile_worker_bg.wasm", import.meta.url).href,
               )
             : undefined;
+    preventDefaultTouchActions();
+    const targetCanvasId = canvasId || "maplibre";
+    const canvas = mapCanvas(targetCanvasId);
+    const effectiveRenderMode = selectRenderMode({
+        requested: options?.renderMode,
+        canTransferOffscreen: Boolean(canvas && typeof canvas.transferControlToOffscreen === "function"),
+        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
+        maxTouchPoints: typeof navigator !== "undefined" ? navigator.maxTouchPoints : undefined,
+    });
+    const canPrewarmWorkers = !workerPath
+        && typeof Worker !== "undefined"
+        && (WEBGL ? isWebGLSupported() : hasWebGpuFeature);
     const preRenderWorker =
-        !workerPath &&
-        typeof Worker !== "undefined" &&
-        (WEBGL ? isWebGLSupported() : hasWebGpuFeature)
+        canPrewarmWorkers && effectiveRenderMode === "worker"
             ? RenderWorker()
             : undefined;
-    const prePoolWorkers: Worker[] = preRenderWorker
+    const prePoolWorkers: Worker[] = canPrewarmWorkers
         ? Array.from(
               {length: MULTITHREADED ? computeMtEagerWorkerCount() : computeStTileWorkerCount()},
               () => MULTITHREADED ? MultithreadedPoolWorker() : PoolWorker(),
@@ -207,13 +221,56 @@ export const startMapLibre = async (
         });
     }
 
-    preventDefaultTouchActions();
-    const targetCanvasId = canvasId || "maplibre";
-    const canvas = mapCanvas(targetCanvasId);
+    const releaseMainThreadGpu = (releaseGlobalWebGpu: boolean) => {
+        if (!WEBGL) {
+            if (releaseGlobalWebGpu) {
+                releaseTrackedWebGpuResources(globalThis);
+            }
+        } else if (canvas) {
+            try {
+                const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext | null;
+                gl?.getExtension("WEBGL_lose_context")?.loseContext();
+            } catch {
+                // Ignore WebGL context-loss errors during teardown.
+            }
+        }
+    };
 
-    // Default path (WebGPU & WebGL2, single-threaded & multithreaded): run Map + GPU surface
-    // inside a dedicated OffscreenCanvas Render Worker wired directly to Tile Workers over MessageChannel.
-    if (canvas && typeof canvas.transferControlToOffscreen === "function") {
+    const runMainThreadCanvas = async (): Promise<MapLibreMap> => {
+        if (MULTITHREADED && imageProviderModules.length > 0) {
+            console.warn("JavaScript image providers need a single-threaded build; register Rust providers through image_providers() instead.");
+        }
+        activeMainThreadMaps++;
+        let released = false;
+        const onTeardown = () => {
+            if (released) return;
+            released = true;
+            activeMainThreadMaps = Math.max(0, activeMainThreadMaps - 1);
+            releaseMainThreadGpu(activeMainThreadMaps === 0);
+        };
+        try {
+            const controller = await startMainThreadController({
+                canvas,
+                wasmPath: mainModulePrefetch ?? wasmPath,
+                workerWasmPath: workerModulePrefetch ?? options?.workerWasmPath,
+                workerPath,
+                styleJson: styleSource,
+                styleAbort,
+                imageProviderModules: MULTITHREADED ? [] : imageProviderModules,
+                createPoolWorker: () => MULTITHREADED ? MultithreadedPoolWorker() : PoolWorker(),
+                prewarmedPoolWorkers: prePoolWorkers,
+                maplibreModule: maplibre as unknown as Record<string, any>,
+                initializeWasmFn: initializeWasm,
+                onTeardown,
+            });
+            return new MapLibreMap(controller, canvas);
+        } catch (err) {
+            onTeardown();
+            throw err;
+        }
+    };
+
+    if (canvas && effectiveRenderMode === "worker") {
         if (MULTITHREADED && imageProviderModules.length > 0) {
             console.warn("JavaScript image providers need a single-threaded build; register Rust providers through image_providers() instead.");
         }
@@ -234,8 +291,6 @@ export const startMapLibre = async (
             return new MapLibreMap(controller, canvas);
         } catch (err) {
             terminatePrewarmedWorkers();
-            // Fall back to WebGL2 if the WebGPU worker failed at runtime (e.g. null GPUAdapter),
-            // cloning the canvas in case `transferControlToOffscreen()` already detached it.
             if (!WEBGL && !(err instanceof DOMException && err.name === "InvalidStateError") && isWebGLSupported()) {
                 const freshCanvas = canvas.cloneNode(false) as HTMLCanvasElement;
                 canvas.replaceWith(freshCanvas);
@@ -247,136 +302,43 @@ export const startMapLibre = async (
                     options,
                 );
             }
-            styleAbort?.abort();
-            // Fall back to main-thread winit only if canvas control was not already transferred.
             if (!(err instanceof DOMException && err.name === "InvalidStateError")) {
+                styleAbort?.abort();
                 throw err;
             }
             console.warn("OffscreenCanvas unavailable on canvas, falling back to main-thread surface:", err);
         }
     } else {
-        terminatePrewarmedWorkers();
+        preRenderWorker?.terminate();
     }
 
-    const createMtWorker = (): Worker => workerPath ? new Worker(workerPath, {
-        type: 'module',
-    }) : MultithreadedPoolWorker();
-
-    if (MULTITHREADED && !mtWasmPrimed) {
-        mtWasmPrimed = true;
-        const targetMtWorkers = computeMtEagerWorkerCount();
-        while (prewarmedMtWorkers.length < targetMtWorkers) {
-            prewarmedMtWorkers.push(createMtWorker());
+    if (canvas && typeof (maplibre as any).run_maplibre_offscreen === "function") {
+        try {
+            return await runMainThreadCanvas();
+        } catch (err) {
+            terminatePrewarmedWorkers();
+            if (!WEBGL && isWebGLSupported()) {
+                const freshCanvas = canvas.cloneNode(false) as HTMLCanvasElement;
+                canvas.replaceWith(freshCanvas);
+                return loadWebGlFallback(
+                    workerPath,
+                    styleSource,
+                    imageProviderModules,
+                    canvasId,
+                    options,
+                );
+            }
+            styleAbort?.abort();
+            throw err;
         }
     }
-
-    const workerModulePromise = (!MULTITHREADED)
-        ? (workerModulePrefetch ?? compileWasmModule(
-            options?.workerWasmPath ?? new URL("./wasm/maplibre_tile_worker_bg.wasm", import.meta.url).href,
-        ))
-        : null;
-    const wasmSource = mainModulePrefetch ?? wasmPath;
-    const resolvedWasm = wasmSource && typeof (wasmSource as Promise<WebAssembly.Module>).then === "function"
-        ? await wasmSource
-        : (wasmSource as string | WebAssembly.Module | undefined);
-    const [workerModule, resolvedStyleJson] = await Promise.all([
-        workerModulePromise,
-        Promise.resolve(styleSource),
-        initializeWasm(resolvedWasm, undefined),
-    ]);
-
-    const invokeRun = (workerFactory: any) => {
-        if (ARENA_TELEMETRY && canvasId && typeof (maplibre as any).run_maplibre_on_canvas === "function") {
-            return (maplibre as any).run_maplibre_on_canvas(canvasId, workerFactory, resolvedStyleJson);
-        }
-        if (typeof (maplibre as any).run_maplibre !== "function") {
-            throw new Error("OffscreenCanvas is required for this build.");
-        }
-        return (maplibre as any).run_maplibre(workerFactory, resolvedStyleJson);
-    };
-
-    const releaseMainThreadGpu = (releaseGlobalWebGpu: boolean) => {
-        if (!WEBGL) {
-            if (releaseGlobalWebGpu) {
-                releaseTrackedWebGpuResources(globalThis);
-            }
-        } else if (canvas) {
-            try {
-                const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext | null;
-                gl?.getExtension("WEBGL_lose_context")?.loseContext();
-            } catch {
-                // Ignore WebGL context-loss errors during teardown.
-            }
-        }
-    };
-
-    const wrapControllerTeardown = (controller: any, extraCleanup?: () => void) => {
-        activeMainThreadMaps++;
-        let tornDown = false;
-        const finishTeardown = () => {
-            if (tornDown) return;
-            tornDown = true;
-            activeMainThreadMaps = Math.max(0, activeMainThreadMaps - 1);
-            extraCleanup?.();
-            releaseMainThreadGpu(activeMainThreadMaps === 0);
-        };
-        const origDestroy = controller.destroy?.bind(controller);
-        if (origDestroy) {
-            controller.destroy = () => {
-                try {
-                    return origDestroy();
-                } finally {
-                    finishTeardown();
-                }
-            };
-        }
-        const origRemove = controller.remove?.bind(controller);
-        if (origRemove) {
-            controller.remove = () => {
-                try {
-                    return origRemove();
-                } finally {
-                    finishTeardown();
-                }
-            };
-        }
-    };
-
-    if (MULTITHREADED) {
-        if (imageProviderModules.length > 0) {
-            console.warn("JavaScript image providers need a single-threaded build; register Rust providers through image_providers() instead.")
-        }
-        const controller = await invokeRun(() => prewarmedMtWorkers.pop() ?? createMtWorker());
-        wrapControllerTeardown(controller);
-        return new MapLibreMap(controller, canvas)
-    } else {
-        const spawnedWorkers: Worker[] = [];
-        const controller = await invokeRun(() => {
-            const worker: Worker = workerPath ? new Worker(workerPath, {
-                type: 'module',
-            }) : PoolWorker();
-            spawnedWorkers.push(worker);
-
-            if (imageProviderModules.length > 0) {
-                // Workers do not share the page's base URL, so they get absolute ones.
-                worker.postMessage({
-                    type: 'image_provider_modules',
-                    urls: imageProviderModules.map(url => new URL(url, location.href).href),
-                });
-            }
-
-            const channel = new MessageChannel();
-            worker.postMessage({type: 'wasm_init', module: workerModule, port: channel.port2}, [channel.port2]);
-            return channel.port1;
-        });
-        const terminateWorkers = () => {
-            for (const worker of spawnedWorkers.splice(0)) {
-                worker.terminate();
-            }
-        };
-        wrapControllerTeardown(controller, terminateWorkers);
-        return new MapLibreMap(controller, canvas)
-    }
+    terminatePrewarmedWorkers();
+    styleAbort?.abort();
+    throw new Error(
+        canvas
+            ? "A run_maplibre_offscreen binding is required for this build."
+            : `Canvas element "#${targetCanvasId}" not found.`,
+    );
 }
 
 /** The canvas `run_maplibre` draws on. */

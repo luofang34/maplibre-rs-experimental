@@ -10,15 +10,14 @@ use maplibre::{
     style::Style,
     window::{MapWindowConfig, PhysicalSize},
 };
-use wasm_bindgen::{prelude::*, JsCast};
-use web_sys::{DedicatedWorkerGlobalScope, OffscreenCanvas};
+use wasm_bindgen::prelude::*;
 
-use super::{start_runner, OffscreenMapRunner};
+use super::{start_runner, wake::HostGlobalScope, OffscreenMapRunner};
 use crate::{
     error::{JSError, WebError},
     offscreen_window::{
-        next_runner_id, OffscreenCanvasHandle, OffscreenEnvironment, OffscreenMapWindow,
-        OffscreenMapWindowConfig, SharedWindowState,
+        next_runner_id, OffscreenEnvironment, OffscreenMapWindow, OffscreenMapWindowConfig,
+        SharedWindowState, WebCanvasHandle,
     },
     platform::{self, http_client::web_http_client},
     setup::{default_plugins_for, parse_style},
@@ -27,7 +26,7 @@ use crate::{
 /// WebGPU adapter, device, surface, and worker pool ready to bind to a fetched map style.
 #[wasm_bindgen]
 pub struct PreinitializedOffscreen {
-    scope: DedicatedWorkerGlobalScope,
+    scope: HostGlobalScope,
     size: PhysicalSize,
     scale: f64,
     runner_id: u64,
@@ -37,7 +36,7 @@ pub struct PreinitializedOffscreen {
 }
 
 struct WindowAndKernel {
-    scope: DedicatedWorkerGlobalScope,
+    scope: HostGlobalScope,
     size: PhysicalSize,
     scale: f64,
     runner_id: u64,
@@ -46,28 +45,26 @@ struct WindowAndKernel {
 }
 
 fn create_window_and_kernel(
-    canvas: OffscreenCanvas,
+    canvas: JsValue,
     width: u32,
     height: u32,
     scale_factor: f64,
     new_worker: js_sys::Function,
 ) -> Result<WindowAndKernel, JSError> {
-    let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into().map_err(|_| {
-        WebError::TypeError("run_maplibre_offscreen requires DedicatedWorkerGlobalScope".into())
-    })?;
+    let scope = HostGlobalScope::current()?;
+    let handle = WebCanvasHandle::from_js(canvas)?;
     let size = PhysicalSize::new(width.max(1), height.max(1)).unwrap_or(PhysicalSize::MIN);
     let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
         scale_factor
     } else {
         1.0
     };
-    canvas.set_width(size.width());
-    canvas.set_height(size.height());
+    handle.set_size(size.width(), size.height());
 
     let runner_id = next_runner_id();
     let window_state = Rc::new(SharedWindowState {
         id: runner_id,
-        handle: OffscreenCanvasHandle(canvas),
+        handle,
         size: std::cell::Cell::new(size),
         scale_factor: std::cell::Cell::new(scale),
         redraw: std::cell::RefCell::new(None),
@@ -147,7 +144,7 @@ fn build_map(
 }
 
 pub(super) async fn preinit_offscreen_inner(
-    canvas: OffscreenCanvas,
+    canvas: JsValue,
     width: u32,
     height: u32,
     scale_factor: f64,
@@ -202,7 +199,7 @@ pub(super) async fn finish_offscreen_inner(
 /// Initializes WebGPU adapter, device, surface, and tile worker pool before `style_json` arrives.
 #[wasm_bindgen]
 pub async fn preinit_maplibre_offscreen(
-    canvas: OffscreenCanvas,
+    canvas: JsValue,
     width: u32,
     height: u32,
     scale_factor: f64,
@@ -220,10 +217,10 @@ pub async fn finish_maplibre_offscreen(
     finish_offscreen_inner(pre, style_json).await
 }
 
-/// Initializes and starts a map inside a dedicated Web Worker owning `canvas`.
+/// Initializes and starts a map owning an `OffscreenCanvas` or main-thread `HTMLCanvasElement`.
 #[wasm_bindgen]
 pub async fn run_maplibre_offscreen(
-    canvas: OffscreenCanvas,
+    canvas: JsValue,
     width: u32,
     height: u32,
     scale_factor: f64,
@@ -251,7 +248,7 @@ fn extract_optional_style_json(value: JsValue) -> Result<Option<String>, JSError
 /// Initializes WebGPU adapter/device while awaiting `style_json_promise` and overlapping TileJSON/prewarm.
 #[wasm_bindgen]
 pub async fn run_maplibre_offscreen_deferred(
-    canvas: OffscreenCanvas,
+    canvas: JsValue,
     width: u32,
     height: u32,
     scale_factor: f64,

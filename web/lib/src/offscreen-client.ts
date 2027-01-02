@@ -1,54 +1,34 @@
 import type {MapController} from "./wasm/maplibre";
 import type {ArenaFrameTelemetry, CameraState} from "./map";
-import {createOffscreenCoalescer} from "./offscreen-coalesce.mjs";
 import {
+    attachCanvasDomListeners,
+    broadcastArrayBuffer,
+    broadcastSpriteRgba,
+    compileWasmModule,
     computeMtEagerWorkerCount,
     computeMtTargetWorkerCount,
-    createDormantPortSlotController,
-} from "./mt-pool-slots.mjs";
+    computeStTileWorkerCount,
+    createTileWorkerCluster,
+    measureCanvas,
+    ST_TILE_WORKER_COUNT,
+} from "./canvas-client-shared.mjs";
+import {createOffscreenCoalescer} from "./offscreen-coalesce.mjs";
 import {preloadStyleAssets} from "./style-preload.mjs";
-import {createStTileWorkerPool} from "./st-tile-pool.mjs";
 import {createPmtilesMetadataBroker} from "./pmtiles-broker.mjs";
 
 type Waiter = { resolve: (v: any) => void, reject: (e: any) => void };
 
 export type WasmModuleSource = string | WebAssembly.Module | Promise<WebAssembly.Module> | undefined;
 
-const compiledModuleCache = new Map<string, Promise<WebAssembly.Module>>();
-
-export const compileWasmModule = (
-    wasmPath: WasmModuleSource,
-): Promise<WebAssembly.Module> => {
-    if (wasmPath instanceof WebAssembly.Module) {
-        return Promise.resolve(wasmPath);
-    }
-    if (wasmPath && typeof (wasmPath as Promise<WebAssembly.Module>).then === "function") {
-        return wasmPath as Promise<WebAssembly.Module>;
-    }
-    const url = (wasmPath as string | undefined) ?? new URL("./wasm/maplibre_bg.wasm", import.meta.url).href;
-    const cached = compiledModuleCache.get(url);
-    if (cached) {
-        return cached;
-    }
-    const promise = (async () => {
-        const responsePromise = fetch(url);
-        if (typeof WebAssembly.compileStreaming === "function") {
-            try {
-                return await WebAssembly.compileStreaming(responsePromise);
-            } catch {
-                const fallback = await fetch(url);
-                return WebAssembly.compile(await fallback.arrayBuffer());
-            }
-        }
-        const resolved = await responsePromise;
-        return WebAssembly.compile(await resolved.arrayBuffer());
-    })().catch(err => {
-        compiledModuleCache.delete(url);
-        throw err;
-    });
-    compiledModuleCache.set(url, promise);
-    return promise;
+export {
+    compileWasmModule,
+    computeMtEagerWorkerCount,
+    computeMtTargetWorkerCount,
+    computeStTileWorkerCount,
+    ST_TILE_WORKER_COUNT,
 };
+
+export const computeMtTileWorkerCount = (): number => computeMtTargetWorkerCount();
 
 interface OffscreenStartArgs {
     canvas: HTMLCanvasElement
@@ -64,33 +44,6 @@ interface OffscreenStartArgs {
     prewarmedPoolWorkers?: Worker[]
 }
 
-export const ST_TILE_WORKER_COUNT = 4;
-
-export const computeStTileWorkerCount = (): number => {
-    const cores = Number(globalThis.navigator?.hardwareConcurrency) || 4;
-    return Math.min(6, Math.max(ST_TILE_WORKER_COUNT, Math.floor(cores / 2)));
-};
-
-export {computeMtEagerWorkerCount, computeMtTargetWorkerCount};
-
-export const computeMtTileWorkerCount = (): number => computeMtTargetWorkerCount();
-
-const createSharedWasmMemory = (): WebAssembly.Memory | undefined => {
-    if (
-        !MULTITHREADED
-        || typeof WebAssembly.Memory !== "function"
-        || typeof (globalThis as {SharedArrayBuffer?: unknown}).SharedArrayBuffer !== "function"
-    ) {
-        return undefined;
-    }
-    try {
-        const initial = Math.min(MT_MAX_MEMORY_PAGES, Math.max(MT_INITIAL_MEMORY_PAGES, 32));
-        return new WebAssembly.Memory({initial, maximum: MT_MAX_MEMORY_PAGES, shared: true});
-    } catch {
-        return undefined;
-    }
-};
-
 export const startOffscreenController = async ({
     canvas,
     wasmPath,
@@ -105,109 +58,27 @@ export const startOffscreenController = async ({
     prewarmedPoolWorkers,
 }: OffscreenStartArgs): Promise<MapController> => {
     const offscreen = canvas.transferControlToOffscreen();
-
-    // Spawn render worker + eager tile workers at t=0; defer extra MT workers until backlogged.
-    const workerCount = MULTITHREADED ? computeMtTargetWorkerCount() : computeStTileWorkerCount();
-    const eagerWorkerCount = MULTITHREADED
-        ? computeMtEagerWorkerCount(workerCount)
-        : workerCount;
     const renderWorker = prewarmedRenderWorker ?? createRenderWorker();
-    const tileWorkers: Worker[] = [];
-    const initialStWorkers: Worker[] = [];
-    const channels: MessageChannel[] = [];
-    const providerUrls = imageProviderModules.map(url => new URL(url, location.href).href);
-    const takeOrSpawnTileWorker = (): Worker =>
-        !workerPath && prewarmedPoolWorkers?.length
-            ? prewarmedPoolWorkers.pop()!
-            : (workerPath ? new Worker(workerPath, {type: "module"}) : createPoolWorker());
 
     let nextRpcId = 1;
     let closed = false;
     let initPosted = false;
-    let portsTransferred = false;
-    let workerPortsTransferred = false;
-    let compiledMainModule: WebAssembly.Module | null = null;
-    let compiledWorkerModule: WebAssembly.Module | null = null;
-    const sharedMemory = createSharedWasmMemory();
     const pmtilesBroker = !MULTITHREADED ? createPmtilesMetadataBroker() : null;
-    const replyWorkerMessage = (worker: Worker, payload: unknown, transfer?: Transferable[]) => {
-        if (closed) return;
-        try {
-            if (transfer && transfer.length > 0) {
-                worker.postMessage(payload, transfer);
-            } else {
-                worker.postMessage(payload);
-            }
-        } catch {
-            // Worker was reclaimed or terminated before the response arrived.
-        }
-    };
-    const stPool = !MULTITHREADED
-        ? createStTileWorkerPool({
-              totalCount: workerCount,
-              onWorkerMessage: (_slot: number, msg: unknown, worker: Worker) => {
+    const cluster = createTileWorkerCluster({
+        workerPath,
+        imageProviderModules,
+        createPoolWorker,
+        prewarmedPoolWorkers,
+        isClosed: () => closed,
+        onWorkerMessage: !MULTITHREADED
+            ? (msg, worker, reply) => {
                   pmtilesBroker?.handleWorkerMessage(msg, (payload, transfer) => {
-                      replyWorkerMessage(worker, payload, transfer);
+                      reply(worker, payload, transfer);
                   });
-              },
-              spawnWorker: (_slot: number, port2: MessagePort, replayMessages: unknown[]) => {
-                  const worker = takeOrSpawnTileWorker();
-                  if (providerUrls.length > 0) {
-                      worker.postMessage({type: "image_provider_modules", urls: providerUrls});
-                  }
-                  if (compiledWorkerModule) {
-                      worker.postMessage(
-                          {
-                              type: "wasm_init",
-                              module: compiledWorkerModule,
-                              port: port2,
-                              replayMessages,
-                              pmtilesBroker: true,
-                          },
-                          [port2],
-                      );
-                  }
-                  return worker;
-              },
-          })
-        : null;
-    const dormantSlots = createDormantPortSlotController({
-        totalCount: workerCount,
-        eagerCount: eagerWorkerCount,
-        spawnWorkerForSlot: (_slot: number, port2: MessagePort) => {
-            const worker = takeOrSpawnTileWorker();
-            tileWorkers.push(worker);
-            worker.postMessage({type: "bind_port", port: port2}, [port2]);
-            if (compiledMainModule && sharedMemory) {
-                worker.postMessage({
-                    type: "wasm_init",
-                    module: compiledMainModule,
-                    memory: sharedMemory,
-                });
-            }
-        },
+              }
+            : null,
     });
-
-    for (let i = 0; i < workerCount; i++) {
-        const channel = new MessageChannel();
-        channels.push(channel);
-        if (i < eagerWorkerCount) {
-            const worker = takeOrSpawnTileWorker();
-            if (!MULTITHREADED && providerUrls.length > 0) {
-                worker.postMessage({type: "image_provider_modules", urls: providerUrls});
-            }
-            if (MULTITHREADED) {
-                const port2 = channel.port2;
-                worker.postMessage({type: "bind_port", port: port2}, [port2]);
-                tileWorkers.push(worker);
-            } else {
-                stPool?.attachInitialWorker(i, worker);
-                initialStWorkers.push(worker);
-            }
-        } else {
-            dormantSlots.setDormant(i, channel.port2);
-        }
-    }
+    const stPool = cluster.stPool;
 
     const pending = new Map<number, Waiter>();
     let cameraListener: ((camera: CameraState) => void) | null = null;
@@ -245,30 +116,16 @@ export const startOffscreenController = async ({
         renderWorker.onmessage = null;
         renderWorker.onerror = null;
         renderWorker.terminate();
-        stPool?.terminateAll();
-        initialStWorkers.length = 0;
-        for (const w of tileWorkers.splice(0)) {
-            w.terminate();
-        }
-        dormantSlots.closeAll();
-        for (const ch of channels.splice(0)) {
-            if (!portsTransferred) {
-                ch.port1.close();
-            }
-            if (!MULTITHREADED && !workerPortsTransferred) {
-                ch.port2.close();
-            }
-        }
-        compiledMainModule = null;
-        compiledWorkerModule = null;
+        cluster.terminate();
     };
 
     renderWorker.onmessage = (event: MessageEvent<any>) => {
         const msg = event.data;
         if (!msg) return;
         if (
-            pmtilesBroker?.handleWorkerMessage(msg, (payload, transfer) => {
-                replyWorkerMessage(renderWorker, payload, transfer);
+            !MULTITHREADED
+            && pmtilesBroker?.handleWorkerMessage(msg, (payload, transfer) => {
+                cluster.replyWorker(renderWorker, payload, transfer);
             })
         ) {
             return;
@@ -293,7 +150,7 @@ export const startOffscreenController = async ({
             styleImageMissingListener?.(msg.id);
         } else if (msg.type === "spawn_mt_worker") {
             if (closed || !MULTITHREADED) return;
-            dormantSlots.activate(Number(msg.slot));
+            cluster.dormantSlots?.activate(Number(msg.slot));
         } else if (msg.type === "destroyed") {
             terminateAllWorkers();
         }
@@ -315,7 +172,7 @@ export const startOffscreenController = async ({
     const teardown = () => {
         if (closed) return;
         closed = true;
-        pmtilesBroker?.clear();
+        if (!MULTITHREADED) pmtilesBroker?.clear();
         styleAbort?.abort();
         cameraListener = null;
         telemetryListener = null;
@@ -340,39 +197,8 @@ export const startOffscreenController = async ({
 
     try {
         const mainModulePromise = compileWasmModule(wasmPath);
-        let workerReadyPromise: Promise<void> = Promise.resolve();
-        if (!MULTITHREADED) {
-            const resolvedWorkerWasm =
-                workerWasmPath ?? new URL("./wasm/maplibre_tile_worker_bg.wasm", import.meta.url).href;
-            workerReadyPromise = compileWasmModule(resolvedWorkerWasm).then(workerModule => {
-                if (closed) return;
-                compiledWorkerModule = workerModule;
-                workerPortsTransferred = true;
-                for (let i = 0; i < workerCount; i++) {
-                    const port2 = channels[i].port2;
-                    initialStWorkers[i].postMessage(
-                        {type: "wasm_init", module: workerModule, port: port2, pmtilesBroker: true},
-                        [port2],
-                    );
-                    stPool?.markInitialized(i);
-                }
-                initialStWorkers.length = 0;
-            });
-        }
-
-        const measure = () => {
-            const dpr = window.devicePixelRatio || 1;
-            const rect = canvas.getBoundingClientRect();
-            const cssW = rect.width || canvas.clientWidth || 800;
-            const cssH = rect.height || canvas.clientHeight || 600;
-            return {
-                width: Math.max(1, Math.round(cssW * dpr)),
-                height: Math.max(1, Math.round(cssH * dpr)),
-                scaleFactor: dpr,
-            };
-        };
-
-        const initial = measure();
+        const workerReadyPromise = cluster.initStWorkers(workerWasmPath, compileWasmModule);
+        const initial = measureCanvas(canvas);
         const isThenable =
             styleJson != null && typeof (styleJson as Promise<string | undefined>).then === "function";
         let styleResolved = !isThenable;
@@ -395,59 +221,12 @@ export const startOffscreenController = async ({
             : Promise.resolve(resolvedStyleValue);
         stylePromise.catch(() => {});
 
-        const broadcastArrayBuffer = (
-            workers: Worker[],
-            type: string,
-            url: string,
-            buffer: ArrayBuffer | null,
-        ) => {
-            if (closed || workers.length === 0) return;
-            if (!buffer) {
-                for (const worker of workers) {
-                    worker.postMessage({type, url, buffer: null});
-                }
-                return;
-            }
-            const last = workers.length - 1;
-            for (let i = 0; i < workers.length; i++) {
-                const copy = i === last ? buffer : buffer.slice(0);
-                workers[i].postMessage({type, url, buffer: copy}, [copy]);
-            }
-        };
-
-        const broadcastSpriteRgba = (
-            workers: Worker[],
-            url: string,
-            payload: {width: number, height: number, rgba: Uint8Array, rawBuffer: ArrayBuffer},
-        ) => {
-            if (closed || workers.length === 0) return;
-            const rgbaBuf =
-                payload.rgba.byteOffset === 0
-                && payload.rgba.byteLength === payload.rgba.buffer.byteLength
-                    ? (payload.rgba.buffer as ArrayBuffer)
-                    : (payload.rgba.slice().buffer as ArrayBuffer);
-            const rawBuf = payload.rawBuffer;
-            const last = workers.length - 1;
-            for (let i = 0; i < workers.length; i++) {
-                const rgbaCopy = i === last ? rgbaBuf : rgbaBuf.slice(0);
-                const rawCopy = i === last ? rawBuf : rawBuf.slice(0);
-                workers[i].postMessage(
-                    {
-                        type: "preload_sprite_rgba",
-                        url,
-                        width: payload.width,
-                        height: payload.height,
-                        rgba: rgbaCopy,
-                        rawBuffer: rawCopy,
-                    },
-                    [rgbaCopy, rawCopy],
-                );
-            }
-        };
-
         stylePromise.then(resolvedStyle => {
             if (closed || !resolvedStyle) return;
             const getSymbolTargets = () => MULTITHREADED ? [renderWorker] : (stPool?.activeWorkers() ?? []);
+            const onSymbolAsset = (url: string, buffer: ArrayBuffer | null) => {
+                if (!closed) broadcastArrayBuffer(getSymbolTargets(), "preload_asset", url, buffer);
+            };
             preloadStyleAssets(resolvedStyle, {
                 pixelRatio: initial.scaleFactor,
                 signal: styleAbort?.signal,
@@ -478,261 +257,93 @@ export const startOffscreenController = async ({
                     }
                 },
                 onTileJson: (url, buffer) => {
-                    broadcastArrayBuffer([renderWorker], "preload_asset", url, buffer);
+                    if (!closed) broadcastArrayBuffer([renderWorker], "preload_asset", url, buffer);
                 },
-                onSpriteJson: (url, buffer) => {
-                    broadcastArrayBuffer(getSymbolTargets(), "preload_asset", url, buffer);
-                },
-                onGlyph: (url, buffer) => {
-                    broadcastArrayBuffer(getSymbolTargets(), "preload_asset", url, buffer);
-                },
+                onSpriteJson: onSymbolAsset,
+                onGlyph: onSymbolAsset,
                 onSpriteImage: (url, payload) => {
-                    broadcastSpriteRgba(getSymbolTargets(), url, payload);
+                    if (!closed) broadcastSpriteRgba(getSymbolTargets(), url, payload);
                 },
-                onSpritePngRaw: (url, buffer) => {
-                    broadcastArrayBuffer(getSymbolTargets(), "preload_asset", url, buffer);
-                },
+                onSpritePngRaw: onSymbolAsset,
             }).catch(() => {});
         }).catch(() => {});
-
-        const postStaggeredMtWasmInit = (module: WebAssembly.Module, memory: WebAssembly.Memory) => {
-            for (const worker of tileWorkers) {
-                if (!closed) {
-                    worker.postMessage({type: "wasm_init", module, memory});
-                }
-            }
-        };
 
         const renderInitPromise = mainModulePromise.then(module => {
             if (closed) return;
             if (styleRejected) {
                 throw styleErrorValue;
             }
-            compiledMainModule = module;
-            const ports = channels.map(ch => ch.port1);
-            portsTransferred = true;
+            cluster.setMainWasm(module);
+            const ports = cluster.takePorts();
             initPosted = true;
             const initId = nextRpcId++;
-            if (styleResolved) {
-                const initDone = new Promise<void>((resolve, reject) => {
-                    pending.set(initId, {resolve, reject});
-                    renderWorker.postMessage(
-                        {
-                            type: "init",
-                            id: initId,
-                            module,
-                            memory: sharedMemory,
-                            canvas: offscreen,
-                            width: initial.width,
-                            height: initial.height,
-                            scaleFactor: initial.scaleFactor,
-                            ports,
-                            eagerWorkerCount,
-                            pmtilesBroker: !MULTITHREADED,
-                            styleJson: resolvedStyleValue,
-                        },
-                        [offscreen, ...ports],
-                    );
-                });
-                if (MULTITHREADED && sharedMemory) {
-                    postStaggeredMtWasmInit(module, sharedMemory);
-                }
-                return initDone;
-            }
+            const baseInit = {
+                id: initId,
+                module,
+                memory: cluster.sharedMemory,
+                canvas: offscreen,
+                width: initial.width,
+                height: initial.height,
+                scaleFactor: initial.scaleFactor,
+                ports,
+                eagerWorkerCount: cluster.eagerWorkerCount,
+                pmtilesBroker: !MULTITHREADED,
+            };
             const initDone = new Promise<void>((resolve, reject) => {
                 pending.set(initId, {resolve, reject});
                 renderWorker.postMessage(
                     {
-                        type: "preinit_deferred",
-                        id: initId,
-                        module,
-                        memory: sharedMemory,
-                        canvas: offscreen,
-                        width: initial.width,
-                        height: initial.height,
-                        scaleFactor: initial.scaleFactor,
-                        ports,
-                        eagerWorkerCount,
-                        pmtilesBroker: !MULTITHREADED,
+                        type: styleResolved ? "init" : "preinit_deferred",
+                        ...baseInit,
+                        ...(styleResolved ? {styleJson: resolvedStyleValue} : {}),
                     },
                     [offscreen, ...ports],
                 );
             });
-            if (MULTITHREADED && sharedMemory) {
-                postStaggeredMtWasmInit(module, sharedMemory);
+            if (MULTITHREADED && cluster.sharedMemory) {
+                cluster.initMtWorkers(module, cluster.sharedMemory);
             }
-            stylePromise.then(
-                resolvedStyleJson => {
-                    if (closed) return;
-                    renderWorker.postMessage({
-                        type: "style_ready",
-                        styleJson: resolvedStyleJson,
-                    });
-                },
-                err => {
-                    if (closed) return;
-                    renderWorker.postMessage({
-                        type: "style_error",
-                        error: err instanceof Error ? err.message : String(err),
-                    });
-                },
-            );
+            if (!styleResolved) {
+                stylePromise.then(
+                    resolvedStyleJson => {
+                        if (closed) return;
+                        renderWorker.postMessage({
+                            type: "style_ready",
+                            styleJson: resolvedStyleJson,
+                        });
+                    },
+                    err => {
+                        if (closed) return;
+                        renderWorker.postMessage({
+                            type: "style_error",
+                            error: err instanceof Error ? err.message : String(err),
+                        });
+                    },
+                );
+            }
             return initDone;
         });
         await Promise.all([renderInitPromise, workerReadyPromise]);
 
-        // Attach DOM resize + DPR + input forwarding listeners.
-        if (canvas.tabIndex < 0) {
-            canvas.tabIndex = 0;
-        }
-        let lastW = initial.width;
-        let lastH = initial.height;
-        let lastDpr = initial.scaleFactor;
-        const syncSize = () => {
-            if (closed) return;
-            const cur = measure();
-            if (cur.width !== lastW || cur.height !== lastH || cur.scaleFactor !== lastDpr) {
-                coalescer.flushInput();
-                lastW = cur.width;
-                lastH = cur.height;
-                lastDpr = cur.scaleFactor;
-                renderWorker.postMessage({type: "resize", ...cur});
-            }
-        };
-
-        if (typeof ResizeObserver !== "undefined") {
-            const ro = new ResizeObserver(syncSize);
-            ro.observe(canvas);
-            cleanupFns.push(() => ro.disconnect());
-        }
-        window.addEventListener("resize", syncSize);
-        cleanupFns.push(() => window.removeEventListener("resize", syncSize));
-
-        if (stPool && typeof document !== "undefined") {
-            const onVisibilityChange = () => {
-                if (!closed && document.visibilityState === "hidden") {
-                    stPool.pruneIdleWorkers(undefined, {forceAllSurplus: true});
-                }
-            };
-            document.addEventListener("visibilitychange", onVisibilityChange);
-            cleanupFns.push(() => document.removeEventListener("visibilitychange", onVisibilityChange));
-        }
-
-        const localPoint = (clientX: number, clientY: number): [number, number] => {
-            const rect = canvas.getBoundingClientRect();
-            return [clientX - rect.left, clientY - rect.top];
-        };
-
-        const onPointerDown = (e: PointerEvent) => {
-            if (e.pointerType === "touch") return;
-            coalescer.flushInput();
-            canvas.focus({preventScroll: true});
-            try {
-                canvas.setPointerCapture(e.pointerId);
-            } catch {
-                // Synthetic events may not have an active pointerId.
-            }
-            const [x, y] = localPoint(e.clientX, e.clientY);
-            renderWorker.postMessage({
-                type: "mods",
-                shift: e.shiftKey,
-                alt: e.altKey,
-                ctrl: e.ctrlKey || e.metaKey,
-            });
-            renderWorker.postMessage({type: "pbtn", button: e.button, pressed: true, x, y});
-        };
-        const onPointerMove = (e: PointerEvent) => {
-            if (e.pointerType === "touch") return;
-            const [x, y] = localPoint(e.clientX, e.clientY);
-            coalescer.queuePointerMove(x, y);
-        };
-        const onPointerUp = (e: PointerEvent) => {
-            if (e.pointerType === "touch") return;
-            coalescer.flushInput();
-            const [x, y] = localPoint(e.clientX, e.clientY);
-            renderWorker.postMessage({type: "pbtn", button: e.button, pressed: false, x, y});
-        };
-        const onWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            const [x, y] = localPoint(e.clientX, e.clientY);
-            coalescer.queueWheel({
-                x,
-                y,
-                dx: e.deltaX,
-                dy: e.deltaY,
-                mode: e.deltaMode,
-                ctrl: e.ctrlKey || e.metaKey,
-                shift: e.shiftKey,
-                alt: e.altKey,
-            });
-        };
-        const forwardTouches = (phase: number) => (e: TouchEvent) => {
-            if (phase !== 1) {
-                coalescer.flushInput();
-            }
-            const rect = canvas.getBoundingClientRect();
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const t = e.changedTouches[i];
-                const id = t.identifier >>> 0;
-                const x = t.clientX - rect.left;
-                const y = t.clientY - rect.top;
+        cleanupFns.push(attachCanvasDomListeners(canvas, {
+            initial,
+            isClosed: () => closed,
+            onFlushInput: () => coalescer.flushInput(),
+            onResize: cur => renderWorker.postMessage({type: "resize", ...cur}),
+            onHidden: stPool ? () => stPool.pruneIdleWorkers(undefined, {forceAllSurplus: true}) : undefined,
+            onModifiers: (shift, alt, ctrl) => renderWorker.postMessage({type: "mods", shift, alt, ctrl}),
+            onPointerButton: (button, pressed, x, y) => renderWorker.postMessage({type: "pbtn", button, pressed, x, y}),
+            onPointerMove: (x, y) => coalescer.queuePointerMove(x, y),
+            onWheel: w => coalescer.queueWheel(w),
+            onTouch: (id, phase, x, y) => {
                 if (phase === 1) {
                     coalescer.queueTouchMove(id, x, y);
                 } else {
                     renderWorker.postMessage({type: "touch", id, phase, x, y});
                 }
-            }
-        };
-        const onTouchStart = forwardTouches(0);
-        const onTouchMove = forwardTouches(1);
-        const onTouchEnd = forwardTouches(2);
-        const onTouchCancel = forwardTouches(3);
-        const onKeyDown = (e: KeyboardEvent) => {
-            coalescer.flushInput();
-            renderWorker.postMessage({
-                type: "mods",
-                shift: e.shiftKey,
-                alt: e.altKey,
-                ctrl: e.ctrlKey || e.metaKey,
-            });
-            renderWorker.postMessage({type: "key", key: e.key, pressed: true});
-        };
-        const onKeyUp = (e: KeyboardEvent) => {
-            coalescer.flushInput();
-            renderWorker.postMessage({
-                type: "mods",
-                shift: e.shiftKey,
-                alt: e.altKey,
-                ctrl: e.ctrlKey || e.metaKey,
-            });
-            renderWorker.postMessage({type: "key", key: e.key, pressed: false});
-        };
-
-        canvas.addEventListener("pointerdown", onPointerDown);
-        canvas.addEventListener("pointermove", onPointerMove);
-        canvas.addEventListener("pointerup", onPointerUp);
-        canvas.addEventListener("pointercancel", onPointerUp);
-        canvas.addEventListener("wheel", onWheel, {passive: false});
-        canvas.addEventListener("touchstart", onTouchStart, {passive: false});
-        canvas.addEventListener("touchmove", onTouchMove, {passive: false});
-        canvas.addEventListener("touchend", onTouchEnd);
-        canvas.addEventListener("touchcancel", onTouchCancel);
-        canvas.addEventListener("keydown", onKeyDown);
-        canvas.addEventListener("keyup", onKeyUp);
-
-        cleanupFns.push(() => {
-            canvas.removeEventListener("pointerdown", onPointerDown);
-            canvas.removeEventListener("pointermove", onPointerMove);
-            canvas.removeEventListener("pointerup", onPointerUp);
-            canvas.removeEventListener("pointercancel", onPointerUp);
-            canvas.removeEventListener("wheel", onWheel);
-            canvas.removeEventListener("touchstart", onTouchStart);
-            canvas.removeEventListener("touchmove", onTouchMove);
-            canvas.removeEventListener("touchend", onTouchEnd);
-            canvas.removeEventListener("touchcancel", onTouchCancel);
-            canvas.removeEventListener("keydown", onKeyDown);
-            canvas.removeEventListener("keyup", onKeyUp);
-        });
+            },
+            onKey: (key, pressed) => renderWorker.postMessage({type: "key", key, pressed}),
+        }));
     } catch (err) {
         teardown();
         throw err;

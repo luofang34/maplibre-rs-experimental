@@ -50,7 +50,7 @@ console_error_panic_hook.workspace = true
 web-sys = { workspace = true, features = [
     "Window",
     "Worker", "WorkerGlobalScope", "DedicatedWorkerGlobalScope", "MessageEvent",
-    "MessageChannel", "MessagePort", "OffscreenCanvas",
+    "MessageChannel", "MessagePort", "OffscreenCanvas", "HtmlCanvasElement",
     "Request", "RequestInit", "RequestMode", "Response", "Headers",
     "ErrorEvent"
 ] }

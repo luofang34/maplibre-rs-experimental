@@ -79,6 +79,45 @@ where
         }
     }
 
+    /// Drains arrived worker replies and dispatches newly unblocked tile requests without
+    /// stepping animations or rendering a frame, so multi-step loads advance immediately.
+    pub fn pump_events(&mut self) -> Result<(), MapError> {
+        match &mut self.map_context {
+            CurrentMapContext::Ready(map_context) => {
+                map_context.mark_busy_if_needed(self.kernel.apc().has_arrivals());
+                drop(crate::map::runtime::frame::resolve_frame_view_system(
+                    map_context,
+                ));
+                let request_label: &dyn crate::schedule::StageLabel =
+                    &crate::schedule::RenderStageLabel::Request;
+                let result = crate::map::runtime::frame::run_stages_only(
+                    &mut self.schedule,
+                    map_context,
+                    |label| label == request_label,
+                );
+                crate::io::tile_retry::stop_cancelled(&mut map_context.world, self.kernel.apc());
+                self.kernel.apc().flush_calls();
+                map_context.sync_frame_events(
+                    self.kernel.apc().image_providers(),
+                    self.kernel.apc().has_arrivals(),
+                );
+                match result {
+                    Ok(()) => Ok(()),
+                    Err(StageError::System(error)) if error.is_recoverable() => {
+                        tracing::warn!(%error, "event pump skipped; the next turn retries");
+                        Ok(())
+                    }
+                    Err(error) => {
+                        self.event_bus
+                            .emit_error(MapErrorKind::Schedule, error.to_string());
+                        Err(error.into())
+                    }
+                }
+            }
+            CurrentMapContext::Pending(_) => Err(MapError::RendererNotReady),
+        }
+    }
+
     /// Returns the map's [`MapEventBus`], available both before and after renderer initialization.
     pub fn event_bus(&self) -> &MapEventBus {
         &self.event_bus

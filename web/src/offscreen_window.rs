@@ -17,9 +17,13 @@ use maplibre::{
     window::{HeadedMapWindow, MapWindow, MapWindowConfig, PhysicalSize, WindowCreateError},
 };
 use rustc_hash::FxHashMap;
-use web_sys::OffscreenCanvas;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{HtmlCanvasElement, OffscreenCanvas};
 
-use crate::platform::{http_client::WebHttpClient, UsedOffscreenKernelEnvironment};
+use crate::{
+    error::WebError,
+    platform::{http_client::WebHttpClient, UsedOffscreenKernelEnvironment},
+};
 
 #[cfg(not(target_feature = "atomics"))]
 pub(crate) type WorkerApc = crate::platform::singlethreaded::apc::PassingAsyncProcedureCall;
@@ -57,25 +61,63 @@ pub(crate) fn unregister_runner_waker(id: u64) {
     });
 }
 
-/// Clonable `OffscreenCanvas` owner convertible into [`wgpu::SurfaceTarget`].
+/// Clonable browser canvas owner convertible into [`wgpu::SurfaceTarget`].
 #[derive(Clone)]
-pub struct OffscreenCanvasHandle(pub OffscreenCanvas);
+pub enum WebCanvasHandle {
+    /// Worker-owned `OffscreenCanvas`.
+    Offscreen(OffscreenCanvas),
+    /// Main-thread DOM `HTMLCanvasElement`.
+    Html(HtmlCanvasElement),
+}
 
-impl From<OffscreenCanvasHandle> for wgpu::SurfaceTarget<'static> {
-    fn from(handle: OffscreenCanvasHandle) -> Self {
-        wgpu::SurfaceTarget::OffscreenCanvas(handle.0)
+impl WebCanvasHandle {
+    /// Converts a JS `OffscreenCanvas` or `HTMLCanvasElement` into a typed handle.
+    pub fn from_js(canvas: JsValue) -> Result<Self, WebError> {
+        let canvas = match canvas.dyn_into::<OffscreenCanvas>() {
+            Ok(offscreen) => return Ok(Self::Offscreen(offscreen)),
+            Err(value) => value,
+        };
+        canvas
+            .dyn_into::<HtmlCanvasElement>()
+            .map(Self::Html)
+            .map_err(|_| {
+                WebError::TypeError("canvas must be an OffscreenCanvas or HTMLCanvasElement".into())
+            })
+    }
+
+    /// Resizes the backing pixel dimensions of the wrapped canvas element.
+    pub fn set_size(&self, width: u32, height: u32) {
+        match self {
+            Self::Offscreen(canvas) => {
+                canvas.set_width(width);
+                canvas.set_height(height);
+            }
+            Self::Html(canvas) => {
+                canvas.set_width(width);
+                canvas.set_height(height);
+            }
+        }
+    }
+}
+
+impl From<WebCanvasHandle> for wgpu::SurfaceTarget<'static> {
+    fn from(handle: WebCanvasHandle) -> Self {
+        match handle {
+            WebCanvasHandle::Offscreen(canvas) => wgpu::SurfaceTarget::OffscreenCanvas(canvas),
+            WebCanvasHandle::Html(canvas) => wgpu::SurfaceTarget::Canvas(canvas),
+        }
     }
 }
 
 pub(crate) struct SharedWindowState {
     pub(crate) id: u64,
-    pub(crate) handle: OffscreenCanvasHandle,
+    pub(crate) handle: WebCanvasHandle,
     pub(crate) size: Cell<PhysicalSize>,
     pub(crate) scale_factor: Cell<f64>,
     pub(crate) redraw: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
-/// Headed window backed by a worker-owned [`OffscreenCanvas`].
+/// Headed window backed by either a worker [`OffscreenCanvas`] or main-thread [`HtmlCanvasElement`].
 #[derive(Clone)]
 pub struct OffscreenMapWindow {
     pub(crate) state: Rc<SharedWindowState>,
@@ -88,7 +130,7 @@ impl MapWindow for OffscreenMapWindow {
 }
 
 impl HeadedMapWindow for OffscreenMapWindow {
-    type WindowHandle = OffscreenCanvasHandle;
+    type WindowHandle = WebCanvasHandle;
 
     fn handle(&self) -> &Self::WindowHandle {
         &self.state.handle
@@ -124,7 +166,7 @@ impl MapWindowConfig for OffscreenMapWindowConfig {
     }
 }
 
-/// Browser worker environment rendering directly into an [`OffscreenCanvas`].
+/// Browser environment rendering directly into an [`OffscreenCanvas`] or [`HtmlCanvasElement`].
 pub struct OffscreenEnvironment;
 
 impl Environment for OffscreenEnvironment {

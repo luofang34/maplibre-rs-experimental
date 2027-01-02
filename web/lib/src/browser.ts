@@ -18,6 +18,42 @@ export type GraphicsBackendDecision =
     | { backend: "fallback-webgl2" }
     | { backend: "error"; message: string };
 
+export type RenderMode = "worker" | "main-thread" | "auto";
+export type ResolvedRenderMode = "worker" | "main-thread";
+
+export interface RenderModeInput {
+    requested?: RenderMode;
+    canTransferOffscreen: boolean;
+    userAgent?: string;
+    maxTouchPoints?: number;
+}
+
+/** Detects Safari/WebKit (including iPadOS desktop UA) and mobile browsers. */
+export const isSafariOrMobileUserAgent = (
+    userAgent = "",
+    maxTouchPoints = 0,
+): boolean => {
+    if (!userAgent) return false;
+    if (/iPhone|iPad|iPod|Android|Mobile/i.test(userAgent)) return true;
+    if (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) return true;
+    return /Safari/i.test(userAgent)
+        && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/i.test(userAgent);
+};
+
+/** Selects dedicated OffscreenCanvas worker rendering or main-thread `<canvas>` rendering. */
+export const selectRenderMode = ({
+    requested,
+    canTransferOffscreen,
+    userAgent,
+    maxTouchPoints,
+}: RenderModeInput): ResolvedRenderMode => {
+    if (requested === "main-thread" || !canTransferOffscreen) return "main-thread";
+    if (requested === "auto") {
+        return isSafariOrMobileUserAgent(userAgent, maxTouchPoints) ? "main-thread" : "worker";
+    }
+    return "worker";
+};
+
 /** Selects WebGPU, native WebGL2, or runtime WebGL2 fallback before engine startup. */
 export const selectGraphicsBackend = ({
     webgl,

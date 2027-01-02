@@ -141,6 +141,7 @@ forbid_import_globs = [
     "web/lib/src/browser*",
     "web/lib/src/canvas*",
     "web/lib/src/index*",
+    "web/lib/src/main-thread-client*",
     "web/lib/src/map*",
     "web/lib/src/offscreen-client*",
     "web/lib/src/offscreen-coalesce*",
@@ -161,7 +162,7 @@ reason = "Tile pool workers perform CPU decoding/tessellation only and must not 
 
 [[web_boundaries]]
 id = "web-dom-no-direct-worker-internals"
-from_glob = "web/lib/src/{browser,canvas,map,offscreen-client,offscreen-coalesce}.{ts,mjs}"
+from_glob = "web/lib/src/{browser,canvas,canvas-client-shared,main-thread-client,map,offscreen-client,offscreen-coalesce}.{ts,mjs}"
 forbid_import_prefixes = []
 forbid_import_globs = [
     "web/lib/src/singlethreaded/**",

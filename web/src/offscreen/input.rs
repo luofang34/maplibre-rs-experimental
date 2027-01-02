@@ -36,8 +36,10 @@ impl OffscreenMapRunner {
             if inner.closed.get() {
                 return;
             }
-            inner.window_state.handle.0.set_width(size.width());
-            inner.window_state.handle.0.set_height(size.height());
+            inner
+                .window_state
+                .handle
+                .set_size(size.width(), size.height());
             inner.window_state.size.set(size);
             inner.window_state.scale_factor.set(scale);
             if let Ok(context) = inner.map.context_mut() {
@@ -45,6 +47,11 @@ impl OffscreenMapRunner {
             }
         }
         RunnerInner::schedule_raf(&self.inner);
+    }
+
+    /// Drains arrived worker replies and dispatches newly unblocked requests without rendering.
+    pub fn pump(&self) {
+        RunnerInner::run_event_pump(&self.inner);
     }
 
     /// Forwards logical CSS-pixel pointer motion.

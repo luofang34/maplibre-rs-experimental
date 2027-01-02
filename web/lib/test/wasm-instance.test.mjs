@@ -26,6 +26,12 @@ if (!isMainThread) {
         assert.ok(instance.memory.buffer.byteLength > 0);
     });
 
+    test('main wasm exposes dual-canvas runner and event pump bindings', async () => {
+        const mod = await import('../src/wasm/maplibre.js');
+        assert.equal(typeof mod.run_maplibre_offscreen, 'function');
+        assert.equal(typeof mod.OffscreenMapRunner?.prototype?.pump, 'function');
+    });
+
     test('workers initialize with the module and correct memory ownership', async () => {
         const pointer = shared ? instance.__wbindgen_malloc(4, 4) : undefined;
         if (shared) new Uint32Array(instance.memory.buffer)[pointer / 4] = 0x12345678;

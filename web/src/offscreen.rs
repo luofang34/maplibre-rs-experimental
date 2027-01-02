@@ -21,7 +21,7 @@ use maplibre::{
     render::frame_input::FrameInput,
 };
 use wasm_bindgen::{closure::Closure, prelude::*};
-use web_sys::{DedicatedWorkerGlobalScope, MessagePort};
+use web_sys::MessagePort;
 
 pub(crate) use crate::offscreen_window::OffscreenEnvironment;
 use crate::{
@@ -55,7 +55,7 @@ const MAX_BOOT_IMMEDIATE_PUMPS: u8 = 128;
 
 struct RunnerInner {
     id: u64,
-    scope: DedicatedWorkerGlobalScope,
+    scope: wake::HostGlobalScope,
     window_state: Rc<SharedWindowState>,
     map: Map<OffscreenEnvironment>,
     input: InputController,
@@ -67,8 +67,8 @@ struct RunnerInner {
     raf_handle: Cell<Option<i32>>,
     raf_fallback_timer: Cell<Option<i32>>,
     wake_timer: WakeTimerSlot,
-    boot_wake_channel: WakeChannelSlot,
-    immediate_wake_pending: Cell<bool>,
+    event_pump_channel: WakeChannelSlot,
+    pump_pending: Cell<bool>,
     raf_closure: RafClosureSlot,
     initial_load_settled: Cell<bool>,
     initial_pumps: Cell<u8>,
@@ -185,9 +185,55 @@ impl RunnerInner {
         } else {
             wait
         };
-        let boot_pump =
-            next_delay == Some(Duration::ZERO) && self.take_boot_pump(arrivals || map_ready);
+        let boot_pump = !self.scope.is_window()
+            && next_delay == Some(Duration::ZERO)
+            && self.take_boot_pump(arrivals || map_ready);
         (next_delay, boot_pump)
+    }
+
+    fn step_event_pump(&mut self) -> Option<(Option<Duration>, bool)> {
+        self.pump_pending.set(false);
+        if self.closed.get() || self.commands.is_closed() {
+            self.shutdown();
+            return None;
+        }
+        self.commands.apply(&mut self.map);
+        self.sync_style_swap();
+        if self.commands.is_closed() {
+            self.shutdown();
+            return None;
+        }
+        if let Err(err) = self.map.pump_events() {
+            log::error!("web map event pump error: {err}");
+        }
+        self.commands.observe(&mut self.map);
+        let (next_delay, boot_pump) = self.compute_next_wakeup(Instant::now());
+        Some((next_delay, boot_pump && !self.scope.is_window()))
+    }
+
+    pub(super) fn run_event_pump(rc: &Rc<RefCell<Self>>) {
+        let Some((next_delay, boot_pump)) = rc
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut s| s.step_event_pump())
+        else {
+            return;
+        };
+        match (next_delay, boot_pump) {
+            (Some(Duration::ZERO), true) => {
+                let raf_pending = rc.try_borrow().is_ok_and(|s| s.raf_pending.get());
+                if !raf_pending {
+                    Self::run_frame(rc);
+                }
+            }
+            (Some(Duration::ZERO), false) => Self::schedule_raf(rc),
+            (Some(delay), _) => Self::schedule_wake(rc, delay),
+            (None, _) => {
+                if let Ok(inner) = rc.try_borrow() {
+                    inner.clear_wake_timer();
+                }
+            }
+        }
     }
 
     fn step_frame(&mut self) -> Option<(Option<Duration>, bool)> {
@@ -237,11 +283,23 @@ impl RunnerInner {
         else {
             return;
         };
+        let arrivals = rc.try_borrow().is_ok_and(|s| apc_has_arrivals(s.map.apc()));
 
         match (next_delay, boot_pump) {
-            (Some(Duration::ZERO), true) => Self::schedule_immediate_pump(rc),
-            (Some(Duration::ZERO), false) => Self::schedule_raf(rc),
-            (Some(delay), _) => Self::schedule_wake(rc, delay),
+            (Some(Duration::ZERO), true) => Self::schedule_event_pump(rc),
+            (Some(Duration::ZERO), false) => {
+                if arrivals {
+                    Self::schedule_event_pump(rc);
+                }
+                Self::schedule_raf(rc);
+            }
+            (Some(delay), _) => {
+                if arrivals {
+                    Self::schedule_event_pump(rc);
+                } else {
+                    Self::schedule_wake(rc, delay);
+                }
+            }
             (None, _) => {
                 if let Ok(inner) = rc.try_borrow() {
                     inner.clear_wake_timer();
@@ -255,8 +313,9 @@ impl RunnerInner {
             return;
         }
         unregister_runner_waker(self.id);
+        self.pump_pending.set(false);
         self.clear_wake_timer();
-        if let Some((port1, port2, _)) = self.boot_wake_channel.borrow_mut().take() {
+        if let Some((port1, port2, _)) = self.event_pump_channel.borrow_mut().take() {
             port2.set_onmessage(None);
             port1.close();
             port2.close();
@@ -274,7 +333,7 @@ impl Drop for RunnerInner {
     }
 }
 
-/// Worker-side owner driving an [`OffscreenCanvas`] map loop and input state machine.
+/// Host owner driving an [`OffscreenCanvas`] or main-thread `HTMLCanvasElement` map loop.
 #[wasm_bindgen]
 pub struct OffscreenMapRunner {
     inner: Rc<RefCell<RunnerInner>>,
@@ -283,7 +342,7 @@ pub struct OffscreenMapRunner {
 
 fn start_runner(
     runner_id: u64,
-    scope: DedicatedWorkerGlobalScope,
+    scope: wake::HostGlobalScope,
     window_state: Rc<SharedWindowState>,
     map: Map<OffscreenEnvironment>,
 ) -> OffscreenMapRunner {
@@ -304,8 +363,8 @@ fn start_runner(
         raf_handle: Cell::new(None),
         raf_fallback_timer: Cell::new(None),
         wake_timer: RefCell::new(None),
-        boot_wake_channel: RefCell::new(None),
-        immediate_wake_pending: Cell::new(false),
+        event_pump_channel: RefCell::new(None),
+        pump_pending: Cell::new(false),
         raf_closure: RefCell::new(None),
         initial_load_settled: Cell::new(false),
         initial_pumps: Cell::new(0),

@@ -49,11 +49,11 @@ pub(crate) use assets::{
     circle_uniforms, content, extrusion_elevation, line_dash, pattern, translucent_pattern,
 };
 pub(crate) use availability::{DeepestVectorZoom, VectorTilesDone};
+#[cfg(all(test, feature = "headless"))]
+pub(crate) use systems::queue_system::queue_system as run_queue_system;
 pub use systems::upload_system::policy::{
     DefaultVolumetricLayerPolicy, VolumetricLayerPolicy, VolumetricLayerPolicyHook,
 };
-#[cfg(all(test, feature = "headless"))]
-pub(crate) use systems::queue_system::queue_system as run_queue_system;
 pub mod feature_paint;
 pub use resource::{
     AllocationError, BackingBufferType, BufferPool, IndexEntry, LayerGeometryUpload, RingIndex,
