@@ -169,3 +169,40 @@ pub(super) fn pan_coast_at_rest(vx: f64, vy: f64, elapsed: f64) -> bool {
     let reach = vx.hypot(vy) * PAN_TAU_SECS;
     reach * (-elapsed / PAN_TAU_SECS).exp() < PAN_REST_DISTANCE_PX
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        apple_snap_spring_ease, max_allowed_pitch, pan_coast_at_rest, pan_coast_offset,
+        shortest_signed_angle_deg, PAN_HALF_LIFE_SECS, PAN_TAU_SECS,
+    };
+
+    #[test]
+    fn the_snap_spring_overshoots_once_and_ends_at_its_target() {
+        assert_eq!(apple_snap_spring_ease(0.0), 0.0);
+        assert_eq!(apple_snap_spring_ease(1.0), 1.0);
+        let overshoot = apple_snap_spring_ease(0.42);
+        assert!(overshoot > 1.0 && overshoot < 1.05, "{overshoot}");
+    }
+
+    #[test]
+    fn a_pan_coast_covers_half_its_reach_in_one_half_life() {
+        assert_eq!(pan_coast_offset(1000.0, 0.0, 0.0), (0.0, 0.0));
+        let (half, _) = pan_coast_offset(1000.0, 0.0, PAN_HALF_LIFE_SECS);
+        assert!((half - 1000.0 * PAN_TAU_SECS * 0.5).abs() < 1e-6, "{half}");
+        assert!(!pan_coast_at_rest(1000.0, 0.0, 0.1));
+        assert!(pan_coast_at_rest(1000.0, 0.0, 2.0));
+    }
+
+    #[test]
+    fn the_globe_stays_level_and_near_views_may_tilt() {
+        assert_eq!(max_allowed_pitch(2.0, 75.0), 0.0);
+        assert_eq!(max_allowed_pitch(6.0, 75.0), 75.0);
+    }
+
+    #[test]
+    fn the_shortest_turn_crosses_north() {
+        assert!((shortest_signed_angle_deg(355.0, 5.0) - 10.0).abs() < 1e-9);
+        assert!((shortest_signed_angle_deg(5.0, 355.0) + 10.0).abs() < 1e-9);
+    }
+}

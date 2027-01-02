@@ -53,22 +53,40 @@ struct MapLibreKitTests {
         try controller.stepFrame(dtSeconds: 0.016)
     }
 
-    @Test("MapLibreDamping matches Apple Maps 125 ms pan deceleration and FlightDeck spring curves")
-    func dampingPhysicsCurves() {
-        #expect(MapLibreDamping.appleSnapSpringEase(0.0) == 0.0)
-        #expect(MapLibreDamping.appleSnapSpringEase(1.0) == 1.0)
-        #expect(MapLibreDamping.appleSnapSpringEase(0.42) > 1.0)
+    @Test("MapController coasts after a pan and answers pitch and heading questions")
+    func cameraMotionFromSwift() throws {
+        let styleJSON = """
+        { "version": 8, "center": [-98.5, 39.8], "zoom": 6.0, "sources": {}, "layers": [] }
+        """
+        let config = MapConfig(
+            width: 256,
+            height: 256,
+            pixelRatio: 1.0,
+            cacheDir: nil,
+            maxPitchDeg: 75.0
+        )
+        let controller = try MapController(config: config, styleJson: styleJSON)
+        try controller.stepFrame(dtSeconds: 0.016)
 
-        let (dx0, dy0) = MapLibreDamping.panCoastOffset(vx: 1000.0, vy: 0.0, elapsed: 0.0)
-        #expect(dx0 == 0.0 && dy0 == 0.0)
-        let (dxHalf, _) = MapLibreDamping.panCoastOffset(vx: 1000.0, vy: 0.0, elapsed: MapLibreDamping.panHalfLifeSeconds)
-        let fullReach = 1000.0 * MapLibreDamping.panTimeConstantSeconds
-        #expect(abs(dxHalf - fullReach * 0.5) < 1e-6)
-        #expect(!MapLibreDamping.panCoastAtRest(vx: 1000.0, vy: 0.0, elapsed: 0.1))
-        #expect(MapLibreDamping.panCoastAtRest(vx: 1000.0, vy: 0.0, elapsed: 2.0))
+        let before = try controller.camera()
+        let started = controller.startPanCoast(
+            nowSecs: 1.0,
+            anchorX: 128.0,
+            anchorY: 128.0,
+            vx: 600.0,
+            vy: 0.0
+        )
+        #expect(started)
+        let coasting = try controller.stepMotion(nowSecs: 1.05, northLocked: true)
+        #expect(coasting.moved)
+        let after = try controller.camera()
+        #expect(abs(after.longitude - before.longitude) > 1e-3)
+        let settled = try controller.stepMotion(nowSecs: 4.0, northLocked: true)
+        #expect(!settled.active)
 
-        #expect(MapLibreDamping.maxAllowedPitch(forZoom: 2.0) == 0.0)
-        #expect(MapLibreDamping.maxAllowedPitch(forZoom: 6.0) == 75.0)
-        #expect(abs(MapLibreDamping.shortestSignedAngleDeg(from: 355.0, to: 5.0) - 10.0) < 1e-9)
+        #expect(controller.maxAllowedPitch(zoom: 2.0, ceilingDeg: 75.0) == 0.0)
+        #expect(controller.maxAllowedPitch(zoom: 6.0, ceilingDeg: 75.0) == 75.0)
+        #expect(abs(controller.shortestSignedAngleDeg(fromDeg: 355.0, toDeg: 5.0) - 10.0) < 1e-9)
+        #expect(controller.compassHeading(bearingDeg: 45.0).cardinal == "NE")
     }
 }
