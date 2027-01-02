@@ -300,6 +300,21 @@ fn a_scene_without_files_is_drawn_and_measured_offline() {
     }
 }
 
+/// What is wrong with the example scene when it has another style.
+fn error_with_style(scratch: &Scratch, style: Value) -> String {
+    let scene = small_with("style", style);
+    let loaded = LoadedScene::load(&scratch.write("scene.json", &scene)).expect("scene");
+    let style = loaded.style_json(&scratch.0).expect("style");
+    maplibre::platform::run_multithreaded(async {
+        measure(&loaded.scene, &style, &scratch.0)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    })
+    .expect("runtime")
+    .expect_err("a style the engine cannot draw")
+}
+
 #[test]
 fn a_source_that_is_not_there_fails_the_run() {
     let scratch = Scratch::new("no-source");
@@ -309,17 +324,32 @@ fn a_source_that_is_not_there_fails_the_run() {
         "sources": {"tiles": {"type": "vector", "url": format!("pmtiles://{url}/none.pmtiles")}},
         "layers": []
     });
-    let scene = small_with("style", style);
-    let loaded = LoadedScene::load(&scratch.write("scene.json", &scene)).expect("scene");
-    let style = loaded.style_json(&scratch.0).expect("style");
-    let result = maplibre::platform::run_multithreaded(async {
-        measure(&loaded.scene, &style, &scratch.0)
-            .await
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    })
-    .expect("runtime");
-    assert_eq!(result, Err("source tiles cannot be read".to_owned()));
+    assert_eq!(
+        error_with_style(&scratch, style),
+        "source tiles cannot be read"
+    );
+}
+
+#[test]
+fn a_pattern_the_engine_would_leave_out_fails_the_run() {
+    let scratch = Scratch::new("pattern");
+    for (kind, paint) in [
+        ("background", json!({"background-pattern": "dots"})),
+        (
+            "fill",
+            json!({"fill-color": "#000", "fill-pattern": "dots"}),
+        ),
+        ("line", json!({"line-pattern": "dots"})),
+    ] {
+        let mut scene: Value = serde_json::from_str(SMALL).expect("example scene");
+        let mut style = scene["style"].take();
+        style["layers"][1] =
+            json!({"id": "dotted", "type": kind, "source": "square", "paint": paint});
+        assert_eq!(
+            error_with_style(&scratch, style),
+            "the engine would leave out the pattern of layer dotted"
+        );
+    }
 }
 
 #[test]

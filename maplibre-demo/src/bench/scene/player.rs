@@ -23,6 +23,7 @@ use maplibre::{
     },
     style::{source::Source, Style},
 };
+use serde_json::Value;
 use tokio::runtime::RuntimeMetrics;
 
 use super::file::{Pose, Scene};
@@ -222,7 +223,21 @@ fn parse_style(json: &str) -> Result<Style, Box<dyn Error>> {
         let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
         return Err(format!("the engine cannot draw the style: {}", problems.join("; ")).into());
     }
+    if let Some(layer) = layer_with_pattern(&serde_json::from_str(json)?) {
+        return Err(format!("the engine would leave out the pattern of layer {layer}").into());
+    }
     Ok(style)
+}
+
+/// A layer that repeats an image. The engine repeats only images that an application adds to the
+/// map. It leaves out those of the style's sprite, and does not warn.
+fn layer_with_pattern(style: &Value) -> Option<&str> {
+    let repeats_image = |layer: &&Value| {
+        let paint = layer.get("paint").and_then(Value::as_object);
+        paint.is_some_and(|paint| paint.keys().any(|name| name.ends_with("-pattern")))
+    };
+    let layers = style.get("layers")?.as_array()?;
+    layers.iter().find(repeats_image)?.get("id")?.as_str()
 }
 
 /// A source whose description could not be loaded; the map would leave it out.
