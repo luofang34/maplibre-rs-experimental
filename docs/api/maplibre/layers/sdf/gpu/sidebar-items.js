@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["covering","depth","paint","textures","translation"]};
+window.SIDEBAR_ITEMS = {"mod":["covering","depth","paint","shared_atlas","shelf_packer","textures","translation","uniform_pool"]};

@@ -29,11 +29,11 @@
 <a href=#29 id=29 data-nosnippet>29</a>            world
 <a href=#30 id=30 data-nosnippet>30</a>                .tiles
 <a href=#31 id=31 data-nosnippet>31</a>                .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::SymbolLayersDataComponent&gt;(coords)
-<a href=#32 id=32 data-nosnippet>32</a>                .is_some_and(|c| c.layers.iter().any(|l| l.buffer.has_symbol_indices()))
+<a href=#32 id=32 data-nosnippet>32</a>                .is_some_and(|c| c.layers.iter().any(|l| l.buffer.has_symbol_quads()))
 <a href=#33 id=33 data-nosnippet>33</a>                || world
 <a href=#34 id=34 data-nosnippet>34</a>                    .tiles
 <a href=#35 id=35 data-nosnippet>35</a>                    .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::sdf::SymbolLayerReplacements&gt;(coords)
-<a href=#36 id=36 data-nosnippet>36</a>                    .is_some_and(|r| r.symbols.iter().any(|l| l.buffer.has_symbol_indices()))
+<a href=#36 id=36 data-nosnippet>36</a>                    .is_some_and(|r| r.symbols.iter().any(|l| l.buffer.has_symbol_quads()))
 <a href=#37 id=37 data-nosnippet>37</a>        })
 <a href=#38 id=38 data-nosnippet>38</a>}
 <a href=#39 id=39 data-nosnippet>39</a>

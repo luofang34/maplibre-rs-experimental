@@ -215,24 +215,23 @@
 <a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#216 id=216 data-nosnippet>216</a>        }
 <a href=#217 id=217 data-nosnippet>217</a>        <span class="kw">for </span>q_idx <span class="kw">in </span>feature.indices.clone().step_by(<span class="number">6</span>) {
-<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">let </span>v = layer.buffer.symbol_quad_first_vertex(q_idx)<span class="question-mark">?</span>;
-<a href=#219 id=219 data-nosnippet>219</a>            <span class="kw">let </span>quad = v / <span class="number">4</span>;
-<a href=#220 id=220 data-nosnippet>220</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(last) = runs.last_mut()
-<a href=#221 id=221 data-nosnippet>221</a>                &amp;&amp; last.end == quad
-<a href=#222 id=222 data-nosnippet>222</a>            {
-<a href=#223 id=223 data-nosnippet>223</a>                last.end = quad + <span class="number">1</span>;
-<a href=#224 id=224 data-nosnippet>224</a>            } <span class="kw">else </span>{
-<a href=#225 id=225 data-nosnippet>225</a>                runs.push(quad..quad + <span class="number">1</span>);
-<a href=#226 id=226 data-nosnippet>226</a>            }
-<a href=#227 id=227 data-nosnippet>227</a>        }
-<a href=#228 id=228 data-nosnippet>228</a>    }
-<a href=#229 id=229 data-nosnippet>229</a>    <span class="kw">if </span>runs.len() == <span class="number">1 </span>&amp;&amp; runs.first() == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>(<span class="number">0</span>..total_quads)) {
-<a href=#230 id=230 data-nosnippet>230</a>        <span class="prelude-val">None
-<a href=#231 id=231 data-nosnippet>231</a>    </span>} <span class="kw">else </span>{
-<a href=#232 id=232 data-nosnippet>232</a>        <span class="prelude-val">Some</span>(runs)
-<a href=#233 id=233 data-nosnippet>233</a>    }
-<a href=#234 id=234 data-nosnippet>234</a>}
-<a href=#235 id=235 data-nosnippet>235</a>
-<a href=#236 id=236 data-nosnippet>236</a><span class="attr">#[cfg(test)]
-<a href=#237 id=237 data-nosnippet>237</a></span><span class="kw">mod </span>tests;
+<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">let </span>quad = u32::try_from(layer.buffer.symbol_quad_index(q_idx)<span class="question-mark">?</span>).ok()<span class="question-mark">?</span>;
+<a href=#219 id=219 data-nosnippet>219</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(last) = runs.last_mut()
+<a href=#220 id=220 data-nosnippet>220</a>                &amp;&amp; last.end == quad
+<a href=#221 id=221 data-nosnippet>221</a>            {
+<a href=#222 id=222 data-nosnippet>222</a>                last.end = quad + <span class="number">1</span>;
+<a href=#223 id=223 data-nosnippet>223</a>            } <span class="kw">else </span>{
+<a href=#224 id=224 data-nosnippet>224</a>                runs.push(quad..quad + <span class="number">1</span>);
+<a href=#225 id=225 data-nosnippet>225</a>            }
+<a href=#226 id=226 data-nosnippet>226</a>        }
+<a href=#227 id=227 data-nosnippet>227</a>    }
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="kw">if </span>runs.len() == <span class="number">1 </span>&amp;&amp; runs.first() == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>(<span class="number">0</span>..total_quads)) {
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="prelude-val">None
+<a href=#230 id=230 data-nosnippet>230</a>    </span>} <span class="kw">else </span>{
+<a href=#231 id=231 data-nosnippet>231</a>        <span class="prelude-val">Some</span>(runs)
+<a href=#232 id=232 data-nosnippet>232</a>    }
+<a href=#233 id=233 data-nosnippet>233</a>}
+<a href=#234 id=234 data-nosnippet>234</a>
+<a href=#235 id=235 data-nosnippet>235</a><span class="attr">#[cfg(test)]
+<a href=#236 id=236 data-nosnippet>236</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

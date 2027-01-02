@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["INITIAL_UNIFORM_SLOTS"],"struct":["OwnedUniformBuffer","SymbolUniformPool","UniformSlot"],"type":["UniformKey"]};

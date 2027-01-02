@@ -72,11 +72,11 @@
 <a href=#72 id=72 data-nosnippet>72</a>    raw.trim().trim_matches([<span class="string">'"'</span>, <span class="string">'\''</span>]).to_ascii_lowercase()
 <a href=#73 id=73 data-nosnippet>73</a>}
 <a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>is_non_renderable_char(ch: char) -&gt; bool {
+<a href=#75 id=75 data-nosnippet>75</a><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::foundation::font) <span class="kw">fn </span>is_non_renderable_char(ch: char) -&gt; bool {
 <a href=#76 id=76 data-nosnippet>76</a>    ch.is_control() || <span class="macro">matches!</span>(ch, <span class="string">'\u{200B}'</span>..=<span class="string">'\u{200D}' </span>| <span class="string">'\u{FEFF}'</span>)
 <a href=#77 id=77 data-nosnippet>77</a>}
 <a href=#78 id=78 data-nosnippet>78</a>
-<a href=#79 id=79 data-nosnippet>79</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>build_local_fallback_stack(
+<a href=#79 id=79 data-nosnippet>79</a><span class="kw">pub</span>(<span class="kw">in </span><span class="kw">crate</span>::foundation::font) <span class="kw">fn </span>build_local_fallback_stack(
 <a href=#80 id=80 data-nosnippet>80</a>    ideograph_family: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
 <a href=#81 id=81 data-nosnippet>81</a>    font_stack: <span class="kw-2">&amp;</span>str,
 <a href=#82 id=82 data-nosnippet>82</a>) -&gt; String {

@@ -77,7 +77,7 @@
 <a href=#77 id=77 data-nosnippet>77</a>        coords::{WorldCoords, WorldTileCoords, Zoom, ZoomLevel, EXTENT, TILE_SIZE},
 <a href=#78 id=78 data-nosnippet>78</a>        euclid::{Box2D, Point2D},
 <a href=#79 id=79 data-nosnippet>79</a>        io::geometry_index::{FeatureMeta, IndexedGeometry, TileIndex},
-<a href=#80 id=80 data-nosnippet>80</a>        render::{resource::OverAlignedVertexBuffer, shaders::ShaderSymbolVertex},
+<a href=#80 id=80 data-nosnippet>80</a>        render::{resource::OverAlignedVertexBuffer, shaders::GpuSymbolQuad},
 <a href=#81 id=81 data-nosnippet>81</a>        sdf::{
 <a href=#82 id=82 data-nosnippet>82</a>            query::{PlacedSymbol, PlacedSymbols, QueryGeometry, QueryOptions},
 <a href=#83 id=83 data-nosnippet>83</a>            Feature, SymbolFeatureData, SymbolLayerData, SymbolLayersDataComponent,
@@ -223,7 +223,7 @@
 <a href=#223 id=223 data-nosnippet>223</a>            coords: tile,
 <a href=#224 id=224 data-nosnippet>224</a>            style_layer_id: <span class="string">"labels"</span>.into(),
 <a href=#225 id=225 data-nosnippet>225</a>            source_layer: <span class="string">"lbl"</span>.into(),
-<a href=#226 id=226 data-nosnippet>226</a>            buffer: OverAlignedVertexBuffer::&lt;ShaderSymbolVertex, u32&gt;::from_iters(
+<a href=#226 id=226 data-nosnippet>226</a>            buffer: OverAlignedVertexBuffer::&lt;GpuSymbolQuad, u32&gt;::from_iters(
 <a href=#227 id=227 data-nosnippet>227</a>                Vec::new(),
 <a href=#228 id=228 data-nosnippet>228</a>                Vec::new(),
 <a href=#229 id=229 data-nosnippet>229</a>                <span class="number">0</span>,

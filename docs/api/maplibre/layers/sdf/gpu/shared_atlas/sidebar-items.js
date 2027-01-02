@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_PAGE_DIM"],"fn":["choose_page_size","copy_bin_into_strip","create_page_bind_group","missing_outer_dims","resolve_entries","upload_dirty_strips"],"mod":["lease"],"struct":["AtlasPage","ResidentBin","SharedSymbolAtlas"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["fallback_atlas"],"mod":["builder","cache","load","packing","provided","sprite","svg","wire"],"struct":["AtlasEntry","SymbolAtlas"]};
+window.SIDEBAR_ITEMS = {"fn":["fallback_atlas"],"mod":["builder","cache","load","packing","provided","sprite","svg","wire"],"struct":["AtlasEntry","AtlasPackedEntry","SymbolAtlas"]};

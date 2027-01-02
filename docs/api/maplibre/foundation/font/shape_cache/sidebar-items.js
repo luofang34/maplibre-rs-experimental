@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_GLYPH_SDF_ENTRIES","MAX_SHAPE_ENTRIES"],"fn":["mode_index"],"struct":["FifoMap","FontCacheStats","FontCaches","GlyphSdfCache","ShapeCache"],"type":["ModeMaps","ShapedRunValue"]};

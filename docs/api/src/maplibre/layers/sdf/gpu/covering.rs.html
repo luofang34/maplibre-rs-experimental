@@ -185,7 +185,7 @@
 <a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span>style_id = <span class="kw">crate</span>::style::StyleLayerId::intern(<span class="kw-2">&amp;</span>layer.style_layer_id);
 <a href=#186 id=186 data-nosnippet>186</a>        !visible_layers.contains(<span class="kw-2">&amp;</span>style_id)
 <a href=#187 id=187 data-nosnippet>187</a>            || layer.buffer.usable_indices == <span class="number">0
-<a href=#188 id=188 data-nosnippet>188</a>            </span>|| !layer.buffer.has_symbol_indices()
+<a href=#188 id=188 data-nosnippet>188</a>            </span>|| !layer.buffer.has_symbol_quads()
 <a href=#189 id=189 data-nosnippet>189</a>            || loaded.is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == style_id))
 <a href=#190 id=190 data-nosnippet>190</a>    })
 <a href=#191 id=191 data-nosnippet>191</a>}
