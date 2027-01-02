@@ -133,12 +133,12 @@ impl RenderPhase<LayerItem> {
 /// How a [`LayerItem`] interacts with tile stencil masks in the active render pass.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MaskGroup {
-    /// Neither tests nor mutates tile stencil masks (`background`, `sky`, `heatmap` composite,
-    /// `ElevatedLine`, translucent 3D extrusions).
+    /// Neither tests nor mutates tile stencil masks: `background`, `sky`, `heatmap` composite,
+    /// `ElevatedLine`, flat fills and lines that clip in the shader, 3D extrusions and meshes.
+    /// The last two use only bit `7`, and leave it at `0` behind their layer.
     #[default]
     Unmasked,
-    /// Tests against the shared `TileKind::Vector` pyramid stencil (`0..=123`) without mutating
-    /// bits `0..=6` (and restores bit `7` to `0` before the layer group finishes).
+    /// Tests against the shared `TileKind::Vector` pyramid stencil (`0..=123`) without mutating it.
     Vector,
     /// Tests against its own source's [`TileMaskItem`]s and mutates stencil via bitwise inversion
     /// (`raster`, `hillshade`, `color-relief`).

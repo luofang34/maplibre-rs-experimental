@@ -23,7 +23,7 @@ pub use crate::render::tile_availability::{HasTile, KindSources, QueryHasTile, V
 use crate::{
     coords::{WorldTileCoords, Zoom, ZoomLevel},
     io::tile_sources::{RasterSourceId, TileKind},
-    render::resource::vertex_buffer::formats::ShaderTileMetadata,
+    render::resource::vertex_buffer::formats::{ShaderTileMetadata, TILE_MASK_FULL},
 };
 
 /// Tile pattern backed by a wgpu metadata buffer and queue.
@@ -167,8 +167,8 @@ impl TileShape {
             buffer_range: None,
             within: None,
             stencil_reference: coords.stencil_reference_value_3d(),
-            tile_mask_0: crate::render::shaders::TILE_MASK_FULL,
-            tile_mask_1: crate::render::shaders::TILE_MASK_FULL,
+            tile_mask_0: TILE_MASK_FULL,
+            tile_mask_1: TILE_MASK_FULL,
         }
     }
 
@@ -308,6 +308,7 @@ impl TileShape {
             within_z,
             stencil_reference: self.stencil_reference,
             has_buffer_range,
+            partly_covered: self.tile_mask() != (TILE_MASK_FULL, TILE_MASK_FULL),
         }
     }
 }
@@ -330,6 +331,7 @@ pub struct ShapeDrawData {
     within_z: u8,
     stencil_reference: u8,
     has_buffer_range: bool,
+    partly_covered: bool,
 }
 
 impl Default for ShapeDrawData {
@@ -346,6 +348,7 @@ impl Default for ShapeDrawData {
             within_z: u8::MAX,
             stencil_reference: 0,
             has_buffer_range: false,
+            partly_covered: false,
         }
     }
 }
@@ -376,7 +379,14 @@ impl ShapeDrawData {
             within_z: u8::MAX,
             stencil_reference: coords.stencil_reference_value_3d(),
             has_buffer_range,
+            partly_covered: false,
         }
+    }
+
+    /// Whether finer tiles cover part of this tile, so that its draws must clip to its bitmask.
+    #[inline]
+    pub(crate) fn is_partly_covered(&self) -> bool {
+        self.partly_covered
     }
 
     /// Tile coordinate represented by this entry.

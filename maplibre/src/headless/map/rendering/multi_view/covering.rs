@@ -276,6 +276,7 @@ fn collect_slot_covering(
         .unwrap_or_default();
     world.resources.insert(lod_history);
     world.resources.insert(DrapeView(Some(entry.slot)));
+    crate::sdf::PlacedViews::show(world, Some(entry.slot));
 
     let level = slot_view.zoom().zoom_level(DEFAULT_TILE_SIZE);
     acc.extract.max_view_level = acc.extract.max_view_level.max(u8::from(level));

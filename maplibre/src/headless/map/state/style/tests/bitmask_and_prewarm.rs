@@ -18,6 +18,7 @@ use crate::{
     io::tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
     map::RenderPlugin,
     projection::ProjectionType,
+    raster::{DefaultRasterTransferables, RasterPlugin},
     render::{
         eventually::Eventually,
         render_phase::{RenderPhase, TileMaskItem},
@@ -25,11 +26,12 @@ use crate::{
     },
     style::Style,
     vector::{
-        CirclePipeline, DefaultVectorTransferables, LinePipeline, VectorPipeline, VectorPlugin,
+        CirclePipeline, DefaultVectorTransferables, ExtrusionPipeline, LinePipeline,
+        VectorPipeline, VectorPlugin,
     },
 };
 
-fn read_frame_rgba(map: &HeadlessMap, width: u32, height: u32) -> Vec<u8> {
+pub(super) fn read_frame_rgba(map: &HeadlessMap, width: u32, height: u32) -> Vec<u8> {
     let mut readback = FrameReadback::new(map, width, height);
     let mut pixels = vec![0_u8; readback.frame_len(PixelLayout::Rgba8)];
     readback
@@ -43,7 +45,7 @@ fn read_frame_rgba(map: &HeadlessMap, width: u32, height: u32) -> Vec<u8> {
     pixels
 }
 
-fn px(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
+pub(super) fn px(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     let off = (y * width + x) * 4;
     [
         pixels[off],
@@ -53,7 +55,7 @@ fn px(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     ]
 }
 
-fn process_source(
+pub(super) fn process_source(
     style: &Style,
     source_name: &str,
     geojson: &serde_json::Value,
@@ -75,7 +77,7 @@ fn process_source(
     .expect("processed geojson")
 }
 
-async fn empty_vector_map(style: Style, width: u32, height: u32) -> HeadlessMap {
+pub(super) async fn empty_vector_map(style: Style, width: u32, height: u32) -> HeadlessMap {
     let (kernel, renderer) = create_headless_renderer(width, height, None)
         .await
         .expect("headless renderer");
@@ -87,10 +89,30 @@ async fn empty_vector_map(style: Style, width: u32, height: u32) -> HeadlessMap 
             Box::new(RenderPlugin),
             Box::new(BackgroundPlugin),
             Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+            Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
             Box::new(HeadlessPlugin::new(false).preserve_tile_sources()),
         ],
     )
     .expect("headless map")
+}
+
+/// Queues the vector layers again and counts their stencil masks.
+pub(super) fn queued_vector_masks(map: &mut HeadlessMap) -> usize {
+    if let Some(mask_phase) = map
+        .map_context
+        .world
+        .resources
+        .get_mut::<RenderPhase<TileMaskItem>>()
+    {
+        mask_phase.clear();
+    }
+    crate::vector::run_queue_system(&mut map.map_context).expect("queue_system");
+    map.world()
+        .resources
+        .get::<RenderPhase<TileMaskItem>>()
+        .map_or(0, |phase| {
+            phase.as_ref().iter().filter(|m| m.is_vector).count()
+        })
 }
 
 #[test]
@@ -178,24 +200,9 @@ fn partial_fallback_2d_fill_and_plain_line_clip_with_bitmask_without_stencil_mas
             "2D partial fallback must enable 16x16 bitmask clipping"
         );
 
-        if let Some(mask_phase) = map
-            .map_context
-            .world
-            .resources
-            .get_mut::<RenderPhase<TileMaskItem>>()
-        {
-            mask_phase.clear();
-        }
-        crate::vector::run_queue_system(&mut map.map_context).expect("queue_system");
-        let vector_masks = map
-            .world()
-            .resources
-            .get::<RenderPhase<TileMaskItem>>()
-            .map_or(0, |phase| {
-                phase.as_ref().iter().filter(|m| m.is_vector).count()
-            });
         assert_eq!(
-            vector_masks, 0,
+            queued_vector_masks(&mut map),
+            0,
             "fill + plain line partial fallback must emit zero vector stencil masks"
         );
 
@@ -300,8 +307,25 @@ fn partial_fallback_flat_extrusion_discards_parent_buildings_in_covered_child_qu
         data.append(&mut child_data);
 
         let mut map = empty_vector_map(style, 256, 256).await;
-        map.render_frames_with_terrain(data, vec![], vec![], 2)
+        map.render_frames_with_terrain(data, vec![], vec![], 6)
             .expect("frames");
+        assert!(
+            matches!(
+                map.world().resources.get::<Eventually<ExtrusionPipeline>>(),
+                Some(Eventually::Initialized(pipeline)) if pipeline.next_whole_tile_pass().is_none()
+            ),
+            "the pipelines without a clip test must exist beside a partly covered tile"
+        );
+        assert_eq!(
+            super::extrusion_passes::passes_without_clip_test(&mut map),
+            [false; 2],
+            "a partly covered tile keeps the clip test"
+        );
+        assert_eq!(
+            queued_vector_masks(&mut map),
+            0,
+            "opaque buildings need no stencil masks"
+        );
 
         let pixels = read_frame_rgba(&map, 256, 256);
         let mut tl_green = 0_usize;

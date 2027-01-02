@@ -56,10 +56,11 @@ impl super::CollisionSystem {
         env: &ActiveStepEnv<'_>,
     ) -> Option<SystemResult> {
         let zooming_out = self
+            .view
             .active_epoch
             .as_ref()
             .is_some_and(|epoch| env.zoom < epoch.zoom);
-        let stale_camera = self.active_epoch.as_ref().is_some_and(|epoch| {
+        let stale_camera = self.view.active_epoch.as_ref().is_some_and(|epoch| {
             let zoom_delta = (env.zoom - epoch.zoom).abs();
             let zoom_limit = if zooming_out { 1.25 } else { 0.35 };
             let d = (ctx.view_state.camera().get_bearing().0 - epoch.bearing)
@@ -68,6 +69,7 @@ impl super::CollisionSystem {
             zoom_delta > zoom_limit || bearing_deg > 15.0
         });
         let stale_style = self
+            .view
             .active_epoch
             .as_ref()
             .is_some_and(|epoch| epoch.style_revision != ctx.style.revision());
@@ -77,12 +79,12 @@ impl super::CollisionSystem {
             || stale_camera
             || stale_style
         {
-            if let Some(epoch) = self.active_epoch.take() {
+            if let Some(epoch) = self.view.active_epoch.take() {
                 self.grid_cache = epoch.abort(&mut self.scratch);
                 self.scratch.shrink_transient();
             }
-            self.placed_view = None;
-            self.last_content_signature = None;
+            self.view.placed_view = None;
+            self.view.last_content_signature = None;
             if stale_camera
                 && !zooming_out
                 && !env.triggers.zoom_band_changed
@@ -91,14 +93,14 @@ impl super::CollisionSystem {
                 && !env.caller_immediate
                 && !env.triggers.obstructed
             {
-                self.controller.advance_clock(env.now);
-                self.controller.note_aborted_motion(env.zoom);
+                self.view.controller.advance_clock(env.now);
+                self.view.controller.note_aborted_motion(env.zoom);
                 sync_and_prune(
                     &mut ctx.world,
                     &ctx.renderer,
-                    &self.history,
-                    &mut self.depth_occlusion,
-                    &self.uploaded,
+                    &self.view.history,
+                    &mut self.view.depth_occlusion,
+                    &self.view.uploaded,
                     ctx.view_state.camera().get_pitch().0,
                 );
                 crate::render::frame_signals::keep_animating(&mut ctx.world);
@@ -114,10 +116,11 @@ impl super::CollisionSystem {
         ctx: &mut MapContext,
         env: &ActiveStepEnv<'_>,
     ) -> Option<SystemResult> {
-        self.controller.advance_clock(env.now);
-        self.controller
+        self.view.controller.advance_clock(env.now);
+        self.view
+            .controller
             .note_background_dirty(env.zoom, *env.triggers);
-        let mut epoch = self.active_epoch.take()?;
+        let mut epoch = self.view.active_epoch.take()?;
         epoch.note_triggers(env.triggers);
         let urgent_zoom_out = env.zoom < epoch.zoom - 0.1 || env.triggers.zoom_band_changed;
         if env.moving_this_frame
@@ -125,13 +128,13 @@ impl super::CollisionSystem {
             && !urgent_zoom_out
             && env.earlier_stage_spent > Duration::from_micros(1_100)
         {
-            self.active_epoch = Some(epoch);
+            self.view.active_epoch = Some(epoch);
             let depth_fading = sync_and_prune(
                 &mut ctx.world,
                 &ctx.renderer,
-                &self.history,
-                &mut self.depth_occlusion,
-                &self.uploaded,
+                &self.view.history,
+                &mut self.view.depth_occlusion,
+                &self.view.uploaded,
                 ctx.view_state.camera().get_pitch().0,
             );
             let _ = depth_fading;
@@ -143,9 +146,9 @@ impl super::CollisionSystem {
                 world: &ctx.world,
                 style: &ctx.style,
                 queue: &ctx.renderer.queue,
-                history: &mut self.history,
+                history: &mut self.view.history,
                 records: &mut self.records,
-                uploaded: &mut self.uploaded,
+                uploaded: &mut self.view.uploaded,
                 scratch: &mut self.scratch,
                 sliced: true,
             },
@@ -165,13 +168,14 @@ impl super::CollisionSystem {
         let sort_pending = if committed {
             let committed = epoch.into_committed();
             let followup =
-                self.history.yielded_to_previous_repeat() || committed.saw_background_change;
-            self.controller
+                self.view.history.yielded_to_previous_repeat() || committed.saw_background_change;
+            self.view
+                .controller
                 .record_commit(committed.zoom, committed.has_symbols, followup);
-            let sort_budget = (!env.caller_immediate && self.controller.last_dt_non_zero())
+            let sort_budget = (!env.caller_immediate && self.view.controller.last_dt_non_zero())
                 .then_some((Duration::from_micros(400), 3));
             let sort_pending = !env.moving_this_frame
-                && self.draw_sort.might_need_sort(bearing)
+                && self.view.draw_sort.might_need_sort(bearing)
                 && self.follow_bearing_sort(ctx, env, bearing, sort_budget);
             if self.initial_boot_loading
                 && !followup
@@ -192,21 +196,21 @@ impl super::CollisionSystem {
             self.scratch.shrink_transient();
             sort_pending
         } else {
-            self.active_epoch = Some(epoch);
+            self.view.active_epoch = Some(epoch);
             false
         };
         let depth_fading = sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
-            &self.history,
-            &mut self.depth_occlusion,
-            &self.uploaded,
+            &self.view.history,
+            &mut self.view.depth_occlusion,
+            &self.view.uploaded,
             ctx.view_state.camera().get_pitch().0,
         );
-        if self.active_epoch.is_some()
-            || self.history.is_fading()
+        if self.view.active_epoch.is_some()
+            || self.view.history.is_fading()
             || depth_fading
-            || self.controller.is_pending()
+            || self.view.controller.is_pending()
             || sort_pending
         {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
@@ -224,16 +228,24 @@ impl super::CollisionSystem {
         sort_budget: Option<(Duration, usize)>,
     ) -> bool {
         let pitch_rad = ctx.view_state.camera().get_pitch().0;
-        let layers =
-            signatures::visible_layers(&ctx.world, &ctx.style, (env.zoom, pitch_rad), &self.seen);
-        let pending = self
-            .draw_sort
-            .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
-            && self
+        let layers = signatures::visible_layers(
+            &ctx.world,
+            &ctx.style,
+            (env.zoom, pitch_rad),
+            &self.view.seen,
+        );
+        let pending =
+            self.view
                 .draw_sort
-                .follow_bearing(&ctx.world, (bearing, env.zoom), &layers, sort_budget);
+                .needs_bearing_sort(&ctx.world, (bearing, env.zoom), &layers)
+                && self.view.draw_sort.follow_bearing(
+                    &ctx.world,
+                    (bearing, env.zoom),
+                    &layers,
+                    sort_budget,
+                );
         drop(layers);
-        self.draw_sort.flush_runs(&mut ctx.world);
+        self.view.draw_sort.flush_runs(&mut ctx.world);
         pending
     }
 
@@ -243,9 +255,12 @@ impl super::CollisionSystem {
         style: &Style,
         (zoom, pitch_rad): (f64, f64),
     ) -> (u64, u64, u64) {
-        let (content_sig, vis_hash) =
-            self.sig_cache
-                .resolve_content_sig(world, style, (zoom, pitch_rad), &self.seen);
+        let (content_sig, vis_hash) = self.view.sig_cache.resolve_content_sig(
+            world,
+            style,
+            (zoom, pitch_rad),
+            &self.view.seen,
+        );
         let cross_source = world
             .resources
             .get::<super::CrossSourceCollisions>()
@@ -272,15 +287,17 @@ impl super::CollisionSystem {
             resolve_fade_duration(&ctx.style, params.config)
         };
         let pitch_rad = ctx.view_state.camera().get_pitch().0;
-        self.history.begin_with_duration(params.now, effective_fade);
+        self.view
+            .history
+            .begin_with_duration(params.now, effective_fade);
         let allow_fade_out = !effective_fade.is_zero() && !self.initial_boot_loading;
         let mut layers = signatures::epoch_layers(
             &ctx.world,
             &ctx.style,
             (params.zoom, pitch_rad),
-            &self.seen,
-            &self.history,
-            &self.uploaded,
+            &self.view.seen,
+            &self.view.history,
+            &self.view.uploaded,
             allow_fade_out,
         );
         if !use_slicing && (params.triggers.moving_this_frame || *params.sort_pending) {
@@ -288,9 +305,10 @@ impl super::CollisionSystem {
                 &ctx.world,
                 &ctx.style,
                 (params.zoom, pitch_rad),
-                &self.seen,
+                &self.view.seen,
             );
-            self.draw_sort
+            self.view
+                .draw_sort
                 .follow_bearing(&ctx.world, (bearing, params.zoom), &vis, None);
             *params.sort_pending = false;
         }
@@ -311,25 +329,25 @@ impl super::CollisionSystem {
         ctx: &mut MapContext,
         mut params: EpochStartParams<'_>,
     ) -> SystemResult {
-        self.obstacles = params.obstacles;
+        self.view.obstacles = params.obstacles;
         if params.view_valid {
-            self.placed_view = Some(params.view);
+            self.view.placed_view = Some(params.view);
         }
-        self.last_content_signature = Some(params.content_sig);
-        self.last_vis_hash = Some(params.vis_hash);
-        self.last_terrain_signature = Some(params.terrain_sig);
-        self.last_external_view = Some(params.triggers.external_view);
+        self.view.last_content_signature = Some(params.content_sig);
+        self.view.last_vis_hash = Some(params.vis_hash);
+        self.view.last_terrain_signature = Some(params.terrain_sig);
+        self.view.last_external_view = Some(params.triggers.external_view);
 
         let use_slicing = !params.caller_immediate
             && !params.boot_final_settle
-            && self.controller.last_dt_non_zero()
+            && self.view.controller.last_dt_non_zero()
             && !params.triggers.obstructed
             && (self.initial_boot_loading
-                || self.controller.has_ever_placed()
-                || self.controller.is_initialized());
+                || self.view.controller.has_ever_placed()
+                || self.view.controller.is_initialized());
         let bearing = ctx.view_state.camera().get_bearing().0;
         let grid = std::mem::take(&mut self.grid_cache);
-        let clock_ms = self.history.clock_ms();
+        let clock_ms = self.view.history.clock_ms();
         let (epoch, has_symbols) = {
             let (layers, has_symbols) =
                 self.prepare_epoch_layers(ctx, &mut params, use_slicing, bearing);
@@ -354,15 +372,16 @@ impl super::CollisionSystem {
             );
             (epoch, has_symbols)
         };
-        self.draw_sort.flush_runs(&mut ctx.world);
+        self.view.draw_sort.flush_runs(&mut ctx.world);
         let held_tiles = ctx
             .world
             .resources
             .get::<crate::sdf::covering::SymbolCovering>()
             .map(|c| c.held_tiles.as_slice())
             .unwrap_or(&[]);
-        self.uploaded
-            .retain(|(coords, _), _| self.seen.contains(coords) || held_tiles.contains(coords));
+        self.view.uploaded.retain(|(coords, _), _| {
+            self.view.seen.contains(coords) || held_tiles.contains(coords)
+        });
         self.grid_cache = self.finish_new_epoch(
             ctx,
             epoch,
@@ -388,9 +407,9 @@ impl super::CollisionSystem {
                 world: &ctx.world,
                 style: &ctx.style,
                 queue: &ctx.renderer.queue,
-                history: &mut self.history,
+                history: &mut self.view.history,
                 records: &mut self.records,
-                uploaded: &mut self.uploaded,
+                uploaded: &mut self.view.uploaded,
                 scratch: &mut self.scratch,
                 sliced: use_slicing,
             },
@@ -400,8 +419,9 @@ impl super::CollisionSystem {
         if committed {
             let committed = epoch.into_committed();
             let followup_needed =
-                self.history.yielded_to_previous_repeat() || committed.saw_background_change;
-            self.controller
+                self.view.history.yielded_to_previous_repeat() || committed.saw_background_change;
+            self.view
+                .controller
                 .record_commit(zoom, has_symbols, followup_needed);
             if self.initial_boot_loading
                 && !followup_needed
@@ -421,20 +441,20 @@ impl super::CollisionSystem {
             returned_grid = committed.grid;
             self.scratch.shrink_transient();
         } else {
-            self.active_epoch = Some(epoch);
+            self.view.active_epoch = Some(epoch);
         }
         let depth_fading = sync_and_prune(
             &mut ctx.world,
             &ctx.renderer,
-            &self.history,
-            &mut self.depth_occlusion,
-            &self.uploaded,
+            &self.view.history,
+            &mut self.view.depth_occlusion,
+            &self.view.uploaded,
             ctx.view_state.camera().get_pitch().0,
         );
-        if self.active_epoch.is_some()
-            || self.history.is_fading()
+        if self.view.active_epoch.is_some()
+            || self.view.history.is_fading()
             || depth_fading
-            || self.controller.is_pending()
+            || self.view.controller.is_pending()
             || sort_pending
         {
             crate::render::frame_signals::keep_animating(&mut ctx.world);
@@ -444,12 +464,12 @@ impl super::CollisionSystem {
 
     #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
     pub(super) fn set_active_epoch_for_test(&mut self, epoch: sliced::ActiveEpoch) {
-        self.active_epoch = Some(epoch);
+        self.view.active_epoch = Some(epoch);
     }
 
     #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
     pub(super) fn has_active_epoch_for_test(&self) -> bool {
-        self.active_epoch.is_some()
+        self.view.active_epoch.is_some()
     }
 }
 

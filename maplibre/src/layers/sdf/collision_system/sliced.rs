@@ -96,7 +96,7 @@ pub(super) struct EpochStepContext<'a> {
     pub(super) style: &'a Style,
     pub(super) queue: &'a UploadQueue,
     pub(super) history: &'a mut temporal::PlacementHistory,
-    pub(super) records: &'a mut upload_diff::BufferRecords,
+    pub(super) records: &'a mut temporal::records::BufferRecords,
     pub(super) uploaded:
         &'a mut HashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     pub(super) scratch: &'a mut upload_diff::MetadataScratchPool,

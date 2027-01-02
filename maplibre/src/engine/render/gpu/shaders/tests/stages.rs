@@ -267,6 +267,10 @@ fn push_variant_stages(format: wgpu::TextureFormat, stages: &mut Vec<Stage>) {
             fragment.source.to_wgsl().into_owned(),
             fragment.entry_point,
         ));
+        if pass != ExtrusionPass::ElevationColor {
+            let whole = shader.describe_whole_tile_fragment();
+            stages.push((name, whole.source.to_wgsl().into_owned(), whole.entry_point));
+        }
     }
     for (name, pass, globe) in [
         ("fill extrusion compact depth", ExtrusionPass::Depth, true),
