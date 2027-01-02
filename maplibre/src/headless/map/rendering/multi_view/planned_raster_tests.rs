@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     coords::{LatLon, Zoom},
+    map::terrain_drape::targets::PlannedRaster,
     render::eye_covering::SharedCovering,
 };
 
@@ -68,5 +69,32 @@ fn a_slot_requests_every_satellite_tile_it_draws() {
             }
             assert!(drawn > 0, "satellite tiles are drawn");
         }
+    })
+}
+
+#[test]
+fn the_drapes_ahead_of_each_slot_take_the_tiles_of_its_requests() {
+    crate::headless::map::test_async::run_async_multi_thread(async {
+        let tiles = LateTiles::default();
+        let (mut map, near) = flying_map(&tiles, None).await;
+        let far = map.register_view_slot(ViewSlotConfig {
+            size: crate::window::PhysicalSize::new(320, 240).expect("size"),
+            depth_readout: false,
+        });
+        let mut taken = [0; 2];
+        for frame in 0..FRAMES {
+            let mut both = swaying_frame(near, frame, 0.0);
+            both.slots.extend(swaying_frame(far, frame + 40, 0.0).slots);
+            draw(&mut map, &tiles, both).await;
+            let planned = map.world().resources.get::<PlannedRaster>();
+            let planned = planned.expect("tiles planned in the frame");
+            for (taken, slot) in taken.iter_mut().zip([near, far]) {
+                *taken += usize::from(!planned.holds(slot));
+            }
+        }
+        assert!(
+            taken.iter().all(|taken| *taken > FRAMES as usize / 2),
+            "the two slots took their planned tiles in {taken:?} of {FRAMES} frames"
+        );
     })
 }

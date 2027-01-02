@@ -18,9 +18,9 @@ use crate::{
 };
 
 mod ahead;
-#[cfg(feature = "headless")]
-pub(crate) use ahead::planned_drape_tiles;
 use ahead::{plan_prefetch_drapes, PrefetchPlan};
+#[cfg(feature = "headless")]
+pub(crate) use ahead::{planned_drape_tiles, PlannedRaster};
 
 /// The tiles a frame drapes ahead of the view: prepared, never redrawn, and drawn only with
 /// the time the view's own drapes leave.

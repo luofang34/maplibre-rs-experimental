@@ -10,7 +10,7 @@ use crate::{
     io::tile_sources::RasterSourceId,
     map::{
         runtime::retention_system::{drawn_tiles, finish_tiles_in_use, tiles_in_use_from_loose},
-        terrain_drape::targets::planned_drape_tiles,
+        terrain_drape::targets::{planned_drape_tiles, PlannedRaster},
     },
     projection::ProjectionType,
     render::{
@@ -296,14 +296,14 @@ fn collect_slot_covering(
 
     let mut slot_wanted_ras = FxHashSet::default();
     if let Ok(regions) = raster_source_regions(style, slot_view, world, ViewStatePadding::Loose) {
-        for (source_id, tiles) in regions {
-            for &coords in &tiles {
-                slot_wanted_ras.insert(coords);
-            }
+        for (source_id, tiles) in &regions {
+            slot_wanted_ras.extend(tiles);
             if !tiles.is_empty() {
-                acc.raster_slots.entry(source_id).or_default().push(tiles);
+                let lists = acc.raster_slots.entry(source_id.clone()).or_default();
+                lists.push(tiles.clone());
             }
         }
+        PlannedRaster::keep(world, entry.slot, regions);
     }
 
     let (slot_wanted_dem, prepared_for_slot, drape_vec) =
@@ -339,6 +339,7 @@ pub(super) fn build_multi_view_coverings(
         .resources
         .remove::<crate::terrain::request_system::TerrainWantedDems>();
     world.resources.remove::<DrapeRequests>();
+    world.resources.remove::<PlannedRaster>();
     let mut acc = CoveringAccum::default();
     acc.extract.active = true;
     grant_drape_shares(world, registry, active, &active_ids);
