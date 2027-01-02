@@ -377,7 +377,7 @@ pub(crate) fn evict_stale_tiles<S: BuildHasher>(
 }
 
 /// Removes the least recently used settled tiles until the rest fit `budget`, in tiles and
-/// in bytes of geometry, and returns them.
+/// in bytes of geometry and imagery, and returns them.
 pub(crate) fn evict_beyond<S: BuildHasher>(
     world: &mut World,
     in_use: &HashSet<WorldTileCoords, S>,

@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     coords::ZoomLevel,
     io::tile_sources::TileKind,
+    map::runtime::retention_system::{evict_beyond, CacheBudget},
     raster::RasterSourceId,
     render::{
         memory_budget::FRAME_UPLOAD_BYTES,
@@ -333,4 +334,73 @@ async fn a_refreshed_tile_keeps_its_texture_until_the_new_one_is_uploaded() {
         second,
         "and is not uploaded again"
     );
+}
+
+/// Imagery counts toward the cache's byte limit after its pixels have moved to the graphics
+/// card, together with the smaller copies generated there.
+#[tokio::test]
+async fn uploaded_imagery_counts_toward_the_cache_limit() {
+    let instance = wgpu::Instance::default();
+    let Ok(adapter) = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+    else {
+        return;
+    };
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .expect("device");
+    let queue = crate::render::upload_queue::UploadQueue::new(queue);
+    let style: Style = serde_json::from_value(serde_json::json!({"version": 8,
+        "sources": {"pic": {"type": "raster", "tiles": ["offline://{z}/{x}/{y}.png"]}},
+        "layers": [{"id": "pic", "type": "raster", "source": "pic"}]}))
+    .expect("style");
+    let mut resources = RasterResources::new(Msaa { samples: 1 }, &device, pipeline(&device));
+    resources.update_layer_sources(&style);
+    let coords: Vec<_> = (0..4)
+        .map(|x| WorldTileCoords::from((x, 0, ZoomLevel::new(8))))
+        .collect();
+    let mut world = World::default();
+    for &coords in &coords {
+        world
+            .tiles
+            .spawn_mut(coords)
+            .expect("tile")
+            .insert(RasterLayersDataComponent {
+                layers: vec![RasterLayerData::Available(AvailableRasterLayerData {
+                    coords,
+                    source: RasterSourceId::from("pic"),
+                    image: RgbaImage::new(256, 256),
+                })],
+            });
+    }
+    let deferred = upload_raster_layer(
+        &mut resources,
+        (&device, &queue),
+        &mut world.tiles,
+        coords.clone(),
+        &mut FrameUploads::default(),
+    );
+    assert!(!deferred, "four small tiles fit one frame");
+    // Edges of 256, 128, 64 and 32 pixels, four bytes each.
+    let tile_bytes = 4 * (256 * 256 + 128 * 128 + 64 * 64 + 32 * 32);
+    assert!(coords
+        .iter()
+        .all(|&coords| resources.tile_imagery_bytes(coords) == tile_bytes));
+    world
+        .resources
+        .insert(crate::render::eventually::Eventually::Initialized(
+            resources,
+        ));
+
+    let mut evict = |bytes| {
+        let budget = CacheBudget {
+            tiles: usize::MAX,
+            bytes,
+        };
+        evict_beyond(&mut world, &std::collections::HashSet::new(), budget).len()
+    };
+    assert_eq!(evict(4 * tile_bytes + 1024), 0, "everything fits");
+    assert_eq!(evict(2 * tile_bytes + 1024), 2, "half of it fits");
 }
