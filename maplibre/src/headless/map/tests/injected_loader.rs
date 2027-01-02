@@ -94,6 +94,39 @@ async fn map_with(recorder: &Recorder) -> HeadlessMap {
 }
 
 #[test]
+fn fewer_tiles_are_decoded_at_once_while_a_map_is_short_of_memory() {
+    use crate::{
+        io::source_client::limiter::{comfortable_decode_limit, current_heavy_tile_limit},
+        tcs::memory_budget::CRITICAL_MEMORY_BYTES,
+    };
+
+    // Maps of tests running beside this one may be short of memory for a while, too.
+    let recovers = || {
+        (0..600).any(|_| {
+            let recovered = current_heavy_tile_limit() == comfortable_decode_limit();
+            if !recovered {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            recovered
+        })
+    };
+    crate::headless::map::test_async::run_async(async {
+        let mut map = map_with(&Recorder::default()).await;
+        let mut other = map_with(&Recorder::default()).await;
+        map.set_available_memory(Some(CRITICAL_MEMORY_BYTES - 1));
+        other.set_available_memory(None);
+        assert_eq!(current_heavy_tile_limit(), 1);
+        map.set_available_memory(None);
+        assert!(recovers(), "the host has memory again");
+
+        map.set_available_memory(Some(CRITICAL_MEMORY_BYTES - 1));
+        assert_eq!(current_heavy_tile_limit(), 1);
+        drop(map);
+        assert!(recovers(), "the map short of memory is gone");
+    });
+}
+
+#[test]
 fn the_map_thread_and_tile_workers_fetch_through_the_injected_loader() {
     crate::headless::map::test_async::run_async(async {
         let recorder = Recorder::default();

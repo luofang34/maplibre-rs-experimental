@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) struct SourceSlots<'a> {
-    pub(super) heavy: &'a mut Option<super::super::limiter::HeavyTileSlot>,
+    pub(super) heavy: &'a mut Option<HeavyTileSlot>,
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     pub(super) shared: &'a mut Option<super::super::limiter::SharedTilePermit>,
 }
@@ -55,6 +55,7 @@ pub(super) async fn process_source<
     if symbols.is_empty() {
         tessellate::<T, C>(
             context,
+            slots.heavy,
             (false, false, has_dem_source),
             (tile, request),
             source_state,
@@ -198,6 +199,7 @@ async fn process_source_with_symbols<
     poll_ready_once(assets_fut.as_mut(), &mut pre_assets).await;
     tessellate::<T, C>(
         args.context.clone(),
+        slots.heavy,
         (false, false, args.has_dem_source),
         (args.tile.clone(), args.base_request),
         args.source_state.clone(),
@@ -239,6 +241,7 @@ async fn process_source_with_symbols<
         (!assets.awaiting.is_empty()).then(|| (args.tile.clone(), args.sym_request.clone()));
     tessellate::<T, C>(
         args.context,
+        slots.heavy,
         (false, false, args.has_dem_source),
         (args.tile.clone(), args.sym_request),
         args.source_state,

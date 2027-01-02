@@ -1,6 +1,6 @@
-//! Bounds concurrent expanded `geozero::mvt::Tile` AST and `SymbolAtlas` materialisations on
-//! `wasm32`, and bounds decoded/unconsumed tiles in shared-memory channels (`wasm32 + atomics`)
-//! while allowing raw network `fetch` requests and asset prefetches to run with full concurrency.
+//! Bounds concurrent expanded `geozero::mvt::Tile` AST and `SymbolAtlas` materialisations, and
+//! bounds decoded/unconsumed tiles in shared-memory channels (`wasm32 + atomics`) while allowing
+//! raw network `fetch` requests and asset prefetches to run with full concurrency.
 
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +9,13 @@ use std::{
     sync::{LazyLock, Mutex},
     task::{Poll, Waker},
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-io"))]
+pub(crate) use native::comfortable_decode_limit;
+#[cfg(all(not(target_arch = "wasm32"), feature = "headless"))]
+pub(crate) use native::NotedPressure;
 
 #[cfg(any(test, all(target_arch = "wasm32", target_feature = "atomics")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,14 +131,19 @@ fn current_dem_tile_limit() -> usize {
     }
 }
 
-fn current_heavy_tile_limit() -> usize {
+/// Heavy decodes that may run now.
+pub(crate) fn current_heavy_tile_limit() -> usize {
     #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
     {
         heavy_tile_limit_for_pages(core::arch::wasm32::memory_size::<0>())
     }
-    #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
+    #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
     {
         1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        native::current_decode_limit()
     }
 }
 

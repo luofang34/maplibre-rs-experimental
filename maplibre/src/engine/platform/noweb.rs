@@ -15,7 +15,7 @@ use crate::{
     environment::{OffscreenKernel, OffscreenKernelConfig},
     io::{
         resource_loader::SharedLoader,
-        source_client::{HttpSourceClient, SourceClient},
+        source_client::{limiter::comfortable_decode_limit, HttpSourceClient, SourceClient},
     },
     platform::http_client::ReqwestHttpClient,
 };
@@ -48,10 +48,13 @@ pub fn native_http_client<P: Into<std::path::PathBuf>>(cache_path: Option<P>) ->
     client
 }
 
-/// Threads of [`run_multithreaded`] that drive source loading.
-pub const RUNTIME_WORKER_THREADS: usize = 2;
-/// Most threads of [`run_multithreaded`] that decode and tessellate tiles.
-pub const RUNTIME_BLOCKING_THREADS: usize = 2;
+/// Threads of [`run_multithreaded`]: its workers, and the most that may block. Tiles are decoded
+/// on both, and archives are read on the blocking threads, so there are more of those than
+/// decodes.
+pub fn runtime_threads() -> (usize, usize) {
+    let decodes = comfortable_decode_limit();
+    (decodes.max(2), decodes + 2)
+}
 
 /// Creates an I/O- and timer-enabled Tokio runtime and blocks until `future` completes.
 /// The runtime is dropped before this function returns; detached work must finish before
@@ -60,9 +63,10 @@ pub const RUNTIME_BLOCKING_THREADS: usize = 2;
 /// # Errors
 /// Returns an [`std::io::Error`] if the Tokio runtime cannot be constructed.
 pub fn run_multithreaded<F: Future>(future: F) -> std::io::Result<F::Output> {
+    let (workers, blocking) = runtime_threads();
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(RUNTIME_WORKER_THREADS)
-        .max_blocking_threads(RUNTIME_BLOCKING_THREADS)
+        .worker_threads(workers)
+        .max_blocking_threads(blocking)
         .enable_io()
         .enable_time()
         .thread_name_fn(|| {

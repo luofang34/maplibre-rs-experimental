@@ -6,7 +6,7 @@ use rustc_hash::FxHashSet as HashSet;
 
 use super::{
     group_tile::{decode_group_tile, fetch_raw_group_tile, GroupTile},
-    limiter::acquire_heavy_tile_slot,
+    limiter::{acquire_heavy_tile_slot, HeavyTileSlot},
 };
 
 mod provided;
@@ -248,7 +248,7 @@ async fn fetch_and_decode_group_tile<
     target: &GroupRunTarget<'_>,
     context: C,
     state: &mut GroupRunState<'_>,
-) -> Result<Option<(GroupTile, super::limiter::HeavyTileSlot)>, ProcedureError> {
+) -> Result<Option<(GroupTile, HeavyTileSlot)>, ProcedureError> {
     if target.group.has_nothing_at(target.coords) {
         source_empty::<T, _>(target.coords, &target.group.layers, &context)
             .map_err(ProcedureError::Send)?;
@@ -337,9 +337,11 @@ fn source_failed<T: VectorTransferables, C: Context>(
 }
 
 /// Tessellates the requested layers of one source's decoded tile off the fetching threads,
-/// replying with their geometry as it is made.
+/// replying with their geometry as it is made. The work itself holds the `heavy` slot until it
+/// ends, because it goes on for a while after its tile is cancelled.
 async fn tessellate<T: VectorTransferables, C: Context + Send>(
     context: C,
+    heavy: &mut Option<HeavyTileSlot>,
     (emit_partial, index_geometry, has_dem_source): (bool, bool, bool),
     (tile, request): (
         Arc<crate::vector::process_vector::DecodedVectorTile>,
@@ -351,17 +353,22 @@ async fn tessellate<T: VectorTransferables, C: Context + Send>(
     ),
     atlas: Arc<SymbolAtlas>,
 ) -> Result<(), ProcessVectorError> {
-    run_cpu_bound_replying(context, move |context| {
+    let slot = heavy.take();
+    let (tessellated, slot) = run_cpu_bound_replying(context, move |context| {
         let mut processor = source_processor::<T, _>(context, emit_partial)
             .with_has_dem_source(has_dem_source)
             .with_source_feature_state(promote_id, feature_state);
         if !index_geometry {
             processor = processor.without_indexing();
         }
-        process_decoded_vector_tile_with_assets(&tile, request, &mut processor, atlas)
+        let tessellated =
+            process_decoded_vector_tile_with_assets(&tile, request, &mut processor, atlas);
+        (tessellated, slot)
     })
     .await
-    .map_err(ProcessVectorError::CpuWork)?
+    .map_err(ProcessVectorError::CpuWork)?;
+    *heavy = slot;
+    tessellated
 }
 
 fn source_processor<T: VectorTransferables, C: Context>(

@@ -13,7 +13,7 @@ use maplibre::{
         readback::{FrameReadback, PixelLayout},
         HeadlessMap,
     },
-    platform::{RUNTIME_BLOCKING_THREADS, RUNTIME_WORKER_THREADS},
+    platform::runtime_threads,
 };
 use serde_json::{json, Value};
 
@@ -256,6 +256,7 @@ fn measured_report(
         .collect();
     let process_cpu: Duration = measured.laps.iter().map(|lap| lap.process_cpu).sum();
     let draw_calls: u64 = measured.laps.iter().map(|lap| lap.draw_calls).sum();
+    let (workers, blocking) = runtime_threads();
     json!({
         "status": "measured",
         "timing_definition": TIMING_DEFINITION,
@@ -263,7 +264,7 @@ fn measured_report(
         "engine": engine,
         "build": build,
         "gpu": measured.gpu,
-        "worker_threads": RUNTIME_WORKER_THREADS + RUNTIME_BLOCKING_THREADS,
+        "worker_threads": workers + blocking,
         "other_settings": [],
         "laps": laps,
         "process_cpu_ms": milliseconds(process_cpu),

@@ -269,6 +269,10 @@ impl HeadlessMap {
         let budget = resources
             .get_or_init_mut::<crate::render::memory_budget::MemoryBudgetTracker>()
             .update(available_bytes);
+        #[cfg(not(target_arch = "wasm32"))]
+        resources
+            .get_or_init_mut::<crate::io::source_client::limiter::NotedPressure>()
+            .note(budget.pressure());
         resources.insert(budget);
     }
 

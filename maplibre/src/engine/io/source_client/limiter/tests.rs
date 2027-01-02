@@ -175,3 +175,53 @@ fn dem_limiter_is_independent_from_heavy_vector_limiter() {
         let _dem3 = acquire_dem_tile_slot().await;
     });
 }
+
+#[test]
+fn native_decodes_follow_the_cores_within_bounds_and_the_memory_left() {
+    use super::native::decode_limit;
+    use crate::tcs::memory_budget::MemoryPressure::{Comfortable, Critical, Low};
+
+    for (cores, most, pressure, limit) in [
+        (1, 4, Comfortable, 1),
+        (2, 4, Comfortable, 1),
+        (4, 4, Comfortable, 2),
+        (8, 4, Comfortable, 4),
+        (64, 4, Comfortable, 4),
+        (64, 2, Comfortable, 2),
+        (64, 4, Low, 2),
+        (64, 2, Low, 1),
+        (1, 4, Low, 1),
+        (64, 4, Critical, 1),
+    ] {
+        assert_eq!(
+            decode_limit(cores, most, pressure),
+            limit,
+            "{cores} cores, at most {most}, {pressure:?}"
+        );
+    }
+}
+
+#[test]
+fn as_many_tiles_are_decoded_at_once_as_the_cores_allow() {
+    use futures::FutureExt as _;
+
+    use super::native::{decode_limit, MOST_DECODES};
+    use crate::tcs::memory_budget::MemoryPressure;
+
+    // A gate of its own and a fixed limit: tests running beside this one may hold the slots of
+    // the process or be short of memory.
+    static GATE: LazyLock<Mutex<PermitState>> =
+        LazyLock::new(|| Mutex::new(PermitState::default()));
+    let enters = || {
+        acquire_slot(&GATE, comfortable_decode_limit)
+            .now_or_never()
+            .is_some()
+    };
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    for slot in 0..decode_limit(cores, MOST_DECODES, MemoryPressure::Comfortable) {
+        assert!(enters(), "slot {slot} is free on {cores} cores");
+    }
+    assert!(!enters(), "the next tile waits");
+    release_slot(&GATE);
+    assert!(enters(), "a finished tile lets the next one in");
+}
