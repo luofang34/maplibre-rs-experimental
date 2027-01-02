@@ -14,8 +14,10 @@ use naga::{
 use walkdir::WalkDir;
 
 mod minify;
+mod uniformity;
 
 pub use minify::minify_wgsl;
+pub use uniformity::{check_derivatives, NonUniformDerivative};
 
 /// A shader build failure with its path and original cause.
 #[derive(Debug, thiserror::Error)]
@@ -46,6 +48,15 @@ pub enum WgslError {
         /// Validation diagnostics, including source spans.
         #[source]
         source: Box<naga::WithSpan<ValidationError>>,
+    },
+    /// Browsers may refuse the shader although naga accepts it.
+    #[error("checking shader {}: {source}", path.display())]
+    NonUniform {
+        /// Shader entry path.
+        path: PathBuf,
+        /// The function, and the operation in it that some pixels may skip.
+        #[source]
+        source: NonUniformDerivative,
     },
     /// A valid shader could not be written out to compare it with its minified form.
     #[error("rewriting shader {}: {source}", path.display())]
@@ -125,6 +136,10 @@ fn rewritten(validator: &mut Validator, path: &Path, shader: &str) -> Result<Str
             path: path.into(),
             source: Box::new(source),
         })?;
+    check_derivatives(&module, shader).map_err(|source| WgslError::NonUniform {
+        path: path.into(),
+        source,
+    })?;
     back::wgsl::write_string(&module, &info, back::wgsl::WriterFlags::EXPLICIT_TYPES).map_err(
         |source| WgslError::Rewrite {
             path: path.into(),

@@ -139,3 +139,43 @@ fn rewritten_shaders_differ_by_what_they_do_but_not_by_local_names() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn a_derivative_that_some_pixels_skip_is_an_error_about_the_file_that_skips_it(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = WgslFixture::new()?;
+    fixture.write(
+        "shadow.wgsl.part",
+        "fn shadow(depth: f32) -> f32 { return fwidth(depth); }\n",
+    )?;
+    fixture.write(
+        "line.wgsl",
+        "// @include shadow.wgsl.part
+        @fragment fn main(@location(0) flag: f32) -> @location(0) vec4<f32> {
+            if flag > 0.5 { return vec4<f32>(shadow(flag)); }
+            return vec4<f32>(1.0);
+        }",
+    )?;
+    let error = super::validate_directory_blocking(&fixture.root, &mut Vec::new())
+        .expect_err("some pixels skip the derivative")
+        .to_string();
+    for part in ["line.wgsl", "`fwidth(depth); }` in main -> shadow"] {
+        assert!(error.contains(part), "{part} is missing from: {error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_shader_may_switch_the_check_of_derivatives_off() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = WgslFixture::new()?;
+    fixture.write(
+        "line.wgsl",
+        "@diagnostic(off, derivative_uniformity)
+        @fragment fn main(@location(0) flag: f32) -> @location(0) vec4<f32> {
+            if flag > 0.5 { return vec4<f32>(fwidth(flag)); }
+            return vec4<f32>(1.0);
+        }",
+    )?;
+    super::validate_directory_blocking(&fixture.root, &mut Vec::new())?;
+    Ok(())
+}
