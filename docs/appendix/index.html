@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -183,51 +182,10 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="appendix"><a class="header" href="#appendix">Appendix</a></h1>
-<h2 id="goals"><a class="header" href="#goals">Goals</a></h2>
-<h3 id="next-major-goals"><a class="header" href="#next-major-goals">Next Major Goals</a></h3>
-<ul>
-<li><del>Improve buffer_pool eviction rules</del></li>
-<li><del>Use MPI: https://doc.rust-lang.org/book/ch16-02-message-passing.html</del></li>
-<li>Input-handling via events and functional pipelines</li>
-<li><del>Show old tiles until new tile is ready / Show mixed tiles, based on availability</del></li>
-<li>Use a simple style definition
-<ul>
-<li>type: background/fill/line</li>
-<li>minzoom/maxzoom</li>
-<li>source</li>
-<li>source-layer</li>
-<li>paint (fill-color)</li>
-</ul>
-</li>
-<li>Map feeling:
-<ul>
-<li>Wrap world around in x direction</li>
-<li>Limit panning in y direction</li>
-<li>Nicer default map style</li>
-</ul>
-</li>
-</ul>
-<h3 id="intermediate-goals"><a class="header" href="#intermediate-goals">Intermediate Goals</a></h3>
-<ul>
-<li>Support multiple projections? PoC such that we are sure the renderer is acceptable</li>
-</ul>
-<h3 id="future-goals"><a class="header" href="#future-goals">Future Goals</a></h3>
-<ul>
-<li>Very simple text rendering</li>
-<li>Cache tessellation results
-<ul>
-<li>We have three “caches”: downloaded tiles, tessellated tiles, gpu tiles</li>
-</ul>
-</li>
-<li>Handle missing tiles</li>
-<li>Support different tile raster addressing</li>
-</ul>
-<h2 id="future-ideas"><a class="header" href="#future-ideas">Future Ideas</a></h2>
+<h2 id="ideas"><a class="header" href="#ideas">Ideas</a></h2>
 <ul>
 <li>Use <a href="https://github.com/EmbarkStudios/rust-gpu">rust-gpu</a> as shading language</li>
 <li>Focus on accessibility of maps: https://www.w3.org/WAI/RD/wiki/Accessible_Maps</li>
-<li>Display in AR: https://developer.apple.com/documentation/arkit/displaying_an_ar_experience_with_metal</li>
-<li>Use tracing framework: <a href="https://docs.rs/tracing/0.1.31/tracing">tracing</a></li>
 </ul>
 <h2 id="challenges"><a class="header" href="#challenges">Challenges:</a></h2>
 <ul>

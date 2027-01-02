@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -188,7 +187,7 @@
 <p>Map rendering has a very specific data topology:</p>
 <ul>
 <li>Global singleton state (<code>Style</code>, <code>ViewState</code>, <code>WgpuTileViewPattern</code>, <code>GpuDemPool</code>, atlases, frame timings).</li>
-<li>Sparse, hierarchical per-tile components keyed by <code>(z, x, y, build_id)</code> (<code>WorldTileCoords</code>) that are queried along parent/child/ancestor pyramid paths every frame (for overscaled vector fallbacks, DEM ancestor draping, and stencil masking).</li>
+<li>Sparse, hierarchical per-tile components keyed by <code>(z, x, y)</code> (<code>WorldTileCoords</code>) that are queried along parent/child/ancestor pyramid paths every frame (for overscaled vector fallbacks, DEM ancestor draping, and stencil masking).</li>
 </ul>
 <p>Using <code>maplibre::tcs</code> (<code>World</code>, <code>Tiles</code>, <code>Resources</code>) instead of an external archetype ECS gives:</p>
 <ol>
@@ -206,8 +205,8 @@
 <h2 id="3-worker-offload-via-environment-and-transferables"><a class="header" href="#3-worker-offload-via-environment-and-transferables">3. Worker Offload via <code>Environment</code> and <code>Transferables</code></a></h2>
 <p>To hold <code>60–90+ FPS</code> (especially on Apple Vision Pro where missed CompositorServices deadlines cause visible judder), the render thread performs <strong>no</strong> network I/O, protobuf/MLT parsing, polygon tessellation, or font glyph rasterization:</p>
 <ul>
-<li><code>Environment</code> parameterizes <code>Kernel&lt;E&gt;</code> over <code>MapWindowConfig</code>, <code>AsyncProcedureCall</code>, <code>Scheduler</code>, and <code>OffscreenKernelEnvironment</code>.</li>
-<li><code>VectorTransferables</code>, <code>RasterTransferables</code>, and <code>DemTransferables</code> let native builds pass heap-allocated buffers directly across channels while single-threaded Web Worker builds serialize into FlatBuffers transferred via zero-copy <code>postMessage</code> transfer lists.</li>
+<li><code>Environment</code> parameterizes <code>Kernel&lt;E&gt;</code> over <code>MapWindowConfig</code>, <code>AsyncProcedureCall</code>, <code>HttpClient</code>, and <code>OffscreenKernelEnvironment</code>.</li>
+<li><code>VectorTransferables</code>, <code>RasterTransferables</code>, and <code>DemTransferables</code> let native builds pass heap-allocated buffers directly across channels while single-threaded Web Worker builds write them into compact little-endian buffers that <code>postMessage</code> transfers without a copy.</li>
 <li><code>SharedLoader</code> (<code>ResourceLoader</code>) centralizes caching and in-flight request coalescing so simultaneous tile/glyph/sprite requests from multiple workers share one HTTP connection pool and disk cache.</li>
 </ul>
 <h2 id="4-in-place-gpu-updates--byte-counted-uploads"><a class="header" href="#4-in-place-gpu-updates--byte-counted-uploads">4. In-Place GPU Updates &amp; Byte-Counted Uploads</a></h2>
@@ -221,7 +220,7 @@
 <li>Only layout or structural source changes trigger worker re-processing.</li>
 </ul>
 </li>
-<li><strong>Strict upload accounting</strong>: <code>UploadQueue</code> wraps <code>wgpu::Queue</code> and counts every uploaded byte per frame. <code>clippy.toml</code> forbids calling raw <code>wgpu::Queue::write_buffer</code> / <code>write_texture</code> outside <code>UploadQueue</code>, preventing hidden upload spikes.</li>
+<li><strong>Strict upload accounting</strong>: <code>UploadQueue</code> wraps <code>wgpu::Queue</code> and counts every uploaded byte per frame. <code>maplibre/clippy.toml</code> forbids calling raw <code>wgpu::Queue::write_buffer</code> / <code>write_texture</code> outside <code>UploadQueue</code>, preventing hidden upload spikes.</li>
 </ol>
 <h2 id="5-unified-2d-globe-3d-terrain-and-stereo-xr-pipeline"><a class="header" href="#5-unified-2d-globe-3d-terrain-and-stereo-xr-pipeline">5. Unified 2D, Globe, 3D Terrain, and Stereo XR Pipeline</a></h2>
 <p>Rather than maintaining separate renderers for 2D Mercator, 3D globes, terrain, and headsets:</p>
@@ -234,7 +233,7 @@
 <p>Correctness and architectural hygiene are enforced continuously in CI:</p>
 <ul>
 <li><strong>MapLibre Style Spec Conformance</strong>: <code>render-tests</code> runs 1,700+ pixel (<code>expected.png</code>) and query (<code>expected.json</code>) fixtures on software Vulkan (<code>lavapipe</code>) with a ratcheted <code>render-tests/ignores.json</code> baseline (any unexpected failure <em>or</em> unremoved newly-passing ignore fails CI), complemented by <code>maplibre/tests/expression_conformance.rs</code>.</li>
-<li><strong>Static &amp; verification guards</strong>: <a href="../../evidence.toml"><code>evidence.toml</code></a> (<code>cargo evidence gate --format=jsonl</code> and <code>cargo evidence check --tier=verify</code>) enforces crate layering DAGs, <code>wasm32</code> native-dependency closures, file/function size limits (<code>&lt;= 500</code> lines/file, <code>&lt;= 80</code> lines/fn, zero <code>mod.rs</code>), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and <code>cargo-deny</code> (<code>deny.toml</code>) as the engine grows. See <a href="./agent-rules.html">Agent Rules &amp; Verification Gates</a>.</li>
+<li><strong>Static &amp; verification guards</strong>: <a href="https://github.com/luofang34/maplibre-rs-experimental/blob/main/evidence.toml"><code>evidence.toml</code></a> (<code>cargo evidence gate --format=jsonl</code> and <code>cargo evidence check --tier=verify</code>) enforces crate layering DAGs, <code>wasm32</code> native-dependency closures, file/function size limits (<code>&lt;= 500</code> lines/file, <code>&lt;= 80</code> lines/fn, zero <code>mod.rs</code>), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and <code>cargo-deny</code> (<code>deny.toml</code>) as the engine grows. See <a href="https://github.com/luofang34/maplibre-rs-experimental/blob/main/docs/src/development-documents/agent-rules.md">Agent Rules &amp; Verification Gates</a>.</li>
 </ul>
 
                     </main>

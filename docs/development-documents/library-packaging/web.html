@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../../diff-2cf15afe.css">
         <link rel="stylesheet" href="../../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-74294f3a.js"></script>
+        <script src="../../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -193,32 +192,28 @@ Reads the exact pinned <code>wasm-bindgen = "=..."</code> version from the works
 </li>
 <li>
 <p><strong>Rust compilation (<code>cargo build --target wasm32-unknown-unknown</code>)</strong>:
-Builds <code>web</code> with <code>--profile wasm-dev</code> (default) or <code>--profile wasm-release</code> (<code>--release</code>):</p>
+Builds <code>web</code> with the profile <code>wasm-dev</code>, or with <code>--release</code> the profile <code>wasm-release</code> (<code>wasm-mt-release</code> when multithreaded). Single-threaded builds also compile <code>web-tile-worker</code> into a second module that the tile workers load.</p>
 <ul>
 <li><strong>WebGPU (default)</strong>: compiles <code>web</code> against <code>wgpu</code>’s WebGPU backend.</li>
-<li><strong>WebGL2 (<code>--webgl</code>)</strong>: passes <code>--features web-webgl</code> to enable <code>wgpu</code> WebGL2 support and downlevel limits.</li>
-<li><strong>Multithreaded shared-memory workers (<code>--multithreaded</code>)</strong>: passes <code>-Z build-std=std,panic_abort</code> and configures <code>target.wasm32-unknown-unknown.rustflags</code> with:
-<ul>
-<li><code>-C target-feature=+atomics,+bulk-memory,+mutable-globals</code></li>
-<li><code>-C link-args=--shared-memory --import-memory --max-memory=209715200</code></li>
-<li><code>-C link-args=--export=__heap_base --export=__wasm_init_tls --export=__tls_size --export=__tls_align --export=__tls_base</code></li>
+<li><strong>WebGL2 (<code>--webgl</code>)</strong>: uses the feature <code>web-webgl</code> instead of <code>webgpu</code>.</li>
+<li><strong>Multithreaded shared-memory workers (<code>--multithreaded</code>)</strong>: turns on atomics and shared memory.</li>
+<li>Release builds and multithreaded builds compile the standard library from source (<code>-Z build-std</code>), which needs nightly Rust. <code>just web-lib</code> selects it.</li>
 </ul>
-</li>
-</ul>
+<p><a href="https://github.com/luofang34/maplibre-rs-experimental/blob/main/web/lib/build-flags.mjs"><code>build-flags.mjs</code></a> holds the features and the compiler and linker flags of each variant.</p>
 </li>
 <li>
 <p><strong><code>wasm-bindgen</code> &amp; automated compatibility checks</strong>:
-Runs <code>wasm-bindgen --target web --typescript --out-name maplibre --out-dir src/wasm</code> (plus <code>--debug</code> in dev mode). Using <code>--target web</code> preserves <code>wasm_bindgen::module()</code> so compiled <code>WebAssembly.Module</code> handles can be posted directly to Web Workers. Immediately after binding generation, <code>build.mjs</code> runs <code>node --test test/wasm-instance.test.mjs test/webgpu-compat.test.mjs</code> to validate Wasm instantiation and WebGPU adapter/descriptor compatibility.</p>
+Runs <code>wasm-bindgen --target web --typescript --out-name maplibre --out-dir src/wasm</code> (plus <code>--debug</code> in dev mode). Using <code>--target web</code> preserves <code>wasm_bindgen::module()</code> so compiled <code>WebAssembly.Module</code> handles can be posted directly to Web Workers. Immediately after binding generation, <code>build.mjs</code> runs Node tests from <code>web/lib/test</code> that check, among others, Wasm instantiation and WebGPU compatibility.</p>
 </li>
 <li>
 <p><strong>Release binary optimization (<code>wasm-opt</code>)</strong>:
-When <code>--release</code> is passed, optimizes <code>src/wasm/maplibre_bg.wasm</code> in place via <code>wasm-opt -O</code> (provided by the <code>binaryen</code> npm devDependency).</p>
+When <code>--release</code> is passed, optimizes <code>src/wasm/maplibre_bg.wasm</code> and, in single-threaded builds, <code>src/wasm/maplibre_tile_worker_bg.wasm</code> in place via <code>wasm-opt -Oz</code> (from the <code>binaryen</code> npm package).</p>
 </li>
 <li>
 <p><strong>JavaScript bundling (<code>esbuild</code>) &amp; TypeScript declarations (<code>tsc</code>)</strong>:
 Bundles <code>src/index.ts</code> for <code>platform: "browser"</code> with <code>define: { WEBGL, MULTITHREADED }</code>, <code>assetNames: "assets/[name]"</code>, and two plugins:</p>
 <ul>
-<li><code>esbuild-plugin-inline-worker</code> — bundles and inlines Web Worker entrypoints (both message-passing <code>FlatBufferTransferable</code> workers and shared-memory pool workers) as ES2022 CJS worker blobs so consumers do not have to configure separate worker asset routes.</li>
+<li><code>esbuild-plugin-inline-worker</code> — bundles and inlines Web Worker entrypoints (both message-passing workers and shared-memory pool workers) as ES2022 CJS worker blobs so consumers do not have to configure separate worker asset routes.</li>
 <li><code>@chialab/esbuild-plugin-meta-url</code> — resolves <code>new URL(..., import.meta.url)</code> references (such as <code>maplibre_bg.wasm</code>) and emits the <code>.wasm</code> binary to <code>dist/esbuild-&lt;format&gt;/assets/</code> with portable runtime URL resolution.</li>
 </ul>
 <p>Finally, <code>tsc -m es2022 -outDir dist/ts --declaration --emitDeclarationOnly</code> writes TypeScript <code>.d.ts</code> declarations to <code>web/lib/dist/ts/</code>.</p>
@@ -245,9 +240,9 @@ Bundles <code>src/index.ts</code> for <code>platform: "browser"</code> with <cod
 <tr><th>Variant</th><th>Command</th><th>Browser Requirements</th></tr>
 </thead>
 <tbody>
-<tr><td><strong>WebGPU (single-memory workers)</strong></td><td><code>just web-lib build --release</code></td><td>Browser with WebGPU (<code>navigator.gpu</code>); Web Workers exchange decoded tiles via zero-copy transferable buffers (<code>FlatBufferTransferable</code>).</td></tr>
+<tr><td><strong>WebGPU (single-memory workers)</strong></td><td><code>just web-lib build --release</code></td><td>Browser with WebGPU (<code>navigator.gpu</code>); Web Workers hand decoded tiles over as transferred <code>ArrayBuffer</code>s.</td></tr>
 <tr><td><strong>WebGL2 (single-memory workers)</strong></td><td><code>just web-lib build --release --webgl</code></td><td>Any WebGL2 browser; works without special cross-origin isolation headers.</td></tr>
-<tr><td><strong>WebGL2 + Multithreaded Wasm</strong></td><td><code>just web-lib build --release --webgl --multithreaded</code></td><td>Requires nightly Rust (<code>-Z build-std</code>) at build time and a <a href="https://developer.mozilla.org/en-US/docs/Web/API/isSecureContext">secure context</a> with <a href="https://developer.mozilla.org/en-US/docs/Web/API/crossOriginIsolated"><code>crossOriginIsolated</code></a> (<code>Cross-Origin-Opener-Policy: same-origin</code> and <code>Cross-Origin-Embedder-Policy: require-corp</code>) at runtime for <code>SharedArrayBuffer</code>.</td></tr>
+<tr><td><strong>WebGL2 + Multithreaded Wasm</strong></td><td><code>just web-lib build --release --webgl --multithreaded</code></td><td>Requires a <a href="https://developer.mozilla.org/en-US/docs/Web/API/isSecureContext">secure context</a> with <a href="https://developer.mozilla.org/en-US/docs/Web/API/crossOriginIsolated"><code>crossOriginIsolated</code></a> (<code>Cross-Origin-Opener-Policy: same-origin</code> and <code>Cross-Origin-Embedder-Policy: require-corp</code>) at runtime for <code>SharedArrayBuffer</code>.</td></tr>
 </tbody>
 </table>
 </div>
@@ -257,7 +252,7 @@ npm ci
 node build.mjs --release --webgl --esm --cjs --iife
 </code></pre>
 <h2 id="wasm-dependency-hygiene-guard"><a class="header" href="#wasm-dependency-hygiene-guard">Wasm Dependency Hygiene Guard</a></h2>
-<p>Because <code>maplibre</code> disables <code>native-io</code> on <code>wasm32-unknown-unknown</code>, no native async runtime, socket, TLS, or SQLite crate is permitted in the browser build. CI enforces this on every pull request via <code>cargo evidence gate</code> (<code>[[architecture.dep_closures]]</code> in <code>evidence.toml</code>), which inspects <code>wasm32-unknown-unknown</code> dependency closures for <code>web</code> (default WebGPU and <code>web-webgl</code>), <code>web-tile-worker</code>, and <code>maplibre</code>, failing if <code>tokio</code>, <code>mio</code>, <code>hyper</code>, <code>rusqlite</code>, <code>libsqlite3-sys</code>, <code>openssl*</code>, <code>rustls</code>, <code>socket2</code>, <code>curl*</code>, <code>reqwest-middleware</code>, or <code>http-cache-reqwest</code> appear anywhere in the normal dependency graph (or if <code>reqwest</code> appears in <code>maplibre</code> or <code>web-tile-worker</code>), alongside a single-package <code>cargo tree -p web-tile-worker</code> check in the <code>wasm32-clippy</code> verify harness ensuring <code>winit</code> and <code>wgpu</code> stay out of the tile worker.</p>
+<p>The browser build leaves <code>native-io</code> out, so it must not contain a native async runtime, socket, TLS or SQLite crate. The tile worker must not contain <code>winit</code> either. The rules are in <a href="https://github.com/luofang34/maplibre-rs-experimental/blob/main/evidence.toml"><code>evidence.toml</code></a>, and CI checks them on every pull request.</p>
 
                     </main>
 

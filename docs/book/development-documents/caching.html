@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -183,16 +182,26 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="caching"><a class="header" href="#caching">Caching</a></h1>
-<p>The caching for maplibre-rs is handled on the networking layer. This means that data which is fetched over slow IO is cached in
-the format of the network requests. The maplibre-rs library is not introducing a separate serialization format for caching.</p>
-<p>Instead, caching functionality of HTTP client libraries of the web platform are used. This has the advantage that we can
-honor HTTP headers which configure caching. This is very important for fetched tiles, as they can have an expiry date.</p>
-<ul>
-<li>On the web the browser is automatically caching raw tiles.</li>
-<li>On Linux, macOS, iOS and Android we are
-utilizing <a href="https://crates.io/crates/reqwest-middleware-cache/">reqwest-middleware-cache</a>, which writes raw network
-requests to disk.</li>
-</ul>
+<p>The HTTP client of each platform caches responses as they come from the server, before they are decoded.
+Sources marked <code>volatile</code> in the style always go to the server.</p>
+<h2 id="native"><a class="header" href="#native">Native</a></h2>
+<p><code>ReqwestHttpClient</code> caches only when the host gives it a directory. It then keeps responses on disk, and
+the last ones, up to 1 MiB, in memory. A response on disk is used without asking the server again, even
+when its HTTP headers say that it is out of date.</p>
+<h2 id="browser"><a class="header" href="#browser">Browser</a></h2>
+<p><code>WHATWGFetchHttpClient</code> uses <code>fetch</code>, so the browser’s own HTTP cache works as the headers ask. The client
+also keeps up to 1 MiB of responses in memory. It can store responses in the browser’s Cache Storage for
+use without a network, but this is off by default.</p>
+<h2 id="shared-requests"><a class="header" href="#shared-requests">Shared requests</a></h2>
+<p>In native builds and multithreaded browser builds, one <code>SharedLoader</code> serves the map and its workers. When
+several of them ask for the same bytes at once, it sends one request.</p>
+<p>In the default, single-threaded browser build, each worker runs its own copy of the WebAssembly module,
+with a loader and a memory cache of its own. Workers that need the same file each call <code>fetch</code> for it, so
+only the browser’s HTTP cache can save a request. The header, directories and metadata of a PMTiles archive
+are the exception: the page fetches them on behalf of all workers and shares the result.</p>
+<h2 id="offline-maps"><a class="header" href="#offline-maps">Offline maps</a></h2>
+<p>A native host can download regions into a <code>SqliteOfflineStore</code>, or read tiles from a local
+<code>mbtiles://</code> archive. Both need the <code>sqlite</code> feature.</p>
 
                     </main>
 
@@ -202,7 +211,7 @@ requests to disk.</li>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../development-documents/stencil-masking.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../development-documents/font-rendering.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -216,7 +225,7 @@ requests to disk.</li>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../development-documents/stencil-masking.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../development-documents/font-rendering.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

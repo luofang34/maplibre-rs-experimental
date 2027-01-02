@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="diff-2cf15afe.css">
         <link rel="stylesheet" href="examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-74294f3a.js"></script>
+        <script src="toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -192,30 +191,45 @@
 </thead>
 <tbody>
 <tr><td><strong>Linux</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code> / <code>aarch64</code>)</td><td>Vulkan, OpenGL ES (<code>wgpu</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (Vulkan + validation layers + Lavapipe conformance)</td></tr>
-<tr><td><strong>macOS</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code>, <code>apple</code> (<code>aarch64</code> / <code>x86_64</code>)</td><td>Metal</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (<code>macos-15</code> with Metal shader &amp; debug validation)</td></tr>
+<tr><td><strong>macOS</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>aarch64</code> / <code>x86_64</code>)</td><td>Metal</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Tested on every PR (<code>macos-15</code> with Metal shader &amp; debug validation)</td></tr>
 <tr><td><strong>Windows</strong></td><td><code>maplibre-winit</code>, <code>maplibre-demo</code> (<code>x86_64</code>)</td><td>DirectX 12, Vulkan</td><td>Multi-threaded Tokio + <code>reqwest</code> (<code>SharedLoader</code>)</td><td>Built and tested in CI</td></tr>
-<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + dedicated Web Workers (<code>FlatBufferTransferable</code> or shared-memory atomics)</td><td>Built, dependency-audited (<code>cargo evidence gate</code>), and tested in headless browsers</td></tr>
+<tr><td><strong>Web (Wasm)</strong></td><td><code>web</code> (<code>wasm32-unknown-unknown</code>)</td><td>WebGPU (default) and WebGL2 (<code>--features web-webgl</code>)</td><td>Browser <code>fetch</code> + Web Workers (transferred <code>ArrayBuffer</code>s, or shared memory in multithreaded builds)</td><td>Built, dependency-audited (<code>cargo evidence gate</code>), and tested in headless browsers</td></tr>
 <tr><td><strong>visionOS</strong></td><td><code>apple/visionos</code> (<code>aarch64-apple-visionos</code>, <code>aarch64-apple-visionos-sim</code>)</td><td>Shared <code>MTLDevice</code> / <code>MTLCommandQueue</code> + CompositorServices stereo <code>MTLTexture</code> targets</td><td>Tokio worker pool + disk/bundle <code>SharedLoader</code></td><td>Checked &amp; clippy-gated on <code>macos-15</code> (<code>build-visionos</code>)</td></tr>
-<tr><td><strong>iOS</strong></td><td><code>apple</code> (<code>aarch64-apple-ios</code>, <code>aarch64-apple-ios-sim</code>)</td><td>Metal (<code>.xcframework</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in <code>library-apple</code> workflow</td></tr>
+<tr><td><strong>iOS</strong></td><td><code>maplibre-mobile</code> in the Swift package <code>MapLibreKit</code> (<code>aarch64-apple-ios</code>, <code>aarch64-apple-ios-sim</code>)</td><td>Metal (<code>.xcframework</code>)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Library built on every PR; the package is tested on macOS</td></tr>
 <tr><td><strong>Android</strong></td><td><code>android</code> (<code>aarch64-linux-android</code> / <code>arm64-v8a</code>, <code>x86_64-linux-android</code> / <code>x86_64</code>; <code>minSdk 23</code>)</td><td>Vulkan, OpenGL ES 3.1+ (<code>ndk</code> / JNI)</td><td>Multi-threaded Tokio + <code>reqwest</code></td><td>Built in Android packaging workflow</td></tr>
-<tr><td><strong>Headless / Server</strong></td><td><code>maplibre</code> (<code>--features headless</code>)</td><td>Offscreen Vulkan (including Mesa Lavapipe software rasterizer), Metal, DX12, or shared <code>HostGpu</code></td><td>Deterministic settle loop + optional <code>SharedMapAssets</code> across worlds</td><td>6-shard unit + integration suite and 1,701-case MapLibre render/query conformance gate</td></tr>
+<tr><td><strong>Headless / Server</strong></td><td><code>maplibre</code> (<code>--features headless</code>)</td><td>Offscreen Vulkan (including Mesa Lavapipe software rasterizer), Metal, DX12, or shared <code>HostGpu</code></td><td>Deterministic settle loop + optional <code>SharedMapAssets</code> across worlds</td><td>Unit and integration tests, and the MapLibre render and query tests, on every PR</td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="feature-flags-maplibre"><a class="header" href="#feature-flags-maplibre">Feature Flags (<code>maplibre</code>)</a></h2>
-<p>The core <code>maplibre</code> crate keeps platform I/O and optional subsystems modular so embedded, WebAssembly, and custom-loader hosts pull only what they need:</p>
-<ul>
-<li><code>native-io</code> <em>(enabled by default)</em> — enables Tokio (<code>platform/noweb</code>), <code>reqwest</code>, <code>reqwest-middleware</code>, and HTTP disk caching (<code>http-cache-reqwest</code>). Disabling default features (<code>--no-default-features</code>) compiles <code>maplibre</code> cleanly without native socket or TLS crates.</li>
-<li><code>raster</code> <em>(enabled by default)</em> — enables raster imagery tile decoding, upload, and rendering (<code>RasterPlugin</code>).</li>
-<li><code>geojson</code> <em>(enabled by default)</em> — enables inline/URL GeoJSON source parsing, clustering, and tessellation (<code>GeoJsonPlugin</code>).</li>
-<li><code>mlt</code> <em>(enabled by default)</em> — decodes MapLibre Tiles (<code>.mlt</code>) alongside classic Mapbox Vector Tiles (<code>.mvt</code> / <code>.pbf</code>).</li>
-<li><code>headless</code> — enables <code>maplibre::headless</code> (<code>HeadlessMap</code>, <code>HostGpu</code>, <code>SharedMapAssets</code>, <code>MultiViewFrame</code>, and PNG readback). Works both with <code>native-io</code> and with <code>--no-default-features --features headless</code> using a custom <code>ResourceLoader</code>.</li>
-<li><code>experimental</code> <em>(opt-in)</em> — enables experimental spatial/astronomical plugins (<code>celestial</code>, <code>starfield</code>, and <code>overlay</code>).</li>
-<li><code>web-webgl</code> — configures <code>wgpu</code> limits and downlevel compatibility for WebGL2 contexts on <code>wasm32-unknown-unknown</code>.</li>
-<li><code>thread-safe-futures</code> — requires <code>Send</code> bounds on <code>Scheduler</code> and <code>HttpClient</code> futures for multi-threaded native hosts (omitted on single-threaded <code>wasm32</code>).</li>
-<li><code>pmtiles</code> — supports HTTP range-request reading from single-file <code>.pmtiles</code> archives.</li>
-<li><code>trace</code> — emits <code>tracing</code> spans per schedule stage and render pass for profiling.</li>
-</ul>
+<p>A host that wants less turns the defaults off with <code>default-features = false</code> and names the features it
+needs. Without <code>native-io</code> the crate builds without the native HTTP and TLS crates.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Default</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>native-io</code></td><td>yes</td><td>Tokio scheduler and Reqwest HTTP client with a disk cache on native targets; without it the host supplies its own scheduler and loader</td></tr>
+<tr><td><code>sqlite</code></td><td>yes</td><td><code>mbtiles://</code> archives and the offline store on native targets</td></tr>
+<tr><td><code>raster</code></td><td>yes</td><td>Raster layers</td></tr>
+<tr><td><code>geojson</code></td><td>yes</td><td>GeoJSON sources, inline or by URL, with clustering</td></tr>
+<tr><td><code>mlt</code></td><td>yes</td><td>MapLibre Tiles next to Mapbox Vector Tiles</td></tr>
+<tr><td><code>pmtiles</code></td><td>yes</td><td><code>pmtiles://</code> archives, read by byte range</td></tr>
+<tr><td><code>locale</code></td><td>yes</td><td>Collation and number formatting by language on native targets; browsers use <code>Intl</code></td></tr>
+<tr><td><code>font-shaping</code></td><td>yes</td><td>Glyphs and OpenType shaping from font files, including WOFF2</td></tr>
+<tr><td><code>svg-sprites</code></td><td>yes</td><td>SVG icons and sprites</td></tr>
+<tr><td><code>webgpu</code></td><td>yes</td><td>WebGPU backend for the browser</td></tr>
+<tr><td><code>web-webgl</code></td><td>no</td><td>WebGL2 backend for the browser</td></tr>
+<tr><td><code>headless</code></td><td>no</td><td>Offscreen rendering, readback and <code>HeadlessMap</code></td></tr>
+<tr><td><code>experimental</code></td><td>no</td><td>Celestial bodies, starfield and overlays</td></tr>
+<tr><td><code>chartpack</code></td><td>no</td><td><code>chartpack://</code> sources on native targets</td></tr>
+<tr><td><code>thread-safe-futures</code></td><td>no</td><td><code>Send</code> futures for multi-threaded native hosts</td></tr>
+<tr><td><code>trace</code></td><td>no</td><td>Profiling spans: for Tracy on native targets, for the browser’s profiler on the web</td></tr>
+<tr><td><code>embed-static-tiles</code></td><td>no</td><td>Tiles embedded at build time</td></tr>
+</tbody>
+</table>
+</div>
 
                     </main>
 

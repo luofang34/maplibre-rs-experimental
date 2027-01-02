@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -183,48 +182,27 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="font-rendering"><a class="header" href="#font-rendering">Font Rendering</a></h1>
-<p>There exists no universally perfect solution to font rendering. Depending on the runtime environment a method needs to
-be chosen. <a href="https://stackoverflow.com/a/5278471">This StackOverflow post</a> outlines some state-of-the-art methods. Some
-more approaches are described <a href="https://aras-p.info/blog/2017/02/15/Font-Rendering-is-Getting-Interesting/">here</a>.</p>
-<p>From my perspective the following approaches could work potentially:</p>
-<ol>
-<li>Tessellate Fonts</li>
-<li>SDF Font Rendering</li>
-<li>GPU Text Rendering directly from Bezier Curves</li>
-<li>Draw text using a Web Canvas and load them to GPU</li>
-</ol>
-<p>There is a thesis which summarizes some methods <a href="https://lup.lub.lu.se/luur/download?func=downloadFile&amp;recordOId=9024910&amp;fileOId=9024911">here</a>.
-A link collection about font related projects can be viewed <a href="../appendix/link-collection.html#font-rendering">here</a>.</p>
-<h2 id="approaches"><a class="header" href="#approaches">Approaches</a></h2>
-<h3 id="tessellate-fonts"><a class="header" href="#tessellate-fonts">Tessellate Fonts</a></h3>
-<p>There is <a href="https://github.com/fetisov/ttf2mesh">ttf2mesh</a> which generates meshes. I was already able to generate about 1k
-glyphs with ~40FPS.</p>
-<h3 id="sdf-font-rendering"><a class="header" href="#sdf-font-rendering">SDF Font Rendering</a></h3>
-<p>There is a blogpost by Mapbox <a href="https://blog.mapbox.com/drawing-text-with-signed-distance-fields-in-mapbox-gl-b0933af6f817">here</a>.
-Some more implementation documents are available <a href="https://github.com/mapbox/mapbox-gl-native/wiki/Text-Rendering">here</a>.
-A good foundation for SDF fonts was created by Chlumsky with <a href="https://github.com/Chlumsky/msdfgen">msdfgen</a>.</p>
-<h3 id="gpu-text-rendering-from-bezier-curves"><a class="header" href="#gpu-text-rendering-from-bezier-curves">GPU Text Rendering from Bezier Curves</a></h3>
-<p>The solutions exist:</p>
+<p>Text is drawn from signed distance fields (SDF). Each glyph is a small image whose pixels say how far they
+are from the outline. The shader turns the distance into a sharp edge at any size and draws halos from the
+same image.</p>
+<p>A glyph comes from one of three places:</p>
 <ul>
-<li><a href="https://wdobbie.com/post/gpu-text-rendering-with-vector-textures/">By Will Dobbie</a> with an
-implementation <a href="https://github.com/azsn/gllabel">here</a></li>
-<li><a href="http://sluglibrary.com/">Slug Library</a> which is patented and probably therefore not usable</li>
+<li><strong>Glyph ranges</strong>: the <code>glyphs</code> URL of a style serves finished distance fields, 256 characters at a time.</li>
+<li><strong>Font files</strong>: with the <code>font-shaping</code> feature, the renderer reads the fonts of the style’s
+<code>font-faces</code>, fonts the host registers, and on native targets the fonts of the system. <code>harfrust</code>
+shapes the text, and <code>skrifa</code> and <code>ab_glyph_rasterizer</code> turn each outline into a distance field.</li>
+<li><strong>The browser</strong>: a web build draws Chinese, Japanese and Korean characters, and text whose glyph ranges
+are missing, on a canvas and turns the result into distance fields.</li>
 </ul>
-<p><a href="https://jcgt.org/published/0006/02/02/paper.pdf">Here</a> is the whitepaper of the Slug library. There is also
-a <a href="http://sluglibrary.com/slug_algorithm.pdf">poster</a> about it. There also exists
-an <a href="https://github.com/mightycow/Sluggish">open implementation</a>.</p>
-<h3 id="draw-text-using-a-web-canvas"><a class="header" href="#draw-text-using-a-web-canvas">Draw text using a Web Canvas</a></h3>
-<p>This approach has the downside that we can not dynamically scale rendered fonts according to the current zoom level.</p>
-<h2 id="other-approaches"><a class="header" href="#other-approaches">Other Approaches</a></h2>
-<ul>
-<li><a href="https://superluminal.eu/16x-aa-font-rendering-using-coverage-masks-part-iii/">16x AA font rendering using coverage masks</a></li>
-</ul>
+<p>Glyphs and icons are packed into shared atlas textures.</p>
+<p>The <a href="../appendix/link-collection.html#font-rendering">link collection</a> lists articles and projects about
+distance fields and about other methods.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../development-documents/stencil-masking.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../development-documents/caching.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -238,7 +216,7 @@ an <a href="https://github.com/mightycow/Sluggish">open implementation</a>.</p>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../development-documents/stencil-masking.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../development-documents/caching.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

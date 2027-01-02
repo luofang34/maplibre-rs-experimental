@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -183,45 +182,30 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="debugging"><a class="header" href="#debugging">Debugging</a></h1>
-<ul>
-<li>log crate</li>
-</ul>
-<h2 id="gpu-debugging"><a class="header" href="#gpu-debugging">GPU Debugging</a></h2>
-<ul>
-<li>For WebGL there is SpectorJS is enabled by default right now. For debugging on a desktop environment you can use
-<a href="https://renderdoc.org/">RenderDoc</a>.</li>
-</ul>
-<h2 id="frame-profiling"><a class="header" href="#frame-profiling">Frame Profiling</a></h2>
-<p>maplibre-rs is set up to use the Tracy profiler (https://github.com/wolfpld/tracy). It’s mainly designed for C++ but has some Rust support.</p>
-<p>The connection to Rust uses a project that connects to the tracing crate (https://github.com/nagisa/rust_tracy_client). This uses a set of three crates (tracing-tracy, tracy-client, tracy-client-sys).</p>
-<p>Unfortunately, the Tracy project does not use semantic versioning, whereas tracing-tracy, tracy-client, tracy-client sys do.</p>
-<p>The current version of the Rust client is at v0.8.1 of Tracy. See the correlating versions in the table below (original at https://github.com/nagisa/rust_tracy_client#version-support-table):</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Tracy</th><th>tracy-client-sys</th><th>tracy-client</th><th>tracing-tracy</th></tr>
-</thead>
-<tbody>
-<tr><td>0.7.1</td><td>0.9.0</td><td>0.8.0</td><td>0.2.0</td></tr>
-<tr><td>0.7.3</td><td>0.10.0</td><td>0.9.0</td><td>0.3.0</td></tr>
-<tr><td>0.7.4</td><td>0.11.0</td><td>0.10.0</td><td>0.4.0</td></tr>
-<tr><td>0.7.5</td><td>0.12.0</td><td>0.11.0</td><td>0.5.0</td></tr>
-<tr><td>0.7.6</td><td>0.13.0, 0.14.0</td><td>0.12.*</td><td>0.6.*</td></tr>
-<tr><td>v0.7.7</td><td>0.15.0</td><td>0.12.*</td><td>0.6.*</td></tr>
-<tr><td>v0.7.8</td><td>0.16.0</td><td>0.12.*</td><td>0.6.*</td></tr>
-<tr><td>v0.7.8</td><td>0.16.0</td><td>0.12.*</td><td>0.7.*</td></tr>
-<tr><td>v0.7.8</td><td>0.16.0</td><td>0.12.*</td><td>0.8.*</td></tr>
-<tr><td>v0.8.1</td><td>0.17.*</td><td>0.13.*</td><td>0.9.*</td></tr>
-<tr><td>v0.8.1</td><td>0.17.*</td><td>0.14.*</td><td>0.10.*</td></tr>
-</tbody>
-</table>
-</div>
+<h2 id="logs"><a class="header" href="#logs">Logs</a></h2>
+<p><code>maplibre-demo</code> writes its log to standard error at the level <code>info</code>. <code>RUST_LOG</code> selects another level,
+for everything or for one crate:</p>
+<pre><code class="language-bash">RUST_LOG=maplibre=debug cargo run -p maplibre-demo
+</code></pre>
+<p>Release builds contain warnings and errors only, whatever <code>RUST_LOG</code> says.</p>
+<h2 id="gpu-debugging"><a class="header" href="#gpu-debugging">GPU debugging</a></h2>
+<p>On Windows and Linux, <a href="https://renderdoc.org/">RenderDoc</a> captures the frames of the demo.</p>
+<h2 id="frame-profiling"><a class="header" href="#frame-profiling">Frame profiling</a></h2>
+<p>The <code>trace</code> feature sends the spans of the renderer to the profiler
+<a href="https://github.com/wolfpld/tracy">Tracy</a>. The host turns it on with
+<code>maplibre::platform::trace::enable_tracing()</code> before it installs a <code>tracing</code> subscriber of its own: a
+process has only one, and the call changes nothing when there is one already. <code>maplibre-demo</code> installs
+the subscriber for its log first, so its own <code>trace</code> feature sends no spans to Tracy. Use a debug build,
+because release builds leave the spans out.</p>
+<p>Tracy and its Rust client must fit together. The
+<a href="https://github.com/nagisa/rust_tracy_client#version-support-table">version table</a> of the client says
+which Tracy belongs to the version of <code>tracing-tracy</code> in the workspace’s <code>Cargo.toml</code>.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../development-guide/building-libraries.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../development-guide/how-to-run.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -235,7 +219,7 @@
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../development-guide/building-libraries.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../development-guide/how-to-run.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

@@ -158,45 +158,43 @@
 <a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">pub fn </span>texture_bytes(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
 <a href=#159 id=159 data-nosnippet>159</a>        <span class="self">self</span>.textures
 <a href=#160 id=160 data-nosnippet>160</a>            .values()
-<a href=#161 id=161 data-nosnippet>161</a>            .map(|entry| {
-<a href=#162 id=162 data-nosnippet>162</a>                (entry.texture.extent().width * entry.texture.extent().height * <span class="number">4</span>) <span class="kw">as </span>usize
-<a href=#163 id=163 data-nosnippet>163</a>            })
-<a href=#164 id=164 data-nosnippet>164</a>            .sum()
-<a href=#165 id=165 data-nosnippet>165</a>    }
-<a href=#166 id=166 data-nosnippet>166</a>
-<a href=#167 id=167 data-nosnippet>167</a>    <span class="doccomment">/// Cumulative `write_texture` uploads performed through this pool.
-<a href=#168 id=168 data-nosnippet>168</a>    </span><span class="kw">pub fn </span>upload_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
-<a href=#169 id=169 data-nosnippet>169</a>        <span class="self">self</span>.uploads
-<a href=#170 id=170 data-nosnippet>170</a>    }
-<a href=#171 id=171 data-nosnippet>171</a>}
-<a href=#172 id=172 data-nosnippet>172</a>
-<a href=#173 id=173 data-nosnippet>173</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>allocate_dem_texture(device: <span class="kw-2">&amp;</span>wgpu::Device, stride: u32) -&gt; Texture {
-<a href=#174 id=174 data-nosnippet>174</a>    Texture::new(
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="prelude-val">Some</span>(<span class="string">"DEM tile"</span>),
-<a href=#176 id=176 data-nosnippet>176</a>        device,
-<a href=#177 id=177 data-nosnippet>177</a>        wgpu::TextureFormat::Rgba8Unorm,
-<a href=#178 id=178 data-nosnippet>178</a>        stride,
-<a href=#179 id=179 data-nosnippet>179</a>        stride,
-<a href=#180 id=180 data-nosnippet>180</a>        Msaa { samples: <span class="number">1 </span>},
-<a href=#181 id=181 data-nosnippet>181</a>        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-<a href=#182 id=182 data-nosnippet>182</a>    )
-<a href=#183 id=183 data-nosnippet>183</a>}
-<a href=#184 id=184 data-nosnippet>184</a>
-<a href=#185 id=185 data-nosnippet>185</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>write_dem_pixels(queue: <span class="kw-2">&amp;</span>UploadQueue, texture: <span class="kw-2">&amp;</span>Texture, dem: <span class="kw-2">&amp;</span>DemTile) {
-<a href=#186 id=186 data-nosnippet>186</a>    queue.write_texture(
-<a href=#187 id=187 data-nosnippet>187</a>        wgpu::TexelCopyTextureInfo {
-<a href=#188 id=188 data-nosnippet>188</a>            texture: texture.as_ref(),
-<a href=#189 id=189 data-nosnippet>189</a>            mip_level: <span class="number">0</span>,
-<a href=#190 id=190 data-nosnippet>190</a>            origin: wgpu::Origin3d::ZERO,
-<a href=#191 id=191 data-nosnippet>191</a>            aspect: wgpu::TextureAspect::All,
-<a href=#192 id=192 data-nosnippet>192</a>        },
-<a href=#193 id=193 data-nosnippet>193</a>        dem.pixels(),
-<a href=#194 id=194 data-nosnippet>194</a>        wgpu::TexelCopyBufferLayout {
-<a href=#195 id=195 data-nosnippet>195</a>            offset: <span class="number">0</span>,
-<a href=#196 id=196 data-nosnippet>196</a>            bytes_per_row: <span class="prelude-val">Some</span>(<span class="number">4 </span>* dem.stride()),
-<a href=#197 id=197 data-nosnippet>197</a>            rows_per_image: <span class="prelude-val">Some</span>(dem.stride()),
-<a href=#198 id=198 data-nosnippet>198</a>        },
-<a href=#199 id=199 data-nosnippet>199</a>        texture.extent(),
-<a href=#200 id=200 data-nosnippet>200</a>    );
-<a href=#201 id=201 data-nosnippet>201</a>}
+<a href=#161 id=161 data-nosnippet>161</a>            .map(|entry| entry.texture.texel_bytes())
+<a href=#162 id=162 data-nosnippet>162</a>            .sum()
+<a href=#163 id=163 data-nosnippet>163</a>    }
+<a href=#164 id=164 data-nosnippet>164</a>
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Cumulative `write_texture` uploads performed through this pool.
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub fn </span>upload_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="self">self</span>.uploads
+<a href=#168 id=168 data-nosnippet>168</a>    }
+<a href=#169 id=169 data-nosnippet>169</a>}
+<a href=#170 id=170 data-nosnippet>170</a>
+<a href=#171 id=171 data-nosnippet>171</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>allocate_dem_texture(device: <span class="kw-2">&amp;</span>wgpu::Device, stride: u32) -&gt; Texture {
+<a href=#172 id=172 data-nosnippet>172</a>    Texture::new(
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="prelude-val">Some</span>(<span class="string">"DEM tile"</span>),
+<a href=#174 id=174 data-nosnippet>174</a>        device,
+<a href=#175 id=175 data-nosnippet>175</a>        wgpu::TextureFormat::Rgba8Unorm,
+<a href=#176 id=176 data-nosnippet>176</a>        stride,
+<a href=#177 id=177 data-nosnippet>177</a>        stride,
+<a href=#178 id=178 data-nosnippet>178</a>        Msaa { samples: <span class="number">1 </span>},
+<a href=#179 id=179 data-nosnippet>179</a>        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+<a href=#180 id=180 data-nosnippet>180</a>    )
+<a href=#181 id=181 data-nosnippet>181</a>}
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>write_dem_pixels(queue: <span class="kw-2">&amp;</span>UploadQueue, texture: <span class="kw-2">&amp;</span>Texture, dem: <span class="kw-2">&amp;</span>DemTile) {
+<a href=#184 id=184 data-nosnippet>184</a>    queue.write_texture(
+<a href=#185 id=185 data-nosnippet>185</a>        wgpu::TexelCopyTextureInfo {
+<a href=#186 id=186 data-nosnippet>186</a>            texture: texture.as_ref(),
+<a href=#187 id=187 data-nosnippet>187</a>            mip_level: <span class="number">0</span>,
+<a href=#188 id=188 data-nosnippet>188</a>            origin: wgpu::Origin3d::ZERO,
+<a href=#189 id=189 data-nosnippet>189</a>            aspect: wgpu::TextureAspect::All,
+<a href=#190 id=190 data-nosnippet>190</a>        },
+<a href=#191 id=191 data-nosnippet>191</a>        dem.pixels(),
+<a href=#192 id=192 data-nosnippet>192</a>        wgpu::TexelCopyBufferLayout {
+<a href=#193 id=193 data-nosnippet>193</a>            offset: <span class="number">0</span>,
+<a href=#194 id=194 data-nosnippet>194</a>            bytes_per_row: <span class="prelude-val">Some</span>(<span class="number">4 </span>* dem.stride()),
+<a href=#195 id=195 data-nosnippet>195</a>            rows_per_image: <span class="prelude-val">Some</span>(dem.stride()),
+<a href=#196 id=196 data-nosnippet>196</a>        },
+<a href=#197 id=197 data-nosnippet>197</a>        texture.extent(),
+<a href=#198 id=198 data-nosnippet>198</a>    );
+<a href=#199 id=199 data-nosnippet>199</a>}
 </code></pre></div></section></main></body></html>

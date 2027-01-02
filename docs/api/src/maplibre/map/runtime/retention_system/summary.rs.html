@@ -85,80 +85,86 @@
 <a href=#85 id=85 data-nosnippet>85</a>        .coords()
 <a href=#86 id=86 data-nosnippet>86</a>        .map(|coords| tile_bytes(<span class="kw-2">&amp;</span>world.tiles, coords))
 <a href=#87 id=87 data-nosnippet>87</a>        .sum();
-<a href=#88 id=88 data-nosnippet>88</a>    <span class="kw">let </span>index_bytes = world.tiles.as_ref().approximate_bytes();
-<a href=#89 id=89 data-nosnippet>89</a>    <span class="kw">let </span>(pool_revision, vec_pool_bytes) =
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
-<a href=#91 id=91 data-nosnippet>91</a>            <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; (pool.revision(), pool.device_buffer_bytes()),
-<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>),
-<a href=#93 id=93 data-nosnippet>93</a>        };
-<a href=#94 id=94 data-nosnippet>94</a>    <span class="kw">let </span>(symbol_revision, sym_pool_bytes) = <span class="kw">match </span>world
-<a href=#95 id=95 data-nosnippet>95</a>        .resources
-<a href=#96 id=96 data-nosnippet>96</a>        .get::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
-<a href=#97 id=97 data-nosnippet>97</a>    {
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; (pool.revision(), pool.device_buffer_bytes()),
-<a href=#99 id=99 data-nosnippet>99</a>        <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>),
-<a href=#100 id=100 data-nosnippet>100</a>    };
-<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">let </span>mesh_pool_bytes = <span class="kw">match </span>world
-<a href=#102 id=102 data-nosnippet>102</a>        .resources
-<a href=#103 id=103 data-nosnippet>103</a>        .get::&lt;Eventually&lt;<span class="kw">crate</span>::mesh::MeshBufferPool&gt;&gt;()
-<a href=#104 id=104 data-nosnippet>104</a>    {
-<a href=#105 id=105 data-nosnippet>105</a>        <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; pool.device_buffer_bytes(),
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
-<a href=#107 id=107 data-nosnippet>107</a>    };
-<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>(pool_dem_textures, pool_dem_bytes) = world
-<a href=#109 id=109 data-nosnippet>109</a>        .resources
-<a href=#110 id=110 data-nosnippet>110</a>        .get::&lt;<span class="kw">crate</span>::terrain::GpuDemPool&gt;()
-<a href=#111 id=111 data-nosnippet>111</a>        .map_or((<span class="number">0</span>, <span class="number">0</span>), |pool| (pool.texture_count(), pool.texture_bytes()));
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">let </span>(drapes, free_drapes, drape_bytes, dem_textures, dem_bytes) =
-<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;TerrainResources&gt;&gt;() {
-<a href=#114 id=114 data-nosnippet>114</a>            <span class="prelude-val">Some</span>(Initialized(terrain)) =&gt; {
-<a href=#115 id=115 data-nosnippet>115</a>                <span class="kw">let </span>(held, free) = terrain.drape_counts();
-<a href=#116 id=116 data-nosnippet>116</a>                <span class="kw">let </span>(drape_bytes, dem_bytes) = terrain.texture_bytes();
-<a href=#117 id=117 data-nosnippet>117</a>                (
-<a href=#118 id=118 data-nosnippet>118</a>                    held,
-<a href=#119 id=119 data-nosnippet>119</a>                    free,
-<a href=#120 id=120 data-nosnippet>120</a>                    drape_bytes,
-<a href=#121 id=121 data-nosnippet>121</a>                    terrain.dem_texture_count().max(pool_dem_textures),
-<a href=#122 id=122 data-nosnippet>122</a>                    dem_bytes.max(pool_dem_bytes),
-<a href=#123 id=123 data-nosnippet>123</a>                )
-<a href=#124 id=124 data-nosnippet>124</a>            }
-<a href=#125 id=125 data-nosnippet>125</a>            <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, pool_dem_textures, pool_dem_bytes),
-<a href=#126 id=126 data-nosnippet>126</a>        };
-<a href=#127 id=127 data-nosnippet>127</a>    <span class="macro">tracing::info!</span>(
-<a href=#128 id=128 data-nosnippet>128</a>        tiles,
-<a href=#129 id=129 data-nosnippet>129</a>        pending = <span class="kw">crate</span>::io::tile_backpressure::tiles_in_flight(world),
-<a href=#130 id=130 data-nosnippet>130</a>        settled,
-<a href=#131 id=131 data-nosnippet>131</a>        geometry_mb = bytes &gt;&gt; <span class="number">20</span>,
-<a href=#132 id=132 data-nosnippet>132</a>        gpu_pool_mb = (vec_pool_bytes + sym_pool_bytes + mesh_pool_bytes) &gt;&gt; <span class="number">20</span>,
-<a href=#133 id=133 data-nosnippet>133</a>        index_mb = index_bytes &gt;&gt; <span class="number">20</span>,
-<a href=#134 id=134 data-nosnippet>134</a>        pool_revision,
-<a href=#135 id=135 data-nosnippet>135</a>        drawn,
-<a href=#136 id=136 data-nosnippet>136</a>        in_use,
-<a href=#137 id=137 data-nosnippet>137</a>        drapes,
-<a href=#138 id=138 data-nosnippet>138</a>        free_drapes,
-<a href=#139 id=139 data-nosnippet>139</a>        drape_mb = drape_bytes &gt;&gt; <span class="number">20</span>,
-<a href=#140 id=140 data-nosnippet>140</a>        dem_textures,
-<a href=#141 id=141 data-nosnippet>141</a>        dem_mb = dem_bytes &gt;&gt; <span class="number">20</span>,
-<a href=#142 id=142 data-nosnippet>142</a>        finest_dem_zoom = finest_dem_zoom(world),
-<a href=#143 id=143 data-nosnippet>143</a>        symbol_revision,
-<a href=#144 id=144 data-nosnippet>144</a>        <span class="string">"resident tiles"
-<a href=#145 id=145 data-nosnippet>145</a>    </span>);
-<a href=#146 id=146 data-nosnippet>146</a>}
-<a href=#147 id=147 data-nosnippet>147</a>
-<a href=#148 id=148 data-nosnippet>148</a><span class="kw">fn </span>finest_dem_zoom(world: <span class="kw-2">&amp;</span>World) -&gt; u8 {
-<a href=#149 id=149 data-nosnippet>149</a>    world
-<a href=#150 id=150 data-nosnippet>150</a>        .tiles
-<a href=#151 id=151 data-nosnippet>151</a>        .coords()
-<a href=#152 id=152 data-nosnippet>152</a>        .filter_map(|coords| {
-<a href=#153 id=153 data-nosnippet>153</a>            <span class="macro">matches!</span>(
-<a href=#154 id=154 data-nosnippet>154</a>                world
-<a href=#155 id=155 data-nosnippet>155</a>                    .tiles
-<a href=#156 id=156 data-nosnippet>156</a>                    .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::terrain::DemTileComponent&gt;(coords),
-<a href=#157 id=157 data-nosnippet>157</a>                <span class="prelude-val">Some</span>(<span class="kw">crate</span>::terrain::DemTileComponent::Loaded(<span class="kw">_</span>))
-<a href=#158 id=158 data-nosnippet>158</a>            )
-<a href=#159 id=159 data-nosnippet>159</a>            .then_some(u8::from(coords.z))
-<a href=#160 id=160 data-nosnippet>160</a>        })
-<a href=#161 id=161 data-nosnippet>161</a>        .max()
-<a href=#162 id=162 data-nosnippet>162</a>        .unwrap_or(<span class="number">0</span>)
-<a href=#163 id=163 data-nosnippet>163</a>}
+<a href=#88 id=88 data-nosnippet>88</a>    <span class="kw">let </span>imagery_bytes: usize = world
+<a href=#89 id=89 data-nosnippet>89</a>        .tiles
+<a href=#90 id=90 data-nosnippet>90</a>        .coords()
+<a href=#91 id=91 data-nosnippet>91</a>        .map(|coords| <span class="kw">super</span>::gpu::tile_imagery_bytes(<span class="kw-2">&amp;</span>world.resources, coords))
+<a href=#92 id=92 data-nosnippet>92</a>        .sum();
+<a href=#93 id=93 data-nosnippet>93</a>    <span class="kw">let </span>index_bytes = world.tiles.as_ref().approximate_bytes();
+<a href=#94 id=94 data-nosnippet>94</a>    <span class="kw">let </span>(pool_revision, vec_pool_bytes) =
+<a href=#95 id=95 data-nosnippet>95</a>        <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;VectorBufferPool&gt;&gt;() {
+<a href=#96 id=96 data-nosnippet>96</a>            <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; (pool.revision(), pool.device_buffer_bytes()),
+<a href=#97 id=97 data-nosnippet>97</a>            <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>),
+<a href=#98 id=98 data-nosnippet>98</a>        };
+<a href=#99 id=99 data-nosnippet>99</a>    <span class="kw">let </span>(symbol_revision, sym_pool_bytes) = <span class="kw">match </span>world
+<a href=#100 id=100 data-nosnippet>100</a>        .resources
+<a href=#101 id=101 data-nosnippet>101</a>        .get::&lt;Eventually&lt;<span class="kw">crate</span>::sdf::SymbolBufferPool&gt;&gt;()
+<a href=#102 id=102 data-nosnippet>102</a>    {
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; (pool.revision(), pool.device_buffer_bytes()),
+<a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>),
+<a href=#105 id=105 data-nosnippet>105</a>    };
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">let </span>mesh_pool_bytes = <span class="kw">match </span>world
+<a href=#107 id=107 data-nosnippet>107</a>        .resources
+<a href=#108 id=108 data-nosnippet>108</a>        .get::&lt;Eventually&lt;<span class="kw">crate</span>::mesh::MeshBufferPool&gt;&gt;()
+<a href=#109 id=109 data-nosnippet>109</a>    {
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="prelude-val">Some</span>(Initialized(pool)) =&gt; pool.device_buffer_bytes(),
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">_ </span>=&gt; <span class="number">0</span>,
+<a href=#112 id=112 data-nosnippet>112</a>    };
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">let </span>(pool_dem_textures, pool_dem_bytes) = world
+<a href=#114 id=114 data-nosnippet>114</a>        .resources
+<a href=#115 id=115 data-nosnippet>115</a>        .get::&lt;<span class="kw">crate</span>::terrain::GpuDemPool&gt;()
+<a href=#116 id=116 data-nosnippet>116</a>        .map_or((<span class="number">0</span>, <span class="number">0</span>), |pool| (pool.texture_count(), pool.texture_bytes()));
+<a href=#117 id=117 data-nosnippet>117</a>    <span class="kw">let </span>(drapes, free_drapes, drape_bytes, dem_textures, dem_bytes) =
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="kw">match </span>world.resources.get::&lt;Eventually&lt;TerrainResources&gt;&gt;() {
+<a href=#119 id=119 data-nosnippet>119</a>            <span class="prelude-val">Some</span>(Initialized(terrain)) =&gt; {
+<a href=#120 id=120 data-nosnippet>120</a>                <span class="kw">let </span>(held, free) = terrain.drape_counts();
+<a href=#121 id=121 data-nosnippet>121</a>                <span class="kw">let </span>(drape_bytes, dem_bytes) = terrain.texture_bytes();
+<a href=#122 id=122 data-nosnippet>122</a>                (
+<a href=#123 id=123 data-nosnippet>123</a>                    held,
+<a href=#124 id=124 data-nosnippet>124</a>                    free,
+<a href=#125 id=125 data-nosnippet>125</a>                    drape_bytes,
+<a href=#126 id=126 data-nosnippet>126</a>                    terrain.dem_texture_count().max(pool_dem_textures),
+<a href=#127 id=127 data-nosnippet>127</a>                    dem_bytes.max(pool_dem_bytes),
+<a href=#128 id=128 data-nosnippet>128</a>                )
+<a href=#129 id=129 data-nosnippet>129</a>            }
+<a href=#130 id=130 data-nosnippet>130</a>            <span class="kw">_ </span>=&gt; (<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>, pool_dem_textures, pool_dem_bytes),
+<a href=#131 id=131 data-nosnippet>131</a>        };
+<a href=#132 id=132 data-nosnippet>132</a>    <span class="macro">tracing::info!</span>(
+<a href=#133 id=133 data-nosnippet>133</a>        tiles,
+<a href=#134 id=134 data-nosnippet>134</a>        pending = <span class="kw">crate</span>::io::tile_backpressure::tiles_in_flight(world),
+<a href=#135 id=135 data-nosnippet>135</a>        settled,
+<a href=#136 id=136 data-nosnippet>136</a>        geometry_mb = bytes &gt;&gt; <span class="number">20</span>,
+<a href=#137 id=137 data-nosnippet>137</a>        imagery_mb = imagery_bytes &gt;&gt; <span class="number">20</span>,
+<a href=#138 id=138 data-nosnippet>138</a>        gpu_pool_mb = (vec_pool_bytes + sym_pool_bytes + mesh_pool_bytes) &gt;&gt; <span class="number">20</span>,
+<a href=#139 id=139 data-nosnippet>139</a>        index_mb = index_bytes &gt;&gt; <span class="number">20</span>,
+<a href=#140 id=140 data-nosnippet>140</a>        pool_revision,
+<a href=#141 id=141 data-nosnippet>141</a>        drawn,
+<a href=#142 id=142 data-nosnippet>142</a>        in_use,
+<a href=#143 id=143 data-nosnippet>143</a>        drapes,
+<a href=#144 id=144 data-nosnippet>144</a>        free_drapes,
+<a href=#145 id=145 data-nosnippet>145</a>        drape_mb = drape_bytes &gt;&gt; <span class="number">20</span>,
+<a href=#146 id=146 data-nosnippet>146</a>        dem_textures,
+<a href=#147 id=147 data-nosnippet>147</a>        dem_mb = dem_bytes &gt;&gt; <span class="number">20</span>,
+<a href=#148 id=148 data-nosnippet>148</a>        finest_dem_zoom = finest_dem_zoom(world),
+<a href=#149 id=149 data-nosnippet>149</a>        symbol_revision,
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="string">"resident tiles"
+<a href=#151 id=151 data-nosnippet>151</a>    </span>);
+<a href=#152 id=152 data-nosnippet>152</a>}
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a><span class="kw">fn </span>finest_dem_zoom(world: <span class="kw-2">&amp;</span>World) -&gt; u8 {
+<a href=#155 id=155 data-nosnippet>155</a>    world
+<a href=#156 id=156 data-nosnippet>156</a>        .tiles
+<a href=#157 id=157 data-nosnippet>157</a>        .coords()
+<a href=#158 id=158 data-nosnippet>158</a>        .filter_map(|coords| {
+<a href=#159 id=159 data-nosnippet>159</a>            <span class="macro">matches!</span>(
+<a href=#160 id=160 data-nosnippet>160</a>                world
+<a href=#161 id=161 data-nosnippet>161</a>                    .tiles
+<a href=#162 id=162 data-nosnippet>162</a>                    .query::&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::terrain::DemTileComponent&gt;(coords),
+<a href=#163 id=163 data-nosnippet>163</a>                <span class="prelude-val">Some</span>(<span class="kw">crate</span>::terrain::DemTileComponent::Loaded(<span class="kw">_</span>))
+<a href=#164 id=164 data-nosnippet>164</a>            )
+<a href=#165 id=165 data-nosnippet>165</a>            .then_some(u8::from(coords.z))
+<a href=#166 id=166 data-nosnippet>166</a>        })
+<a href=#167 id=167 data-nosnippet>167</a>        .max()
+<a href=#168 id=168 data-nosnippet>168</a>        .unwrap_or(<span class="number">0</span>)
+<a href=#169 id=169 data-nosnippet>169</a>}
 </code></pre></div></section></main></body></html>

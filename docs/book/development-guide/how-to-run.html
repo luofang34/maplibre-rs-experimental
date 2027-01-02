@@ -28,7 +28,6 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../diff-2cf15afe.css">
         <link rel="stylesheet" href="../examples-9e7349cf.css">
 
 
@@ -37,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-dd334bbf.js";
+            window.path_to_searchindex_js = "../searchindex-85bf419c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-74294f3a.js"></script>
+        <script src="../toc-d127cdf1.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -188,12 +187,15 @@ There are multiple demos of maplibre-rs for different targets. Some targets have
 depending on your operating system.</p>
 <ul>
 <li><strong>maplibre-demo</strong> - targets Windows, macOS and Linux, it is built directly with cargo.</li>
-<li><strong>apple</strong> - targets iOS and macOS and relies on the xcode IDE (<code>apple/visionos</code> targets Apple Vision Pro via C ABI + Metal).</li>
+<li><strong>MapLibreKit</strong> - Swift package for iOS and macOS apps; see <a href="#apple">Apple</a>.</li>
 <li><strong>android</strong> - targets 64-bit Android devices and emulators (<code>arm64-v8a</code> and <code>x86_64</code>, <code>minSdk 23</code>) in Android Studio / Gradle.</li>
 <li><strong>web</strong> - targets browsers via WebAssembly (<code>wasm32-unknown-unknown</code>) with WebGPU and WebGL2 backends.</li>
 <li><strong>maplibre (<code>--features headless</code>)</strong> - renders maps offscreen without a windowing system via <code>maplibre::headless::map::HeadlessMap</code> (used by server rendering, multi-view hosts, and the <code>render-tests</code> conformance runner).</li>
 </ul>
-<p>All the targets below require you to install <a href="https://rustup.rs/">rustup</a> to manage your Rust toolchain.</p>
+<p>All the targets below require <a href="https://rustup.rs/">rustup</a>, which manages your Rust toolchain, and the protobuf
+compiler <code>protoc</code>, which the build of <code>maplibre</code> runs. Install <code>protoc</code> with <code>apt install protobuf-compiler</code>,
+<code>brew install protobuf</code>, or from its <a href="https://github.com/protocolbuffers/protobuf/releases">releases</a>. The <code>just</code>
+commands need <a href="https://github.com/casey/just">just</a>.</p>
 <blockquote>
 <p><strong>Note</strong>: Make sure you have selected the right toolchain target within rustup. You can use <code>rustup show</code> to see your
 active toolchain. If you want to change the target of the build manually, use the cargo <code>--target</code> parameter.</p>
@@ -229,17 +231,10 @@ pitch limit follows <code>--max-pitch</code> (85 degrees for <code>--terrain</co
 on the globe by default. <code>?style=&lt;url&gt;</code> loads another style and <code>?projection=mercator</code> overrides
 the projection.</p>
 <h3 id="windows"><a class="header" href="#windows">Windows</a></h3>
-<p>Windows has two additional prerequisites to be able to run. You will need CMake, Visual Studio C++ build tools and the
-sqlite3 library.</p>
-<p>Install <a href="https://cmake.org/download/">CMake</a> and add it to your path environment variables.</p>
-<p>For the C++ build tools, download the <a href="https://visualstudio.microsoft.com/downloads/">Visual Studio 2022 Build tools</a>
-from the Microsoft website. After the download, while installing the Build tools, make sure that you select the
-<em>C++ build tools</em>.</p>
-<p>To install sqlite3 you need to build the sqlite3.lib manually with the following
-<a href="https://gist.github.com/zeljic/d8b542788b225b1bcb5fce169ee28c55">steps</a>. This will generate a .lib file that
-you will have to add to the SQLITE3_LIB_DIR environment variable.</p>
-<p>Restart your shell to make sure you are using up-to-date environment variables.</p>
-<p>Finally, the command below should execute successfully:</p>
+<p>Windows also needs the C++ build tools. Download the
+<a href="https://visualstudio.microsoft.com/downloads/">Visual Studio Build Tools</a> from the Microsoft website and select
+<em>C++ build tools</em> during the installation. SQLite needs no setup, because the build compiles its own copy.</p>
+<p>Restart your shell and run the demo:</p>
 <pre><code class="language-bash">cargo run -p maplibre-demo
 </code></pre>
 <h2 id="android"><a class="header" href="#android">Android</a></h2>
@@ -261,24 +256,15 @@ you to use C and C++ code with Android. You have to install manually the version
 discuss configuring Android Studio emulators for OpenGL ES 3.1 support.</p>
 </blockquote>
 <h2 id="apple"><a class="header" href="#apple">Apple</a></h2>
-<p>Apple builds rely on the <a href="https://apps.apple.com/us/app/xcode/id497799835?ls=1&amp;mt=12">XCode IDE</a>.
-Start by installing XCode and open the project within <code>./apple/xcode</code>.</p>
-<blockquote>
-<p>Cargo is used in to build the maplibre library in the build phases of the XCode project configuration.</p>
-</blockquote>
-<h3 id="ios"><a class="header" href="#ios">iOS</a></h3>
-<p>You can use XCode to run on a iOS Simulator or a real device. Install a simulator in XCode.
-Version 9 is the minimum version supported theoretically.</p>
-<p>Select the scheme called <em>example (iOS)</em> and click on run. This will start the iOS application.</p>
-<h3 id="macos"><a class="header" href="#macos">macOS</a></h3>
-<p>As you might have seen in the maplibre-demo section, you can build Unix executables directly with Cargo.
-In order to build a proper macOS application (in OSX terminology) you have to use the <code>./apple/xcode</code> project.</p>
-<p>Open the project from the folder <code>./apple/xcode</code> with XCode. Select the scheme called <em>example (macOS)</em> and
-click on run. This will start the macOS application.</p>
-<blockquote>
-<p>The minimum target OSX version for the macOS build is defined inside <em>Build settings -&gt; Deployment -&gt; macOS deployment target</em>.
-If you are using a lower version of OSX, you will not be able to run the application on your computer.</p>
-</blockquote>
+<p>There is no iOS app in this repository. iOS and macOS apps use the Swift package <code>MapLibreKit</code>. Building it
+needs the full Xcode, because Apple’s separate Command Line Tools have no iOS SDK. Build and test it from
+the command line:</p>
+<pre><code class="language-bash">just build-maplibrekit-xcframework
+just test-maplibrekit
+</code></pre>
+<p>See <a href="../development-documents/library-packaging/apple.html">Apple</a> for what the package contains. To see a
+map on a Mac, run <code>maplibre-demo</code>. The <a href="../development-documents/library-packaging/visionos.html">visionOS</a>
+library is built on its own.</p>
 <h2 id="web-webgl-webgpu"><a class="header" href="#web-webgl-webgpu">Web (WebGL, WebGPU)</a></h2>
 <p>You need to first build the library for WebGL or WebGPU. Optionally, you can also enabled multi-threading support,
 which requires that the library is used in a secure environment:
@@ -292,9 +278,6 @@ with WebGPU:</p>
 <p>If not, then you must enable WebGL support:</p>
 <pre><code class="language-bash">just web-lib build --webgl # WebGL
 just web-lib build --webgl --multithreaded # WebGL + multithreaded
-</code></pre>
-<p>Instead of building it is also possible to watch for changes. The same flags as with <code>web-lib build</code> are supported:</p>
-<pre><code class="language-bash">just web-lib watch --webgl
 </code></pre>
 <p>After building the library you can run the demo server:</p>
 <pre><code class="language-bash">just web-demo start
@@ -316,7 +299,7 @@ cargo run --release -p render-tests -- --ci
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../development-guide/building-libraries.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../development-guide/debugging.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -330,7 +313,7 @@ cargo run --release -p render-tests -- --ci
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../development-guide/building-libraries.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../development-guide/debugging.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
