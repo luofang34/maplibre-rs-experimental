@@ -4,10 +4,12 @@ use super::{pipeline_checks::PreparedFlags, prepared_state::VectorPreparedState}
 use crate::{
     render::{
         eventually::{Eventually, Eventually::Initialized},
+        eye_covering::EyeInFrame,
+        shaders::ExtrusionPass,
         tile_view_pattern::WgpuTileViewPattern,
     },
     tcs::world::World,
-    vector::{CirclePipeline, LinePipeline, VectorPipeline},
+    vector::{CirclePipeline, ExtrusionPipeline, LinePipeline, VectorPipeline},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -136,7 +138,8 @@ impl ActiveLayerFlags {
 }
 
 /// Merges at most one missing style-wide pipeline category into `flags` after initial load.
-/// Order: fill -> plain line -> styled/terrain/elevated line -> circle -> pattern.
+/// Order: fill -> plain line -> styled/terrain/elevated line -> circle -> pattern -> one pass of
+/// opaque buildings on whole tiles.
 pub(super) fn merge_next_prewarm_category(
     world: &World,
     prepared: &VectorPreparedState,
@@ -173,6 +176,38 @@ pub(super) fn merge_next_prewarm_category(
     if prepared.has_pattern_paint && !pattern_complete(world) {
         flags.has_pattern_paint = true;
         flags.prewarm_pattern = true;
+        return;
+    }
+    flags.whole_tile_extrusion = next_whole_tile_pass(world, uses_globe, flags);
+}
+
+/// The next opaque pass to build for whole flat tiles, and whether it draws compact vertices.
+/// Later eyes leave it to the first one, so that a stereo frame does not build two.
+fn next_whole_tile_pass(
+    world: &World,
+    uses_globe: bool,
+    flags: &PreparedFlags,
+) -> Option<(ExtrusionPass, bool)> {
+    if uses_globe || !flags.needs_extrusion_opaque || EyeInFrame::reuses_content(world) {
+        return None;
+    }
+    match world.resources.get::<Eventually<ExtrusionPipeline>>() {
+        Some(Initialized(pipeline)) => pipeline.next_whole_tile_pass(),
+        _ => None,
+    }
+}
+
+/// Keeps a loaded map drawing while passes for whole tiles are missing, so that they are built
+/// before it rests and not during the next gesture.
+pub(super) fn draw_until_whole_tile_passes_exist(
+    world: &mut World,
+    uses_globe: bool,
+    flags: &PreparedFlags,
+) {
+    if next_whole_tile_pass(world, uses_globe, flags).is_some()
+        && !crate::io::tile_backpressure::awaits_tiles(world, None)
+    {
+        crate::render::frame_signals::keep_animating(world);
     }
 }
 

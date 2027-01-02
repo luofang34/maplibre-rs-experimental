@@ -159,6 +159,7 @@ pub fn resource_system(
             dashes_layout: dashes_layout.as_ref(),
         },
     )?;
+    prewarm::draw_until_whole_tile_passes_exist(world, uses_globe, &flags);
     if flags.needs_extrusion_elevation {
         extrusion_setup::sync_extrusion_elevation_resources(
             world, device, queue, style, style_zoom,

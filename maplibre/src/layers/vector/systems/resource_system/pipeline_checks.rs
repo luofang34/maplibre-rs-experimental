@@ -4,7 +4,10 @@ use super::{
     setup,
 };
 use crate::{
-    render::eventually::{Eventually, Eventually::Initialized},
+    render::{
+        eventually::{Eventually, Eventually::Initialized},
+        shaders::ExtrusionPass,
+    },
     tcs::world::World,
     vector::{CirclePipeline, ExtrusionPipeline, LinePipeline, VectorBufferPool, VectorPipeline},
 };
@@ -31,6 +34,8 @@ pub(super) struct PreparedFlags {
     pub(super) needs_extrusion_pattern: bool,
     pub(super) needs_extrusion_translucent: bool,
     pub(super) needs_extrusion_translucent_pattern: bool,
+    /// The opaque pass to build for whole flat tiles, and whether it draws compact vertices.
+    pub(super) whole_tile_extrusion: Option<(ExtrusionPass, bool)>,
     pub(super) has_pattern_paint: bool,
     pub(super) prewarm_pattern: bool,
     pub(super) has_dash_or_pattern_line: bool,
@@ -88,6 +93,7 @@ pub(super) fn collect_prepared_flags(
         needs_extrusion_translucent: needs_extrusion && prepared.needs_extrusion_translucent,
         needs_extrusion_translucent_pattern: needs_extrusion
             && prepared.needs_extrusion_translucent_pattern,
+        whole_tile_extrusion: None,
         has_pattern_paint: active.has_pattern_paint,
         prewarm_pattern: false,
         has_dash_or_pattern_line: active.has_dash_or_pattern_line,
@@ -195,6 +201,7 @@ pub(super) fn resolve_extrusion_needs(
         compact_translucent_pattern: flags.needs_extrusion_translucent_pattern && has_compact,
         clear_mark: (flags.needs_extrusion_opaque || flags.needs_extrusion_translucent_pattern)
             && (has_compact || has_standard),
+        whole_tile: flags.whole_tile_extrusion,
     }
 }
 
@@ -213,11 +220,12 @@ fn check_extrusion_pipeline_needed(
         || extrusion_needs.standard_translucent_pattern
         || extrusion_needs.compact_translucent_pattern;
     flags.needs_extrusion
-        && (extrusion_needs.clear_mark || has_ext)
+        && (extrusion_needs.clear_mark || has_ext || extrusion_needs.whole_tile.is_some())
         && !matches!(
             world.resources.get::<Eventually<ExtrusionPipeline>>(),
             Some(Initialized(ep)) if
-                (!extrusion_needs.clear_mark || ep.clear_mark.is_some())
+                extrusion_needs.whole_tile.is_none()
+                && (!extrusion_needs.clear_mark || ep.clear_mark.is_some())
                 && (!has_ext
                     || ep.for_globe(uses_globe).is_some_and(|mode| {
                         (!extrusion_needs.standard_opaque
