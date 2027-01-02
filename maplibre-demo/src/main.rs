@@ -330,10 +330,9 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let warnings = bench::scene::EngineWarnings::default();
     #[cfg(feature = "headless")]
     let log = log.with(warnings.layer());
-    log.init();
-
     #[cfg(feature = "trace")]
-    maplibre::platform::trace::enable_tracing();
+    let log = log.with(maplibre::platform::trace::tracy_layer());
+    log.init();
 
     let cli = Cli::parse();
 
