@@ -202,15 +202,40 @@
 <a href=#202 id=202 data-nosnippet>202</a>            sort_keys.shrink_to_fit();
 <a href=#203 id=203 data-nosnippet>203</a>            feature_paint.shrink_to_fit();
 <a href=#204 id=204 data-nosnippet>204</a>        }
-<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>buffer = <span class="self">self</span>.into_over_aligned_buffer();
-<a href=#206 id=206 data-nosnippet>206</a>        ZeroTessellatorOutput {
-<a href=#207 id=207 data-nosnippet>207</a>            buffer,
-<a href=#208 id=208 data-nosnippet>208</a>            feature_indices,
-<a href=#209 id=209 data-nosnippet>209</a>            feature_colors,
-<a href=#210 id=210 data-nosnippet>210</a>            sort_keys,
-<a href=#211 id=211 data-nosnippet>211</a>            feature_paint,
-<a href=#212 id=212 data-nosnippet>212</a>            outline_entries,
-<a href=#213 id=213 data-nosnippet>213</a>        }
-<a href=#214 id=214 data-nosnippet>214</a>    }
-<a href=#215 id=215 data-nosnippet>215</a>}
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span><span class="kw-2">mut </span>spatial_mode = <span class="number">0_u8</span>;
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="kw">let </span><span class="kw-2">mut </span>z_bounds: <span class="prelude-ty">Option</span>&lt;(f32, f32)&gt; = <span class="prelude-val">None</span>;
+<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">if </span><span class="self">self</span>.is_line_layer &amp;&amp; !<span class="self">self</span>.buffer.vertices.is_empty() {
+<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">for </span>v <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.buffer.vertices {
+<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">if </span>v.elevation &gt; -<span class="number">1e20 </span>&amp;&amp; v.elevation.is_finite() {
+<a href=#210 id=210 data-nosnippet>210</a>                    <span class="kw">let </span>datum = <span class="kw">super</span>::line::line_elevation::LineElevationOptions::unpack_datum(
+<a href=#211 id=211 data-nosnippet>211</a>                        v.corner_code,
+<a href=#212 id=212 data-nosnippet>212</a>                    );
+<a href=#213 id=213 data-nosnippet>213</a>                    spatial_mode = spatial_mode.max(
+<a href=#214 id=214 data-nosnippet>214</a>                        <span class="kw">if </span>datum == <span class="kw">crate</span>::style::layer::ElevationDatum::VertexAgl {
+<a href=#215 id=215 data-nosnippet>215</a>                            <span class="number">2
+<a href=#216 id=216 data-nosnippet>216</a>                        </span>} <span class="kw">else </span>{
+<a href=#217 id=217 data-nosnippet>217</a>                            <span class="number">1
+<a href=#218 id=218 data-nosnippet>218</a>                        </span>},
+<a href=#219 id=219 data-nosnippet>219</a>                    );
+<a href=#220 id=220 data-nosnippet>220</a>                    z_bounds = <span class="prelude-val">Some</span>(<span class="kw">match </span>z_bounds {
+<a href=#221 id=221 data-nosnippet>221</a>                        <span class="prelude-val">Some</span>((lo, hi)) =&gt; (lo.min(v.elevation), hi.max(v.elevation)),
+<a href=#222 id=222 data-nosnippet>222</a>                        <span class="prelude-val">None </span>=&gt; (v.elevation, v.elevation),
+<a href=#223 id=223 data-nosnippet>223</a>                    });
+<a href=#224 id=224 data-nosnippet>224</a>                }
+<a href=#225 id=225 data-nosnippet>225</a>            }
+<a href=#226 id=226 data-nosnippet>226</a>        }
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span><span class="kw-2">mut </span>buffer = <span class="self">self</span>.into_over_aligned_buffer();
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">if </span>spatial_mode != <span class="number">0 </span>{
+<a href=#229 id=229 data-nosnippet>229</a>            buffer.set_spatial_line_metadata(spatial_mode, z_bounds);
+<a href=#230 id=230 data-nosnippet>230</a>        }
+<a href=#231 id=231 data-nosnippet>231</a>        ZeroTessellatorOutput {
+<a href=#232 id=232 data-nosnippet>232</a>            buffer,
+<a href=#233 id=233 data-nosnippet>233</a>            feature_indices,
+<a href=#234 id=234 data-nosnippet>234</a>            feature_colors,
+<a href=#235 id=235 data-nosnippet>235</a>            sort_keys,
+<a href=#236 id=236 data-nosnippet>236</a>            feature_paint,
+<a href=#237 id=237 data-nosnippet>237</a>            outline_entries,
+<a href=#238 id=238 data-nosnippet>238</a>        }
+<a href=#239 id=239 data-nosnippet>239</a>    }
+<a href=#240 id=240 data-nosnippet>240</a>}
 </code></pre></div></section></main></body></html>

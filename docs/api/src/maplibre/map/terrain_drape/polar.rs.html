@@ -88,7 +88,7 @@
 <a href=#88 id=88 data-nosnippet>88</a>    <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>style.layers {
 <a href=#89 id=89 data-nosnippet>89</a>        <span class="kw">if </span>layer.is_hidden()
 <a href=#90 id=90 data-nosnippet>90</a>            || layer.type_ != <span class="string">"fill"
-<a href=#91 id=91 data-nosnippet>91</a>            </span>|| <span class="kw">crate</span>::vector::structures::kind(layer).is_some()
+<a href=#91 id=91 data-nosnippet>91</a>            </span>|| <span class="kw">crate</span>::vector::structures::kind_in_style(layer, style).is_some()
 <a href=#92 id=92 data-nosnippet>92</a>        {
 <a href=#93 id=93 data-nosnippet>93</a>            <span class="kw">continue</span>;
 <a href=#94 id=94 data-nosnippet>94</a>        }

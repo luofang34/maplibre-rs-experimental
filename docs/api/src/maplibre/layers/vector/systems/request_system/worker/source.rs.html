@@ -122,7 +122,7 @@
 <a href=#122 id=122 data-nosnippet>122</a>        not(target_feature = <span class="string">"atomics"</span>),
 <a href=#123 id=123 data-nosnippet>123</a>        feature = <span class="string">"mlt"
 <a href=#124 id=124 data-nosnippet>124</a>    </span>))]
-<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">if let </span><span class="kw">crate</span>::vector::process_vector::DecodedVectorTile::Mlt(raw) = tile {
+<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">if let </span><span class="kw">crate</span>::vector::process_vector::DecodedVectorTile::Mlt(raw, <span class="kw">_</span>) = tile {
 <a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">let </span>feature_state = source_state.<span class="number">1</span>.clone().map(Arc::new);
 <a href=#127 id=127 data-nosnippet>127</a>        <span class="kw">let </span>list = <span class="kw">crate</span>::io::vector_tile::mlt_index::index_mlt_bytes(
 <a href=#128 id=128 data-nosnippet>128</a>            raw,

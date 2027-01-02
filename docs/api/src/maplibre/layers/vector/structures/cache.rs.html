@@ -292,7 +292,7 @@
 <a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">return </span>empty_structures(cache, <span class="prelude-val">None</span>);
 <a href=#293 id=293 data-nosnippet>293</a>    };
 <a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">let </span>style_rev = style.revision();
-<a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">let </span>(prev_precheck, has_markers, has_non_overlay) = {
+<a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">let </span>(prev_precheck, has_markers, has_non_overlay, has_line_layers) = {
 <a href=#296 id=296 data-nosnippet>296</a>        <span class="kw">let </span>cache = world.resources.get_or_init_mut::&lt;CachedProfiles&gt;();
 <a href=#297 id=297 data-nosnippet>297</a>        <span class="kw">let </span>refresh_style = cache
 <a href=#298 id=298 data-nosnippet>298</a>            .style_meta
@@ -301,54 +301,73 @@
 <a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">if </span>refresh_style {
 <a href=#302 id=302 data-nosnippet>302</a>            cache.style_meta = <span class="prelude-val">Some</span>(digest_style_structures(style, style_rev));
 <a href=#303 id=303 data-nosnippet>303</a>        }
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">let </span>(has_markers, has_non_overlay) =
-<a href=#305 id=305 data-nosnippet>305</a>            cache.style_meta.as_ref().map_or((<span class="bool-val">false</span>, <span class="bool-val">false</span>), |meta| {
-<a href=#306 id=306 data-nosnippet>306</a>                (meta.has_markers, meta.has_non_overlay)
-<a href=#307 id=307 data-nosnippet>307</a>            });
-<a href=#308 id=308 data-nosnippet>308</a>        (cache.precheck_key, has_markers, has_non_overlay)
-<a href=#309 id=309 data-nosnippet>309</a>    };
-<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">if </span>!has_non_overlay {
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">let </span>cache = world.resources.get_or_init_mut::&lt;CachedProfiles&gt;();
-<a href=#312 id=312 data-nosnippet>312</a>        <span class="kw">return </span>empty_structures(cache, <span class="prelude-val">None</span>);
-<a href=#313 id=313 data-nosnippet>313</a>    }
-<a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">let </span>drawn = world.resources.get::&lt;TerrainCoverageIndex&gt;();
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">let </span>precheck = fast_precheck_key(world, sources, drawn, style_rev, has_markers);
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(precheck_val) = precheck
-<a href=#318 id=318 data-nosnippet>318</a>        &amp;&amp; prev_precheck == <span class="prelude-val">Some</span>(precheck_val)
-<a href=#319 id=319 data-nosnippet>319</a>    {
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span>cache = world.resources.get_or_init_mut::&lt;CachedProfiles&gt;();
-<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">return </span>FrameStructures {
-<a href=#322 id=322 data-nosnippet>322</a>            all: cache.last_all.clone(),
-<a href=#323 id=323 data-nosnippet>323</a>            dirty: Vec::new(),
-<a href=#324 id=324 data-nosnippet>324</a>            deferred_geometry: Vec::new(),
-<a href=#325 id=325 data-nosnippet>325</a>            deferred: <span class="bool-val">false</span>,
-<a href=#326 id=326 data-nosnippet>326</a>        };
-<a href=#327 id=327 data-nosnippet>327</a>    }
-<a href=#328 id=328 data-nosnippet>328</a>
-<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">let </span>pacing = world
-<a href=#330 id=330 data-nosnippet>330</a>        .resources
-<a href=#331 id=331 data-nosnippet>331</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::FrameUploads&gt;()
-<a href=#332 id=332 data-nosnippet>332</a>        .map_or((<span class="bool-val">false</span>, <span class="bool-val">true</span>), |b| (b.is_moving(), b.is_paced()));
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span>dem_epoch = <span class="kw">crate</span>::terrain::dem_arrival_epoch(world);
-<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">let </span><span class="kw-2">mut </span>cache = world
-<a href=#335 id=335 data-nosnippet>335</a>        .resources
-<a href=#336 id=336 data-nosnippet>336</a>        .remove::&lt;CachedProfiles&gt;()
-<a href=#337 id=337 data-nosnippet>337</a>        .unwrap_or_default();
-<a href=#338 id=338 data-nosnippet>338</a>    cache.frame_counter = cache.frame_counter.wrapping_add(<span class="number">1</span>);
-<a href=#339 id=339 data-nosnippet>339</a>    refresh_dem_sigs(
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw-2">&amp;mut </span>cache.dem_sigs,
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw-2">&amp;</span>world.tiles,
-<a href=#342 id=342 data-nosnippet>342</a>        dem_epoch,
-<a href=#343 id=343 data-nosnippet>343</a>        (dem.minzoom, dem.maxzoom),
-<a href=#344 id=344 data-nosnippet>344</a>    );
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span>drawn_ref = world.resources.get::&lt;TerrainCoverageIndex&gt;();
-<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">let </span>structures =
-<a href=#347 id=347 data-nosnippet>347</a>        collect_structures((<span class="kw-2">&amp;</span>world.tiles, drawn_ref, <span class="kw-2">&amp;</span>dem), sources, pacing, <span class="kw-2">&amp;mut </span>cache);
-<a href=#348 id=348 data-nosnippet>348</a>    prune_entries(<span class="kw-2">&amp;mut </span>cache.entries, sources);
-<a href=#349 id=349 data-nosnippet>349</a>    cache.last_all = Arc::clone(<span class="kw-2">&amp;</span>structures.all);
-<a href=#350 id=350 data-nosnippet>350</a>    cache.precheck_key = <span class="kw">if </span>structures.deferred { <span class="prelude-val">None </span>} <span class="kw">else </span>{ precheck };
-<a href=#351 id=351 data-nosnippet>351</a>    world.resources.insert(cache);
-<a href=#352 id=352 data-nosnippet>352</a>    structures
-<a href=#353 id=353 data-nosnippet>353</a>}
+<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">let </span>(has_markers, has_non_overlay, has_line_layers) =
+<a href=#305 id=305 data-nosnippet>305</a>            cache
+<a href=#306 id=306 data-nosnippet>306</a>                .style_meta
+<a href=#307 id=307 data-nosnippet>307</a>                .as_ref()
+<a href=#308 id=308 data-nosnippet>308</a>                .map_or((<span class="bool-val">false</span>, <span class="bool-val">false</span>, <span class="bool-val">false</span>), |meta| {
+<a href=#309 id=309 data-nosnippet>309</a>                    (
+<a href=#310 id=310 data-nosnippet>310</a>                        meta.has_markers,
+<a href=#311 id=311 data-nosnippet>311</a>                        meta.has_non_overlay,
+<a href=#312 id=312 data-nosnippet>312</a>                        !meta.all_line_layers.is_empty(),
+<a href=#313 id=313 data-nosnippet>313</a>                    )
+<a href=#314 id=314 data-nosnippet>314</a>                });
+<a href=#315 id=315 data-nosnippet>315</a>        (
+<a href=#316 id=316 data-nosnippet>316</a>            cache.precheck_key,
+<a href=#317 id=317 data-nosnippet>317</a>            has_markers,
+<a href=#318 id=318 data-nosnippet>318</a>            has_non_overlay,
+<a href=#319 id=319 data-nosnippet>319</a>            has_line_layers,
+<a href=#320 id=320 data-nosnippet>320</a>        )
+<a href=#321 id=321 data-nosnippet>321</a>    };
+<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">let </span>has_dynamic_ground_lines = !has_non_overlay
+<a href=#323 id=323 data-nosnippet>323</a>        &amp;&amp; has_line_layers
+<a href=#324 id=324 data-nosnippet>324</a>        &amp;&amp; sources.iter().any(|coords| {
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="kw">crate</span>::vector::content::vector_layers(<span class="kw-2">&amp;</span>world.tiles, <span class="kw-2">*</span>coords)
+<a href=#326 id=326 data-nosnippet>326</a>                .into_iter()
+<a href=#327 id=327 data-nosnippet>327</a>                .any(|bucket| bucket.buffer.spatial_line_heights() == <span class="number">2</span>)
+<a href=#328 id=328 data-nosnippet>328</a>        });
+<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">if </span>!has_non_overlay &amp;&amp; !has_dynamic_ground_lines {
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">let </span>cache = world.resources.get_or_init_mut::&lt;CachedProfiles&gt;();
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">return </span>empty_structures(cache, <span class="prelude-val">None</span>);
+<a href=#332 id=332 data-nosnippet>332</a>    }
+<a href=#333 id=333 data-nosnippet>333</a>
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">let </span>drawn = world.resources.get::&lt;TerrainCoverageIndex&gt;();
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">let </span>precheck = fast_precheck_key(world, sources, drawn, style_rev, has_markers);
+<a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(precheck_val) = precheck
+<a href=#337 id=337 data-nosnippet>337</a>        &amp;&amp; prev_precheck == <span class="prelude-val">Some</span>(precheck_val)
+<a href=#338 id=338 data-nosnippet>338</a>    {
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">let </span>cache = world.resources.get_or_init_mut::&lt;CachedProfiles&gt;();
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">return </span>FrameStructures {
+<a href=#341 id=341 data-nosnippet>341</a>            all: cache.last_all.clone(),
+<a href=#342 id=342 data-nosnippet>342</a>            dirty: Vec::new(),
+<a href=#343 id=343 data-nosnippet>343</a>            deferred_geometry: Vec::new(),
+<a href=#344 id=344 data-nosnippet>344</a>            deferred: <span class="bool-val">false</span>,
+<a href=#345 id=345 data-nosnippet>345</a>        };
+<a href=#346 id=346 data-nosnippet>346</a>    }
+<a href=#347 id=347 data-nosnippet>347</a>
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">let </span>pacing = world
+<a href=#349 id=349 data-nosnippet>349</a>        .resources
+<a href=#350 id=350 data-nosnippet>350</a>        .get::&lt;<span class="kw">crate</span>::render::memory_budget::FrameUploads&gt;()
+<a href=#351 id=351 data-nosnippet>351</a>        .map_or((<span class="bool-val">false</span>, <span class="bool-val">true</span>), |b| (b.is_moving(), b.is_paced()));
+<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">let </span>dem_epoch = <span class="kw">crate</span>::terrain::dem_arrival_epoch(world);
+<a href=#353 id=353 data-nosnippet>353</a>    <span class="kw">let </span><span class="kw-2">mut </span>cache = world
+<a href=#354 id=354 data-nosnippet>354</a>        .resources
+<a href=#355 id=355 data-nosnippet>355</a>        .remove::&lt;CachedProfiles&gt;()
+<a href=#356 id=356 data-nosnippet>356</a>        .unwrap_or_default();
+<a href=#357 id=357 data-nosnippet>357</a>    cache.frame_counter = cache.frame_counter.wrapping_add(<span class="number">1</span>);
+<a href=#358 id=358 data-nosnippet>358</a>    refresh_dem_sigs(
+<a href=#359 id=359 data-nosnippet>359</a>        <span class="kw-2">&amp;mut </span>cache.dem_sigs,
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw-2">&amp;</span>world.tiles,
+<a href=#361 id=361 data-nosnippet>361</a>        dem_epoch,
+<a href=#362 id=362 data-nosnippet>362</a>        (dem.minzoom, dem.maxzoom),
+<a href=#363 id=363 data-nosnippet>363</a>    );
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">let </span>drawn_ref = world.resources.get::&lt;TerrainCoverageIndex&gt;();
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">let </span>structures =
+<a href=#366 id=366 data-nosnippet>366</a>        collect_structures((<span class="kw-2">&amp;</span>world.tiles, drawn_ref, <span class="kw-2">&amp;</span>dem), sources, pacing, <span class="kw-2">&amp;mut </span>cache);
+<a href=#367 id=367 data-nosnippet>367</a>    prune_entries(<span class="kw-2">&amp;mut </span>cache.entries, sources);
+<a href=#368 id=368 data-nosnippet>368</a>    cache.last_all = Arc::clone(<span class="kw-2">&amp;</span>structures.all);
+<a href=#369 id=369 data-nosnippet>369</a>    cache.precheck_key = <span class="kw">if </span>structures.deferred { <span class="prelude-val">None </span>} <span class="kw">else </span>{ precheck };
+<a href=#370 id=370 data-nosnippet>370</a>    world.resources.insert(cache);
+<a href=#371 id=371 data-nosnippet>371</a>    structures
+<a href=#372 id=372 data-nosnippet>372</a>}
 </code></pre></div></section></main></body></html>

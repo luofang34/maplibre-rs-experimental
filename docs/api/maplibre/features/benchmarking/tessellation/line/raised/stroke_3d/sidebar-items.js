@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build_segments","make_vertex","push_cap","push_join","push_quad","push_tri","stroke_run_3d","vertex_dist","vertex_edge_distance"],"struct":["CapEndpoint","Seg3d","Stroke3dParams"]};

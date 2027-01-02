@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["concave_join","line_elevation","line_origin","line_style","sharp_corners","stroke","stroke_grid"]};
+window.SIDEBAR_ITEMS = {"mod":["concave_join","line_elevation","line_origin","line_style","raised","sharp_corners","stroke","stroke_grid"]};

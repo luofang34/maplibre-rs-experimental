@@ -211,91 +211,100 @@
 <a href=#211 id=211 data-nosnippet>211</a>            .query::&lt;<span class="kw-2">&amp;</span>content::LayerReplacements&gt;(coords)
 <a href=#212 id=212 data-nosnippet>212</a>            .map_or(<span class="number">0</span>, |pending| pending.revision);
 <a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">for </span>bucket <span class="kw">in </span>content::vector_layers(tiles, coords) {
-<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">let </span><span class="prelude-val">Some</span>((layer, kind)) = meta.layers_by_id.get(<span class="kw-2">&amp;</span>bucket.style_layer_id) <span class="kw">else </span>{
-<a href=#215 id=215 data-nosnippet>215</a>                <span class="kw">continue</span>;
-<a href=#216 id=216 data-nosnippet>216</a>            };
-<a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">if </span>bucket.buffer.vertices.is_empty() {
-<a href=#218 id=218 data-nosnippet>218</a>                <span class="kw">continue</span>;
-<a href=#219 id=219 data-nosnippet>219</a>            }
-<a href=#220 id=220 data-nosnippet>220</a>            <span class="kw">let </span>marker_sig = <span class="kw">if </span><span class="macro">matches!</span>(kind, StructureKind::Marker) {
-<a href=#221 id=221 data-nosnippet>221</a>                marker_sig
-<a href=#222 id=222 data-nosnippet>222</a>                    .get_or_insert_with(|| {
-<a href=#223 id=223 data-nosnippet>223</a>                        <span class="self">self</span>.drawn
-<a href=#224 id=224 data-nosnippet>224</a>                            .and_then(|drawn| marker_ground::signature(drawn, coords))
-<a href=#225 id=225 data-nosnippet>225</a>                    })
-<a href=#226 id=226 data-nosnippet>226</a>                    .unwrap_or_else(|| cache.marker_ground_of(<span class="kw-2">&amp;</span>(coords, layer.id.clone())))
-<a href=#227 id=227 data-nosnippet>227</a>            } <span class="kw">else </span>{
-<a href=#228 id=228 data-nosnippet>228</a>                <span class="number">0
-<a href=#229 id=229 data-nosnippet>229</a>            </span>};
-<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">let </span>structure = Structure {
-<a href=#231 id=231 data-nosnippet>231</a>                coords,
-<a href=#232 id=232 data-nosnippet>232</a>                bucket,
-<a href=#233 id=233 data-nosnippet>233</a>                layer,
-<a href=#234 id=234 data-nosnippet>234</a>                kind: <span class="kw-2">*</span>kind,
-<a href=#235 id=235 data-nosnippet>235</a>                stamp: (
-<a href=#236 id=236 data-nosnippet>236</a>                    meta.digest,
-<a href=#237 id=237 data-nosnippet>237</a>                    bucket_signature(bucket, replacement_rev),
-<a href=#238 id=238 data-nosnippet>238</a>                    tile_dem_sig,
-<a href=#239 id=239 data-nosnippet>239</a>                    marker_sig,
-<a href=#240 id=240 data-nosnippet>240</a>                ),
-<a href=#241 id=241 data-nosnippet>241</a>            };
-<a href=#242 id=242 data-nosnippet>242</a>            <span class="kw">if </span><span class="self">self</span>.reuse(<span class="kw-2">&amp;mut </span>cache.entries, structure)
-<a href=#243 id=243 data-nosnippet>243</a>                || is_pure_msl_bucket(<span class="kw-2">*</span>kind, <span class="kw-2">&amp;</span>bucket.buffer.vertices)
-<a href=#244 id=244 data-nosnippet>244</a>            {
-<a href=#245 id=245 data-nosnippet>245</a>                <span class="kw">continue</span>;
-<a href=#246 id=246 data-nosnippet>246</a>            }
-<a href=#247 id=247 data-nosnippet>247</a>            <span class="kw">if </span><span class="self">self</span>.admits(<span class="kw-2">&amp;mut </span>cache.staging, structure, tile_started) {
-<a href=#248 id=248 data-nosnippet>248</a>                tile_started = <span class="bool-val">true</span>;
-<a href=#249 id=249 data-nosnippet>249</a>                <span class="self">self</span>.prepare(cache, structure);
-<a href=#250 id=250 data-nosnippet>250</a>            } <span class="kw">else </span>{
-<a href=#251 id=251 data-nosnippet>251</a>                <span class="self">self</span>.defer(<span class="kw-2">&amp;mut </span>cache.entries, structure);
-<a href=#252 id=252 data-nosnippet>252</a>            }
-<a href=#253 id=253 data-nosnippet>253</a>        }
-<a href=#254 id=254 data-nosnippet>254</a>        cache.style_meta = <span class="prelude-val">Some</span>(meta);
-<a href=#255 id=255 data-nosnippet>255</a>    }
-<a href=#256 id=256 data-nosnippet>256</a>}
-<a href=#257 id=257 data-nosnippet>257</a>
-<a href=#258 id=258 data-nosnippet>258</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>collect_structures(
-<a href=#259 id=259 data-nosnippet>259</a>    (tiles, drawn, dem): (<span class="kw-2">&amp;</span>Tiles, <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>TerrainCoverageIndex&gt;, <span class="kw-2">&amp;</span>DemSource),
-<a href=#260 id=260 data-nosnippet>260</a>    sources: <span class="kw-2">&amp;</span>[WorldTileCoords],
-<a href=#261 id=261 data-nosnippet>261</a>    pacing: (bool, bool),
-<a href=#262 id=262 data-nosnippet>262</a>    cache: <span class="kw-2">&amp;mut </span>CachedProfiles,
-<a href=#263 id=263 data-nosnippet>263</a>) -&gt; FrameStructures {
-<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span><span class="kw-2">mut </span>pass = StructurePass::new((tiles, drawn, dem), pacing, cache.frame_counter);
-<a href=#265 id=265 data-nosnippet>265</a>    <span class="kw">if </span>cache
-<a href=#266 id=266 data-nosnippet>266</a>        .staging
-<a href=#267 id=267 data-nosnippet>267</a>        .as_ref()
-<a href=#268 id=268 data-nosnippet>268</a>        .is_some_and(|staging| !sources.contains(<span class="kw-2">&amp;</span>staging.key.<span class="number">0</span>))
-<a href=#269 id=269 data-nosnippet>269</a>    {
-<a href=#270 id=270 data-nosnippet>270</a>        cache.staging = <span class="prelude-val">None</span>;
-<a href=#271 id=271 data-nosnippet>271</a>    }
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">let </span>first = cache
-<a href=#273 id=273 data-nosnippet>273</a>        .first_tile
-<a href=#274 id=274 data-nosnippet>274</a>        .and_then(|first| sources.iter().position(|coords| <span class="kw-2">*</span>coords == first))
-<a href=#275 id=275 data-nosnippet>275</a>        .unwrap_or(<span class="number">0</span>);
-<a href=#276 id=276 data-nosnippet>276</a>    <span class="kw">let </span>(before, from_first) = sources.split_at(first);
-<a href=#277 id=277 data-nosnippet>277</a>    <span class="kw">for </span>coords <span class="kw">in </span>from_first {
-<a href=#278 id=278 data-nosnippet>278</a>        pass.visit_tile(cache, <span class="kw-2">*</span>coords);
-<a href=#279 id=279 data-nosnippet>279</a>    }
-<a href=#280 id=280 data-nosnippet>280</a>    <span class="kw">let </span>visited_first = pass.all.len();
-<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">for </span>coords <span class="kw">in </span>before {
-<a href=#282 id=282 data-nosnippet>282</a>        pass.visit_tile(cache, <span class="kw-2">*</span>coords);
-<a href=#283 id=283 data-nosnippet>283</a>    }
-<a href=#284 id=284 data-nosnippet>284</a>    <span class="comment">// The list keeps the order of the sources, whichever tile went first.
-<a href=#285 id=285 data-nosnippet>285</a>    </span>pass.all.rotate_left(visited_first);
-<a href=#286 id=286 data-nosnippet>286</a>    <span class="comment">// Turns pass on: the tile this frame started with goes first again only if no other waits.
-<a href=#287 id=287 data-nosnippet>287</a>    </span><span class="kw">let </span>started_with = from_first.first();
-<a href=#288 id=288 data-nosnippet>288</a>    cache.first_tile = pass
-<a href=#289 id=289 data-nosnippet>289</a>        .waiting
-<a href=#290 id=290 data-nosnippet>290</a>        .iter()
-<a href=#291 id=291 data-nosnippet>291</a>        .find(|coords| <span class="prelude-val">Some</span>(<span class="kw-2">*</span>coords) != started_with)
-<a href=#292 id=292 data-nosnippet>292</a>        .or(pass.waiting.first())
-<a href=#293 id=293 data-nosnippet>293</a>        .copied();
-<a href=#294 id=294 data-nosnippet>294</a>    FrameStructures {
-<a href=#295 id=295 data-nosnippet>295</a>        all: Arc::new(pass.all),
-<a href=#296 id=296 data-nosnippet>296</a>        dirty: pass.dirty,
-<a href=#297 id=297 data-nosnippet>297</a>        deferred_geometry: pass.deferred_geometry,
-<a href=#298 id=298 data-nosnippet>298</a>        deferred: !pass.waiting.is_empty(),
-<a href=#299 id=299 data-nosnippet>299</a>    }
-<a href=#300 id=300 data-nosnippet>300</a>}
+<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">let </span>dynamic_pair;
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">let </span>(layer, kind) = <span class="kw">match </span>meta.layers_by_id.get(<span class="kw-2">&amp;</span>bucket.style_layer_id) {
+<a href=#216 id=216 data-nosnippet>216</a>                <span class="prelude-val">Some</span>((layer, kind)) =&gt; (layer, <span class="kw-2">*</span>kind),
+<a href=#217 id=217 data-nosnippet>217</a>                <span class="prelude-val">None </span><span class="kw">if </span>bucket.buffer.spatial_line_heights() == <span class="number">2 </span>=&gt; {
+<a href=#218 id=218 data-nosnippet>218</a>                    <span class="kw">let </span><span class="prelude-val">Some</span>(found) = meta.all_line_layers.get(<span class="kw-2">&amp;</span>bucket.style_layer_id) <span class="kw">else </span>{
+<a href=#219 id=219 data-nosnippet>219</a>                        <span class="kw">continue</span>;
+<a href=#220 id=220 data-nosnippet>220</a>                    };
+<a href=#221 id=221 data-nosnippet>221</a>                    dynamic_pair = found;
+<a href=#222 id=222 data-nosnippet>222</a>                    (dynamic_pair, StructureKind::ElevatedLine)
+<a href=#223 id=223 data-nosnippet>223</a>                }
+<a href=#224 id=224 data-nosnippet>224</a>                <span class="prelude-val">None </span>=&gt; <span class="kw">continue</span>,
+<a href=#225 id=225 data-nosnippet>225</a>            };
+<a href=#226 id=226 data-nosnippet>226</a>            <span class="kw">if </span>bucket.buffer.vertices.is_empty() {
+<a href=#227 id=227 data-nosnippet>227</a>                <span class="kw">continue</span>;
+<a href=#228 id=228 data-nosnippet>228</a>            }
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="kw">let </span>marker_sig = <span class="kw">if </span><span class="macro">matches!</span>(kind, StructureKind::Marker) {
+<a href=#230 id=230 data-nosnippet>230</a>                marker_sig
+<a href=#231 id=231 data-nosnippet>231</a>                    .get_or_insert_with(|| {
+<a href=#232 id=232 data-nosnippet>232</a>                        <span class="self">self</span>.drawn
+<a href=#233 id=233 data-nosnippet>233</a>                            .and_then(|drawn| marker_ground::signature(drawn, coords))
+<a href=#234 id=234 data-nosnippet>234</a>                    })
+<a href=#235 id=235 data-nosnippet>235</a>                    .unwrap_or_else(|| cache.marker_ground_of(<span class="kw-2">&amp;</span>(coords, layer.id.clone())))
+<a href=#236 id=236 data-nosnippet>236</a>            } <span class="kw">else </span>{
+<a href=#237 id=237 data-nosnippet>237</a>                <span class="number">0
+<a href=#238 id=238 data-nosnippet>238</a>            </span>};
+<a href=#239 id=239 data-nosnippet>239</a>            <span class="kw">let </span>structure = Structure {
+<a href=#240 id=240 data-nosnippet>240</a>                coords,
+<a href=#241 id=241 data-nosnippet>241</a>                bucket,
+<a href=#242 id=242 data-nosnippet>242</a>                layer,
+<a href=#243 id=243 data-nosnippet>243</a>                kind,
+<a href=#244 id=244 data-nosnippet>244</a>                stamp: (
+<a href=#245 id=245 data-nosnippet>245</a>                    meta.digest,
+<a href=#246 id=246 data-nosnippet>246</a>                    bucket_signature(bucket, replacement_rev),
+<a href=#247 id=247 data-nosnippet>247</a>                    tile_dem_sig,
+<a href=#248 id=248 data-nosnippet>248</a>                    marker_sig,
+<a href=#249 id=249 data-nosnippet>249</a>                ),
+<a href=#250 id=250 data-nosnippet>250</a>            };
+<a href=#251 id=251 data-nosnippet>251</a>            <span class="kw">if </span><span class="self">self</span>.reuse(<span class="kw-2">&amp;mut </span>cache.entries, structure)
+<a href=#252 id=252 data-nosnippet>252</a>                || is_pure_msl_bucket(kind, <span class="kw-2">&amp;</span>bucket.buffer.vertices)
+<a href=#253 id=253 data-nosnippet>253</a>            {
+<a href=#254 id=254 data-nosnippet>254</a>                <span class="kw">continue</span>;
+<a href=#255 id=255 data-nosnippet>255</a>            }
+<a href=#256 id=256 data-nosnippet>256</a>            <span class="kw">if </span><span class="self">self</span>.admits(<span class="kw-2">&amp;mut </span>cache.staging, structure, tile_started) {
+<a href=#257 id=257 data-nosnippet>257</a>                tile_started = <span class="bool-val">true</span>;
+<a href=#258 id=258 data-nosnippet>258</a>                <span class="self">self</span>.prepare(cache, structure);
+<a href=#259 id=259 data-nosnippet>259</a>            } <span class="kw">else </span>{
+<a href=#260 id=260 data-nosnippet>260</a>                <span class="self">self</span>.defer(<span class="kw-2">&amp;mut </span>cache.entries, structure);
+<a href=#261 id=261 data-nosnippet>261</a>            }
+<a href=#262 id=262 data-nosnippet>262</a>        }
+<a href=#263 id=263 data-nosnippet>263</a>        cache.style_meta = <span class="prelude-val">Some</span>(meta);
+<a href=#264 id=264 data-nosnippet>264</a>    }
+<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>collect_structures(
+<a href=#268 id=268 data-nosnippet>268</a>    (tiles, drawn, dem): (<span class="kw-2">&amp;</span>Tiles, <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>TerrainCoverageIndex&gt;, <span class="kw-2">&amp;</span>DemSource),
+<a href=#269 id=269 data-nosnippet>269</a>    sources: <span class="kw-2">&amp;</span>[WorldTileCoords],
+<a href=#270 id=270 data-nosnippet>270</a>    pacing: (bool, bool),
+<a href=#271 id=271 data-nosnippet>271</a>    cache: <span class="kw-2">&amp;mut </span>CachedProfiles,
+<a href=#272 id=272 data-nosnippet>272</a>) -&gt; FrameStructures {
+<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">let </span><span class="kw-2">mut </span>pass = StructurePass::new((tiles, drawn, dem), pacing, cache.frame_counter);
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">if </span>cache
+<a href=#275 id=275 data-nosnippet>275</a>        .staging
+<a href=#276 id=276 data-nosnippet>276</a>        .as_ref()
+<a href=#277 id=277 data-nosnippet>277</a>        .is_some_and(|staging| !sources.contains(<span class="kw-2">&amp;</span>staging.key.<span class="number">0</span>))
+<a href=#278 id=278 data-nosnippet>278</a>    {
+<a href=#279 id=279 data-nosnippet>279</a>        cache.staging = <span class="prelude-val">None</span>;
+<a href=#280 id=280 data-nosnippet>280</a>    }
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>first = cache
+<a href=#282 id=282 data-nosnippet>282</a>        .first_tile
+<a href=#283 id=283 data-nosnippet>283</a>        .and_then(|first| sources.iter().position(|coords| <span class="kw-2">*</span>coords == first))
+<a href=#284 id=284 data-nosnippet>284</a>        .unwrap_or(<span class="number">0</span>);
+<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">let </span>(before, from_first) = sources.split_at(first);
+<a href=#286 id=286 data-nosnippet>286</a>    <span class="kw">for </span>coords <span class="kw">in </span>from_first {
+<a href=#287 id=287 data-nosnippet>287</a>        pass.visit_tile(cache, <span class="kw-2">*</span>coords);
+<a href=#288 id=288 data-nosnippet>288</a>    }
+<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">let </span>visited_first = pass.all.len();
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">for </span>coords <span class="kw">in </span>before {
+<a href=#291 id=291 data-nosnippet>291</a>        pass.visit_tile(cache, <span class="kw-2">*</span>coords);
+<a href=#292 id=292 data-nosnippet>292</a>    }
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="comment">// The list keeps the order of the sources, whichever tile went first.
+<a href=#294 id=294 data-nosnippet>294</a>    </span>pass.all.rotate_left(visited_first);
+<a href=#295 id=295 data-nosnippet>295</a>    <span class="comment">// Turns pass on: the tile this frame started with goes first again only if no other waits.
+<a href=#296 id=296 data-nosnippet>296</a>    </span><span class="kw">let </span>started_with = from_first.first();
+<a href=#297 id=297 data-nosnippet>297</a>    cache.first_tile = pass
+<a href=#298 id=298 data-nosnippet>298</a>        .waiting
+<a href=#299 id=299 data-nosnippet>299</a>        .iter()
+<a href=#300 id=300 data-nosnippet>300</a>        .find(|coords| <span class="prelude-val">Some</span>(<span class="kw-2">*</span>coords) != started_with)
+<a href=#301 id=301 data-nosnippet>301</a>        .or(pass.waiting.first())
+<a href=#302 id=302 data-nosnippet>302</a>        .copied();
+<a href=#303 id=303 data-nosnippet>303</a>    FrameStructures {
+<a href=#304 id=304 data-nosnippet>304</a>        all: Arc::new(pass.all),
+<a href=#305 id=305 data-nosnippet>305</a>        dirty: pass.dirty,
+<a href=#306 id=306 data-nosnippet>306</a>        deferred_geometry: pass.deferred_geometry,
+<a href=#307 id=307 data-nosnippet>307</a>        deferred: !pass.waiting.is_empty(),
+<a href=#308 id=308 data-nosnippet>308</a>    }
+<a href=#309 id=309 data-nosnippet>309</a>}
 </code></pre></div></section></main></body></html>

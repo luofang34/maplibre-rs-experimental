@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["default_animate"],"struct":["CanvasSource","MediaFrame","VideoSource"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ExactGeometry","TileIndex"],"mod":["clip","lazy_mvt","lookup","mesh","processor","wire"],"struct":["FeatureMeta","GeometryIndex","IndexedGeometry","StoredTileIndex"]};
+window.SIDEBAR_ITEMS = {"enum":["ExactGeometry","TileIndex"],"mod":["clip","lazy_mvt","line3d","lookup","mesh","processor","wire"],"struct":["FeatureMeta","GeometryIndex","IndexedGeometry","StoredTileIndex"]};

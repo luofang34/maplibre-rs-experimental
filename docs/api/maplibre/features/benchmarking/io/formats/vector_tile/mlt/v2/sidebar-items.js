@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["DecodedMltLayer"],"fn":["decode_mlt_layer"]};
+window.SIDEBAR_ITEMS = {"enum":["DecodedMltLayer"],"fn":["decode_mlt_layer","mlt_has_z_axis"]};

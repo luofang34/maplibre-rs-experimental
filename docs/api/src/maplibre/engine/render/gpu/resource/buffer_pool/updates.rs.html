@@ -376,5 +376,25 @@
 <a href=#376 id=376 data-nosnippet>376</a>    </span><span class="kw">pub fn </span>set_layer_opaque_color(<span class="kw-2">&amp;mut </span><span class="self">self</span>, coords: WorldTileCoords, id: <span class="kw-2">&amp;</span>str, opaque: bool) {
 <a href=#377 id=377 data-nosnippet>377</a>        <span class="self">self</span>.set_layer_opaque_color_by_id(coords, <span class="kw">crate</span>::style::StyleLayerId::intern(id), opaque);
 <a href=#378 id=378 data-nosnippet>378</a>    }
-<a href=#379 id=379 data-nosnippet>379</a>}
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="doccomment">/// Records the spatial line height mode (`0 = flat, 1 = absolute, 2 = ground`) for a layer.
+<a href=#381 id=381 data-nosnippet>381</a>    </span><span class="kw">pub fn </span>set_layer_spatial_line_heights(<span class="kw-2">&amp;mut </span><span class="self">self</span>, coords: WorldTileCoords, id: <span class="kw-2">&amp;</span>str, mode: u8) {
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">let </span>target_id = <span class="kw">crate</span>::style::StyleLayerId::intern(id);
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(layers) = <span class="self">self</span>.index.get_layers_mut(coords) {
+<a href=#384 id=384 data-nosnippet>384</a>            <span class="kw">for </span>entry <span class="kw">in </span>layers {
+<a href=#385 id=385 data-nosnippet>385</a>                <span class="kw">if </span>entry.style_layer_id == target_id &amp;&amp; entry.spatial_line_heights != mode {
+<a href=#386 id=386 data-nosnippet>386</a>                    entry.spatial_line_heights = mode;
+<a href=#387 id=387 data-nosnippet>387</a>                }
+<a href=#388 id=388 data-nosnippet>388</a>            }
+<a href=#389 id=389 data-nosnippet>389</a>        }
+<a href=#390 id=390 data-nosnippet>390</a>    }
+<a href=#391 id=391 data-nosnippet>391</a>
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="doccomment">/// Returns `true` when any resident tile entry carries 3D spatial line elevations.
+<a href=#393 id=393 data-nosnippet>393</a>    </span><span class="kw">pub fn </span>has_any_spatial_lines(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="self">self</span>.index
+<a href=#395 id=395 data-nosnippet>395</a>            .iter()
+<a href=#396 id=396 data-nosnippet>396</a>            .flatten()
+<a href=#397 id=397 data-nosnippet>397</a>            .any(IndexEntry::has_spatial_line_heights)
+<a href=#398 id=398 data-nosnippet>398</a>    }
+<a href=#399 id=399 data-nosnippet>399</a>}
 </code></pre></div></section></main></body></html>

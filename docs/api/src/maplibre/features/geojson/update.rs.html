@@ -276,7 +276,7 @@
 <a href=#276 id=276 data-nosnippet>276</a>            layer.source.as_deref() == <span class="prelude-val">Some</span>(source_name)
 <a href=#277 id=277 data-nosnippet>277</a>                &amp;&amp; <span class="kw">crate</span>::terrain::is_drapeable(<span class="kw-2">&amp;</span>layer.type_)
 <a href=#278 id=278 data-nosnippet>278</a>                &amp;&amp; layer.layer_blend().is_normal()
-<a href=#279 id=279 data-nosnippet>279</a>                &amp;&amp; <span class="kw">crate</span>::vector::structures::kind(layer).is_none()
+<a href=#279 id=279 data-nosnippet>279</a>                &amp;&amp; <span class="kw">crate</span>::vector::structures::kind_in_style(layer, <span class="self">self</span>).is_none()
 <a href=#280 id=280 data-nosnippet>280</a>        })
 <a href=#281 id=281 data-nosnippet>281</a>    }
 <a href=#282 id=282 data-nosnippet>282</a>

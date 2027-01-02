@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["central_angle","clip_edge","clip_line_with_metrics_into","clip_segment","flush_run","unproject_radians"],"struct":["MetricClippedLine"]};
+window.SIDEBAR_ITEMS = {"fn":["central_angle","clip_edge","clip_line_with_metrics_3d_into","clip_line_with_metrics_into","clip_segment","flush_run","flush_run_3d","unproject_radians"],"struct":["MetricClippedLine","MetricClippedLine3d"]};

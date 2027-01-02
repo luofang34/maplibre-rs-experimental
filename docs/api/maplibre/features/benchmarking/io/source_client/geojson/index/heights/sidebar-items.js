@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EARTH_CIRCUMFERENCE_M"],"fn":["clip_line_3d_world","encode_raised_tile","flush_3d","importance_thresholds_3d","mesh_height_mode","project_3d","read_geometry_3d","read_ring_3d","read_rings_3d","record_z","sq_seg_dist_3d"],"mod":["encode"],"struct":["GeometryHeights"]};

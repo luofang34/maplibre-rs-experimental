@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["bind_line_pipeline","draw_line_prepared"],"struct":["DrawLineTile","DrawLineTiles","SetLineTilePipeline"]};
+window.SIDEBAR_ITEMS = {"fn":["bind_line_pipeline","dispatch_line_depth_group","draw_line_prepared"],"struct":["DrawElevatedLineDepth","DrawLineTile","DrawLineTiles","SetLineTilePipeline"]};

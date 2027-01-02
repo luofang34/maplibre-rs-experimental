@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["DEFAULT_ROUND_LIMIT","STROKE_LAYOUT"],"enum":["LineCap","LineJoin"],"fn":["eval_zoom_f32","zoom_f32_parses"],"struct":["LineStroke"]};
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_ROUND_LIMIT","STROKE_LAYOUT"],"enum":["LineCap","LineJoin","LinePitchAlignment"],"fn":["eval_zoom_f32","parse_pitch_alignment","zoom_f32_parses"],"struct":["LineStroke"]};

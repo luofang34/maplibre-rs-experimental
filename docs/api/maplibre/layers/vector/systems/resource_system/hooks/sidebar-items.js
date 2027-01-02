@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bind_line_dash_for_shadow","ensure_line_shadow_dash_hook","sample_vector_bundle_generations"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["classify_extrusion","classify_opaque","classify_translucent"],"struct":["ExtrusionSets"],"type":["DrawPair"]};

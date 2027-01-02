@@ -153,4 +153,44 @@
 <a href=#153 id=153 data-nosnippet>153</a>        .any(|property| !property.is_feature_constant());
 <a href=#154 id=154 data-nosnippet>154</a>    half_width + offset.abs() + <span class="kw">if </span>varies { BY_FEATURE } <span class="kw">else </span>{ <span class="number">0.0 </span>}
 <a href=#155 id=155 data-nosnippet>155</a>}
+<a href=#156 id=156 data-nosnippet>156</a>
+<a href=#157 id=157 data-nosnippet>157</a><span class="doccomment">/// Whether any candidate can project above the ground plane, requiring a camera-to-query search
+<a href=#158 id=158 data-nosnippet>158</a>/// footprint rather than just the surface pixel footprint.
+<a href=#159 id=159 data-nosnippet>159</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>needs_3d_footprint(
+<a href=#160 id=160 data-nosnippet>160</a>    world: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tcs::world::World,
+<a href=#161 id=161 data-nosnippet>161</a>    style: <span class="kw-2">&amp;</span><span class="kw">crate</span>::style::Style,
+<a href=#162 id=162 data-nosnippet>162</a>    candidates: <span class="kw-2">&amp;</span>[Candidate&lt;<span class="lifetime">'_</span>&gt;],
+<a href=#163 id=163 data-nosnippet>163</a>) -&gt; bool {
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">let </span>pool_has_spatial_lines = <span class="macro">matches!</span>(
+<a href=#165 id=165 data-nosnippet>165</a>        world
+<a href=#166 id=166 data-nosnippet>166</a>            .resources
+<a href=#167 id=167 data-nosnippet>167</a>            .get::&lt;<span class="kw">crate</span>::render::eventually::Eventually&lt;<span class="kw">crate</span>::vector::VectorBufferPool&gt;&gt;(),
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="prelude-val">Some</span>(<span class="kw">crate</span>::render::eventually::Eventually::Initialized(pool))
+<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw">if </span>pool.has_any_spatial_lines()
+<a href=#170 id=170 data-nosnippet>170</a>    );
+<a href=#171 id=171 data-nosnippet>171</a>    candidates.iter().any(|candidate| {
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">if </span><span class="macro">matches!</span>(candidate.layer.type_.as_str(), <span class="string">"fill-extrusion" </span>| <span class="string">"mesh"</span>) {
+<a href=#173 id=173 data-nosnippet>173</a>            <span class="kw">return </span><span class="bool-val">true</span>;
+<a href=#174 id=174 data-nosnippet>174</a>        }
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">if </span>candidate.layer.type_ != <span class="string">"line" </span>{
+<a href=#176 id=176 data-nosnippet>176</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#177 id=177 data-nosnippet>177</a>        }
+<a href=#178 id=178 data-nosnippet>178</a>        pool_has_spatial_lines
+<a href=#179 id=179 data-nosnippet>179</a>            || <span class="macro">matches!</span>(
+<a href=#180 id=180 data-nosnippet>180</a>                <span class="kw-2">&amp;</span>candidate.layer.paint,
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="prelude-val">Some</span>(LayerPaint::Line(p)) <span class="kw">if </span>p.line_elevation.is_some()
+<a href=#182 id=182 data-nosnippet>182</a>            )
+<a href=#183 id=183 data-nosnippet>183</a>            || candidate
+<a href=#184 id=184 data-nosnippet>184</a>                .layer
+<a href=#185 id=185 data-nosnippet>185</a>                .source
+<a href=#186 id=186 data-nosnippet>186</a>                .as_deref()
+<a href=#187 id=187 data-nosnippet>187</a>                .and_then(|s| style.sources.get(s))
+<a href=#188 id=188 data-nosnippet>188</a>                .is_some_and(|s| {
+<a href=#189 id=189 data-nosnippet>189</a>                    <span class="macro">matches!</span>(
+<a href=#190 id=190 data-nosnippet>190</a>                        s,
+<a href=#191 id=191 data-nosnippet>191</a>                        <span class="kw">crate</span>::style::source::Source::GeoJson(g) <span class="kw">if </span>g.height_mode.is_some()
+<a href=#192 id=192 data-nosnippet>192</a>                    )
+<a href=#193 id=193 data-nosnippet>193</a>                })
+<a href=#194 id=194 data-nosnippet>194</a>    })
+<a href=#195 id=195 data-nosnippet>195</a>}
 </code></pre></div></section></main></body></html>

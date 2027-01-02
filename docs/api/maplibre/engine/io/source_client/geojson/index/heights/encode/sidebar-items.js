@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["encode_feature_3d","encode_metric_lines_3d"]};

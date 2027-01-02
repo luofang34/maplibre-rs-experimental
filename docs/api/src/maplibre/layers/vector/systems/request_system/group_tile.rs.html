@@ -253,7 +253,7 @@
 <a href=#253 id=253 data-nosnippet>253</a><span class="kw">fn </span>decoded_is_mlt(tile: <span class="kw-2">&amp;</span>DecodedVectorTile) -&gt; bool {
 <a href=#254 id=254 data-nosnippet>254</a>    <span class="attr">#[cfg(feature = <span class="string">"mlt"</span>)]
 <a href=#255 id=255 data-nosnippet>255</a>    </span>{
-<a href=#256 id=256 data-nosnippet>256</a>        <span class="macro">matches!</span>(tile, DecodedVectorTile::Mlt(<span class="kw">_</span>))
+<a href=#256 id=256 data-nosnippet>256</a>        <span class="macro">matches!</span>(tile, DecodedVectorTile::Mlt(..))
 <a href=#257 id=257 data-nosnippet>257</a>    }
 <a href=#258 id=258 data-nosnippet>258</a>    <span class="attr">#[cfg(not(feature = <span class="string">"mlt"</span>))]
 <a href=#259 id=259 data-nosnippet>259</a>    </span>{
@@ -269,38 +269,53 @@
 <a href=#269 id=269 data-nosnippet>269</a>    key_map: <span class="kw-2">&amp;</span>rustc_hash::FxHashMap&lt;<span class="kw-2">&amp;</span>str, <span class="prelude-ty">Option</span>&lt;rustc_hash::FxHashSet&lt;String&gt;&gt;&gt;,
 <a href=#270 id=270 data-nosnippet>270</a>    label: <span class="kw-2">&amp;</span>str,
 <a href=#271 id=271 data-nosnippet>271</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Arc&lt;DecodedVectorTile&gt;, SourceFetchError&gt; {
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="attr">#[cfg(feature = <span class="string">"mlt"</span>)]
-<a href=#273 id=273 data-nosnippet>273</a>    </span><span class="kw">if </span>rescale.is_none() &amp;&amp; !looks_like_mvt(bytes) &amp;&amp; <span class="kw">crate</span>::vector::mlt::is_valid_mlt(bytes) {
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Arc::new(DecodedVectorTile::Mlt(Arc::from(bytes))));
-<a href=#275 id=275 data-nosnippet>275</a>    }
-<a href=#276 id=276 data-nosnippet>276</a>    <span class="kw">let </span><span class="kw-2">mut </span>tile = decode_tile_for_layers_with_keys_rescaled(bytes, rescale, |name| {
-<a href=#277 id=277 data-nosnippet>277</a>        key_map.get(name).map(|opt| opt.as_ref())
-<a href=#278 id=278 data-nosnippet>278</a>    })
-<a href=#279 id=279 data-nosnippet>279</a>    .map_err(|error| {
-<a href=#280 id=280 data-nosnippet>280</a>        fetch_failure(
-<a href=#281 id=281 data-nosnippet>281</a>            AssetFailure::Terminal(<span class="macro">format!</span>(<span class="string">"vector tile {label} cannot be decoded: {error}"</span>)),
-<a href=#282 id=282 data-nosnippet>282</a>            label,
-<a href=#283 id=283 data-nosnippet>283</a>        )
-<a href=#284 id=284 data-nosnippet>284</a>    })<span class="question-mark">?</span>;
-<a href=#285 id=285 data-nosnippet>285</a>    tile.layers.retain(|mvt| {
-<a href=#286 id=286 data-nosnippet>286</a>        layers
-<a href=#287 id=287 data-nosnippet>287</a>            .iter()
-<a href=#288 id=288 data-nosnippet>288</a>            .any(|sl| sl.source_layer.as_deref() == <span class="prelude-val">Some</span>(mvt.name.as_str()))
-<a href=#289 id=289 data-nosnippet>289</a>    });
-<a href=#290 id=290 data-nosnippet>290</a>    <span class="prelude-val">Ok</span>(Arc::new(DecodedVectorTile::Mvt(tile)))
-<a href=#291 id=291 data-nosnippet>291</a>}
-<a href=#292 id=292 data-nosnippet>292</a>
-<a href=#293 id=293 data-nosnippet>293</a><span class="doccomment">/// The fetch error a failure to load `what` through the asset cache stands for.
-<a href=#294 id=294 data-nosnippet>294</a></span><span class="kw">fn </span>fetch_failure(failure: AssetFailure, what: <span class="kw-2">&amp;</span>str) -&gt; SourceFetchError {
-<a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">match </span>failure {
-<a href=#296 id=296 data-nosnippet>296</a>        AssetFailure::NotFound =&gt; SourceFetchError::not_found(what),
-<a href=#297 id=297 data-nosnippet>297</a>        AssetFailure::Retryable {
-<a href=#298 id=298 data-nosnippet>298</a>            reason,
-<a href=#299 id=299 data-nosnippet>299</a>            retry_after,
-<a href=#300 id=300 data-nosnippet>300</a>        } =&gt; {
-<a href=#301 id=301 data-nosnippet>301</a>            SourceFetchError::temporary(std::io::Error::other(reason)).with_retry_after(retry_after)
-<a href=#302 id=302 data-nosnippet>302</a>        }
-<a href=#303 id=303 data-nosnippet>303</a>        AssetFailure::Terminal(reason) =&gt; SourceFetchError(Box::new(std::io::Error::other(reason))),
-<a href=#304 id=304 data-nosnippet>304</a>    }
-<a href=#305 id=305 data-nosnippet>305</a>}
+<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">if </span><span class="kw">crate</span>::io::vector_tile::raised_3d::is_raised_3d(bytes) {
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">let </span><span class="kw-2">mut </span>tile = <span class="kw">crate</span>::io::vector_tile::raised_3d::decode_raised_3d(bytes).map_err(|e| {
+<a href=#274 id=274 data-nosnippet>274</a>            fetch_failure(
+<a href=#275 id=275 data-nosnippet>275</a>                AssetFailure::Terminal(<span class="macro">format!</span>(<span class="string">"vector tile {label} cannot be decoded: {e}"</span>)),
+<a href=#276 id=276 data-nosnippet>276</a>                label,
+<a href=#277 id=277 data-nosnippet>277</a>            )
+<a href=#278 id=278 data-nosnippet>278</a>        })<span class="question-mark">?</span>;
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((from, to)) = rescale {
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">crate</span>::io::vector_tile::raised_3d::rescale_raised_3d(<span class="kw-2">&amp;mut </span>tile, from, to);
+<a href=#281 id=281 data-nosnippet>281</a>        }
+<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Arc::new(DecodedVectorTile::Raised3d(tile)));
+<a href=#283 id=283 data-nosnippet>283</a>    }
+<a href=#284 id=284 data-nosnippet>284</a>    <span class="attr">#[cfg(feature = <span class="string">"mlt"</span>)]
+<a href=#285 id=285 data-nosnippet>285</a>    </span><span class="kw">if </span>!looks_like_mvt(bytes)
+<a href=#286 id=286 data-nosnippet>286</a>        &amp;&amp; <span class="kw">crate</span>::vector::mlt::is_valid_mlt(bytes)
+<a href=#287 id=287 data-nosnippet>287</a>        &amp;&amp; (rescale.is_none() || <span class="kw">crate</span>::io::vector_tile::mlt::v2::mlt_has_z_axis(bytes))
+<a href=#288 id=288 data-nosnippet>288</a>    {
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Arc::new(DecodedVectorTile::Mlt(Arc::from(bytes), rescale)));
+<a href=#290 id=290 data-nosnippet>290</a>    }
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">let </span><span class="kw-2">mut </span>tile = decode_tile_for_layers_with_keys_rescaled(bytes, rescale, |name| {
+<a href=#292 id=292 data-nosnippet>292</a>        key_map.get(name).map(|opt| opt.as_ref())
+<a href=#293 id=293 data-nosnippet>293</a>    })
+<a href=#294 id=294 data-nosnippet>294</a>    .map_err(|error| {
+<a href=#295 id=295 data-nosnippet>295</a>        fetch_failure(
+<a href=#296 id=296 data-nosnippet>296</a>            AssetFailure::Terminal(<span class="macro">format!</span>(<span class="string">"vector tile {label} cannot be decoded: {error}"</span>)),
+<a href=#297 id=297 data-nosnippet>297</a>            label,
+<a href=#298 id=298 data-nosnippet>298</a>        )
+<a href=#299 id=299 data-nosnippet>299</a>    })<span class="question-mark">?</span>;
+<a href=#300 id=300 data-nosnippet>300</a>    tile.layers.retain(|mvt| {
+<a href=#301 id=301 data-nosnippet>301</a>        layers
+<a href=#302 id=302 data-nosnippet>302</a>            .iter()
+<a href=#303 id=303 data-nosnippet>303</a>            .any(|sl| sl.source_layer.as_deref() == <span class="prelude-val">Some</span>(mvt.name.as_str()))
+<a href=#304 id=304 data-nosnippet>304</a>    });
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="prelude-val">Ok</span>(Arc::new(DecodedVectorTile::Mvt(tile)))
+<a href=#306 id=306 data-nosnippet>306</a>}
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a><span class="doccomment">/// The fetch error a failure to load `what` through the asset cache stands for.
+<a href=#309 id=309 data-nosnippet>309</a></span><span class="kw">fn </span>fetch_failure(failure: AssetFailure, what: <span class="kw-2">&amp;</span>str) -&gt; SourceFetchError {
+<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">match </span>failure {
+<a href=#311 id=311 data-nosnippet>311</a>        AssetFailure::NotFound =&gt; SourceFetchError::not_found(what),
+<a href=#312 id=312 data-nosnippet>312</a>        AssetFailure::Retryable {
+<a href=#313 id=313 data-nosnippet>313</a>            reason,
+<a href=#314 id=314 data-nosnippet>314</a>            retry_after,
+<a href=#315 id=315 data-nosnippet>315</a>        } =&gt; {
+<a href=#316 id=316 data-nosnippet>316</a>            SourceFetchError::temporary(std::io::Error::other(reason)).with_retry_after(retry_after)
+<a href=#317 id=317 data-nosnippet>317</a>        }
+<a href=#318 id=318 data-nosnippet>318</a>        AssetFailure::Terminal(reason) =&gt; SourceFetchError(Box::new(std::io::Error::other(reason))),
+<a href=#319 id=319 data-nosnippet>319</a>    }
+<a href=#320 id=320 data-nosnippet>320</a>}
 </code></pre></div></section></main></body></html>

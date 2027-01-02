@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EARTH_CIRCUMFERENCE_M","MAX_LINE_METRIC_LENGTH"],"fn":["clip_metrics","clip_part_3d","clip_seg_box","is_polygon_tile_border","meters_per_tile_unit","subdivide_part_3d"],"mod":["stroke_3d"],"struct":["RaisedLineContext"],"type":["RaisedRun"]};

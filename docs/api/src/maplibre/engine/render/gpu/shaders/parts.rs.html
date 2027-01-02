@@ -66,15 +66,21 @@
 <a href=#66 id=66 data-nosnippet>66</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/line.fragment.wgsl"
 <a href=#67 id=67 data-nosnippet>67</a></span>));
 <a href=#68 id=68 data-nosnippet>68</a>
-<a href=#69 id=69 data-nosnippet>69</a><span class="doccomment">/// Shared fill-extrusion fragment stage body used by extrusion and stencil-clear pipelines.
-<a href=#70 id=70 data-nosnippet>70</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>FILL_EXTRUSION_FRAGMENT_WGSL: <span class="kw-2">&amp;</span>str = <span class="macro">include_str!</span>(<span class="macro">concat!</span>(
+<a href=#69 id=69 data-nosnippet>69</a><span class="doccomment">/// Elevated line fragment stage with shadow reception and depth-only pre-pass entry point.
+<a href=#70 id=70 data-nosnippet>70</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>LINE_ELEVATED_FRAGMENT_WGSL: <span class="kw-2">&amp;</span>str = <span class="macro">include_str!</span>(<span class="macro">concat!</span>(
 <a href=#71 id=71 data-nosnippet>71</a>    <span class="macro">env!</span>(<span class="string">"OUT_DIR"</span>),
-<a href=#72 id=72 data-nosnippet>72</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
+<a href=#72 id=72 data-nosnippet>72</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/line_elevated.fragment.wgsl"
 <a href=#73 id=73 data-nosnippet>73</a></span>));
 <a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a><span class="doccomment">/// Shared symbol uniform block used by vertex and fragment symbol stages.
-<a href=#76 id=76 data-nosnippet>76</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>SYMBOL_UNIFORMS_WGSL: <span class="kw-2">&amp;</span>str = <span class="macro">include_str!</span>(<span class="macro">concat!</span>(
+<a href=#75 id=75 data-nosnippet>75</a><span class="doccomment">/// Shared fill-extrusion fragment stage body used by extrusion and stencil-clear pipelines.
+<a href=#76 id=76 data-nosnippet>76</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>FILL_EXTRUSION_FRAGMENT_WGSL: <span class="kw-2">&amp;</span>str = <span class="macro">include_str!</span>(<span class="macro">concat!</span>(
 <a href=#77 id=77 data-nosnippet>77</a>    <span class="macro">env!</span>(<span class="string">"OUT_DIR"</span>),
-<a href=#78 id=78 data-nosnippet>78</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/symbol_uniforms.wgsl"
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/fill_extrusion.fragment.wgsl"
 <a href=#79 id=79 data-nosnippet>79</a></span>));
+<a href=#80 id=80 data-nosnippet>80</a>
+<a href=#81 id=81 data-nosnippet>81</a><span class="doccomment">/// Shared symbol uniform block used by vertex and fragment symbol stages.
+<a href=#82 id=82 data-nosnippet>82</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>SYMBOL_UNIFORMS_WGSL: <span class="kw-2">&amp;</span>str = <span class="macro">include_str!</span>(<span class="macro">concat!</span>(
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="macro">env!</span>(<span class="string">"OUT_DIR"</span>),
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="string">"/wgsl/engine/render/gpu/shaders/symbol_uniforms.wgsl"
+<a href=#85 id=85 data-nosnippet>85</a></span>));
 </code></pre></div></section></main></body></html>

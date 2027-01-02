@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bisect_visible","clip_projected_segment","effective_reach_px","extract_world_runs","hit_run","raised_line_depth","resolve_legacy_run","resolve_line3d_run","segment_query_hit"],"struct":["LineStyleParams"],"type":["ElevatedRun"]};

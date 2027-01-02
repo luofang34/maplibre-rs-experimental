@@ -61,7 +61,7 @@
 <a href=#61 id=61 data-nosnippet>61</a>
 <a href=#62 id=62 data-nosnippet>62</a><span class="kw">impl </span>CompiledLayerRule {
 <a href=#63 id=63 data-nosnippet>63</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>from_layer(layer: <span class="kw-2">&amp;</span>StyleLayer, style: <span class="kw-2">&amp;</span>Style) -&gt; <span class="self">Self </span>{
-<a href=#64 id=64 data-nosnippet>64</a>        <span class="kw">let </span>structure_kind = <span class="kw">crate</span>::vector::structures::kind(layer);
+<a href=#64 id=64 data-nosnippet>64</a>        <span class="kw">let </span>structure_kind = <span class="kw">crate</span>::vector::structures::kind_in_style(layer, style);
 <a href=#65 id=65 data-nosnippet>65</a>        <span class="kw">let </span>is_translucent_extrusion = <span class="macro">matches!</span>(
 <a href=#66 id=66 data-nosnippet>66</a>            <span class="kw-2">&amp;</span>layer.paint,
 <a href=#67 id=67 data-nosnippet>67</a>            <span class="prelude-val">Some</span>(LayerPaint::FillExtrusion(paint)) <span class="kw">if </span>paint.fill_extrusion_translucent == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>)

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["tessellate_columnar_symbol","tessellate_columnar_vector"],"struct":["ColumnarLayerContext"]};
+window.SIDEBAR_ITEMS = {"fn":["index_rescaled_2d_mlt_layer","process_rescaled_2d_mlt_layer","tessellate_columnar_symbol","tessellate_columnar_vector"],"struct":["ColumnarLayerContext"]};

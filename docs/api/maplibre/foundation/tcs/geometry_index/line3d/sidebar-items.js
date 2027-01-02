@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KIND_LINE3D_ABSOLUTE","KIND_LINE3D_GROUND"],"fn":["clip_segment_2d","decode_line3d_wire","flush_run","push_line3d_wire"],"struct":["IndexedLine3d"],"type":["RunAccum"]};

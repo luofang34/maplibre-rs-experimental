@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAGIC"],"enum":["RaisedGeomKind"],"fn":["clip_polyline_3d_into","clip_seg_f32","decode_raised_3d","encode_raised_3d","flush_part","index_raised_3d_bytes","index_raised_3d_tile","is_raised_3d","rescale_raised_3d"],"struct":["Cursor","Raised3dTile","RaisedFeature3d"]};
