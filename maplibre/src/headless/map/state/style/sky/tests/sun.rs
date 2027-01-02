@@ -92,9 +92,7 @@ async fn look_from(map: &mut HeadlessMap, altitude: f64) {
     // Let the terrain under the view load.
     for _ in 0..40 {
         map.run_frame().expect("frame");
-        for _ in 0..8 {
-            crate::headless::map::test_async::yield_once().await;
-        }
+        crate::headless::map::test_async::finish_worker_calls(map).await;
     }
 }
 

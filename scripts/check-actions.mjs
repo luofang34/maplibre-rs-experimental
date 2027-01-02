@@ -25,9 +25,17 @@ export async function checkActions(workflows,load){
 }
 
 // Merging a stack of pull requests pushes main once per pull request and rebases each one
-// left; a workflow those start must cancel the run a newer push supersedes.
+// left; a workflow those start must cancel the run a newer push supersedes. The exception
+// compares each push with the one before it, so a newer push supersedes nothing: it keeps the
+// runs of different commits apart and lets every one of them finish.
+export const PER_COMMIT_WORKFLOWS=['benchmark-main.yml'];
 export function checkConcurrency(workflows){
   for(const [name,text] of workflows){
+    if(PER_COMMIT_WORKFLOWS.includes(name)){
+      const apart=/^  group: .*\$\{\{ github\.sha \}\}/m.test(text);
+      if(!apart||!/^  cancel-in-progress: false$/m.test(text))throw Error(`${name} must finish the run of every commit (concurrency by github.sha without cancel-in-progress)`);
+      continue;
+    }
     const started=/^  pull_request:/m.test(text)||/^  push:\n(?:    .*\n)*?    branches:/m.test(text);
     if(started&&!/^  cancel-in-progress: true$/m.test(text))throw Error(`${name} must cancel superseded runs (concurrency with cancel-in-progress)`);
   }

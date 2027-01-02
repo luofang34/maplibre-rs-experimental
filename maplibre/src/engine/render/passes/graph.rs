@@ -52,7 +52,7 @@ impl<'d> RenderContext<'d> {
         Self {
             device,
             command_encoder,
-            finished: Default::default(),
+            finished: super::encoder_pool::FinishedPasses::new(),
             inline_translucent_pass: false,
             between_main_and_translucent_has_work: false,
         }
@@ -238,7 +238,7 @@ impl RenderGraph {
             pass.node.run(render_context, resources, world);
             render_context
                 .finished
-                .hand_over(render_context.device, &mut render_context.command_encoder);
+                .pass_recorded(render_context.device, &mut render_context.command_encoder);
         }
         Ok(())
     }

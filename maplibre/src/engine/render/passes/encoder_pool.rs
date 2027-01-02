@@ -8,32 +8,73 @@
 
 #![deny(missing_docs)]
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod threads;
 
+/// Recording time from which commands are handed over. In frames whose passes all record for
+/// less, a new encoder and waking a thread were measured to cost more than they save. The time
+/// is an estimate: a cached render bundle records quickly however long it takes to finish.
+#[cfg(not(target_arch = "wasm32"))]
+const WORTH_HANDING_OVER: Duration = Duration::from_micros(250);
+
 /// The encoders of a frame that are done recording, in the order they are submitted.
-#[derive(Default)]
 pub(crate) struct FinishedPasses {
     #[cfg(not(target_arch = "wasm32"))]
     handed_over: Option<threads::Batch>,
+    /// When the encoder in use began to record.
+    #[cfg(not(target_arch = "wasm32"))]
+    recording_since: Instant,
 }
 
 impl FinishedPasses {
-    /// Has the commands recorded in `encoder` finished elsewhere and starts it anew. Without
-    /// threads to spare, the encoder goes on recording.
-    pub(crate) fn hand_over(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+    /// No pass yet; the frame's first encoder begins to record now.
+    pub(crate) fn new() -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            handed_over: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            recording_since: Instant::now(),
+        }
+    }
+
+    /// Called after each pass: once enough was recorded in `encoder` to be worth it, has that
+    /// finished elsewhere and starts the encoder anew. Otherwise it goes on recording.
+    pub(crate) fn pass_recorded(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
         #[cfg(not(target_arch = "wasm32"))]
+        self.hand_over_after(WORTH_HANDING_OVER, device, encoder);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (self, device, encoder);
+    }
+
+    /// Hands `encoder` over if it has recorded for at least `least`. Without threads to
+    /// spare, it goes on recording.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn hand_over_after(
+        &mut self,
+        least: Duration,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        if self.recording_since.elapsed() < least {
+            return;
+        }
         if let Some(pool) = threads::pool() {
             let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             let recorded = std::mem::replace(encoder, next);
             self.handed_over
                 .get_or_insert_with(threads::Batch::default)
                 .add(pool, recorded);
+            self.recording_since = Instant::now();
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = (self, device, encoder);
     }
 
     /// Finishes `last` and waits for the others: every command buffer in recording order.

@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 pub(in crate::layers::sdf::collision_system) mod signatures;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{temporal, upload_diff};
+use super::{sliced::EpochStepContext, temporal, upload_diff};
 use crate::{
     coords::WorldTileCoords,
     render::{
@@ -206,19 +206,23 @@ pub(super) fn flush_reanchored_uploads(
     pool: &SymbolBufferPool,
     pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     epoch_start_ms: f32,
-    history: &mut super::temporal::PlacementHistory,
-    queue: &UploadQueue,
-    uploaded: &mut FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
-    scratch: &mut upload_diff::MetadataScratchPool,
+    ctx: EpochStepContext<'_>,
 ) -> bool {
-    let commit_ms = history.reanchor_epoch_ramps_to_commit(epoch_start_ms);
+    let commit_ms = ctx.history.reanchor_epoch_ramps_to_commit(epoch_start_ms);
     reanchor_pending_uploads(
         pending_uploads,
         epoch_start_ms,
         commit_ms,
-        history.fade_duration_ms(),
+        ctx.history.fade_duration_ms(),
     );
-    flush_pending_uploads(pool, pending_uploads, queue, uploaded, scratch)
+    flush_pending_uploads(
+        pool,
+        pending_uploads,
+        ctx.queue,
+        ctx.records,
+        ctx.uploaded,
+        ctx.scratch,
+    )
 }
 
 pub(super) fn reanchor_pending_uploads(
@@ -244,6 +248,7 @@ pub(super) fn flush_pending_uploads(
     pool: &SymbolBufferPool,
     pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     queue: &UploadQueue,
+    records: &mut upload_diff::BufferRecords,
     uploaded: &mut FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     scratch: &mut upload_diff::MetadataScratchPool,
 ) -> bool {
@@ -262,20 +267,15 @@ pub(super) fn flush_pending_uploads(
             any_stale_skipped = true;
             continue;
         }
-        let key = (upload.coords, upload.layer_id);
-        let prev = uploaded.remove(&key);
-        let next_cached = upload_diff::diff_and_upload_bucket_with_scratch(
+        let placed = upload_diff::diff_and_upload_bucket_with_scratch(
             pool,
             queue,
             entry,
-            prev.as_ref(),
+            records,
             upload.metadata,
             scratch,
         );
-        if let Some(prev) = prev {
-            scratch.recycle(prev.quads);
-        }
-        uploaded.insert(key, next_cached);
+        uploaded.insert((upload.coords, upload.layer_id), placed);
     }
     any_stale_skipped
 }
