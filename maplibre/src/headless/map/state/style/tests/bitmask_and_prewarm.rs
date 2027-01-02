@@ -25,11 +25,12 @@ use crate::{
     },
     style::Style,
     vector::{
-        CirclePipeline, DefaultVectorTransferables, LinePipeline, VectorPipeline, VectorPlugin,
+        CirclePipeline, DefaultVectorTransferables, ExtrusionPipeline, LinePipeline,
+        VectorPipeline, VectorPlugin,
     },
 };
 
-fn read_frame_rgba(map: &HeadlessMap, width: u32, height: u32) -> Vec<u8> {
+pub(super) fn read_frame_rgba(map: &HeadlessMap, width: u32, height: u32) -> Vec<u8> {
     let mut readback = FrameReadback::new(map, width, height);
     let mut pixels = vec![0_u8; readback.frame_len(PixelLayout::Rgba8)];
     readback
@@ -53,7 +54,7 @@ fn px(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     ]
 }
 
-fn process_source(
+pub(super) fn process_source(
     style: &Style,
     source_name: &str,
     geojson: &serde_json::Value,
@@ -75,7 +76,7 @@ fn process_source(
     .expect("processed geojson")
 }
 
-async fn empty_vector_map(style: Style, width: u32, height: u32) -> HeadlessMap {
+pub(super) async fn empty_vector_map(style: Style, width: u32, height: u32) -> HeadlessMap {
     let (kernel, renderer) = create_headless_renderer(width, height, None)
         .await
         .expect("headless renderer");
@@ -300,8 +301,20 @@ fn partial_fallback_flat_extrusion_discards_parent_buildings_in_covered_child_qu
         data.append(&mut child_data);
 
         let mut map = empty_vector_map(style, 256, 256).await;
-        map.render_frames_with_terrain(data, vec![], vec![], 2)
+        map.render_frames_with_terrain(data, vec![], vec![], 6)
             .expect("frames");
+        assert!(
+            matches!(
+                map.world().resources.get::<Eventually<ExtrusionPipeline>>(),
+                Some(Eventually::Initialized(pipeline)) if pipeline.next_whole_tile_pass().is_none()
+            ),
+            "the pipelines without a clip test must exist beside a partly covered tile"
+        );
+        assert_eq!(
+            super::extrusion_passes::passes_without_clip_test(&mut map),
+            [false; 2],
+            "a partly covered tile keeps the clip test"
+        );
 
         let pixels = read_frame_rgba(&map, 256, 256);
         let mut tl_green = 0_usize;

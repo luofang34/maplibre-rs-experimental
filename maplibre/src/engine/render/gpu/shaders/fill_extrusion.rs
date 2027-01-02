@@ -378,7 +378,7 @@ impl FillExtrusionShader {
         }
     }
 
-    /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
+    /// Selects the flat fragment entry points, which clip to the tile's bitmask, or the globe ones.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
         let source = match self.pass {
             ExtrusionPass::ElevationColor => {
@@ -415,6 +415,19 @@ impl FillExtrusionShader {
                     | ExtrusionPass::TranslucentPatternFront => wgpu::ColorWrites::ALL,
                 },
             })],
+        }
+    }
+
+    /// Fragment stage of a depth or colour pass over a flat tile that no finer tile covers: it
+    /// has no clip test, so hidden surfaces are rejected before shading.
+    pub(crate) fn describe_whole_tile_fragment(&self) -> FragmentState {
+        FragmentState {
+            entry_point: if self.pass == ExtrusionPass::Depth {
+                "depth_flat"
+            } else {
+                "main_whole"
+            },
+            ..self.describe_fragment_for_globe(false)
         }
     }
 }
@@ -458,7 +471,7 @@ impl FillExtrusionCompactShader {
         }
     }
 
-    /// Selects either the flat zero-`discard` fragment entry points or the globe-clipped variants.
+    /// Selects the flat fragment entry points, which clip to the tile's bitmask, or the globe ones.
     pub fn describe_fragment_for_globe(&self, globe: bool) -> FragmentState {
         FillExtrusionShader {
             format: self.format,

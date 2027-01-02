@@ -22,6 +22,8 @@ pub(super) struct ExtrusionPipelineNeeds {
     pub(super) standard_translucent_pattern: bool,
     pub(super) compact_translucent_pattern: bool,
     pub(super) clear_mark: bool,
+    /// The flat opaque pass to build for whole tiles, and whether it draws compact vertices.
+    pub(super) whole_tile: Option<(shaders::ExtrusionPass, bool)>,
 }
 
 impl PipelineSetup<'_> {
@@ -141,6 +143,49 @@ impl PipelineSetup<'_> {
         descriptor.initialize_with_prefix_layouts(self.device, &[])
     }
 
+    fn initialize_extrusion_color(
+        &self,
+        descriptor: crate::render::resource::RenderPipelineDescriptor,
+    ) -> crate::render::resource::FeaturePipelinePair {
+        use crate::render::shadow::ShadowResources;
+        let empty = ShadowResources::create_empty_bind_group_layout(self.device);
+        let shadow = ShadowResources::create_receiver_bind_group_layout(self.device);
+        descriptor.initialize_pair_with_binding(
+            self.device,
+            &[self.projection, &empty, &shadow],
+            Self::layer_color_binding(),
+        )
+    }
+
+    /// Shares the vertex stage of the clipping pipelines, so that both write the same depths.
+    fn create_whole_tile_extrusion(
+        &self,
+        pass: shaders::ExtrusionPass,
+        compact: bool,
+    ) -> crate::render::resource::FeaturePipelinePair {
+        let format = self.format;
+        let shader = shaders::FillExtrusionShader { format, pass };
+        let vertex = if compact {
+            shaders::FillExtrusionCompactShader { format, pass }.describe_vertex_for_globe(false)
+        } else {
+            shader.describe_vertex_for_globe(false)
+        };
+        let mut descriptor =
+            self.extrusion_descriptor(pass, vertex, shader.describe_whole_tile_fragment());
+        if let Some(label) = descriptor.label.take() {
+            let encoding = if compact { "_compact" } else { "" };
+            descriptor.label = Some(std::borrow::Cow::Owned(format!("{label}{encoding}_whole")));
+        }
+        if pass == shaders::ExtrusionPass::Color {
+            return self.initialize_extrusion_color(descriptor);
+        }
+        descriptor.initialize_pair_with_binding(
+            self.device,
+            &[self.projection],
+            Self::layer_color_binding(),
+        )
+    }
+
     fn create_extrusion(
         &self,
         pass: shaders::ExtrusionPass,
@@ -156,20 +201,7 @@ impl PipelineSetup<'_> {
             shader.describe_fragment_for_globe(globe),
         );
         match pass {
-            shaders::ExtrusionPass::Color => {
-                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
-                    self.device,
-                );
-                let shadow =
-                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
-                        self.device,
-                    );
-                descriptor.initialize_pair_with_binding(
-                    self.device,
-                    &[self.projection, &empty, &shadow],
-                    Self::layer_color_binding(),
-                )
-            }
+            shaders::ExtrusionPass::Color => self.initialize_extrusion_color(descriptor),
             shaders::ExtrusionPass::PatternColor => {
                 let shadow =
                     crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
@@ -221,20 +253,7 @@ impl PipelineSetup<'_> {
             descriptor.label = Some(std::borrow::Cow::Owned(format!("{label}_compact")));
         }
         match pass {
-            shaders::ExtrusionPass::Color => {
-                let empty = crate::render::shadow::ShadowResources::create_empty_bind_group_layout(
-                    self.device,
-                );
-                let shadow =
-                    crate::render::shadow::ShadowResources::create_receiver_bind_group_layout(
-                        self.device,
-                    );
-                descriptor.initialize_pair_with_binding(
-                    self.device,
-                    &[self.projection, &empty, &shadow],
-                    Self::layer_color_binding(),
-                )
-            }
+            shaders::ExtrusionPass::Color => self.initialize_extrusion_color(descriptor),
             shaders::ExtrusionPass::TranslucentPatternBack
             | shaders::ExtrusionPass::TranslucentPatternFront => descriptor
                 .initialize_pair_with_binding(
@@ -298,6 +317,16 @@ impl PipelineSetup<'_> {
         let pipeline = extrusion.initialize(ExtrusionPipeline::default);
         if needs.clear_mark && pipeline.clear_mark.is_none() {
             pipeline.clear_mark = Some(self.create_extrusion_clear_mark());
+        }
+        if let Some((pass, compact)) = needs.whole_tile {
+            let whole = &mut pipeline.flat_whole;
+            let slot = match (pass == shaders::ExtrusionPass::Depth, compact) {
+                (true, false) => &mut whole.depth,
+                (false, false) => &mut whole.color,
+                (true, true) => &mut whole.compact_depth,
+                (false, true) => &mut whole.compact_color,
+            };
+            *slot = Some(self.create_whole_tile_extrusion(pass, compact));
         }
         if !(needs.standard_opaque
             || needs.compact_opaque
