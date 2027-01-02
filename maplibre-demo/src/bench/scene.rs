@@ -22,9 +22,11 @@ mod player;
 mod stamp;
 #[cfg(test)]
 mod tests;
+mod warnings;
 
 use file::{empty_directory, LoadedScene, Scene};
 use player::{check_camera, milliseconds, Lap, Player};
+pub use warnings::EngineWarnings;
 
 use super::process;
 use crate::snapshot::write_png;
@@ -39,6 +41,7 @@ pub struct SceneOptions {
     pub scene: PathBuf,
     pub fixtures: PathBuf,
     pub image_dir: PathBuf,
+    pub warnings: EngineWarnings,
 }
 
 /// Draws and measures a scene, and prints the report as the only thing on standard output.
@@ -56,6 +59,9 @@ pub fn run(options: &SceneOptions) -> Result<ExitCode, Box<dyn Error>> {
     let measured = maplibre::platform::run_multithreaded(async {
         measure(&loaded.scene, &style, &image_dir).await
     })??;
+    if let Some(warning) = options.warnings.first() {
+        return Err(format!("the engine did not draw everything: {warning}").into());
+    }
     println!("{}", measured_report(&loaded, &engine, &build, &measured));
     Ok(ExitCode::SUCCESS)
 }
@@ -113,31 +119,29 @@ async fn measure(scene: &Scene, style: &str, image_dir: &Path) -> Result<Measure
         Some(pose) => check_camera(map, *pose),
         None => Ok(()),
     };
-    player.settle(first).await?;
+    player.settle(first)?;
     for _ in 0..scene.warmup_laps {
-        player.lap(scene, in_place).await?;
+        player.lap(scene, in_place)?;
     }
-    player.settle(first).await?;
+    player.settle(first)?;
 
     let mut laps = Vec::with_capacity(scene.measured_laps as usize);
     for _ in 0..scene.measured_laps {
-        laps.push(player.lap(scene, |_, _| Ok(())).await?);
+        laps.push(player.lap(scene, |_, _| Ok(()))?);
     }
     let peak_memory_bytes = process::peak_memory_bytes();
 
     let mut album = Album::new(scene, image_dir, player.map());
-    player
-        .lap(scene, |map, frame| {
-            in_place(map, frame)?;
-            if scene.save_frames.contains(&frame) {
-                album.save(map, frame, "path")?;
-            }
-            Ok(())
-        })
-        .await?;
+    player.lap(scene, |map, frame| {
+        in_place(map, frame)?;
+        if scene.save_frames.contains(&frame) {
+            album.save(map, frame, "path")?;
+        }
+        Ok(())
+    })?;
     for &frame in &scene.save_frames {
         if let Some(pose) = scene.frames.get(frame) {
-            player.settle(*pose).await?;
+            player.settle(*pose)?;
             album.save(player.map(), frame, "settled")?;
         }
     }

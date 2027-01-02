@@ -27,6 +27,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[cfg(feature = "headless")]
 use maplibre::coords::LatLon;
 use maplibre::{projection::ProjectionType, render::settings::WgpuSettings};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 #[cfg(any(feature = "headless", test))]
 mod coordinates;
 #[cfg(feature = "headless")]
@@ -290,7 +291,10 @@ fn run_snapshot_command(args: &SnapshotArgs) -> Result<(), Box<dyn std::error::E
 }
 
 #[cfg(feature = "headless")]
-fn run_bench_command(args: &BenchArgs) -> Result<ExitCode, Box<dyn std::error::Error>> {
+fn run_bench_command(
+    args: &BenchArgs,
+    warnings: bench::scene::EngineWarnings,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     if let (Some(scene), Some(fixtures), Some(image_dir)) =
         (&args.scene, &args.fixtures, &args.image_dir)
     {
@@ -298,6 +302,7 @@ fn run_bench_command(args: &BenchArgs) -> Result<ExitCode, Box<dyn std::error::E
             scene: scene.clone(),
             fixtures: fixtures.clone(),
             image_dir: image_dir.clone(),
+            warnings,
         });
     }
     bench::run_bench(&bench::BenchOptions {
@@ -314,13 +319,18 @@ fn run_bench_command(args: &BenchArgs) -> Result<ExitCode, Box<dyn std::error::E
 
 fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     // Captures both tracing events and `log` records; RUST_LOG selects the level.
-    tracing_subscriber::fmt()
+    let log = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_env_filter(
+        .with_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+        );
+    let log = tracing_subscriber::registry().with(log);
+    #[cfg(feature = "headless")]
+    let warnings = bench::scene::EngineWarnings::default();
+    #[cfg(feature = "headless")]
+    let log = log.with(warnings.layer());
+    log.init();
 
     #[cfg(feature = "trace")]
     maplibre::platform::trace::enable_tracing();
@@ -340,7 +350,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         #[cfg(feature = "headless")]
         Commands::Snapshot(args) => run_snapshot_command(args)?,
         #[cfg(feature = "headless")]
-        Commands::Bench(args) => return run_bench_command(args),
+        Commands::Bench(args) => return run_bench_command(args, warnings),
     }
     Ok(ExitCode::SUCCESS)
 }

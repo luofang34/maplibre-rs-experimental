@@ -2,12 +2,13 @@ use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use serde_json::{json, Value};
+use tracing_subscriber::layer::SubscriberExt;
 
 use super::{
     file::{directory_url, empty_directory, scene_hash, LoadedScene},
     measure, measured_report, missing,
     stamp::{self, lto_name, profile_setting},
-    straighten_alpha, unsupported_report, Measured,
+    straighten_alpha, unsupported_report, EngineWarnings, Measured,
 };
 
 /// The example scene of the contract, byte for byte.
@@ -319,4 +320,21 @@ fn a_source_that_is_not_there_fails_the_run() {
     })
     .expect("runtime");
     assert_eq!(result, Err("source tiles cannot be read".to_owned()));
+}
+
+#[test]
+fn the_first_warning_of_the_engine_is_remembered() {
+    let warnings = EngineWarnings::default();
+    let log = tracing_subscriber::registry().with(warnings.layer());
+    tracing::subscriber::with_default(log, || {
+        tracing::warn!(target: "wgpu_hal::vulkan", "about the machine");
+        tracing::info!(target: "maplibre::io", "not a warning");
+        assert_eq!(warnings.first(), None);
+        tracing::warn!(target: "maplibre::io", range = "0-255", "glyphs unavailable");
+        tracing::error!(target: "maplibre::render", "later");
+    });
+    assert_eq!(
+        warnings.first(),
+        Some("maplibre::io message=glyphs unavailable range=\"0-255\"")
+    );
 }

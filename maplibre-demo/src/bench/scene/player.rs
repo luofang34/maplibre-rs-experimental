@@ -2,7 +2,6 @@
 
 use std::{
     error::Error,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -15,7 +14,6 @@ use maplibre::{
         map::{resolve_tile_json_sources, HeadlessMap},
     },
     io::{
-        apc::AsyncProcedureCall,
         resource_loader::SharedLoader,
         source_client::{HttpSourceClient, SourceClient},
     },
@@ -25,7 +23,7 @@ use maplibre::{
     },
     style::{source::Source, Style},
 };
-use tokio::{runtime::RuntimeMetrics, sync::Notify};
+use tokio::runtime::RuntimeMetrics;
 
 use super::file::{Pose, Scene};
 use crate::{
@@ -40,8 +38,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// Above the steepest pose a scene may hold, so that none is clamped.
 const MAX_PITCH: Deg<f64> = Deg(85.0);
 
-/// How long to watch for the end of a task after it reported its last result.
-const TASK_TAIL: Duration = Duration::from_micros(100);
+/// Background work that takes longer than this is looked at only this often, which leaves the
+/// processor to it.
+const SPIN: Duration = Duration::from_micros(200);
 
 /// What one lap took, with one number for each frame in the lists.
 pub struct Lap {
@@ -56,7 +55,6 @@ pub struct Lap {
 pub struct Player {
     map: HeadlessMap,
     background: RuntimeMetrics,
-    result_arrived: Arc<Notify>,
     clock: Duration,
     frame_interval: Duration,
 }
@@ -82,12 +80,6 @@ impl Player {
         let (width, height) = scene.physical_size();
         let (kernel, renderer) =
             create_headless_renderer_with_loader(width, height, settings, loader).await?;
-        let result_arrived = Arc::new(Notify::new());
-        let notify = Arc::clone(&result_arrived);
-        kernel
-            .apc()
-            .set_waker(Arc::new(move || notify.notify_one()));
-
         let plugins = headless_plugins(&style, style_has_vector(&style), style_has_raster(&style));
         let mut map = HeadlessMap::new(style, renderer, kernel, plugins)?;
         map.set_max_pitch(MAX_PITCH);
@@ -95,7 +87,6 @@ impl Player {
         Ok(Self {
             map,
             background: tokio::runtime::Handle::current().metrics(),
-            result_arrived,
             clock: Duration::ZERO,
             frame_interval: Duration::from_nanos(scene.frame_interval_ns),
         })
@@ -128,32 +119,29 @@ impl Player {
     ///
     /// Tile work on the blocking pool is awaited by a task, and only a frame cancels tasks, so
     /// draining after every frame leaves no work behind that no task waits for.
-    async fn drain(&self) -> Result<(), Box<dyn Error>> {
-        let give_up = Instant::now() + PATIENCE;
+    fn drain(&self) -> Result<(), Box<dyn Error>> {
+        let started = Instant::now();
         while self.background.num_alive_tasks() > 0 {
-            if Instant::now() > give_up {
+            let waited = started.elapsed();
+            if waited > PATIENCE {
                 return Err("background work did not end within 60 seconds".into());
             }
-            drop(
-                tokio::time::timeout(Duration::from_millis(20), self.result_arrived.notified())
-                    .await,
-            );
-            // A task outlives its last result for an instant, and its end wakes nobody.
-            let tail = Instant::now() + TASK_TAIL;
-            while self.background.num_alive_tasks() > 0 && Instant::now() < tail {
+            if waited < SPIN {
                 std::thread::yield_now();
+            } else {
+                std::thread::sleep(SPIN);
             }
         }
         Ok(())
     }
 
     /// Draws `pose` until a frame shows everything and nothing is left to do.
-    pub async fn settle(&mut self, pose: Pose) -> Result<(), Box<dyn Error>> {
+    pub fn settle(&mut self, pose: Pose) -> Result<(), Box<dyn Error>> {
         let give_up = Instant::now() + PATIENCE;
         let mut finished_frames = 0;
         while finished_frames < 2 {
             self.draw(pose)?;
-            self.drain().await?;
+            self.drain()?;
             let reasons = self.map.redraw_reasons();
             if reasons.any() || self.map.pending_drapes() > 0 {
                 finished_frames = 0;
@@ -175,13 +163,13 @@ impl Player {
 
     /// Draws every frame of the scene once and measures it. `after_frame` sees the map after
     /// each frame, outside the frame time but inside the drain time.
-    pub async fn lap(
+    pub fn lap(
         &mut self,
         scene: &Scene,
         mut after_frame: impl FnMut(&HeadlessMap, usize) -> Result<(), Box<dyn Error>>,
     ) -> Result<Lap, Box<dyn Error>> {
         if scene.evict_tiles_before_lap {
-            self.evict(scene).await?;
+            self.evict(scene)?;
         }
         let mut frame_ms = Vec::with_capacity(scene.frames.len());
         let mut drain_ms = Vec::with_capacity(scene.frames.len());
@@ -193,7 +181,7 @@ impl Player {
             self.draw(*pose)?;
             let drawn = Instant::now();
             after_frame(&self.map, index)?;
-            self.drain().await?;
+            self.drain()?;
             let drained = Instant::now();
             frame_ms.push(milliseconds(drawn - started));
             drain_ms.push(milliseconds(drained - drawn));
@@ -210,12 +198,12 @@ impl Player {
     }
 
     /// Frees every tile that the first frame does not show.
-    async fn evict(&mut self, scene: &Scene) -> Result<(), Box<dyn Error>> {
+    fn evict(&mut self, scene: &Scene) -> Result<(), Box<dyn Error>> {
         if let Some(first) = scene.frames.first() {
-            self.settle(*first).await?;
+            self.settle(*first)?;
         }
         self.map.reduce_memory_use();
-        self.drain().await
+        self.drain()
     }
 }
 
