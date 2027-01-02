@@ -156,7 +156,7 @@
 <a href=#156 id=156 data-nosnippet>156</a>            LodContext::from_positions(
 <a href=#157 id=157 data-nosnippet>157</a>                Point2::new(eye.x / world_size, eye.y / world_size),
 <a href=#158 id=158 data-nosnippet>158</a>                Point2::new(center.x / world_size, center.y / world_size),
-<a href=#159 id=159 data-nosnippet>159</a>                (eye.z - view_state.center_elevation()) * view_state.pixels_per_meter()
+<a href=#159 id=159 data-nosnippet>159</a>                (eye.z - view_state.center_elevation()).abs() * view_state.pixels_per_meter()
 <a href=#160 id=160 data-nosnippet>160</a>                    / world_size,
 <a href=#161 id=161 data-nosnippet>161</a>                view_state.field_of_view().<span class="number">0</span>.to_degrees(),
 <a href=#162 id=162 data-nosnippet>162</a>                requested_zoom,
