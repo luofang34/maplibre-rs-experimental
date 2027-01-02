@@ -2,8 +2,8 @@
 //!
 //! Every tile and glyph comes from memory. Each iteration draws one lap of the same
 //! [`LAP_FRAMES`] camera positions, so every sample does the same work, and waits after each
-//! frame until the device is idle: CI draws with a software renderer, whose drawing is the
-//! larger part of a frame.
+//! frame until the device is idle. CI draws with a software renderer, whose drawing is the
+//! larger part of a frame, so the time the engine takes for a frame is also measured alone.
 
 use std::{
     f64::consts::TAU,
@@ -15,7 +15,7 @@ use std::{
 };
 
 use cgmath::Deg;
-use criterion::{Criterion, Throughput};
+use criterion::{BenchmarkId, Criterion, Throughput};
 use geozero::mvt::{tile, Message as _, Tile};
 use maplibre::{
     background::BackgroundPlugin,
@@ -288,6 +288,13 @@ fn style() -> Result<Style, SceneError> {
     }))?)
 }
 
+/// What a lap reports the time of: whole frames, or only the engine's work on them.
+#[derive(Clone, Copy)]
+enum Timed {
+    Frames,
+    Engine,
+}
+
 /// A map of the city with everything loaded that a lap shows.
 struct Scene {
     runtime: tokio::runtime::Runtime,
@@ -335,7 +342,7 @@ impl Scene {
             }
         }
         // Lets the labels placed meanwhile fade in.
-        scene.lap()?;
+        scene.lap(Timed::Frames)?;
         scene.check()?;
         Ok(scene)
     }
@@ -355,16 +362,19 @@ impl Scene {
         Ok(())
     }
 
-    fn draw(&mut self) -> Result<(), SceneError> {
+    /// Draws one frame and returns how long the engine took before the device drew it.
+    fn draw(&mut self) -> Result<Duration, SceneError> {
         let _entered = self.runtime.enter();
         self.map
             .frame_input_mut()
             .advance(Duration::from_millis(16));
+        let start = Instant::now();
         self.map.run_frame()?;
+        let engine = start.elapsed();
         self.map
             .device()
             .poll(wgpu::PollType::wait_indefinitely())?;
-        Ok(())
+        Ok(engine)
     }
 
     /// Draws until no tile but the withheld ones is on its way into the picture.
@@ -389,13 +399,17 @@ impl Scene {
         Err(format!("the tiles do not load: {:?}", self.map.redraw_reasons()).into())
     }
 
-    fn lap(&mut self) -> Result<Duration, SceneError> {
+    fn lap(&mut self, timed: Timed) -> Result<Duration, SceneError> {
         let start = Instant::now();
+        let mut engine = Duration::ZERO;
         for step in 0..LAP_FRAMES {
             self.look(FINE_ZOOM, step)?;
-            self.draw()?;
+            engine += self.draw()?;
         }
-        Ok(start.elapsed())
+        Ok(match timed {
+            Timed::Frames => start.elapsed(),
+            Timed::Engine => engine,
+        })
     }
 
     /// Fails unless the last frame shows every layer, and shows coarse land if and only if
@@ -452,13 +466,15 @@ fn bench_lap(
     let requests = scene.city.requests.load(Ordering::SeqCst);
     let mut group = criterion.benchmark_group("map_scene");
     group.throughput(Throughput::Elements(LAP_FRAMES.into()));
-    group.bench_function(name, |b| {
-        b.iter_custom(|laps| {
-            (0..laps)
-                .map(|_| scene.lap().unwrap_or_else(|error| stop(&error)))
-                .sum()
+    for (timed, part) in [(Timed::Frames, "frames"), (Timed::Engine, "engine")] {
+        group.bench_function(BenchmarkId::new(name, part), |b| {
+            b.iter_custom(|laps| {
+                (0..laps)
+                    .map(|_| scene.lap(timed).unwrap_or_else(|error| stop(&error)))
+                    .sum()
+            });
         });
-    });
+    }
     group.finish();
     scene.check()?;
     if scene.city.requests.load(Ordering::SeqCst) != requests {

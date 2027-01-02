@@ -158,12 +158,12 @@ fn bench_size(
         Ok(map) => map,
         Err(error) => {
             eprintln!("xr_readback setup ({width}x{height}) failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let Some(color) = colour_target(&map, width, height) else {
         eprintln!("xr_readback missing offscreen head texture");
-        return;
+        std::process::exit(1);
     };
     let mut readback = FrameReadback::new(&map, width, height);
     let mut rgb = vec![0; readback.frame_len(PixelLayout::Rgb8)];
@@ -172,7 +172,7 @@ fn bench_size(
         count = count.wrapping_add(1);
         if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
             eprintln!("xr_readback settle failed: {error}");
-            return;
+            std::process::exit(1);
         }
     }
     let label = format!("{width}x{height}");
@@ -183,11 +183,11 @@ fn bench_size(
                 count = count.wrapping_add(1);
                 if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
                     eprintln!("xr_readback render failed: {error}");
-                    break;
+                    std::process::exit(1);
                 }
                 if let Err(error) = map.device().poll(wgpu::PollType::wait_indefinitely()) {
                     eprintln!("xr_readback poll failed: {error}");
-                    break;
+                    std::process::exit(1);
                 }
             }
             start.elapsed()
@@ -199,6 +199,7 @@ fn bench_size(
                 readback.read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
             {
                 eprintln!("xr_readback readback failed: {error}");
+                std::process::exit(1);
             }
         });
     });
@@ -207,12 +208,13 @@ fn bench_size(
             count = count.wrapping_add(1);
             if let Err(error) = map.run_xr_frame(frame(count, width, height, &color)) {
                 eprintln!("xr_readback render failed: {error}");
-                return;
+                std::process::exit(1);
             }
             if let Err(error) =
                 readback.read_into_blocking(&map, &color, PixelLayout::Rgb8, &mut rgb)
             {
                 eprintln!("xr_readback readback failed: {error}");
+                std::process::exit(1);
             }
         });
     });
@@ -227,7 +229,7 @@ fn camera_frame(c: &mut Criterion) {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("xr_readback runtime setup failed: {error}");
-            return;
+            std::process::exit(1);
         }
     };
     let _entered = runtime.enter();

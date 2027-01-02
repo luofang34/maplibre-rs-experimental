@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Warn about benchmarks that the new code makes clearly slower.
 
-Reads the estimates criterion saved for the baselines `base`, `head` and `base-again`, run in
-that order on one machine. The two base runs are the same code, so what differs between them is
-the machine: a benchmark is reported only when `head` is slower than both. Slowdowns are
-warnings; only missing or unreadable results fail.
+Reads the estimates criterion saved for the baselines `base`, `head`, `base-again` and
+`head-again`, run in that order on one machine. What differs between two runs of the same code
+is the machine: a benchmark is reported only when both head runs are slower than both base runs.
+Slowdowns and results that are gone are warnings. Unreadable results fail, and so does a head
+run without any.
 """
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ import sys
 from typing import NamedTuple
 
 BASE_RUNS = ("base", "base-again")
-HEAD_RUN = "head"
-# A head median at least this many times both base medians is a slowdown.
+HEAD_RUNS = ("head", "head-again")
+# Head medians at least this many times the base medians are a slowdown.
 SLOWDOWN = 1.15
 
 
@@ -52,39 +53,48 @@ def show_time(nanoseconds: float) -> str:
     return f"{nanoseconds:.4g} ns"
 
 
-def warning(message: str) -> str:
+def warning(title: str, message: str) -> str:
     """A GitHub Actions warning; the runner decodes these three characters again."""
     escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    return f"::warning title=Slower benchmark::{escaped}"
+    return f"::warning title={title}::{escaped}"
+
+
+def show_times(medians: list[Median]) -> str:
+    return " and ".join(show_time(median.time) for median in medians)
 
 
 def compare(criterion: Path) -> list[str]:
     """One line for each benchmark that slowed down or cannot be compared, then a count."""
-    head_run = read_medians(criterion, HEAD_RUN)
-    if not head_run:
-        raise ValueError(f"no results of a run saved as '{HEAD_RUN}' in {criterion}")
-    base_runs = [read_medians(criterion, run) for run in BASE_RUNS]
+    base_runs, head_runs = (
+        [read_medians(criterion, run) for run in runs] for runs in (BASE_RUNS, HEAD_RUNS)
+    )
+    for run, medians in zip(HEAD_RUNS, head_runs):
+        if not medians:
+            raise ValueError(f"no results of a run saved as '{run}' in {criterion}")
     lines = []
     compared = slower = 0
-    for name in sorted(set(head_run).union(*base_runs)):
-        head = head_run.get(name)
+    for name in sorted(set().union(*base_runs, *head_runs)):
         bases = [run[name] for run in base_runs if name in run]
-        if head is None:
-            lines.append(f"removed: {name}")
+        heads = [run[name] for run in head_runs if name in run]
+        if len(heads) < len(HEAD_RUNS):
+            lines.append(
+                warning("Missing benchmark", f"{name} was removed or gave no result in the new code")
+            )
         elif not bases:
-            lines.append(f"new: {name}, {show_time(head.time)}")
+            lines.append(f"new: {name}, {show_times(heads)}")
         elif len(bases) < len(BASE_RUNS):
             lines.append(f"not compared, a base run has no result: {name}")
         else:
             compared += 1
-            if all(is_slower(head, base) for base in bases):
+            if all(is_slower(head, base) for head in heads for base in bases):
                 slower += 1
-                percent = (head.time / max(base.time for base in bases) - 1) * 100
-                before = " and ".join(show_time(base.time) for base in bases)
+                fastest_head = min(head.time for head in heads)
+                percent = (fastest_head / max(base.time for base in bases) - 1) * 100
                 lines.append(
                     warning(
-                        f"{name} takes at least {percent:.0f}% longer: "
-                        f"{show_time(head.time)}, was {before} in the two base runs"
+                        "Slower benchmark",
+                        f"{name} takes at least {percent:.0f}% longer: {show_times(heads)}, "
+                        f"was {show_times(bases)}",
                     )
                 )
     lines.append(f"benchmarks compared: {compared}, slower: {slower}")

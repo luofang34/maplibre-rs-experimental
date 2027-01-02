@@ -1,8 +1,8 @@
 name: Run benchmarks
 
 # Compares the commit under test with the one before it. Both run in this job, because runners
-# differ from each other by more than most changes do. The older commit runs a second time
-# after the newer one, which shows how far the runner itself drifts.
+# differ from each other by more than most changes do. They take turns and each runs twice,
+# which shows how far the runner itself drifts.
 on:
   workflow_call:
 
@@ -10,7 +10,7 @@ jobs:
   run-benchmarks:
     name: Benchmark
     runs-on: ubuntu-24.04
-    # Each of the two builds takes about 5 minutes and each of the three runs about 4.
+    # Each of the two builds takes about 5 minutes and each of the four runs about 4.
     timeout-minutes: 60
     env:
       BENCH_TARGET: x86_64-unknown-linux-gnu
@@ -75,7 +75,7 @@ jobs:
             rm -rf "$RUNNER_TEMP/benchmarks/base"
           fi
           build head "$head"
-      - name: Run base, head and base again
+      - name: Run base and head, twice each
         id: run
         shell: bash
         env:
@@ -101,11 +101,12 @@ jobs:
           }
           # The cache may restore the results of an earlier job.
           rm -rf "$CRITERION_HOME"
-          run_base base
           # A failure fails the job, but only after the other benchmarks can be compared.
           status=0
+          run_base base
           run head head || status=1
           run_base base-again
+          run head head-again || status=1
           exit "$status"
       - name: Compare
         if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
@@ -113,11 +114,11 @@ jobs:
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
-          critcmp base head base-again | tee benchmark-comparison.txt
+          critcmp base head base-again head-again | tee benchmark-comparison.txt
           {
             echo "## Criterion Benchmark Comparison"
             echo ""
-            echo "\`head\` is $(git rev-parse HEAD), \`base\` and \`base-again\` are ${BASE_SHA:-missing}."
+            echo "Head is $(git rev-parse HEAD), base is ${BASE_SHA:-missing}."
             echo ""
             echo '```text'
             cat benchmark-comparison.txt

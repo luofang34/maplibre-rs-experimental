@@ -190,7 +190,7 @@ fn city_style(projection: Option<&str>, terrain: bool) -> Result<Style, serde_js
 fn bench_view_snapshot(c: &mut Criterion) {
     let Ok(style) = city_style(Some("globe"), false) else {
         eprintln!("view_snapshot fixture style failed");
-        return;
+        std::process::exit(1);
     };
     let zoom = Zoom::new(11.5);
     let ws = TILE_SIZE * 2.0_f64.powf(zoom.value());
