@@ -7,6 +7,7 @@ use std::{
 };
 
 use naga::{
+    back,
     front::wgsl,
     valid::{Capabilities, ValidationError, ValidationFlags, Validator},
 };
@@ -46,6 +47,21 @@ pub enum WgslError {
         #[source]
         source: Box<naga::WithSpan<ValidationError>>,
     },
+    /// A valid shader could not be written out to compare it with its minified form.
+    #[error("rewriting shader {}: {source}", path.display())]
+    Rewrite {
+        /// Shader entry path.
+        path: PathBuf,
+        /// What the writer does not support.
+        #[source]
+        source: back::wgsl::Error,
+    },
+    /// The minified shader does something else than its source.
+    #[error("minifying shader {} changed its meaning", path.display())]
+    Minified {
+        /// Shader entry path.
+        path: PathBuf,
+    },
     /// Cargo did not supply a usable manifest directory.
     #[error("reading CARGO_MANIFEST_DIR: {0}")]
     Manifest(#[from] env::VarError),
@@ -62,19 +78,47 @@ fn validate_wgsl(validator: &mut Validator, path: &Path) -> Result<(), WgslError
         path: path.into(),
         source,
     })?;
-    for candidate in [shader.as_str(), minify_wgsl(&shader).as_str()] {
-        let module = wgsl::parse_str(candidate).map_err(|source| WgslError::Parse {
-            path: path.into(),
-            source,
-        })?;
-        validator
-            .validate(&module)
-            .map_err(|source| WgslError::Validation {
-                path: path.into(),
-                source: Box::new(source),
-            })?;
+    let minified = minify_wgsl(&shader);
+    if rewritten(validator, path, &shader)? != rewritten(validator, path, &minified)? {
+        return Err(WgslError::Minified { path: path.into() });
     }
     Ok(())
+}
+
+/// The shader as naga writes it once it is valid, without the names of parameters and variables.
+fn rewritten(validator: &mut Validator, path: &Path, shader: &str) -> Result<String, WgslError> {
+    let mut module = wgsl::parse_str(shader).map_err(|source| WgslError::Parse {
+        path: path.into(),
+        source,
+    })?;
+    let entry_points = module.entry_points.iter_mut();
+    for function in entry_points
+        .map(|entry| &mut entry.function)
+        .chain(module.functions.iter_mut().map(|(_, function)| function))
+    {
+        for argument in &mut function.arguments {
+            argument.name = None;
+        }
+        for (_, variable) in function.local_variables.iter_mut() {
+            variable.name = None;
+        }
+        function
+            .named_expressions
+            .values_mut()
+            .for_each(String::clear);
+    }
+    let info = validator
+        .validate(&module)
+        .map_err(|source| WgslError::Validation {
+            path: path.into(),
+            source: Box::new(source),
+        })?;
+    back::wgsl::write_string(&module, &info, back::wgsl::WriterFlags::EXPLICIT_TYPES).map_err(
+        |source| WgslError::Rewrite {
+            path: path.into(),
+            source,
+        },
+    )
 }
 
 fn load_wgsl(path: &Path, active: &mut HashSet<PathBuf>) -> io::Result<String> {

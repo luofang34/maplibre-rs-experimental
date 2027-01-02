@@ -15,7 +15,7 @@ use crate::{
             SlotResidencyFloor,
         },
         frame_input::FrameInput,
-        frame_signals::{mark_dirty, FollowUp},
+        frame_signals::{count_one_camera_change, mark_dirty, FollowUp},
         view_state::{flight::CameraFlights, ViewState},
         xr::PrefetchView,
     },
@@ -58,6 +58,15 @@ impl OwnView {
             mark_dirty(world);
         }
     }
+}
+
+/// Whether the camera of any of the `active` slots moved since that slot was drawn last.
+fn any_camera_moved(registry: &MultiViewRegistry, active: &[(ViewSlotEntry, ViewState)]) -> bool {
+    active.iter().any(|(entry, view_state)| {
+        let slot = registry.slots.get(&entry.slot);
+        let drawn = slot.and_then(|slot| slot.swap.cameras.first());
+        crate::map::runtime::frame::moved_since_drawn(drawn, view_state)
+    })
 }
 
 impl HeadlessMap {
@@ -138,7 +147,9 @@ impl HeadlessMap {
         let frame_number = registry.frame_counter;
 
         let own_view = OwnView::set_aside(&mut self.map_context.world);
+        let revision = self.map_context.camera_revision();
         let result = self.execute_multi_view(&frame, &active, &mut registry, frame_number);
+        count_one_camera_change(&mut self.map_context.world, revision);
         own_view.put_back(&mut self.map_context.world);
 
         self.map_context
@@ -164,6 +175,9 @@ impl HeadlessMap {
                 self.kernel.apc().image_providers(),
                 self.kernel.apc().has_pending_arrivals(),
             );
+        } else {
+            // The views the failure left undrawn still show their earlier image.
+            mark_dirty(&mut self.map_context.world);
         }
         result
     }
@@ -176,12 +190,13 @@ impl HeadlessMap {
         frame_number: u64,
     ) -> Result<(ViewState, SlotResidencyFloor), MultiViewError> {
         let saved_view_state = self.map_context.view_state.clone();
-        let (extract_covering, floor) = build_multi_view_coverings(
+        let (mut extract_covering, floor) = build_multi_view_coverings(
             &self.map_context.style,
             &mut self.map_context.world,
             &mut registry.slots,
             active,
         );
+        extract_covering.camera_moved = any_camera_moved(registry, active);
         self.map_context.world.resources.insert(extract_covering);
         self.map_context.world.resources.insert(floor.clone());
         self.map_context.world.resources.insert(EyeInFrame {
@@ -373,6 +388,7 @@ impl HeadlessMap {
             match slot_res {
                 Ok(of_slot) => follow_up = follow_up.and(of_slot),
                 Err(err) => {
+                    follow_up.leave(&mut self.map_context.world);
                     self.map_context.view_state = saved_view_state;
                     return Err(err);
                 }

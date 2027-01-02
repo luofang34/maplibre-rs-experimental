@@ -23,9 +23,15 @@ headless = [
     "dep:cgmath",
     "dep:geo-types",
     "dep:image",
+    "dep:libc",
     "dep:mlt-core",
     "dep:png",
+    "dep:serde",
+    "dep:sha2",
     "dep:tokio",
+    "dep:tracing",
+    "dep:wgpu",
+    "dep:windows-sys",
 ]
 
 [dependencies]
@@ -41,7 +47,21 @@ geo-types = { workspace = true, optional = true }
 image = { workspace = true, optional = true, features = ["png"] }
 mlt-core = { workspace = true, optional = true, features = ["full-encoding"] }
 png = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+sha2 = { version = "0.10", optional = true }
+wgpu = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["time", "sync", "rt", "macros"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["json"] }

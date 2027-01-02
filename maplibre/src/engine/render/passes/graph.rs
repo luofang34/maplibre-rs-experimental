@@ -7,7 +7,7 @@
 
 #![deny(missing_docs)]
 
-use std::{borrow::Cow, collections::BTreeSet};
+use std::borrow::Cow;
 
 pub use crate::render::error::RenderGraphError;
 use crate::{render::RenderResources, tcs::world::World};
@@ -110,8 +110,8 @@ struct ResolvedOrder {
 #[derive(Default)]
 pub struct RenderGraph {
     passes: Vec<Pass>,
-    /// `(before, after)` pass indices.
-    constraints: BTreeSet<(usize, usize)>,
+    /// `(before, after)` pass indices, some of them perhaps more than once.
+    constraints: Vec<(usize, usize)>,
     /// Resolved run order and pass-fusion indices, updated after passes or edges change.
     order: Option<ResolvedOrder>,
     has_custom_depth_writers: bool,
@@ -151,7 +151,7 @@ impl RenderGraph {
     ) -> Result<(), RenderGraphError> {
         let before = self.existing(before.into())?;
         let after = self.existing(after.into())?;
-        self.constraints.insert((before, after));
+        self.constraints.push((before, after));
         self.order = None;
         Ok(())
     }
@@ -278,38 +278,36 @@ impl RenderGraph {
 
     /// Kahn's algorithm, always taking the earliest-added pass that is ready.
     fn resolve(&self) -> Result<Vec<usize>, RenderGraphError> {
-        let mut waiting_on = vec![0usize; self.passes.len()];
+        // How many constraints each pass still waits for, or `None` once it is in the order.
+        let mut waiting_on = vec![Some(0usize); self.passes.len()];
         for &(_, after) in &self.constraints {
-            if let Some(slot) = waiting_on.get_mut(after) {
-                *slot += 1;
+            if let Some(Some(count)) = waiting_on.get_mut(after) {
+                *count += 1;
             }
         }
-        let mut ready: BTreeSet<usize> = waiting_on
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &count)| (count == 0).then_some(index))
-            .collect();
         let mut order = Vec::with_capacity(self.passes.len());
-        while let Some(next) = ready.pop_first() {
+        while let Some(next) = waiting_on.iter().position(|count| *count == Some(0)) {
             order.push(next);
-            for &(_, after) in self.constraints.range((next, 0)..=(next, usize::MAX)) {
-                if let Some(slot) = waiting_on.get_mut(after) {
-                    *slot -= 1;
-                    if *slot == 0 {
-                        ready.insert(after);
-                    }
+            if let Some(count) = waiting_on.get_mut(next) {
+                *count = None;
+            }
+            for &(_, after) in self
+                .constraints
+                .iter()
+                .filter(|(before, _)| *before == next)
+            {
+                if let Some(Some(count)) = waiting_on.get_mut(after) {
+                    *count -= 1;
                 }
             }
         }
         if order.len() < self.passes.len() {
-            let cycle = waiting_on
+            let cycle = self
+                .passes
                 .iter()
-                .enumerate()
-                .filter_map(|(index, &count)| {
-                    (count > 0)
-                        .then(|| self.passes.get(index).map(|p| p.name.clone()))
-                        .flatten()
-                })
+                .zip(&waiting_on)
+                .filter(|(_, count)| count.is_some())
+                .map(|(pass, _)| pass.name.clone())
                 .collect();
             return Err(RenderGraphError::Cycle(cycle));
         }

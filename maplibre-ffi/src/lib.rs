@@ -34,6 +34,13 @@ pub use lifecycle::{
     maplibre_map_set_camera, maplibre_string_free, maplibre_version, MaplibreCamera,
     MaplibreConfig, MaplibreHandle, MaplibreMap,
 };
+pub use maplibre::{
+    sdf::assets::{
+        ImageProviderError, ImageRequest, ImageResolution, ProvideFuture, ProvidedImage,
+        StyleImageProvider,
+    },
+    style::StyleImage,
+};
 pub use render_api::{
     maplibre_map_needs_redraw, maplibre_map_query_rendered_features_json, maplibre_map_render_rgba8,
 };

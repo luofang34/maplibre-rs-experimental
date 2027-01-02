@@ -1,5 +1,5 @@
 //! Ordered map stored as parallel sorted vectors to avoid `BTreeMap` monomorphization bloat
-//! for small, cold maps.
+//! for maps of up to some thousands of small keys.
 
 use std::{borrow::Borrow, fmt};
 
@@ -17,8 +17,8 @@ fn search<K: Borrow<Q>, Q: Ord + ?Sized>(keys: &[K], key: &Q) -> Result<usize, u
 /// Ordered map kept as sorted parallel vectors of keys and values.
 ///
 /// Lookup searches only the key slice via a non-value-generic binary search so code size scales
-/// with distinct key types instead of `(K, V)` pairs. Best suited for small or infrequently
-/// mutated maps where avoiding `BTreeMap` monomorphization matters more than `O(log N)` shifts.
+/// with distinct key types instead of `(K, V)` pairs. An insertion or removal moves the entries
+/// after it, so this suits maps that stay small, or that are read far more often than changed.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct VecMap<K, V> {
     keys: Vec<K>,
@@ -176,6 +176,15 @@ impl<K: Ord, V> VecMap<K, V> {
         K: Borrow<Q>,
     {
         self.search(key).is_ok()
+    }
+
+    /// Iterates the entries whose keys lie in `first..=last`, in key order.
+    pub fn range(&self, first: &K, last: &K) -> Iter<'_, K, V> {
+        let start = self.keys.partition_point(|key| key < first);
+        let end = self.keys.partition_point(|key| key <= last);
+        let keys = self.keys.get(start..end).unwrap_or_default();
+        let values = self.values.get(start..end).unwrap_or_default();
+        keys.iter().zip(values)
     }
 
     /// Inserts or replaces `value` under `key`, keeping the existing key instance on replace.
@@ -338,6 +347,23 @@ mod tests {
         map.retain(|key, values| key == "b" && values.len() == 3);
         assert_eq!(map.len(), 1);
         assert_eq!(map.into_values().collect::<Vec<_>>(), vec![vec![1, 2, 3]]);
+    }
+
+    #[test]
+    fn range_includes_both_ends_and_is_empty_outside_the_keys() {
+        let map: VecMap<u32, &str> = [(10, "a"), (20, "b"), (30, "c")].into_iter().collect();
+        let keys = |first, last| {
+            map.range(&first, &last)
+                .map(|(k, _)| *k)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(10, 20), [10, 20]);
+        assert_eq!(keys(11, 29), [20]);
+        assert_eq!(keys(0, 9), []);
+        assert_eq!(keys(21, 29), []);
+        assert_eq!(keys(31, u32::MAX), []);
+        assert_eq!(keys(30, 10), []);
+        assert_eq!(VecMap::<u32, u32>::new().range(&0, &9).count(), 0);
     }
 
     #[test]

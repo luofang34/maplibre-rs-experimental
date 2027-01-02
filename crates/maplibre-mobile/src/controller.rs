@@ -1,10 +1,15 @@
 //! Thread-safe UniFFI `MapController` wrapping [`maplibre_ffi::MapEngine`].
 
+use std::sync::Arc;
+
 use maplibre_ffi::MapEngine;
 
-use crate::types::{
-    CameraPose, EdgePadding, GeoBounds, GeoPoint, MapConfig, MapProjection, MobileMapError,
-    ViewportSize,
+use crate::{
+    image_provider::{MobileImageProvider, MobileProviderAdapter},
+    types::{
+        CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
+        MobileMapError, ViewportSize,
+    },
 };
 
 /// Thread-safe mobile map controller exported to Swift 6 and Kotlin via UniFFI.
@@ -90,6 +95,121 @@ impl MapController {
         to_y: f64,
     ) -> Result<(), MobileMapError> {
         Ok(self.engine.drag_screen(from_x, from_y, to_x, to_y)?)
+    }
+
+    /// Raycasts logical screen pixel `(x_px, y_px)` onto the globe or loaded DEM surface.
+    pub fn screen_to_ground(
+        &self,
+        x_px: f64,
+        y_px: f64,
+    ) -> Result<Option<GroundAnchor>, MobileMapError> {
+        Ok(self.engine.screen_to_ground(x_px, y_px)?.map(
+            |(latitude, longitude, elevation_meters)| GroundAnchor {
+                latitude,
+                longitude,
+                elevation_meters,
+            },
+        ))
+    }
+
+    /// Pans the map with singularity-free `SO(3)` ground-anchor tracking and optional north lock.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Matches the cross-platform ground-anchored globe pan signature"
+    )]
+    pub fn pan_globe(
+        &self,
+        anchor: Option<GroundAnchor>,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+        north_locked: bool,
+        started_on_globe: bool,
+    ) -> Result<bool, MobileMapError> {
+        let raw_anchor = anchor.map(|a| (a.latitude, a.longitude, a.elevation_meters));
+        Ok(self.engine.pan_globe(
+            raw_anchor,
+            from_x,
+            from_y,
+            to_x,
+            to_y,
+            north_locked,
+            started_on_globe,
+        )?)
+    }
+
+    /// Zooms by `scale_factor` anchored around `(anchor_x, anchor_y)`, preserving north lock.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Matches the cross-platform anchored globe zoom signature"
+    )]
+    pub fn zoom_globe(
+        &self,
+        anchor_x: f64,
+        anchor_y: f64,
+        scale_factor: f64,
+        min_zoom: f64,
+        max_zoom: f64,
+        max_pitch_deg: f64,
+        north_locked: bool,
+    ) -> Result<(), MobileMapError> {
+        Ok(self.engine.zoom_globe(
+            anchor_x,
+            anchor_y,
+            scale_factor,
+            min_zoom,
+            max_zoom,
+            max_pitch_deg,
+            north_locked,
+        )?)
+    }
+
+    /// Orbits bearing/pitch around the live `SO(3)` target without pole singularity.
+    pub fn orbit_globe(
+        &self,
+        delta_bearing_deg: f64,
+        delta_pitch_deg: f64,
+        max_pitch_deg: f64,
+        north_locked: bool,
+    ) -> Result<(), MobileMapError> {
+        Ok(self.engine.orbit_globe(
+            delta_bearing_deg,
+            delta_pitch_deg,
+            max_pitch_deg,
+            north_locked,
+        )?)
+    }
+
+    /// Smoothly steps camera bearing and/or pitch toward target angles by `fraction` in `[0, 1]`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Matches the cross-platform bearing/pitch snap ramp signature"
+    )]
+    pub fn snap_globe_toward(
+        &self,
+        snap_bearing: bool,
+        target_bearing_deg: f64,
+        snap_pitch: bool,
+        target_pitch_deg: f64,
+        fraction: f64,
+        max_pitch_deg: f64,
+        lock_north: bool,
+    ) -> Result<(), MobileMapError> {
+        Ok(self.engine.snap_globe_toward(
+            snap_bearing,
+            target_bearing_deg,
+            snap_pitch,
+            target_pitch_deg,
+            fraction,
+            max_pitch_deg,
+            lock_north,
+        )?)
+    }
+
+    /// Drains deduplicated missing style image IDs emitted since the last call.
+    pub fn drain_missing_images(&self) -> Result<Vec<String>, MobileMapError> {
+        Ok(self.engine.drain_missing_images()?)
     }
 
     /// Pans the camera by logical pixel drag delta `(dx_px, dy_px)`.
@@ -248,6 +368,23 @@ impl MapController {
         Ok(self
             .engine
             .add_image_rgba8(&image_id, width, height, &rgba, pixel_ratio, sdf)?)
+    }
+
+    /// Registers a thread-safe dynamic image provider for `namespace:<id>` icons resolved inside
+    /// tile workers without mutating the style or reloading symbol tiles.
+    pub fn register_image_provider(
+        &self,
+        namespace: String,
+        generation: String,
+        provider: Box<dyn MobileImageProvider>,
+    ) -> Result<bool, MobileMapError> {
+        let adapter = Arc::new(MobileProviderAdapter::new(generation, provider));
+        Ok(self.engine.register_image_provider(&namespace, adapter)?)
+    }
+
+    /// Forgets cached images under `namespace` and re-requests tiles that drew one.
+    pub fn invalidate_provided_images(&self, namespace: String) -> Result<u64, MobileMapError> {
+        Ok(self.engine.invalidate_provided_images(&namespace)? as u64)
     }
 
     /// Queries rendered features intersecting logical screen box `[min_x, min_y, max_x, max_y]`.

@@ -18,7 +18,7 @@ workspace = true
 sqlite = ["dep:rusqlite"]
 
 [dependencies]
-naga.workspace = true
+naga = { workspace = true, features = ["wgsl-out"] }
 walkdir.workspace = true
 log.workspace = true
 serde_json.workspace = true
