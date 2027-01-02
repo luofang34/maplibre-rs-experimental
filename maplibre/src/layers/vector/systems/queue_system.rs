@@ -141,7 +141,6 @@ pub fn queue_system(
         extrusion_colors,
         extrusion_clears,
         translucent_fronts,
-        translucent_clears,
         elevated_line_depths,
         line_depth_group_ends,
         ..
@@ -170,7 +169,6 @@ pub fn queue_system(
     extrusion_colors.clear();
     extrusion_clears.clear();
     translucent_fronts.clear();
-    translucent_clears.clear();
     elevated_line_depths.clear();
     queued_unclipped_3d.clear();
     queued_overlay_lines.clear();
@@ -341,7 +339,6 @@ pub fn queue_system(
                                 extrusion_colors,
                                 extrusion_clears,
                                 translucent_fronts,
-                                translucent_clears,
                             };
                             let Some(pair) = extrusion_item::classify_extrusion(
                                 layer_entry,
@@ -424,7 +421,6 @@ pub fn queue_system(
         extrusion_colors,
         extrusion_clears,
         translucent_fronts,
-        translucent_clears,
         elevated_line_depths,
     );
 

@@ -307,7 +307,6 @@ pub(super) struct VectorQueueScratch {
     pub(super) extrusion_colors: Vec<LayerItem>,
     pub(super) extrusion_clears: Vec<LayerItem>,
     pub(super) translucent_fronts: Vec<LayerItem>,
-    pub(super) translucent_clears: Vec<LayerItem>,
     pub(super) elevated_line_depths: Vec<LayerItem>,
     pub(super) line_depth_group_ends: FxHashMap<StyleLayerId, u32>,
     cached_phases: Option<CachedVectorPhases>,

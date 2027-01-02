@@ -27,7 +27,6 @@ pub(super) struct ExtrusionSets<'a> {
     pub(super) extrusion_colors: &'a mut Vec<LayerItem>,
     pub(super) extrusion_clears: &'a mut Vec<LayerItem>,
     pub(super) translucent_fronts: &'a mut Vec<LayerItem>,
-    pub(super) translucent_clears: &'a mut Vec<LayerItem>,
 }
 
 /// Returns `None` when a translucent interior-mask layer has no back shell to emit.
@@ -86,7 +85,7 @@ fn classify_translucent(
     });
     if is_pat {
         super::atomic_cover::push_stencil_clear(
-            sets.translucent_clears,
+            sets.extrusion_clears,
             layer_entry.style_layer.index,
             layer_id,
             layer_entry.coords,

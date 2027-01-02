@@ -137,23 +137,21 @@ pub(super) fn should_skip_unclipped(
 
 /// Appends deferred extrusion, translucent shell, and grouped line-depth items after the tile loop.
 ///
-/// Raster and custom layers can leave the stencil mark set, and extrusion colours skip marked
-/// pixels, so the mark is cleared both before and after the colours of a layer.
+/// Raster and custom layers can leave the stencil mark set. Extrusion colours and the front shells
+/// of patterned volumes skip marked pixels, so the mark is cleared both before and after them.
 pub(super) fn drain_deferred(
     phase: &mut crate::render::render_phase::RenderPhase<LayerItem>,
     extrusion_colors: &mut Vec<LayerItem>,
     extrusion_clears: &mut Vec<LayerItem>,
     translucent_fronts: &mut Vec<LayerItem>,
-    translucent_clears: &mut Vec<LayerItem>,
     elevated_line_depths: &mut Vec<LayerItem>,
 ) {
     for item in extrusion_clears
         .iter()
         .copied()
         .chain(extrusion_colors.drain(..))
-        .chain(extrusion_clears.iter().copied())
         .chain(translucent_fronts.drain(..))
-        .chain(translucent_clears.drain(..))
+        .chain(extrusion_clears.iter().copied())
         .chain(elevated_line_depths.drain(..))
     {
         phase.add(item);
