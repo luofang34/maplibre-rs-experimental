@@ -76,8 +76,9 @@ impl HeadlessMap {
         result
     }
 
-    /// Fades out raster tiles a camera change left behind, drawing them over the tiles that
-    /// replace them as GL JS does during `raster-fade-duration`.
+    /// Fades out raster tiles a camera change left behind in the map's own view, drawing them
+    /// over the tiles that replace them as GL JS does during `raster-fade-duration`. Replaces
+    /// the fades that view has under way; a view slot keeps its own and shows none of these.
     pub fn set_raster_cross_fade(&mut self, fade: RasterCrossFade) {
         self.map_context.world.resources.insert(fade);
         crate::render::frame_signals::mark_dirty(&mut self.map_context.world);

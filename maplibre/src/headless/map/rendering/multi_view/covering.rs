@@ -60,6 +60,8 @@ pub(super) fn build_slot_view_state(
             spec.projection_type.clone()
         });
     let mut state = base.clone();
+    // A gesture or a move of the map's own view holds the height of its own center only.
+    state.thaw_center_elevation();
     state.resize(slot_size.to_logical(scale_factor));
     state.set_opaque_environment(opaque_environment);
     match *view {
