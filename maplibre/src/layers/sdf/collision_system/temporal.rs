@@ -2,6 +2,7 @@
 use std::time::Duration;
 
 mod bucket;
+pub(in crate::layers::sdf::collision_system) mod records;
 pub(in crate::layers::sdf::collision_system) mod repeat_spacing;
 mod state;
 pub(in crate::layers::sdf) mod upload_diff;

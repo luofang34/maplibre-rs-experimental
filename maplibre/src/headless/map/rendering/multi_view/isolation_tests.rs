@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 mod attachment_tests;
+mod label_tests;
 mod own_view_tests;
 mod phase_tests;
 #[cfg(feature = "raster")]

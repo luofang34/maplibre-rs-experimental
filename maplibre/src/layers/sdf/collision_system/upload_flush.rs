@@ -248,7 +248,7 @@ pub(super) fn flush_pending_uploads(
     pool: &SymbolBufferPool,
     pending_uploads: &mut VecDeque<PendingMetadataUpload>,
     queue: &UploadQueue,
-    records: &mut upload_diff::BufferRecords,
+    records: &mut temporal::records::BufferRecords,
     uploaded: &mut FxHashMap<(WorldTileCoords, StyleLayerId), upload_diff::CachedBucketMetadata>,
     scratch: &mut upload_diff::MetadataScratchPool,
 ) -> bool {

@@ -208,7 +208,7 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
             style: &style,
             queue: &renderer.queue,
             history: &mut history,
-            records: &mut FxHashMap::default(),
+            records: &mut Default::default(),
             uploaded: &mut uploaded,
             scratch: &mut scratch,
             sliced: true,
@@ -229,7 +229,7 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
             style: &style,
             queue: &renderer.queue,
             history: &mut history,
-            records: &mut FxHashMap::default(),
+            records: &mut Default::default(),
             uploaded: &mut uploaded,
             scratch: &mut scratch,
             sliced: true,
@@ -263,7 +263,7 @@ async fn records_end_with_their_allocation_even_when_no_bucket_is_placed() {
     for id in [evicted_id, resident_id] {
         system
             .records
-            .insert(id, vec![SDFShaderFeatureMetadata::zeroed()]);
+            .put(id, vec![SDFShaderFeatureMetadata::zeroed()]);
     }
 
     pool.remove_tile(evicted);
@@ -271,7 +271,7 @@ async fn records_end_with_their_allocation_even_when_no_bucket_is_placed() {
     world.resources.insert(Eventually::Initialized(pool));
     system.prune_evicted_uploads(&world);
 
-    let kept: Vec<u64> = system.records.keys().copied().collect();
+    let kept: Vec<u64> = system.records.allocations().collect();
     assert_eq!(kept, [resident_id]);
 }
 

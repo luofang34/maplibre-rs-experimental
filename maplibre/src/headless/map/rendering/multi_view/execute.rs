@@ -20,7 +20,7 @@ use crate::{
         xr::PrefetchView,
     },
     schedule::{RenderStageLabel, StageLabel},
-    sdf::provided::DisplayPixelRatio,
+    sdf::{provided::DisplayPixelRatio, PlacedViews},
     tcs::world::World,
 };
 
@@ -44,6 +44,7 @@ impl OwnView {
 
     /// Puts the own view back, asking for another frame while its camera is on the move.
     fn put_back(self, world: &mut World) {
+        PlacedViews::show(world, None);
         world.resources.insert(self.input);
         if let Some(ahead) = self.ahead {
             world.resources.insert(ahead);
@@ -223,13 +224,15 @@ impl HeadlessMap {
         registry: &mut MultiViewRegistry,
         frame_number: u64,
     ) {
-        let resources = &mut self.map_context.world.resources;
-        resources.insert(CurrentViewSlot(Some(entry.slot)));
-        let drape_slot = match entry.policy {
+        let world = &mut self.map_context.world;
+        world.resources.insert(CurrentViewSlot(Some(entry.slot)));
+        // A second eye shows the ground and the labels of the first.
+        let content_slot = match entry.policy {
             CoveringPolicy::Independent => entry.slot,
             CoveringPolicy::StereoReuse(primary) => primary,
         };
-        resources.insert(DrapeView(Some(drape_slot)));
+        world.resources.insert(DrapeView(Some(content_slot)));
+        PlacedViews::show(world, Some(content_slot));
         match entry.policy {
             CoveringPolicy::Independent => {
                 self.prepare_independent_slot(entry.slot, registry, frame_number)
