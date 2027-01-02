@@ -33,6 +33,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - run: node --test scripts/check-links.test.mjs
+      - run: node scripts/check-links.mjs
       - run: python3 -m unittest scripts/check-release-version.test.py
       - run: python3 scripts/check-release-version.py
       - run: node --test scripts/check-wasm-size.test.mjs scripts/wasm-size-report.test.mjs scripts/browser-visual-diff.test.mjs
