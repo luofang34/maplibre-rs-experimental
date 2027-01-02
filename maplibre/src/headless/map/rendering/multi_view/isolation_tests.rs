@@ -3,6 +3,8 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 mod attachment_tests;
+mod failure_tests;
+mod motion_tests;
 mod own_view_tests;
 mod phase_tests;
 #[cfg(feature = "raster")]
@@ -18,6 +20,7 @@ use crate::{
     headless::{create_headless_renderer, environment::HeadlessEnvironment},
     map::RenderPlugin,
     plugin::Plugin,
+    render::eye_covering::CurrentViewSlot,
     schedule::{
         system::{SystemError, SystemResult},
         RenderStageLabel,
@@ -46,14 +49,15 @@ async fn map_with(
     map
 }
 
-/// While the world holds it, a frame fails between queueing its items and drawing them.
-struct Broken;
+/// While the world holds it, its slot fails between queueing its items and drawing them.
+struct Broken(ViewSlotId);
 
 fn fail_while_broken(MapContext { world, .. }: &mut MapContext) -> SystemResult {
-    if world.resources.exists::<Broken>() {
-        return Err(SystemError::Setup);
+    let drawn = world.resources.get::<CurrentViewSlot>();
+    match world.resources.get::<Broken>() {
+        Some(broken) if drawn == Some(&CurrentViewSlot(Some(broken.0))) => Err(SystemError::Setup),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn square(edge: u32) -> PhysicalSize {
@@ -92,9 +96,14 @@ fn draw(map: &mut HeadlessMap, frame: u32, slots: &[ViewSlotEntry]) -> Result<()
 
 /// Draws the frame of number `frame` with a slot that fails.
 fn fail(map: &mut HeadlessMap, frame: u32, slot: ViewSlotEntry) {
-    map.world_mut().resources.insert(Broken);
+    fail_after(map, frame, &[], slot);
+}
+
+/// Draws the frame of number `frame` with a slot that fails once those `before` it are drawn.
+fn fail_after(map: &mut HeadlessMap, frame: u32, before: &[ViewSlotEntry], slot: ViewSlotEntry) {
+    map.world_mut().resources.insert(Broken(slot.slot));
     assert!(matches!(
-        draw(map, frame, &[slot]),
+        draw(map, frame, &[before, &[slot]].concat()),
         Err(MultiViewError::SlotStage { slot: Some(failed), .. }) if failed == slot.slot
     ));
     map.world_mut().resources.remove::<Broken>();
