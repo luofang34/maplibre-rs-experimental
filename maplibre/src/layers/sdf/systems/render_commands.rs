@@ -131,6 +131,7 @@ struct DeferredSymbolFill<'a, 'w> {
     item: &'a TranslucentItem,
     entry: &'w IndexEntry,
     bind_group: &'w wgpu::BindGroup,
+    uniform_offset: u32,
     tile_offset: u32,
 }
 
@@ -182,7 +183,8 @@ fn draw_symbol_halo_pass<'a, 'w>(
             deferred.push(DeferredSymbolFill {
                 item,
                 entry,
-                bind_group: &binding.group,
+                bind_group: binding.group,
+                uniform_offset: binding.uniform_offset,
                 tile_offset,
             });
         }
@@ -190,7 +192,7 @@ fn draw_symbol_halo_pass<'a, 'w>(
             pass.set_pipeline(pipeline);
             last_pipeline = Some(pipeline);
         }
-        pass.set_bind_group(1, &binding.group, &[]);
+        pass.set_bind_group(1, binding.group, &[binding.uniform_offset]);
         pass.set_bind_group(3, &res.covering.bind_group, &[tile_offset]);
         draw_entry_quads(res, item, entry, pass, whole, slabs);
     }
@@ -208,7 +210,7 @@ fn draw_symbol_fill_pass<'w>(
     };
     pass.set_pipeline(fill);
     for entry_fill in deferred {
-        pass.set_bind_group(1, entry_fill.bind_group, &[]);
+        pass.set_bind_group(1, entry_fill.bind_group, &[entry_fill.uniform_offset]);
         pass.set_bind_group(3, &res.covering.bind_group, &[entry_fill.tile_offset]);
         draw_entry_quads(res, entry_fill.item, entry_fill.entry, pass, whole, slabs);
     }
@@ -284,7 +286,7 @@ impl RenderCommand<TranslucentItem> for DrawSymbols {
             res.projection.bind_group_for(ProjectionBinding::View),
             &[],
         );
-        pass.set_bind_group(1, &binding.group, &[]);
+        pass.set_bind_group(1, binding.group, &[binding.uniform_offset]);
         res.depth.bind(pass, 2);
         pass.set_bind_group(3, &res.covering.bind_group, &[tile_offset]);
         let mut slabs = SlabBindCache::default();

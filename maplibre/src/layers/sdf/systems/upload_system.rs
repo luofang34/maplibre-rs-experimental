@@ -334,15 +334,13 @@ fn prepare_atlas(
     zoom: f32,
 ) -> usize {
     if let (Some(LayerPaint::Symbol(paint)), Some(atlas)) = (&style.paint, &layer.atlas) {
-        let pending = layer_upload::atlas_upload_bytes(atlas);
-        textures.prepare(
+        return textures.prepare(
             gpu,
             (layer.coords, style.layer_id()),
             atlas,
             paint,
             f64::from(zoom),
         );
-        return pending;
     }
     0
 }

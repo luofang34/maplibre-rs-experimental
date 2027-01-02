@@ -1,39 +1,33 @@
-//! GPU atlases shared by layers and their evaluated draw uniforms.
-use std::sync::{Arc, Weak};
+//! Shared paged GPU symbol atlases and dynamically-offset paint uniform bindings.
 
-use wgpu::util::TextureDataOrder;
+use std::sync::Arc;
 
-use super::paint::SymbolUniforms;
+use super::{
+    paint::SymbolUniforms,
+    shared_atlas::{SharedSymbolAtlas, TileAtlasLease},
+    uniform_pool::SymbolUniformPool,
+};
 use crate::{
     coords::WorldTileCoords,
-    render::{resource::share_gpu, upload_queue::UploadQueue},
+    render::{shaders::GpuSymbolQuad, upload_queue::UploadQueue},
     sdf::{assets::SymbolAtlas, SymbolLayerData},
     style::layer::SymbolPaint,
 };
 
-struct TileAtlas {
-    source: Arc<SymbolAtlas>,
-    texture: wgpu::Texture,
-}
-
-impl Drop for TileAtlas {
-    fn drop(&mut self) {
-        self.texture.destroy();
-    }
-}
-
 pub(crate) struct DrawBinding {
-    atlas: Arc<TileAtlas>,
-    pub group: wgpu::BindGroup,
-    pub separate_halo: bool,
-    buffer: wgpu::Buffer,
-    uniforms: SymbolUniforms,
+    pub(crate) lease_identity: usize,
+    pub(crate) page_id: u32,
+    pub(crate) uniform_offset: u32,
+    pub(crate) separate_halo: bool,
 }
 
-impl Drop for DrawBinding {
-    fn drop(&mut self) {
-        self.buffer.destroy();
-    }
+/// Borrowed GPU draw binding resolving a tile's shared atlas page bind group and dynamic offset.
+pub(crate) struct ResolvedSymbolBinding<'a> {
+    pub(crate) group: &'a wgpu::BindGroup,
+    pub(crate) uniform_offset: u32,
+    pub(crate) separate_halo: bool,
+    #[cfg(all(test, feature = "headless"))]
+    pub(crate) lease_identity: usize,
 }
 
 pub(crate) struct TextureContext<'a> {
@@ -66,21 +60,23 @@ impl<'a> TileLabels<'a> {
             .any(|data| data.atlas.is_some() && data.style_layer_id == layer.as_str())
     }
 
-    /// Whether a layer still has `atlas`, drawn with it already or not: the pixels of an atlas
+    /// Whether a layer still has `source`, drawn with it already or not: the pixels of an atlas
     /// can be uploaded only once, so it has to stay for a layer that comes later.
-    fn have(&self, atlas: &TileAtlas) -> bool {
+    fn have(&self, source: &Arc<SymbolAtlas>) -> bool {
         self.committed.iter().chain(self.pending).any(|data| {
             data.atlas
                 .as_ref()
-                .is_some_and(|own| own.same_gpu_atlas(&atlas.source))
+                .is_some_and(|own| own.same_gpu_atlas(source))
         })
     }
 }
 
 #[derive(Default)]
 pub(crate) struct SymbolTextures {
-    atlases: rustc_hash::FxHashMap<usize, Weak<TileAtlas>>,
-    tile_atlases: rustc_hash::FxHashMap<(WorldTileCoords, usize), Arc<TileAtlas>>,
+    shared_atlas: SharedSymbolAtlas,
+    uniforms: SymbolUniformPool,
+    active_leases: rustc_hash::FxHashMap<usize, TileAtlasLease>,
+    tile_leases: rustc_hash::FxHashMap<(WorldTileCoords, usize), Arc<SymbolAtlas>>,
     bindings: rustc_hash::FxHashMap<(WorldTileCoords, crate::style::StyleLayerId), DrawBinding>,
     combined_count: usize,
     separate_count: usize,
@@ -104,59 +100,28 @@ impl SymbolTextures {
         self.last_retain_key = Some(key);
         self.retain(tiles, style);
     }
-    pub(in crate::layers::sdf) fn prepare(
+
+    /// Estimates uncached GPU upload bytes for `atlas` (`0` if already leased).
+    pub(in crate::layers::sdf) fn estimate_upload_bytes(&self, atlas: &Arc<SymbolAtlas>) -> usize {
+        if self.active_leases.contains_key(&atlas.gpu_identity()) {
+            return 0;
+        }
+        self.shared_atlas.estimate_upload_bytes(atlas)
+    }
+
+    fn ensure_lease_entry(
         &mut self,
         gpu: &TextureContext<'_>,
-        key: (WorldTileCoords, crate::style::StyleLayerId),
+        coords: WorldTileCoords,
         atlas: &Arc<SymbolAtlas>,
-        paint: &SymbolPaint,
-        zoom: f64,
-    ) {
-        let uniforms =
-            SymbolUniforms::new(paint, zoom, [atlas.dimensions().0, atlas.dimensions().1]);
-        let separate_halo = uniforms.needs_separate_halo(paint, zoom);
-        if let Some(binding) = self.bindings.get_mut(&key) {
-            if binding.atlas.source.same_gpu_atlas(atlas) {
-                if binding.separate_halo != separate_halo {
-                    if binding.separate_halo {
-                        self.separate_count = self.separate_count.saturating_sub(1);
-                        self.combined_count = self.combined_count.saturating_add(1);
-                    } else {
-                        self.combined_count = self.combined_count.saturating_sub(1);
-                        self.separate_count = self.separate_count.saturating_add(1);
-                    }
-                    binding.separate_halo = separate_halo;
-                }
-                if binding.uniforms != uniforms {
-                    gpu.queue
-                        .write_buffer(&binding.buffer, 0, bytemuck::bytes_of(&uniforms));
-                    binding.uniforms = uniforms;
-                }
-                return;
-            }
-        }
-        // Source atlases can share tile coordinates without sharing sprite or font pixels.
+    ) -> (usize, u32, [u32; 2], usize) {
         let identity = atlas.gpu_identity();
-        let texture = self
-            .tile_atlases
-            .get(&(key.0, identity))
-            .filter(|cached| cached.source.same_gpu_atlas(atlas))
-            .cloned()
-            .or_else(|| {
-                self.atlases
-                    .get(&identity)
-                    .and_then(Weak::upgrade)
-                    .filter(|cached| cached.source.same_gpu_atlas(atlas))
-            })
-            .unwrap_or_else(|| {
-                let texture = share_gpu(TileAtlas::new(gpu, atlas));
-                self.atlases.insert(identity, Arc::downgrade(&texture));
-                texture
-            });
-        self.tile_atlases
-            .insert((key.0, identity), Arc::clone(&texture));
-        if !self.bound.contains(&key.0) {
-            self.bound.push(key.0);
+        self.tile_leases
+            .entry((coords, identity))
+            .or_insert_with(|| Arc::clone(atlas));
+        let mut uploaded = 0usize;
+        if let Some(existing) = self.active_leases.get(&identity) {
+            return (identity, existing.page_id, existing.page_size, 0);
         }
         let sampler = self.sampler.get_or_insert_with(|| {
             gpu.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -165,7 +130,79 @@ impl SymbolTextures {
                 ..Default::default()
             })
         });
-        let binding = DrawBinding::new(gpu, sampler, texture, uniforms, separate_halo);
+        let uniform_buf = self.uniforms.ensure_buffer(gpu.device);
+        let (lease, bytes) = self
+            .shared_atlas
+            .acquire_lease(gpu, sampler, uniform_buf, atlas);
+        let page_id = lease.page_id;
+        let page_size = lease.page_size;
+        uploaded = uploaded.saturating_add(bytes);
+        self.active_leases.insert(identity, lease);
+        (identity, page_id, page_size, uploaded)
+    }
+
+    /// Acquires or reuses the shared atlas lease for `atlas` and remaps `quads` in place from
+    /// tile-local texels into shared-page texels. Returns bytes uploaded to the GPU.
+    pub(in crate::layers::sdf) fn remap_quads_for_atlas(
+        &mut self,
+        gpu: &TextureContext<'_>,
+        coords: WorldTileCoords,
+        atlas: &Arc<SymbolAtlas>,
+        quads: &mut [GpuSymbolQuad],
+    ) -> usize {
+        let (identity, _, _, uploaded) = self.ensure_lease_entry(gpu, coords, atlas);
+        if let Some(lease) = self.active_leases.get(&identity) {
+            lease.remap_quads(quads);
+        }
+        uploaded
+    }
+
+    /// Prepares the shared atlas lease and dynamic uniform slot for `(coords, layer)`.
+    /// Returns the number of newly uploaded atlas bytes.
+    pub(in crate::layers::sdf) fn prepare(
+        &mut self,
+        gpu: &TextureContext<'_>,
+        key: (WorldTileCoords, crate::style::StyleLayerId),
+        atlas: &Arc<SymbolAtlas>,
+        paint: &SymbolPaint,
+        zoom: f64,
+    ) -> usize {
+        let (identity, page_id, page_size, uploaded) = self.ensure_lease_entry(gpu, key.0, atlas);
+        let uniforms = SymbolUniforms::new(paint, zoom, page_size);
+        let separate_halo = uniforms.needs_separate_halo(paint, zoom);
+        let (uniform_offset, recreated) =
+            self.uniforms
+                .upsert(gpu.device, gpu.queue, (key.1, page_size), uniforms);
+        if recreated
+            && let (Some(sampler), Some(uniform_buf)) =
+                (self.sampler.as_ref(), self.uniforms.buffer())
+        {
+            self.shared_atlas.rebuild_bind_groups(
+                gpu.device,
+                gpu.atlas_layout,
+                sampler,
+                uniform_buf,
+            );
+        }
+        if let Some(binding) = self.bindings.get_mut(&key)
+            && binding.lease_identity == identity
+            && binding.page_id == page_id
+        {
+            let was_separate = binding.separate_halo;
+            binding.separate_halo = separate_halo;
+            binding.uniform_offset = uniform_offset;
+            self.update_halo_counters(was_separate, separate_halo);
+            return uploaded;
+        }
+        if !self.bound.contains(&key.0) {
+            self.bound.push(key.0);
+        }
+        let binding = DrawBinding {
+            lease_identity: identity,
+            page_id,
+            uniform_offset,
+            separate_halo,
+        };
         if separate_halo {
             self.separate_count = self.separate_count.saturating_add(1);
         } else {
@@ -177,7 +214,17 @@ impl SymbolTextures {
             } else {
                 self.combined_count = self.combined_count.saturating_sub(1);
             }
-            gpu.queue.cancel_staged_buffer(&old.buffer);
+        }
+        uploaded
+    }
+
+    fn update_halo_counters(&mut self, was_separate: bool, now_separate: bool) {
+        if was_separate && !now_separate {
+            self.separate_count = self.separate_count.saturating_sub(1);
+            self.combined_count = self.combined_count.saturating_add(1);
+        } else if !was_separate && now_separate {
+            self.combined_count = self.combined_count.saturating_sub(1);
+            self.separate_count = self.separate_count.saturating_add(1);
         }
     }
 
@@ -204,17 +251,42 @@ impl SymbolTextures {
     }
 
     #[cfg(all(test, feature = "headless"))]
-    pub fn binding(&self, coords: WorldTileCoords, layer: &str) -> Option<&DrawBinding> {
+    pub fn binding(
+        &self,
+        coords: WorldTileCoords,
+        layer: &str,
+    ) -> Option<ResolvedSymbolBinding<'_>> {
         self.binding_by_id(coords, crate::style::StyleLayerId::intern(layer))
     }
 
-    /// How many atlases are on the GPU.
+    /// Number of active leased tile atlases retained on the GPU.
     #[cfg(all(test, feature = "headless"))]
     pub fn atlas_count(&self) -> usize {
-        self.atlases
-            .values()
-            .filter(|atlas| atlas.strong_count() > 0)
-            .count()
+        self.active_leases.len()
+    }
+
+    /// Number of resident shared GPU atlas texture pages.
+    #[cfg(all(test, feature = "headless"))]
+    pub fn page_count(&self) -> usize {
+        self.shared_atlas.page_count()
+    }
+
+    /// Number of deduplicated live bins across all shared atlas pages.
+    #[cfg(all(test, feature = "headless"))]
+    pub fn live_bin_count(&self) -> usize {
+        self.shared_atlas.live_bin_count()
+    }
+
+    /// Total texture VRAM bytes across all shared atlas pages.
+    #[cfg(all(test, feature = "headless"))]
+    pub fn gpu_texture_bytes(&self) -> usize {
+        self.shared_atlas.gpu_texture_bytes()
+    }
+
+    /// Total atlas page bind groups currently alive.
+    #[cfg(all(test, feature = "headless"))]
+    pub fn bind_group_count(&self) -> usize {
+        self.shared_atlas.bind_group_count()
     }
 
     #[inline]
@@ -222,13 +294,23 @@ impl SymbolTextures {
         &self,
         coords: WorldTileCoords,
         layer: crate::style::StyleLayerId,
-    ) -> Option<&DrawBinding> {
-        self.bindings.get(&(coords, layer))
+    ) -> Option<ResolvedSymbolBinding<'_>> {
+        let binding = self.bindings.get(&(coords, layer))?;
+        let group = self.shared_atlas.bind_group(binding.page_id)?;
+        Some(ResolvedSymbolBinding {
+            group,
+            uniform_offset: binding.uniform_offset,
+            separate_halo: binding.separate_halo,
+            #[cfg(all(test, feature = "headless"))]
+            lease_identity: binding.lease_identity,
+        })
     }
 
     pub fn clear(&mut self) {
-        self.atlases.clear();
-        self.tile_atlases.clear();
+        self.shared_atlas.clear();
+        self.uniforms.clear();
+        self.active_leases.clear();
+        self.tile_leases.clear();
         self.bindings.clear();
         self.combined_count = 0;
         self.separate_count = 0;
@@ -252,33 +334,28 @@ impl SymbolTextures {
             symbol_layers.contains(layer)
                 && TileLabels::of(tiles, *coords).is_some_and(|labels| labels.draw(*layer))
         });
-        self.tile_atlases.retain(|(coords, _), atlas| {
-            TileLabels::of(tiles, *coords).is_some_and(|labels| labels.have(atlas))
+        self.tile_leases.retain(|(coords, _), source| {
+            TileLabels::of(tiles, *coords).is_some_and(|labels| labels.have(source))
         });
+        self.uniforms.retain_layers(&symbol_layers);
         self.forget_released();
     }
 
     /// Lets go what the tile at `coords` does not draw with any more: the bindings of layers
-    /// whose labels are gone, and the atlases that none of its layers has.
+    /// whose labels are gone, and the atlas leases that none of its layers has.
     pub(in crate::layers::sdf) fn release_unused(
         &mut self,
-        queue: &UploadQueue,
         coords: WorldTileCoords,
         labels: TileLabels<'_>,
     ) {
-        self.bindings.retain(|(tile, layer), binding| {
-            let stays = *tile != coords || labels.draw(*layer);
-            if !stays {
-                queue.cancel_staged_buffer(&binding.buffer);
-            }
-            stays
-        });
-        self.tile_atlases
-            .retain(|(tile, _), atlas| *tile != coords || labels.have(atlas));
+        self.bindings
+            .retain(|(tile, layer), _| *tile != coords || labels.draw(*layer));
+        self.tile_leases
+            .retain(|(tile, _), source| *tile != coords || labels.have(source));
         self.forget_released();
     }
 
-    /// Brings the counts and the shared atlases in line with the bindings that are left.
+    /// Releases any active shared-atlas leases no longer referenced by any tile or draw binding.
     fn forget_released(&mut self) {
         self.separate_count = self
             .bindings
@@ -286,97 +363,24 @@ impl SymbolTextures {
             .filter(|binding| binding.separate_halo)
             .count();
         self.combined_count = self.bindings.len().saturating_sub(self.separate_count);
-        self.atlases.retain(|_, atlas| atlas.strong_count() > 0);
-    }
-}
-
-impl TileAtlas {
-    fn new(gpu: &TextureContext<'_>, atlas: &Arc<SymbolAtlas>) -> Self {
-        let pixel_bytes = atlas.take_pixels_for_gpu();
-        let (atlas_w, atlas_h) = atlas.dimensions();
-        let bpp = atlas.bytes_per_pixel();
-        let format = if atlas.alpha_only {
-            wgpu::TextureFormat::R8Unorm
-        } else {
-            wgpu::TextureFormat::Rgba8Unorm
-        };
-        let expected_len = (atlas_w as usize)
-            .saturating_mul(atlas_h as usize)
-            .saturating_mul(bpp);
-        let fallback_zeroes;
-        let upload_slice: &[u8] = if pixel_bytes.len() == expected_len {
-            &pixel_bytes
-        } else {
-            fallback_zeroes = vec![0_u8; expected_len];
-            &fallback_zeroes
-        };
-        let texture = gpu.queue.create_texture_with_data(
-            gpu.device,
-            &wgpu::TextureDescriptor {
-                label: Some("symbol atlas"),
-                size: wgpu::Extent3d {
-                    width: atlas_w,
-                    height: atlas_h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            TextureDataOrder::LayerMajor,
-            upload_slice,
-        );
-        Self {
-            source: atlas.clone(),
-            texture,
+        let mut live: rustc_hash::FxHashSet<usize> = self
+            .tile_leases
+            .keys()
+            .map(|&(_, identity)| identity)
+            .collect();
+        for binding in self.bindings.values() {
+            live.insert(binding.lease_identity);
         }
-    }
-}
-
-impl DrawBinding {
-    fn new(
-        gpu: &TextureContext<'_>,
-        sampler: &wgpu::Sampler,
-        atlas: Arc<TileAtlas>,
-        uniforms: SymbolUniforms,
-        separate_halo: bool,
-    ) -> Self {
-        let buffer = gpu.queue.create_buffer_init(
-            gpu.device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("symbol paint"),
-                contents: bytemuck::bytes_of(&uniforms),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            },
-        );
-        let view = atlas.texture.create_view(&Default::default());
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("symbol atlas and paint"),
-            layout: gpu.atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffer.as_entire_binding(),
-                },
-            ],
-        });
-        Self {
-            atlas,
-            group,
-            separate_halo,
-            buffer,
-            uniforms,
+        let dropped: Vec<usize> = self
+            .active_leases
+            .keys()
+            .copied()
+            .filter(|identity| !live.contains(identity))
+            .collect();
+        for identity in dropped {
+            if let Some(lease) = self.active_leases.remove(&identity) {
+                self.shared_atlas.release_lease(lease);
+            }
         }
     }
 }

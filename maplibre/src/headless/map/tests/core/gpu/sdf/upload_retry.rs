@@ -20,7 +20,7 @@ use crate::{
     schedule::{Schedule, Stage},
     sdf::{
         assets::SymbolAtlas,
-        textures::{DrawBinding, SymbolTextures, TextureContext},
+        textures::{ResolvedSymbolBinding, SymbolTextures, TextureContext},
         upload_system::{replacements, upload_symbol_layer, SymbolStyleIndex},
         SdfPlugin, SymbolBufferPool, SymbolLayerData, SymbolLayersDataComponent, SymbolPipeline,
     },
@@ -162,7 +162,7 @@ fn upload(context: &mut MapContext, zoom: f32) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn binding(context: &MapContext) -> Result<&DrawBinding, &'static str> {
+fn binding(context: &MapContext) -> Result<ResolvedSymbolBinding<'_>, &'static str> {
     context
         .world
         .resources
@@ -204,7 +204,8 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
     replacements::accept_symbols(&mut context.world, layer(1, old.clone(), "old"));
     upload(&mut context, 0.0)?;
     let old_allocation = allocation(&context)?;
-    let old_group = binding(&context)?.group.clone();
+    let old_lease = binding(&context)?.lease_identity;
+    assert_eq!(page_count(&context)?, 1);
     assert!(!binding(&context)?.separate_halo);
     let new = atlas(200);
     replacements::accept_symbols(&mut context.world, layer(65, new.clone(), "new"));
@@ -215,10 +216,11 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
         "capacity rejection preserves geometry"
     );
     assert_eq!(
-        binding(&context)?.group,
-        old_group,
+        binding(&context)?.lease_identity,
+        old_lease,
         "atlas binding stays committed"
     );
+    assert_eq!(page_count(&context)?, 1);
     assert!(
         binding(&context)?.separate_halo,
         "retained symbols still evaluate current zoom paint"
@@ -242,10 +244,11 @@ async fn failed_symbol_upload_keeps_atlas_and_features_while_refreshing_paint(
     upload(&mut context, 4.0)?;
     assert_ne!(allocation(&context)?, old_allocation);
     assert_ne!(
-        binding(&context)?.group,
-        old_group,
+        binding(&context)?.lease_identity,
+        old_lease,
         "new atlas changes with the geometry"
     );
+    assert_eq!(page_count(&context)?, 1);
     assert_eq!(
         committed(&context)?
             .features
@@ -298,12 +301,22 @@ fn atlas_count(context: &MapContext) -> Result<usize, &'static str> {
         .atlas_count())
 }
 
+fn page_count(context: &MapContext) -> Result<usize, &'static str> {
+    Ok(context
+        .world
+        .resources
+        .get::<SymbolTextures>()
+        .ok_or("missing textures")?
+        .page_count())
+}
+
 #[tokio::test]
 async fn labels_that_move_to_another_layer_leave_no_atlas_behind() -> Result<(), &'static str> {
     let mut context = context().await;
     replacements::accept_symbols(&mut context.world, layer(1, atlas(80), "moves"));
     upload(&mut context, 0.0)?;
     assert_eq!(atlas_count(&context)?, 1);
+    assert_eq!(page_count(&context)?, 1);
     replacements::accept_symbols(&mut context.world, without_labels());
     replacements::accept_symbols(&mut context.world, upright(1, atlas(200)));
     upload(&mut context, 0.0)?;
@@ -316,6 +329,7 @@ async fn labels_that_move_to_another_layer_leave_no_atlas_behind() -> Result<(),
         1,
         "the atlas of the labels before is gone"
     );
+    assert_eq!(page_count(&context)?, 1);
     Ok(())
 }
 
@@ -335,8 +349,10 @@ async fn an_atlas_stays_for_a_layer_that_is_not_drawn_yet() -> Result<(), &'stat
         2,
         "its pixels are uploaded only once"
     );
+    assert_eq!(page_count(&context)?, 1);
     replacements::accept_symbols(&mut context.world, upright(1, new));
     upload(&mut context, 0.0)?;
     assert_eq!(atlas_count(&context)?, 1, "no layer has the old atlas");
+    assert_eq!(page_count(&context)?, 1);
     Ok(())
 }

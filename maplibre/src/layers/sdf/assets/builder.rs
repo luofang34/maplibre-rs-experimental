@@ -18,6 +18,7 @@ pub(crate) struct AtlasBuilder {
     atlas: SymbolAtlas,
     cursor: [u32; 2],
     row_height: u32,
+    packed_rects: Vec<[u16; 4]>,
 }
 
 impl AtlasBuilder {
@@ -26,6 +27,7 @@ impl AtlasBuilder {
             atlas: SymbolAtlas::new_alpha_empty(INITIAL_ATLAS_WIDTH),
             cursor: [1, 1],
             row_height: 0,
+            packed_rects: Vec::new(),
         }
     }
 
@@ -93,9 +95,14 @@ impl AtlasBuilder {
         }
         let ([x, y], atlas_width) = self.allocate_rect(width, height)?;
         let rect = [x, y, width, height];
-        self.atlas
-            .write_rgba_rect(rect, atlas_width, pixels)
-            .then_some(rect)
+        let written = self.atlas.write_rgba_rect(rect, atlas_width, pixels);
+        if written {
+            self.packed_rects
+                .push([x as u16, y as u16, width as u16, height as u16]);
+            Some(rect)
+        } else {
+            None
+        }
     }
 
     /// Writes single-channel SDF `alpha` bytes directly into RGBA atlas memory without a temporary `Vec<u8>`.
@@ -110,9 +117,14 @@ impl AtlasBuilder {
         }
         let ([x, y], atlas_width) = self.allocate_rect(width, height)?;
         let rect = [x, y, width, height];
-        self.atlas
-            .write_alpha_sdf_rect(rect, atlas_width, alpha)
-            .then_some(rect)
+        let written = self.atlas.write_alpha_sdf_rect(rect, atlas_width, alpha);
+        if written {
+            self.packed_rects
+                .push([x as u16, y as u16, width as u16, height as u16]);
+            Some(rect)
+        } else {
+            None
+        }
     }
 
     /// Copies a sub-rectangle directly from `image` into the atlas, optionally premultiplying RGB by alpha.
@@ -131,9 +143,16 @@ impl AtlasBuilder {
         }
         let ([x, y], atlas_width) = self.allocate_rect(width, height)?;
         let rect = [x, y, width, height];
-        self.atlas
-            .write_cropped_rgba_rect(rect, atlas_width, image, [sx, sy], premul)
-            .then_some(rect)
+        let written =
+            self.atlas
+                .write_cropped_rgba_rect(rect, atlas_width, image, [sx, sy], premul);
+        if written {
+            self.packed_rects
+                .push([x as u16, y as u16, width as u16, height as u16]);
+            Some(rect)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn glyph_range(
@@ -234,7 +253,7 @@ impl AtlasBuilder {
 
     pub(crate) fn finish(mut self) -> Arc<SymbolAtlas> {
         self.atlas
-            .finalize_pixels(self.cursor[0], self.cursor[1] == 1);
+            .finalize_pixels(self.cursor[0], self.cursor[1] == 1, &self.packed_rects);
         Arc::new(self.atlas)
     }
 }

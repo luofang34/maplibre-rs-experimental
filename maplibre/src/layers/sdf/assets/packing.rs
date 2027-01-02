@@ -1,9 +1,50 @@
 //! Internal pixel packing and entry-insertion helpers for [`SymbolAtlas`].
 
-#[cfg(not(test))]
-use std::sync::Arc;
+use std::{hash::Hasher, sync::Arc};
 
-use super::{AtlasEntry, SymbolAtlas};
+use super::{AtlasEntry, AtlasPackedEntry, SymbolAtlas};
+
+/// Computes two independent 64-bit hashes over `(alpha_only, width, height, rect_pixels)`.
+pub(crate) fn hash_atlas_rect(
+    pixels: &[u8],
+    atlas_width: u32,
+    bpp: usize,
+    alpha_only: bool,
+    rect: [u16; 4],
+) -> [u64; 2] {
+    let [x, y, w, h] = rect;
+    let mut fx = rustc_hash::FxHasher::default();
+    fx.write_u8(u8::from(alpha_only));
+    fx.write_u16(w);
+    fx.write_u16(h);
+    let mut fnv: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in [
+        u8::from(alpha_only),
+        w.to_le_bytes()[0],
+        w.to_le_bytes()[1],
+        h.to_le_bytes()[0],
+        h.to_le_bytes()[1],
+        0xa5,
+    ] {
+        fnv ^= u64::from(b);
+        fnv = fnv.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let row_bytes = usize::from(w).saturating_mul(bpp);
+    let stride = (atlas_width as usize).saturating_mul(bpp);
+    for row in 0..usize::from(h) {
+        let start = (usize::from(y) + row)
+            .saturating_mul(stride)
+            .saturating_add(usize::from(x).saturating_mul(bpp));
+        if let Some(slice) = pixels.get(start..start + row_bytes) {
+            fx.write(slice);
+            for &byte in slice {
+                fnv ^= u64::from(byte);
+                fnv = fnv.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    [fx.finish(), fnv]
+}
 
 impl SymbolAtlas {
     pub(in crate::layers::sdf::assets) fn new_alpha_empty(width: u32) -> Self {
@@ -235,6 +276,7 @@ impl SymbolAtlas {
         &mut self,
         cursor_x: u32,
         single_row: bool,
+        packed_rects: &[[u16; 4]],
     ) {
         self.size[1] = self.size[1].max(1);
         let bpp = self.bytes_per_pixel();
@@ -264,6 +306,21 @@ impl SymbolAtlas {
         if self.pixels.capacity().saturating_sub(self.pixels.len()) > 64 * 1024 {
             self.pixels.shrink_to_fit();
         }
+        let entries: Vec<AtlasPackedEntry> = packed_rects
+            .iter()
+            .copied()
+            .map(|rect| AtlasPackedEntry {
+                content_hash: hash_atlas_rect(
+                    &self.pixels,
+                    self.size[0],
+                    bpp,
+                    self.alpha_only,
+                    rect,
+                ),
+                rect,
+            })
+            .collect();
+        self.packed_entries = Arc::from(entries);
         #[cfg(not(test))]
         {
             let staged = std::mem::take(&mut self.pixels);

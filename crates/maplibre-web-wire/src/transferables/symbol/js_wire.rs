@@ -13,8 +13,8 @@ use maplibre::{
 
 use super::{
     atlas_wire::{
-        atlas_from_wire_bytes, atlas_wire_bpp, check_atlas_cache, insert_atlas_cache,
-        parse_atlas_wire_header24, ATLAS_WIRE_MAGIC,
+        atlas_from_wire_bytes, atlas_wire_format, check_atlas_cache, insert_atlas_cache,
+        parse_atlas_wire_header24, parse_manifest_tail, ATLAS_WIRE_MAGIC,
     },
     parse_symbol_header, SYMBOL_HEADER_BYTES,
 };
@@ -46,11 +46,16 @@ fn decode_atlas_from_js(
             if let Some(hit) = check_atlas_cache(&key) {
                 return Some(hit);
             }
-            let (bpp, alpha_only) = atlas_wire_bpp(kind)?;
+            let (bpp, alpha_only, has_manifest) = atlas_wire_format(kind)?;
             let expected_len = (width as usize)
-                .saturating_mul(height as usize)
-                .saturating_mul(bpp);
-            if atlas_len.saturating_sub(24) != expected_len {
+                .checked_mul(height as usize)?
+                .checked_mul(bpp)?;
+            let body_len = atlas_len.checked_sub(24)?;
+            let tail_len = body_len.checked_sub(expected_len)?;
+            if !has_manifest && tail_len != 0 {
+                return None;
+            }
+            if has_manifest && tail_len < 4 {
                 return None;
             }
             let mut pixels = vec![0_u8; expected_len];
@@ -58,7 +63,25 @@ fn decode_atlas_from_js(
                 Uint8Array::new_with_byte_offset_and_length(buffer, base + 24, expected_len as u32)
                     .copy_to(&mut pixels);
             }
-            return Some(insert_atlas_cache(key, [width, height], pixels, alpha_only));
+            let entries = if has_manifest {
+                let mut tail = vec![0_u8; tail_len];
+                Uint8Array::new_with_byte_offset_and_length(
+                    buffer,
+                    base + 24 + expected_len as u32,
+                    tail_len as u32,
+                )
+                .copy_to(&mut tail);
+                parse_manifest_tail(&tail)?
+            } else {
+                Vec::new()
+            };
+            return Some(insert_atlas_cache(
+                key,
+                [width, height],
+                pixels,
+                alpha_only,
+                entries,
+            ));
         }
     }
     let bytes =

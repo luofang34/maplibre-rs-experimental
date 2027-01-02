@@ -24,6 +24,7 @@ pub(crate) use load::{
 pub use load::{
     load_symbol_assets, spawn_worker_symbol_prefetch, SymbolAssetConfig, SymbolAssetError,
 };
+pub(crate) use packing::hash_atlas_rect;
 
 pub(crate) use crate::io::source_client::image_providers::Resolved;
 pub use crate::io::source_client::{
@@ -65,6 +66,60 @@ pub struct AtlasEntry {
     pub stretch: Option<Box<IconStretch>>,
 }
 
+/// Content-addressed rectangle inside a packed [`SymbolAtlas`], used by the shared GPU atlas
+/// to deduplicate identical glyphs and sprite icons across tiles and workers.
+#[repr(C)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    bytemuck_derive::Pod,
+    bytemuck_derive::Zeroable,
+)]
+pub struct AtlasPackedEntry {
+    /// Two independent 64-bit hashes over `(alpha_only, width, height, rect_pixels)`.
+    pub content_hash: [u64; 2],
+    /// Inner pixel rectangle `[x, y, width, height]` inside this atlas (excluding the 1px border).
+    pub rect: [u16; 4],
+}
+
+impl AtlasPackedEntry {
+    /// Serializes this entry into 24 little-endian bytes for wire transport.
+    pub const fn to_le_bytes(self) -> [u8; 24] {
+        let h0 = self.content_hash[0].to_le_bytes();
+        let h1 = self.content_hash[1].to_le_bytes();
+        let x = self.rect[0].to_le_bytes();
+        let y = self.rect[1].to_le_bytes();
+        let w = self.rect[2].to_le_bytes();
+        let h = self.rect[3].to_le_bytes();
+        [
+            h0[0], h0[1], h0[2], h0[3], h0[4], h0[5], h0[6], h0[7], h1[0], h1[1], h1[2], h1[3],
+            h1[4], h1[5], h1[6], h1[7], x[0], x[1], y[0], y[1], w[0], w[1], h[0], h[1],
+        ]
+    }
+
+    /// Decodes an entry from 24 little-endian bytes.
+    pub const fn from_le_bytes(b: [u8; 24]) -> Self {
+        Self {
+            content_hash: [
+                u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
+                u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]),
+            ],
+            rect: [
+                u16::from_le_bytes([b[16], b[17]]),
+                u16::from_le_bytes([b[18], b[19]]),
+                u16::from_le_bytes([b[20], b[21]]),
+                u16::from_le_bytes([b[22], b[23]]),
+            ],
+        }
+    }
+}
+
 /// Immutable atlas shared by all symbol layers of a tile.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct SymbolAtlas {
@@ -73,6 +128,9 @@ pub struct SymbolAtlas {
     /// True when the atlas contains only single-channel (`R8Unorm`) glyph SDF texels.
     #[serde(default)]
     pub alpha_only: bool,
+    /// Per-entry content hashes and inner rectangles emitted by [`AtlasBuilder`].
+    #[serde(default)]
+    pub packed_entries: Arc<[AtlasPackedEntry]>,
     /// Transient RGBA staging buffer freed immediately after GPU texture upload.
     #[serde(skip)]
     pub gpu_staging: Option<Arc<std::sync::Mutex<Vec<u8>>>>,
@@ -188,12 +246,34 @@ impl SymbolAtlas {
     /// Creates an atlas whose RGBA or `R8Unorm` bytes are staged for one-shot GPU upload on `wasm32`.
     #[cfg(target_arch = "wasm32")]
     pub fn with_wasm_staging_format(size: [u32; 2], pixels: Vec<u8>, alpha_only: bool) -> Self {
+        Self::with_wasm_staging_manifest(size, pixels, alpha_only, Vec::new())
+    }
+
+    /// Creates a staged `wasm32` atlas carrying precomputed content-addressed entry metadata.
+    #[cfg(target_arch = "wasm32")]
+    pub fn with_wasm_staging_manifest(
+        size: [u32; 2],
+        pixels: Vec<u8>,
+        alpha_only: bool,
+        packed_entries: Vec<AtlasPackedEntry>,
+    ) -> Self {
         Self {
             size,
             alpha_only,
+            packed_entries: Arc::from(packed_entries),
             gpu_staging: Some(Arc::new(std::sync::Mutex::new(pixels))),
             ..Default::default()
         }
+    }
+
+    /// Returns `true` when this atlas still holds CPU or staged pixel bytes to upload.
+    pub(crate) fn has_pixels(&self) -> bool {
+        if !self.pixels.is_empty() {
+            return true;
+        }
+        self.gpu_staging
+            .as_ref()
+            .is_some_and(|staging| !crate::util::sync::lock_unpoisoned(staging).is_empty())
     }
 
     /// Releases worker-only glyph and shaping lookup tables while preserving dimensions and icons.
@@ -216,6 +296,7 @@ impl SymbolAtlas {
             Arc::new(Self {
                 size: self.size,
                 alpha_only: self.alpha_only,
+                packed_entries: Arc::clone(&self.packed_entries),
                 gpu_staging: self.gpu_staging.clone(),
                 pixels: Vec::new(),
                 ..Default::default()
@@ -276,6 +357,7 @@ impl SymbolAtlas {
             .map_or(0, |s| crate::util::sync::lock_unpoisoned(s).capacity());
         self.pixels.capacity()
             + staged_cap
+            + self.packed_entries.len() * std::mem::size_of::<AtlasPackedEntry>()
             + self
                 .glyphs
                 .iter()

@@ -37,21 +37,8 @@ struct SymbolLayerUploadCtx<'a> {
     charged_atlases: rustc_hash::FxHashSet<usize>,
 }
 
-pub(super) fn atlas_upload_bytes(atlas: &std::sync::Arc<crate::sdf::assets::SymbolAtlas>) -> usize {
-    let has_pixels = match &atlas.gpu_staging {
-        Some(staging) => !crate::util::sync::lock_unpoisoned(staging).is_empty(),
-        None => !atlas.pixels.is_empty(),
-    };
-    if !has_pixels {
-        return 0;
-    }
-    let (w, h) = atlas.dimensions();
-    (w as usize)
-        .saturating_mul(h as usize)
-        .saturating_mul(atlas.bytes_per_pixel())
-}
-
 fn pending_atlas_bytes(
+    textures: &SymbolTextures,
     layer: &crate::sdf::SymbolLayerData,
     charged: &rustc_hash::FxHashSet<usize>,
 ) -> usize {
@@ -61,7 +48,7 @@ fn pending_atlas_bytes(
     if charged.contains(&atlas.gpu_identity()) {
         return 0;
     }
-    atlas_upload_bytes(atlas)
+    textures.estimate_upload_bytes(atlas)
 }
 
 struct UploadProgress {
@@ -170,7 +157,7 @@ fn upload_single_symbol_layer(
         return true;
     };
     let pending_atlas = if upload.is_some() {
-        pending_atlas_bytes(layer, &ctx.charged_atlases)
+        pending_atlas_bytes(ctx.textures, layer, &ctx.charged_atlases)
     } else {
         0
     };
@@ -190,11 +177,11 @@ fn upload_single_symbol_layer(
         false
     };
     let uploaded_atlas = prepare_atlas(ctx.textures, ctx.gpu, layer, style_layer, ctx.atlas_zoom);
-    if pending_atlas > 0 && uploaded_atlas > 0 {
+    if uploaded_atlas > 0 {
         if let Some(atlas) = &layer.atlas {
             ctx.charged_atlases.insert(atlas.gpu_identity());
         }
-        ctx.budget.take(UploadKind::Image, pending_atlas);
+        ctx.budget.take(UploadKind::Image, uploaded_atlas);
     }
     if did_upload || (layer.atlas.is_some() && layers.atlas_zoom_q32 != Some(ctx.target_zoom_q32)) {
         record_gpu_work(ctx, flags.progress);
@@ -238,14 +225,37 @@ fn upload_pending_symbol_geometry(
         }
         return PendingGeometry::Defer;
     }
-    if !upload_geometry(
-        ctx.symbol_buffer_pool,
-        ctx.gpu,
-        coords,
-        style_layer,
-        buffer,
-        ctx.visible_set,
-    ) {
+    let uploaded_ok = if !buffer.vertices.is_empty()
+        && let Some(atlas) = &layer.atlas
+    {
+        let mut remapped = buffer.vertices.clone();
+        let uploaded = ctx
+            .textures
+            .remap_quads_for_atlas(ctx.gpu, coords, atlas, &mut remapped);
+        if uploaded > 0 {
+            ctx.charged_atlases.insert(atlas.gpu_identity());
+            ctx.budget.take(UploadKind::Image, uploaded);
+        }
+        let remapped_buf = OverAlignedVertexBuffer::from_symbol_quads(remapped);
+        upload_geometry(
+            ctx.symbol_buffer_pool,
+            ctx.gpu,
+            coords,
+            style_layer,
+            &remapped_buf,
+            ctx.visible_set,
+        )
+    } else {
+        upload_geometry(
+            ctx.symbol_buffer_pool,
+            ctx.gpu,
+            coords,
+            style_layer,
+            buffer,
+            ctx.visible_set,
+        )
+    };
+    if !uploaded_ok {
         *flags.tile_incomplete = true;
         if replacement.is_some() {
             prepare_committed_atlas(ctx, layers, style_layer);
@@ -427,7 +437,6 @@ fn upload_tile_symbols(
         return false;
     }
     ctx.textures.release_unused(
-        ctx.gpu.queue,
         coords,
         TileLabels {
             committed: &layers.layers,
