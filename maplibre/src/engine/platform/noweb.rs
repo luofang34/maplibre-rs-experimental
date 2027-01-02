@@ -48,6 +48,11 @@ pub fn native_http_client<P: Into<std::path::PathBuf>>(cache_path: Option<P>) ->
     client
 }
 
+/// Threads of [`run_multithreaded`] that drive source loading.
+pub const RUNTIME_WORKER_THREADS: usize = 2;
+/// Most threads of [`run_multithreaded`] that decode and tessellate tiles.
+pub const RUNTIME_BLOCKING_THREADS: usize = 2;
+
 /// Creates an I/O- and timer-enabled Tokio runtime and blocks until `future` completes.
 /// The runtime is dropped before this function returns; detached work must finish before
 /// the supplied future if its results are required.
@@ -56,8 +61,8 @@ pub fn native_http_client<P: Into<std::path::PathBuf>>(cache_path: Option<P>) ->
 /// Returns an [`std::io::Error`] if the Tokio runtime cannot be constructed.
 pub fn run_multithreaded<F: Future>(future: F) -> std::io::Result<F::Output> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .max_blocking_threads(2)
+        .worker_threads(RUNTIME_WORKER_THREADS)
+        .max_blocking_threads(RUNTIME_BLOCKING_THREADS)
         .enable_io()
         .enable_time()
         .thread_name_fn(|| {
