@@ -302,184 +302,189 @@
 <a href=#302 id=302 data-nosnippet>302</a>        <span class="self">self</span>.map_context.set_placement_config(config);
 <a href=#303 id=303 data-nosnippet>303</a>    }
 <a href=#304 id=304 data-nosnippet>304</a>
-<a href=#305 id=305 data-nosnippet>305</a>    <span class="doccomment">/// Whether terrain tiles hang skirts below their edges, as GL JS `terrainSkirtLength`.
-<a href=#306 id=306 data-nosnippet>306</a>    </span><span class="kw">pub fn </span>set_terrain_skirts(<span class="kw-2">&amp;mut </span><span class="self">self</span>, skirts: <span class="kw">crate</span>::terrain::TerrainSkirts) {
-<a href=#307 id=307 data-nosnippet>307</a>        <span class="self">self</span>.map_context.world.resources.insert(skirts);
-<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
-<a href=#309 id=309 data-nosnippet>309</a>    }
-<a href=#310 id=310 data-nosnippet>310</a>
-<a href=#311 id=311 data-nosnippet>311</a>    <span class="doccomment">/// Sets the ground heights at the poles, where the polar caps close the globe, as
-<a href=#312 id=312 data-nosnippet>312</a>    /// [`MapContext::set_polar_pole_elevations`] does.
-<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="kw">pub fn </span>set_polar_pole_elevations(<span class="kw-2">&amp;mut </span><span class="self">self</span>, poles: <span class="kw">crate</span>::terrain::PolarPoleElevations) {
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="self">self</span>.map_context.set_polar_pole_elevations(poles);
-<a href=#315 id=315 data-nosnippet>315</a>    }
-<a href=#316 id=316 data-nosnippet>316</a>
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="doccomment">/// Raises the pitch limit and re-applies the style's pitch, which the default limit clamps.
-<a href=#318 id=318 data-nosnippet>318</a>    </span><span class="kw">pub fn </span>set_max_pitch(<span class="kw-2">&amp;mut </span><span class="self">self</span>, max_pitch: cgmath::Deg&lt;f64&gt;) {
-<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">let </span>context = <span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context;
-<a href=#320 id=320 data-nosnippet>320</a>        context.view_state.set_max_pitch(max_pitch);
-<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">let </span>pitch = context.style.pitch.unwrap_or_default();
-<a href=#322 id=322 data-nosnippet>322</a>        context
-<a href=#323 id=323 data-nosnippet>323</a>            .view_state
-<a href=#324 id=324 data-nosnippet>324</a>            .camera_mut()
-<a href=#325 id=325 data-nosnippet>325</a>            .set_pitch(cgmath::Deg::&lt;f64&gt;(pitch));
-<a href=#326 id=326 data-nosnippet>326</a>    }
-<a href=#327 id=327 data-nosnippet>327</a>
-<a href=#328 id=328 data-nosnippet>328</a>    <span class="doccomment">/// Configures the per-frame terrain drape redraw budget.
-<a href=#329 id=329 data-nosnippet>329</a>    </span><span class="kw">pub fn </span>set_drape_budget(<span class="kw-2">&amp;mut </span><span class="self">self</span>, budget: <span class="kw">crate</span>::terrain::DrapeBudget) {
-<a href=#330 id=330 data-nosnippet>330</a>        <span class="self">self</span>.map_context.world.resources.insert(budget);
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="doccomment">/// Configures whether symbols from different sources collide against each other.
+<a href=#306 id=306 data-nosnippet>306</a>    </span><span class="kw">pub fn </span>set_cross_source_collisions(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
+<a href=#307 id=307 data-nosnippet>307</a>        <span class="self">self</span>.map_context.set_cross_source_collisions(enabled);
+<a href=#308 id=308 data-nosnippet>308</a>    }
+<a href=#309 id=309 data-nosnippet>309</a>
+<a href=#310 id=310 data-nosnippet>310</a>    <span class="doccomment">/// Whether terrain tiles hang skirts below their edges, as GL JS `terrainSkirtLength`.
+<a href=#311 id=311 data-nosnippet>311</a>    </span><span class="kw">pub fn </span>set_terrain_skirts(<span class="kw-2">&amp;mut </span><span class="self">self</span>, skirts: <span class="kw">crate</span>::terrain::TerrainSkirts) {
+<a href=#312 id=312 data-nosnippet>312</a>        <span class="self">self</span>.map_context.world.resources.insert(skirts);
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">crate</span>::render::frame_signals::mark_dirty(<span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context.world);
+<a href=#314 id=314 data-nosnippet>314</a>    }
+<a href=#315 id=315 data-nosnippet>315</a>
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="doccomment">/// Sets the ground heights at the poles, where the polar caps close the globe, as
+<a href=#317 id=317 data-nosnippet>317</a>    /// [`MapContext::set_polar_pole_elevations`] does.
+<a href=#318 id=318 data-nosnippet>318</a>    </span><span class="kw">pub fn </span>set_polar_pole_elevations(<span class="kw-2">&amp;mut </span><span class="self">self</span>, poles: <span class="kw">crate</span>::terrain::PolarPoleElevations) {
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="self">self</span>.map_context.set_polar_pole_elevations(poles);
+<a href=#320 id=320 data-nosnippet>320</a>    }
+<a href=#321 id=321 data-nosnippet>321</a>
+<a href=#322 id=322 data-nosnippet>322</a>    <span class="doccomment">/// Raises the pitch limit and re-applies the style's pitch, which the default limit clamps.
+<a href=#323 id=323 data-nosnippet>323</a>    </span><span class="kw">pub fn </span>set_max_pitch(<span class="kw-2">&amp;mut </span><span class="self">self</span>, max_pitch: cgmath::Deg&lt;f64&gt;) {
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">let </span>context = <span class="kw-2">&amp;mut </span><span class="self">self</span>.map_context;
+<a href=#325 id=325 data-nosnippet>325</a>        context.view_state.set_max_pitch(max_pitch);
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">let </span>pitch = context.style.pitch.unwrap_or_default();
+<a href=#327 id=327 data-nosnippet>327</a>        context
+<a href=#328 id=328 data-nosnippet>328</a>            .view_state
+<a href=#329 id=329 data-nosnippet>329</a>            .camera_mut()
+<a href=#330 id=330 data-nosnippet>330</a>            .set_pitch(cgmath::Deg::&lt;f64&gt;(pitch));
 <a href=#331 id=331 data-nosnippet>331</a>    }
 <a href=#332 id=332 data-nosnippet>332</a>
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="doccomment">/// Returns the tile coordinates the source pipeline must make available for this view.
-<a href=#334 id=334 data-nosnippet>334</a>    </span><span class="kw">pub fn </span>required_tile_coords(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, ProjectionStateError&gt; {
-<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">let </span>context = <span class="kw-2">&amp;</span><span class="self">self</span>.map_context;
-<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">let </span>visible_level = context.view_state.zoom().zoom_level(DEFAULT_TILE_SIZE);
-<a href=#337 id=337 data-nosnippet>337</a>        <span class="prelude-val">Ok</span>(view_region_for_projection(
-<a href=#338 id=338 data-nosnippet>338</a>            <span class="kw-2">&amp;</span>context.style,
-<a href=#339 id=339 data-nosnippet>339</a>            <span class="kw-2">&amp;</span>context.view_state,
-<a href=#340 id=340 data-nosnippet>340</a>            <span class="kw-2">&amp;</span>context.world,
-<a href=#341 id=341 data-nosnippet>341</a>            visible_level,
-<a href=#342 id=342 data-nosnippet>342</a>            ViewStatePadding::Loose,
-<a href=#343 id=343 data-nosnippet>343</a>        )<span class="question-mark">?
-<a href=#344 id=344 data-nosnippet>344</a>        </span>.map_or_else(Vec::new, |region| {
-<a href=#345 id=345 data-nosnippet>345</a>            region
-<a href=#346 id=346 data-nosnippet>346</a>                .iter()
-<a href=#347 id=347 data-nosnippet>347</a>                .filter(|coords| coords.build_quad_key().is_some())
-<a href=#348 id=348 data-nosnippet>348</a>                .collect()
-<a href=#349 id=349 data-nosnippet>349</a>        }))
-<a href=#350 id=350 data-nosnippet>350</a>    }
-<a href=#351 id=351 data-nosnippet>351</a>
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="doccomment">/// Fetches a vector tile from [`TessellateSource::default`], independent of style sources.
-<a href=#353 id=353 data-nosnippet>353</a>    /// Addressing and HTTP failures preserve their underlying cause.
-<a href=#354 id=354 data-nosnippet>354</a>    </span><span class="kw">pub async fn </span>fetch_tile(<span class="kw-2">&amp;</span><span class="self">self</span>, coords: WorldTileCoords) -&gt; <span class="prelude-ty">Result</span>&lt;Box&lt;[u8]&gt;, SourceFetchError&gt; {
-<a href=#355 id=355 data-nosnippet>355</a>        <span class="kw">let </span>source_client = <span class="self">self</span>.kernel.source_client();
-<a href=#356 id=356 data-nosnippet>356</a>        <span class="kw">let </span>data = source_client
-<a href=#357 id=357 data-nosnippet>357</a>            .fetch(
-<a href=#358 id=358 data-nosnippet>358</a>                <span class="kw-2">&amp;</span>coords,
-<a href=#359 id=359 data-nosnippet>359</a>                <span class="kw-2">&amp;</span>SourceType::Tessellate(TessellateSource::default()),
-<a href=#360 id=360 data-nosnippet>360</a>            )
-<a href=#361 id=361 data-nosnippet>361</a>            .<span class="kw">await</span><span class="question-mark">?
-<a href=#362 id=362 data-nosnippet>362</a>            </span>.into_boxed_slice();
-<a href=#363 id=363 data-nosnippet>363</a>        <span class="prelude-val">Ok</span>(data)
-<a href=#364 id=364 data-nosnippet>364</a>    }
-<a href=#365 id=365 data-nosnippet>365</a>
-<a href=#366 id=366 data-nosnippet>366</a>    <span class="doccomment">/// Processes one vector source tile for a style layer at the origin tile in Mercator.
-<a href=#367 id=367 data-nosnippet>367</a>    </span><span class="kw">pub async fn </span>process_tile(
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#369 id=369 data-nosnippet>369</a>        tile_data: Box&lt;[u8]&gt;,
-<a href=#370 id=370 data-nosnippet>370</a>        layer: <span class="kw-2">&amp;</span>StyleLayer,
-<a href=#371 id=371 data-nosnippet>371</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
-<a href=#372 id=372 data-nosnippet>372</a>        <span class="self">self</span>.process_tile_at(
-<a href=#373 id=373 data-nosnippet>373</a>            tile_data,
-<a href=#374 id=374 data-nosnippet>374</a>            layer,
-<a href=#375 id=375 data-nosnippet>375</a>            WorldTileCoords::default(),
-<a href=#376 id=376 data-nosnippet>376</a>            <span class="kw">crate</span>::projection::ProjectionType::Mercator,
-<a href=#377 id=377 data-nosnippet>377</a>        )
-<a href=#378 id=378 data-nosnippet>378</a>    }
-<a href=#379 id=379 data-nosnippet>379</a>
-<a href=#380 id=380 data-nosnippet>380</a>    <span class="doccomment">/// Processes one vector source tile with explicit coordinates and projection policy.
-<a href=#381 id=381 data-nosnippet>381</a>    </span><span class="kw">pub fn </span>process_tile_at(
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#383 id=383 data-nosnippet>383</a>        tile_data: Box&lt;[u8]&gt;,
-<a href=#384 id=384 data-nosnippet>384</a>        layer: <span class="kw-2">&amp;</span>StyleLayer,
-<a href=#385 id=385 data-nosnippet>385</a>        target_coords: WorldTileCoords,
-<a href=#386 id=386 data-nosnippet>386</a>        projection: <span class="kw">crate</span>::projection::ProjectionType,
-<a href=#387 id=387 data-nosnippet>387</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
-<a href=#388 id=388 data-nosnippet>388</a>        process_tile_layers(<span class="kw-2">&amp;</span>tile_data, layer, target_coords, projection)
-<a href=#389 id=389 data-nosnippet>389</a>    }
-<a href=#390 id=390 data-nosnippet>390</a>
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="doccomment">/// Process inline GeoJSON data for the given style layers and tile coordinates.
-<a href=#392 id=392 data-nosnippet>392</a>    ///
-<a href=#393 id=393 data-nosnippet>393</a>    /// Returns tessellated layers ready to be passed to [`Self::render_tile`].
-<a href=#394 id=394 data-nosnippet>394</a>    </span><span class="attr">#[cfg(feature = <span class="string">"geojson"</span>)]
-<a href=#395 id=395 data-nosnippet>395</a>    </span><span class="kw">pub fn </span>process_geojson(
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#397 id=397 data-nosnippet>397</a>        geojson_value: <span class="kw-2">&amp;</span>serde_json::Value,
-<a href=#398 id=398 data-nosnippet>398</a>        source_name: <span class="kw-2">&amp;</span>str,
-<a href=#399 id=399 data-nosnippet>399</a>        matching_layers: Vec&lt;StyleLayer&gt;,
-<a href=#400 id=400 data-nosnippet>400</a>        target_coords: WorldTileCoords,
-<a href=#401 id=401 data-nosnippet>401</a>        projection: <span class="kw">crate</span>::projection::ProjectionType,
-<a href=#402 id=402 data-nosnippet>402</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
-<a href=#403 id=403 data-nosnippet>403</a>        process_geojson_layers(
-<a href=#404 id=404 data-nosnippet>404</a>            geojson_value,
-<a href=#405 id=405 data-nosnippet>405</a>            source_name,
-<a href=#406 id=406 data-nosnippet>406</a>            matching_layers,
-<a href=#407 id=407 data-nosnippet>407</a>            target_coords,
-<a href=#408 id=408 data-nosnippet>408</a>            projection,
-<a href=#409 id=409 data-nosnippet>409</a>        )
-<a href=#410 id=410 data-nosnippet>410</a>    }
-<a href=#411 id=411 data-nosnippet>411</a>
-<a href=#412 id=412 data-nosnippet>412</a>    <span class="doccomment">/// Evicts off-screen cached tiles and releases spare GPU and CPU caches.
-<a href=#413 id=413 data-nosnippet>413</a>    </span><span class="kw">pub fn </span>reduce_memory_use(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
-<a href=#414 id=414 data-nosnippet>414</a>        <span class="self">self</span>.map_context.reduce_memory_use();
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="doccomment">/// Configures the per-frame terrain drape redraw budget.
+<a href=#334 id=334 data-nosnippet>334</a>    </span><span class="kw">pub fn </span>set_drape_budget(<span class="kw-2">&amp;mut </span><span class="self">self</span>, budget: <span class="kw">crate</span>::terrain::DrapeBudget) {
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="self">self</span>.map_context.world.resources.insert(budget);
+<a href=#336 id=336 data-nosnippet>336</a>    }
+<a href=#337 id=337 data-nosnippet>337</a>
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="doccomment">/// Returns the tile coordinates the source pipeline must make available for this view.
+<a href=#339 id=339 data-nosnippet>339</a>    </span><span class="kw">pub fn </span>required_tile_coords(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;WorldTileCoords&gt;, ProjectionStateError&gt; {
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>context = <span class="kw-2">&amp;</span><span class="self">self</span>.map_context;
+<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">let </span>visible_level = context.view_state.zoom().zoom_level(DEFAULT_TILE_SIZE);
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="prelude-val">Ok</span>(view_region_for_projection(
+<a href=#343 id=343 data-nosnippet>343</a>            <span class="kw-2">&amp;</span>context.style,
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="kw-2">&amp;</span>context.view_state,
+<a href=#345 id=345 data-nosnippet>345</a>            <span class="kw-2">&amp;</span>context.world,
+<a href=#346 id=346 data-nosnippet>346</a>            visible_level,
+<a href=#347 id=347 data-nosnippet>347</a>            ViewStatePadding::Loose,
+<a href=#348 id=348 data-nosnippet>348</a>        )<span class="question-mark">?
+<a href=#349 id=349 data-nosnippet>349</a>        </span>.map_or_else(Vec::new, |region| {
+<a href=#350 id=350 data-nosnippet>350</a>            region
+<a href=#351 id=351 data-nosnippet>351</a>                .iter()
+<a href=#352 id=352 data-nosnippet>352</a>                .filter(|coords| coords.build_quad_key().is_some())
+<a href=#353 id=353 data-nosnippet>353</a>                .collect()
+<a href=#354 id=354 data-nosnippet>354</a>        }))
+<a href=#355 id=355 data-nosnippet>355</a>    }
+<a href=#356 id=356 data-nosnippet>356</a>
+<a href=#357 id=357 data-nosnippet>357</a>    <span class="doccomment">/// Fetches a vector tile from [`TessellateSource::default`], independent of style sources.
+<a href=#358 id=358 data-nosnippet>358</a>    /// Addressing and HTTP failures preserve their underlying cause.
+<a href=#359 id=359 data-nosnippet>359</a>    </span><span class="kw">pub async fn </span>fetch_tile(<span class="kw-2">&amp;</span><span class="self">self</span>, coords: WorldTileCoords) -&gt; <span class="prelude-ty">Result</span>&lt;Box&lt;[u8]&gt;, SourceFetchError&gt; {
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">let </span>source_client = <span class="self">self</span>.kernel.source_client();
+<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">let </span>data = source_client
+<a href=#362 id=362 data-nosnippet>362</a>            .fetch(
+<a href=#363 id=363 data-nosnippet>363</a>                <span class="kw-2">&amp;</span>coords,
+<a href=#364 id=364 data-nosnippet>364</a>                <span class="kw-2">&amp;</span>SourceType::Tessellate(TessellateSource::default()),
+<a href=#365 id=365 data-nosnippet>365</a>            )
+<a href=#366 id=366 data-nosnippet>366</a>            .<span class="kw">await</span><span class="question-mark">?
+<a href=#367 id=367 data-nosnippet>367</a>            </span>.into_boxed_slice();
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="prelude-val">Ok</span>(data)
+<a href=#369 id=369 data-nosnippet>369</a>    }
+<a href=#370 id=370 data-nosnippet>370</a>
+<a href=#371 id=371 data-nosnippet>371</a>    <span class="doccomment">/// Processes one vector source tile for a style layer at the origin tile in Mercator.
+<a href=#372 id=372 data-nosnippet>372</a>    </span><span class="kw">pub async fn </span>process_tile(
+<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#374 id=374 data-nosnippet>374</a>        tile_data: Box&lt;[u8]&gt;,
+<a href=#375 id=375 data-nosnippet>375</a>        layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#376 id=376 data-nosnippet>376</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
+<a href=#377 id=377 data-nosnippet>377</a>        <span class="self">self</span>.process_tile_at(
+<a href=#378 id=378 data-nosnippet>378</a>            tile_data,
+<a href=#379 id=379 data-nosnippet>379</a>            layer,
+<a href=#380 id=380 data-nosnippet>380</a>            WorldTileCoords::default(),
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="kw">crate</span>::projection::ProjectionType::Mercator,
+<a href=#382 id=382 data-nosnippet>382</a>        )
+<a href=#383 id=383 data-nosnippet>383</a>    }
+<a href=#384 id=384 data-nosnippet>384</a>
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="doccomment">/// Processes one vector source tile with explicit coordinates and projection policy.
+<a href=#386 id=386 data-nosnippet>386</a>    </span><span class="kw">pub fn </span>process_tile_at(
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#388 id=388 data-nosnippet>388</a>        tile_data: Box&lt;[u8]&gt;,
+<a href=#389 id=389 data-nosnippet>389</a>        layer: <span class="kw-2">&amp;</span>StyleLayer,
+<a href=#390 id=390 data-nosnippet>390</a>        target_coords: WorldTileCoords,
+<a href=#391 id=391 data-nosnippet>391</a>        projection: <span class="kw">crate</span>::projection::ProjectionType,
+<a href=#392 id=392 data-nosnippet>392</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
+<a href=#393 id=393 data-nosnippet>393</a>        process_tile_layers(<span class="kw-2">&amp;</span>tile_data, layer, target_coords, projection)
+<a href=#394 id=394 data-nosnippet>394</a>    }
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="doccomment">/// Process inline GeoJSON data for the given style layers and tile coordinates.
+<a href=#397 id=397 data-nosnippet>397</a>    ///
+<a href=#398 id=398 data-nosnippet>398</a>    /// Returns tessellated layers ready to be passed to [`Self::render_tile`].
+<a href=#399 id=399 data-nosnippet>399</a>    </span><span class="attr">#[cfg(feature = <span class="string">"geojson"</span>)]
+<a href=#400 id=400 data-nosnippet>400</a>    </span><span class="kw">pub fn </span>process_geojson(
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#402 id=402 data-nosnippet>402</a>        geojson_value: <span class="kw-2">&amp;</span>serde_json::Value,
+<a href=#403 id=403 data-nosnippet>403</a>        source_name: <span class="kw-2">&amp;</span>str,
+<a href=#404 id=404 data-nosnippet>404</a>        matching_layers: Vec&lt;StyleLayer&gt;,
+<a href=#405 id=405 data-nosnippet>405</a>        target_coords: WorldTileCoords,
+<a href=#406 id=406 data-nosnippet>406</a>        projection: <span class="kw">crate</span>::projection::ProjectionType,
+<a href=#407 id=407 data-nosnippet>407</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;ProcessedLayers, HeadlessMapOperationError&gt; {
+<a href=#408 id=408 data-nosnippet>408</a>        process_geojson_layers(
+<a href=#409 id=409 data-nosnippet>409</a>            geojson_value,
+<a href=#410 id=410 data-nosnippet>410</a>            source_name,
+<a href=#411 id=411 data-nosnippet>411</a>            matching_layers,
+<a href=#412 id=412 data-nosnippet>412</a>            target_coords,
+<a href=#413 id=413 data-nosnippet>413</a>            projection,
+<a href=#414 id=414 data-nosnippet>414</a>        )
 <a href=#415 id=415 data-nosnippet>415</a>    }
 <a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="doccomment">/// Enables or disables 2-cascade directional shadows.
-<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="kw">pub fn </span>set_shadows_enabled(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="self">self</span>.map_context.set_shadows_enabled(enabled);
+<a href=#417 id=417 data-nosnippet>417</a>    <span class="doccomment">/// Evicts off-screen cached tiles and releases spare GPU and CPU caches.
+<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="kw">pub fn </span>reduce_memory_use(<span class="kw-2">&amp;mut </span><span class="self">self</span>) {
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="self">self</span>.map_context.reduce_memory_use();
 <a href=#420 id=420 data-nosnippet>420</a>    }
 <a href=#421 id=421 data-nosnippet>421</a>
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="doccomment">/// Replaces the 2-cascade directional shadow configuration.
-<a href=#423 id=423 data-nosnippet>423</a>    </span><span class="kw">pub fn </span>set_shadow_config(<span class="kw-2">&amp;mut </span><span class="self">self</span>, config: <span class="kw">crate</span>::render::shadow::ShadowConfig) {
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="self">self</span>.map_context.set_shadow_config(config);
+<a href=#422 id=422 data-nosnippet>422</a>    <span class="doccomment">/// Enables or disables 2-cascade directional shadows.
+<a href=#423 id=423 data-nosnippet>423</a>    </span><span class="kw">pub fn </span>set_shadows_enabled(<span class="kw-2">&amp;mut </span><span class="self">self</span>, enabled: bool) {
+<a href=#424 id=424 data-nosnippet>424</a>        <span class="self">self</span>.map_context.set_shadows_enabled(enabled);
 <a href=#425 id=425 data-nosnippet>425</a>    }
 <a href=#426 id=426 data-nosnippet>426</a>
-<a href=#427 id=427 data-nosnippet>427</a>    <span class="doccomment">/// Returns whether the shadow depth atlas pass executed on the most recent frame.
-<a href=#428 id=428 data-nosnippet>428</a>    </span><span class="kw">pub fn </span>shadow_pass_executed_last_frame(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="self">self</span>.map_context.shadow_pass_executed_last_frame()
+<a href=#427 id=427 data-nosnippet>427</a>    <span class="doccomment">/// Replaces the 2-cascade directional shadow configuration.
+<a href=#428 id=428 data-nosnippet>428</a>    </span><span class="kw">pub fn </span>set_shadow_config(<span class="kw-2">&amp;mut </span><span class="self">self</span>, config: <span class="kw">crate</span>::render::shadow::ShadowConfig) {
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="self">self</span>.map_context.set_shadow_config(config);
 <a href=#430 id=430 data-nosnippet>430</a>    }
-<a href=#431 id=431 data-nosnippet>431</a>}
-<a href=#432 id=432 data-nosnippet>432</a>
-<a href=#433 id=433 data-nosnippet>433</a><span class="kw">fn </span>initial_view_state(window_size: <span class="kw">crate</span>::window::PhysicalSize, style: <span class="kw-2">&amp;</span>Style) -&gt; ViewState {
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="comment">// The flat world may not be smaller than the viewport is tall, as GL JS constrains the zoom;
-<a href=#435 id=435 data-nosnippet>435</a>    // a globe may be seen whole.
-<a href=#436 id=436 data-nosnippet>436</a>    </span><span class="kw">let </span>globe = style
-<a href=#437 id=437 data-nosnippet>437</a>        .projection
-<a href=#438 id=438 data-nosnippet>438</a>        .as_ref()
-<a href=#439 id=439 data-nosnippet>439</a>        .is_some_and(|specification| specification.projection_type.uses_globe_rendering(<span class="number">0.0</span>));
-<a href=#440 id=440 data-nosnippet>440</a>    <span class="kw">let </span>lowest_zoom = <span class="kw">if </span>globe {
-<a href=#441 id=441 data-nosnippet>441</a>        f64::NEG_INFINITY
-<a href=#442 id=442 data-nosnippet>442</a>    } <span class="kw">else </span>{
-<a href=#443 id=443 data-nosnippet>443</a>        (f64::from(window_size.height()) / <span class="kw">crate</span>::coords::TILE_SIZE).log2()
-<a href=#444 id=444 data-nosnippet>444</a>    };
-<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">let </span>zoom = Zoom::new(style.zoom.unwrap_or_default().max(lowest_zoom));
-<a href=#446 id=446 data-nosnippet>446</a>    <span class="kw">let </span><span class="kw-2">mut </span>center = WorldCoords::from_lat_lon(clamped_style_center(style), zoom);
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="kw">if </span>!globe {
-<a href=#448 id=448 data-nosnippet>448</a>        <span class="comment">// The view may not show past the poles of a flat world, as GL JS constrains the centre.
-<a href=#449 id=449 data-nosnippet>449</a>        </span><span class="kw">let </span>world = <span class="kw">crate</span>::coords::TILE_SIZE * <span class="number">2_f64</span>.powf(zoom.value());
-<a href=#450 id=450 data-nosnippet>450</a>        <span class="kw">let </span>half = f64::from(window_size.height()) / <span class="number">2.0</span>;
-<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">if </span>world &gt; <span class="number">2.0 </span>* half {
-<a href=#452 id=452 data-nosnippet>452</a>            center.y = center.y.clamp(half, world - half);
-<a href=#453 id=453 data-nosnippet>453</a>        }
-<a href=#454 id=454 data-nosnippet>454</a>    }
-<a href=#455 id=455 data-nosnippet>455</a>    <span class="kw">let </span><span class="kw-2">mut </span>view_state = ViewState::new(
-<a href=#456 id=456 data-nosnippet>456</a>        window_size,
-<a href=#457 id=457 data-nosnippet>457</a>        center,
-<a href=#458 id=458 data-nosnippet>458</a>        zoom,
-<a href=#459 id=459 data-nosnippet>459</a>        cgmath::Deg(style.pitch.unwrap_or_default()),
-<a href=#460 id=460 data-nosnippet>460</a>        cgmath::Rad(<span class="number">0.6435011087932844</span>),
-<a href=#461 id=461 data-nosnippet>461</a>    );
-<a href=#462 id=462 data-nosnippet>462</a>    view_state.take_style_center(style);
-<a href=#463 id=463 data-nosnippet>463</a>    view_state
-<a href=#464 id=464 data-nosnippet>464</a>        .camera_mut()
-<a href=#465 id=465 data-nosnippet>465</a>        .set_bearing(cgmath::Deg(style.bearing.unwrap_or_default()));
-<a href=#466 id=466 data-nosnippet>466</a>    view_state
-<a href=#467 id=467 data-nosnippet>467</a>        .camera_mut()
-<a href=#468 id=468 data-nosnippet>468</a>        .set_roll(cgmath::Deg(style.roll.unwrap_or_default()));
-<a href=#469 id=469 data-nosnippet>469</a>    view_state
-<a href=#470 id=470 data-nosnippet>470</a>}
-<a href=#471 id=471 data-nosnippet>471</a>
-<a href=#472 id=472 data-nosnippet>472</a><span class="doccomment">/// Collects processed worker messages locally for the offscreen map to consume.
-<a href=#473 id=473 data-nosnippet>473</a></span><span class="attr">#[derive(Default, Clone)]
-<a href=#474 id=474 data-nosnippet>474</a></span><span class="kw">pub struct </span>HeadlessContext {
-<a href=#475 id=475 data-nosnippet>475</a>    <span class="doccomment">/// Shared output queue; clones append to the same sequence of messages.
-<a href=#476 id=476 data-nosnippet>476</a>    </span><span class="kw">pub </span>messages: Rc&lt;RefCell&lt;Vec&lt;Message&gt;&gt;&gt;,
-<a href=#477 id=477 data-nosnippet>477</a>}
-<a href=#478 id=478 data-nosnippet>478</a>
-<a href=#479 id=479 data-nosnippet>479</a><span class="kw">impl </span>Context <span class="kw">for </span>HeadlessContext {
-<a href=#480 id=480 data-nosnippet>480</a>    <span class="kw">fn </span>send_back&lt;T: IntoMessage&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, message: T) -&gt; <span class="prelude-ty">Result</span>&lt;(), SendError&gt; {
-<a href=#481 id=481 data-nosnippet>481</a>        <span class="self">self</span>.messages.deref().borrow_mut().push(message.into());
-<a href=#482 id=482 data-nosnippet>482</a>        <span class="prelude-val">Ok</span>(())
-<a href=#483 id=483 data-nosnippet>483</a>    }
-<a href=#484 id=484 data-nosnippet>484</a>}
+<a href=#431 id=431 data-nosnippet>431</a>
+<a href=#432 id=432 data-nosnippet>432</a>    <span class="doccomment">/// Returns whether the shadow depth atlas pass executed on the most recent frame.
+<a href=#433 id=433 data-nosnippet>433</a>    </span><span class="kw">pub fn </span>shadow_pass_executed_last_frame(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="self">self</span>.map_context.shadow_pass_executed_last_frame()
+<a href=#435 id=435 data-nosnippet>435</a>    }
+<a href=#436 id=436 data-nosnippet>436</a>}
+<a href=#437 id=437 data-nosnippet>437</a>
+<a href=#438 id=438 data-nosnippet>438</a><span class="kw">fn </span>initial_view_state(window_size: <span class="kw">crate</span>::window::PhysicalSize, style: <span class="kw-2">&amp;</span>Style) -&gt; ViewState {
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="comment">// The flat world may not be smaller than the viewport is tall, as GL JS constrains the zoom;
+<a href=#440 id=440 data-nosnippet>440</a>    // a globe may be seen whole.
+<a href=#441 id=441 data-nosnippet>441</a>    </span><span class="kw">let </span>globe = style
+<a href=#442 id=442 data-nosnippet>442</a>        .projection
+<a href=#443 id=443 data-nosnippet>443</a>        .as_ref()
+<a href=#444 id=444 data-nosnippet>444</a>        .is_some_and(|specification| specification.projection_type.uses_globe_rendering(<span class="number">0.0</span>));
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">let </span>lowest_zoom = <span class="kw">if </span>globe {
+<a href=#446 id=446 data-nosnippet>446</a>        f64::NEG_INFINITY
+<a href=#447 id=447 data-nosnippet>447</a>    } <span class="kw">else </span>{
+<a href=#448 id=448 data-nosnippet>448</a>        (f64::from(window_size.height()) / <span class="kw">crate</span>::coords::TILE_SIZE).log2()
+<a href=#449 id=449 data-nosnippet>449</a>    };
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="kw">let </span>zoom = Zoom::new(style.zoom.unwrap_or_default().max(lowest_zoom));
+<a href=#451 id=451 data-nosnippet>451</a>    <span class="kw">let </span><span class="kw-2">mut </span>center = WorldCoords::from_lat_lon(clamped_style_center(style), zoom);
+<a href=#452 id=452 data-nosnippet>452</a>    <span class="kw">if </span>!globe {
+<a href=#453 id=453 data-nosnippet>453</a>        <span class="comment">// The view may not show past the poles of a flat world, as GL JS constrains the centre.
+<a href=#454 id=454 data-nosnippet>454</a>        </span><span class="kw">let </span>world = <span class="kw">crate</span>::coords::TILE_SIZE * <span class="number">2_f64</span>.powf(zoom.value());
+<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">let </span>half = f64::from(window_size.height()) / <span class="number">2.0</span>;
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="kw">if </span>world &gt; <span class="number">2.0 </span>* half {
+<a href=#457 id=457 data-nosnippet>457</a>            center.y = center.y.clamp(half, world - half);
+<a href=#458 id=458 data-nosnippet>458</a>        }
+<a href=#459 id=459 data-nosnippet>459</a>    }
+<a href=#460 id=460 data-nosnippet>460</a>    <span class="kw">let </span><span class="kw-2">mut </span>view_state = ViewState::new(
+<a href=#461 id=461 data-nosnippet>461</a>        window_size,
+<a href=#462 id=462 data-nosnippet>462</a>        center,
+<a href=#463 id=463 data-nosnippet>463</a>        zoom,
+<a href=#464 id=464 data-nosnippet>464</a>        cgmath::Deg(style.pitch.unwrap_or_default()),
+<a href=#465 id=465 data-nosnippet>465</a>        cgmath::Rad(<span class="number">0.6435011087932844</span>),
+<a href=#466 id=466 data-nosnippet>466</a>    );
+<a href=#467 id=467 data-nosnippet>467</a>    view_state.take_style_center(style);
+<a href=#468 id=468 data-nosnippet>468</a>    view_state
+<a href=#469 id=469 data-nosnippet>469</a>        .camera_mut()
+<a href=#470 id=470 data-nosnippet>470</a>        .set_bearing(cgmath::Deg(style.bearing.unwrap_or_default()));
+<a href=#471 id=471 data-nosnippet>471</a>    view_state
+<a href=#472 id=472 data-nosnippet>472</a>        .camera_mut()
+<a href=#473 id=473 data-nosnippet>473</a>        .set_roll(cgmath::Deg(style.roll.unwrap_or_default()));
+<a href=#474 id=474 data-nosnippet>474</a>    view_state
+<a href=#475 id=475 data-nosnippet>475</a>}
+<a href=#476 id=476 data-nosnippet>476</a>
+<a href=#477 id=477 data-nosnippet>477</a><span class="doccomment">/// Collects processed worker messages locally for the offscreen map to consume.
+<a href=#478 id=478 data-nosnippet>478</a></span><span class="attr">#[derive(Default, Clone)]
+<a href=#479 id=479 data-nosnippet>479</a></span><span class="kw">pub struct </span>HeadlessContext {
+<a href=#480 id=480 data-nosnippet>480</a>    <span class="doccomment">/// Shared output queue; clones append to the same sequence of messages.
+<a href=#481 id=481 data-nosnippet>481</a>    </span><span class="kw">pub </span>messages: Rc&lt;RefCell&lt;Vec&lt;Message&gt;&gt;&gt;,
+<a href=#482 id=482 data-nosnippet>482</a>}
+<a href=#483 id=483 data-nosnippet>483</a>
+<a href=#484 id=484 data-nosnippet>484</a><span class="kw">impl </span>Context <span class="kw">for </span>HeadlessContext {
+<a href=#485 id=485 data-nosnippet>485</a>    <span class="kw">fn </span>send_back&lt;T: IntoMessage&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, message: T) -&gt; <span class="prelude-ty">Result</span>&lt;(), SendError&gt; {
+<a href=#486 id=486 data-nosnippet>486</a>        <span class="self">self</span>.messages.deref().borrow_mut().push(message.into());
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="prelude-val">Ok</span>(())
+<a href=#488 id=488 data-nosnippet>488</a>    }
+<a href=#489 id=489 data-nosnippet>489</a>}
 </code></pre></div></section></main></body></html>

@@ -260,43 +260,44 @@
 <a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">let </span><span class="kw-2">mut </span>tessellator = TextTessellator::with_assets(symbol_paint.clone(), zoom, atlas.clone());
 <a href=#261 id=261 data-nosnippet>261</a>    tessellator.configure_input(TextTessellationInput {
 <a href=#262 id=262 data-nosnippet>262</a>        overscaling: request.overscaling(),
-<a href=#263 id=263 data-nosnippet>263</a>        source_ids: selection.into_ids(),
-<a href=#264 id=264 data-nosnippet>264</a>        ..Default::default()
-<a href=#265 id=265 data-nosnippet>265</a>    });
-<a href=#266 id=266 data-nosnippet>266</a>    <span class="kw">let </span><span class="kw-2">mut </span>projecting = ProjectingTessellator::new(coords, tessellator);
-<a href=#267 id=267 data-nosnippet>267</a>
-<a href=#268 id=268 data-nosnippet>268</a>    <span class="kw">if </span>!is_empty {
-<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(e) = stream_filtered(source_value, passing.as_deref(), <span class="kw-2">&amp;mut </span>projecting) {
-<a href=#270 id=270 data-nosnippet>270</a>            <span class="macro">log::warn!</span>(
-<a href=#271 id=271 data-nosnippet>271</a>                <span class="string">"GeoJSON text tessellation for layer {} failed: {e:?}"</span>,
-<a href=#272 id=272 data-nosnippet>272</a>                style_layer.id
-<a href=#273 id=273 data-nosnippet>273</a>            );
-<a href=#274 id=274 data-nosnippet>274</a>            <span class="kw">return </span>context
-<a href=#275 id=275 data-nosnippet>275</a>                .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
-<a href=#276 id=276 data-nosnippet>276</a>                .map_err(ProcessGeoJsonError::SendError);
-<a href=#277 id=277 data-nosnippet>277</a>        }
-<a href=#278 id=278 data-nosnippet>278</a>    }
-<a href=#279 id=279 data-nosnippet>279</a>
-<a href=#280 id=280 data-nosnippet>280</a>    <span class="kw">let </span>output = projecting.into_inner().finish_output(<span class="bool-val">true</span>, <span class="prelude-val">None</span>);
-<a href=#281 id=281 data-nosnippet>281</a>
-<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">let </span>synthetic_layer = geozero::mvt::tile::Layer {
-<a href=#283 id=283 data-nosnippet>283</a>        version: <span class="number">2</span>,
-<a href=#284 id=284 data-nosnippet>284</a>        name: style_layer.id.clone(),
-<a href=#285 id=285 data-nosnippet>285</a>        ..Default::default()
-<a href=#286 id=286 data-nosnippet>286</a>    };
-<a href=#287 id=287 data-nosnippet>287</a>    context
-<a href=#288 id=288 data-nosnippet>288</a>        .send_back(T::SymbolLayerTessellated::build_from(
-<a href=#289 id=289 data-nosnippet>289</a>            coords,
-<a href=#290 id=290 data-nosnippet>290</a>            output.buffer,
-<a href=#291 id=291 data-nosnippet>291</a>            output.features,
-<a href=#292 id=292 data-nosnippet>292</a>            output.has_geometry.then(|| {
-<a href=#293 id=293 data-nosnippet>293</a>                gpu_atlas
-<a href=#294 id=294 data-nosnippet>294</a>                    .cloned()
-<a href=#295 id=295 data-nosnippet>295</a>                    .unwrap_or_else(|| atlas.gpu_upload_handle())
-<a href=#296 id=296 data-nosnippet>296</a>            }),
-<a href=#297 id=297 data-nosnippet>297</a>            synthetic_layer,
-<a href=#298 id=298 data-nosnippet>298</a>            style_layer.id.clone(),
-<a href=#299 id=299 data-nosnippet>299</a>        ))
-<a href=#300 id=300 data-nosnippet>300</a>        .map_err(ProcessGeoJsonError::SendError)
-<a href=#301 id=301 data-nosnippet>301</a>}
+<a href=#263 id=263 data-nosnippet>263</a>        clip_buffer: <span class="prelude-val">Some</span>(f64::from(request.buffer.unwrap_or(<span class="number">128</span>)) * <span class="kw">crate</span>::coords::EXTENT / <span class="number">512.0</span>),
+<a href=#264 id=264 data-nosnippet>264</a>        source_ids: selection.into_ids(),
+<a href=#265 id=265 data-nosnippet>265</a>        ..Default::default()
+<a href=#266 id=266 data-nosnippet>266</a>    });
+<a href=#267 id=267 data-nosnippet>267</a>    <span class="kw">let </span><span class="kw-2">mut </span>projecting = ProjectingTessellator::new(coords, tessellator);
+<a href=#268 id=268 data-nosnippet>268</a>
+<a href=#269 id=269 data-nosnippet>269</a>    <span class="kw">if </span>!is_empty {
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(e) = stream_filtered(source_value, passing.as_deref(), <span class="kw-2">&amp;mut </span>projecting) {
+<a href=#271 id=271 data-nosnippet>271</a>            <span class="macro">log::warn!</span>(
+<a href=#272 id=272 data-nosnippet>272</a>                <span class="string">"GeoJSON text tessellation for layer {} failed: {e:?}"</span>,
+<a href=#273 id=273 data-nosnippet>273</a>                style_layer.id
+<a href=#274 id=274 data-nosnippet>274</a>            );
+<a href=#275 id=275 data-nosnippet>275</a>            <span class="kw">return </span>context
+<a href=#276 id=276 data-nosnippet>276</a>                .send_back(T::LayerMissing::build_from(coords, style_layer.id.clone()))
+<a href=#277 id=277 data-nosnippet>277</a>                .map_err(ProcessGeoJsonError::SendError);
+<a href=#278 id=278 data-nosnippet>278</a>        }
+<a href=#279 id=279 data-nosnippet>279</a>    }
+<a href=#280 id=280 data-nosnippet>280</a>
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>output = projecting.into_inner().finish_output(<span class="bool-val">true</span>, <span class="prelude-val">None</span>);
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>    <span class="kw">let </span>synthetic_layer = geozero::mvt::tile::Layer {
+<a href=#284 id=284 data-nosnippet>284</a>        version: <span class="number">2</span>,
+<a href=#285 id=285 data-nosnippet>285</a>        name: style_layer.id.clone(),
+<a href=#286 id=286 data-nosnippet>286</a>        ..Default::default()
+<a href=#287 id=287 data-nosnippet>287</a>    };
+<a href=#288 id=288 data-nosnippet>288</a>    context
+<a href=#289 id=289 data-nosnippet>289</a>        .send_back(T::SymbolLayerTessellated::build_from(
+<a href=#290 id=290 data-nosnippet>290</a>            coords,
+<a href=#291 id=291 data-nosnippet>291</a>            output.buffer,
+<a href=#292 id=292 data-nosnippet>292</a>            output.features,
+<a href=#293 id=293 data-nosnippet>293</a>            output.has_geometry.then(|| {
+<a href=#294 id=294 data-nosnippet>294</a>                gpu_atlas
+<a href=#295 id=295 data-nosnippet>295</a>                    .cloned()
+<a href=#296 id=296 data-nosnippet>296</a>                    .unwrap_or_else(|| atlas.gpu_upload_handle())
+<a href=#297 id=297 data-nosnippet>297</a>            }),
+<a href=#298 id=298 data-nosnippet>298</a>            synthetic_layer,
+<a href=#299 id=299 data-nosnippet>299</a>            style_layer.id.clone(),
+<a href=#300 id=300 data-nosnippet>300</a>        ))
+<a href=#301 id=301 data-nosnippet>301</a>        .map_err(ProcessGeoJsonError::SendError)
+<a href=#302 id=302 data-nosnippet>302</a>}
 </code></pre></div></section></main></body></html>

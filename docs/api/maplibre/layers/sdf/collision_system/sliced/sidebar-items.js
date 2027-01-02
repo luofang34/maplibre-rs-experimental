@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["SLICE_BUDGET_MOVING","SLICE_BUDGET_SETTLED"],"mod":["lookup","mirror"],"struct":["ActiveEpoch","CommittedEpoch","EpochStepContext"],"type":["MirroredLayerGroup"]};
+window.SIDEBAR_ITEMS = {"constant":["SLICE_BUDGET_MOVING","SLICE_BUDGET_SETTLED"],"mod":["lookup","mirror","source_grids"],"struct":["ActiveEpoch","CommittedEpoch","EpochStepContext"],"type":["MirroredLayerGroup"]};

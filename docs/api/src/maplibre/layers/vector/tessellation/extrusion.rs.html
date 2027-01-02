@@ -187,7 +187,7 @@
 <a href=#187 id=187 data-nosnippet>187</a>            part,
 <a href=#188 id=188 data-nosnippet>188</a>            rounded_corner_distance: evaluate(<span class="kw-2">&amp;</span>options.rounded_corner_distance, zoom),
 <a href=#189 id=189 data-nosnippet>189</a>            translucent: options.translucent,
-<a href=#190 id=190 data-nosnippet>190</a>            suppress_tile_boundary_walls: options.clip_buffer == <span class="prelude-val">Some</span>(<span class="number">0.0</span>),
+<a href=#190 id=190 data-nosnippet>190</a>            suppress_tile_boundary_walls: options.translucent &amp;&amp; options.clip_buffer == <span class="prelude-val">Some</span>(<span class="number">0.0</span>),
 <a href=#191 id=191 data-nosnippet>191</a>            has_pattern: options.has_pattern,
 <a href=#192 id=192 data-nosnippet>192</a>            keep_walls_when_flat: options.keep_walls_when_flat,
 <a href=#193 id=193 data-nosnippet>193</a>        }
