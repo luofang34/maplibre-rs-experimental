@@ -57,6 +57,17 @@ jobs:
       - name: Check # TODO: Also check here multithreaded configurations
         shell: bash
         run: just nightly-check web wasm32-unknown-unknown ${{ inputs.webgl && 'web-webgl' || '""' }}
+      # The browser side of every `cfg` is compiled only here, so its lints run here too.
+      - name: Lint
+        if: ${{ !inputs.webgl && !inputs.multithreaded }}
+        shell: bash
+        run: |
+          just stable-install-clippy
+          just stable-targets wasm32-unknown-unknown
+          cargo +stable clippy --target wasm32-unknown-unknown -p web -p web-tile-worker \
+            --all-targets -- -D warnings
+          cargo +stable clippy --target wasm32-unknown-unknown -p web --lib \
+            --no-default-features --features renderer,web-webgl -- -D warnings
       - name: Test
         shell: bash
         # Chrome draws WebGL in software (SwiftShader, set in web/webdriver.json), since the
