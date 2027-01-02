@@ -7,7 +7,7 @@ This document records the core engineering decisions behind `maplibre` and how t
 Map rendering has a very specific data topology:
 
 - Global singleton state (`Style`, `ViewState`, `WgpuTileViewPattern`, `GpuDemPool`, atlases, frame timings).
-- Sparse, hierarchical per-tile components keyed by `(z, x, y, build_id)` (`WorldTileCoords`) that are queried along parent/child/ancestor pyramid paths every frame (for overscaled vector fallbacks, DEM ancestor draping, and stencil masking).
+- Sparse, hierarchical per-tile components keyed by `(z, x, y)` (`WorldTileCoords`) that are queried along parent/child/ancestor pyramid paths every frame (for overscaled vector fallbacks, DEM ancestor draping, and stencil masking).
 
 Using `maplibre::tcs` (`World`, `Tiles`, `Resources`) instead of an external archetype ECS gives:
 
@@ -27,8 +27,8 @@ GPU applications in browsers, mobile apps, and XR headsets routinely face recove
 
 To hold `60–90+ FPS` (especially on Apple Vision Pro where missed CompositorServices deadlines cause visible judder), the render thread performs **no** network I/O, protobuf/MLT parsing, polygon tessellation, or font glyph rasterization:
 
-- `Environment` parameterizes `Kernel<E>` over `MapWindowConfig`, `AsyncProcedureCall`, `Scheduler`, and `OffscreenKernelEnvironment`.
-- `VectorTransferables`, `RasterTransferables`, and `DemTransferables` let native builds pass heap-allocated buffers directly across channels while single-threaded Web Worker builds serialize into FlatBuffers transferred via zero-copy `postMessage` transfer lists.
+- `Environment` parameterizes `Kernel<E>` over `MapWindowConfig`, `AsyncProcedureCall`, `HttpClient`, and `OffscreenKernelEnvironment`.
+- `VectorTransferables`, `RasterTransferables`, and `DemTransferables` let native builds pass heap-allocated buffers directly across channels while single-threaded Web Worker builds write them into compact little-endian buffers that `postMessage` transfers without a copy.
 - `SharedLoader` (`ResourceLoader`) centralizes caching and in-flight request coalescing so simultaneous tile/glyph/sprite requests from multiple workers share one HTTP connection pool and disk cache.
 
 ## 4. In-Place GPU Updates & Byte-Counted Uploads
@@ -40,7 +40,7 @@ Re-tessellating an entire vector tile whenever a hover state or theme changes wa
    - Uniform-only paint changes update GPU uniform bindings in `Prepare`.
    - Feature-dependent paint, `feature-state`, or `global-state` changes re-evaluate feature paint columns (`vector::feature_paint`) against retained feature properties and write updated byte ranges into `BufferPool` via `UploadQueue::write_buffer`.
    - Only layout or structural source changes trigger worker re-processing.
-3. **Strict upload accounting**: `UploadQueue` wraps `wgpu::Queue` and counts every uploaded byte per frame. `clippy.toml` forbids calling raw `wgpu::Queue::write_buffer` / `write_texture` outside `UploadQueue`, preventing hidden upload spikes.
+3. **Strict upload accounting**: `UploadQueue` wraps `wgpu::Queue` and counts every uploaded byte per frame. `maplibre/clippy.toml` forbids calling raw `wgpu::Queue::write_buffer` / `write_texture` outside `UploadQueue`, preventing hidden upload spikes.
 
 ## 5. Unified 2D, Globe, 3D Terrain, and Stereo XR Pipeline
 
@@ -55,4 +55,4 @@ Rather than maintaining separate renderers for 2D Mercator, 3D globes, terrain, 
 Correctness and architectural hygiene are enforced continuously in CI:
 
 - **MapLibre Style Spec Conformance**: `render-tests` runs 1,700+ pixel (`expected.png`) and query (`expected.json`) fixtures on software Vulkan (`lavapipe`) with a ratcheted `render-tests/ignores.json` baseline (any unexpected failure *or* unremoved newly-passing ignore fails CI), complemented by `maplibre/tests/expression_conformance.rs`.
-- **Static & verification guards**: [`evidence.toml`](../../evidence.toml) (`cargo evidence gate --format=jsonl` and `cargo evidence check --tier=verify`) enforces crate layering DAGs, `wasm32` native-dependency closures, file/function size limits (`<= 500` lines/file, `<= 80` lines/fn, zero `mod.rs`), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and `cargo-deny` (`deny.toml`) as the engine grows. See [Agent Rules & Verification Gates](./agent-rules.md).
+- **Static & verification guards**: [`evidence.toml`](https://github.com/luofang34/maplibre-rs-experimental/blob/main/evidence.toml) (`cargo evidence gate --format=jsonl` and `cargo evidence check --tier=verify`) enforces crate layering DAGs, `wasm32` native-dependency closures, file/function size limits (`<= 500` lines/file, `<= 80` lines/fn, zero `mod.rs`), comment/pattern hygiene, Web worker/DOM isolation, ratcheted panic/ignore ceilings, and `cargo-deny` (`deny.toml`) as the engine grows. See [Agent Rules & Verification Gates](https://github.com/luofang34/maplibre-rs-experimental/blob/main/docs/src/development-documents/agent-rules.md).

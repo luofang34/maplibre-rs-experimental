@@ -5,6 +5,7 @@
 //! upload directly from `next[start..end]` without 4× CPU expansion.
 
 use bytemuck::Pod;
+use rustc_hash::FxHashMap;
 
 use crate::render::{
     resource::{BufferPool, IndexEntry, Queue},
@@ -73,17 +74,22 @@ impl MetadataScratchPool {
     }
 }
 
-/// Last GPU-resident per-quad `SDFShaderFeatureMetadata` state for one bucket.
+/// The metadata the symbol buffer holds, one record per quad, by `IndexEntry::allocation_id()`.
+///
+/// It lasts as long as the allocation, also while no view shows the tile, so a returning bucket
+/// is compared with what the buffer really holds. An allocation without an entry is all zero.
+pub(in crate::layers::sdf::collision_system) type BufferRecords =
+    FxHashMap<u64, Vec<SDFShaderFeatureMetadata>>;
+
+/// What the last placement left visible in one bucket of the view.
 #[derive(Clone, Debug, Default)]
 pub(in crate::layers::sdf) struct CachedBucketMetadata {
     /// `IndexEntry::allocation_id()` of the backing GPU buffer slice.
     pub allocation_id: u64,
-    /// Whether at least one quad in `quads` has target `opacity > 0.0`.
+    /// Whether at least one quad has target `opacity > 0.0`.
     pub has_target_visible: bool,
     /// Latest `start_time_ms` among quads with `start_opacity > 0.0`, or `-1.0` when none.
     pub latest_fade_start_ms: f32,
-    /// One entry per quad; empty when all GPU records are default-zeroed.
-    pub quads: Vec<SDFShaderFeatureMetadata>,
 }
 
 impl CachedBucketMetadata {
@@ -92,7 +98,6 @@ impl CachedBucketMetadata {
             allocation_id,
             has_target_visible: false,
             latest_fade_start_ms: -1.0,
-            quads: Vec::new(),
         }
     }
 
@@ -109,8 +114,7 @@ impl CachedBucketMetadata {
     }
 }
 
-/// Diffs `next` against `prev` (treating a fresh `allocation_id` as all-zero in GPU memory) and
-/// writes only coalesced dirty quad ranges to `pool`.
+/// [`diff_and_upload_bucket_with_scratch`] with buffers of its own.
 #[cfg(test)]
 pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket<
     Q: Queue<B>,
@@ -122,14 +126,15 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket<
     pool: &BufferPool<Q, B, V, I, TM, SDFShaderFeatureMetadata>,
     queue: &Q,
     entry: &IndexEntry,
-    prev: Option<&CachedBucketMetadata>,
+    records: &mut BufferRecords,
     next: Vec<SDFShaderFeatureMetadata>,
 ) -> CachedBucketMetadata {
     let mut scratch = MetadataScratchPool::default();
-    diff_and_upload_bucket_with_scratch(pool, queue, entry, prev, next, &mut scratch)
+    diff_and_upload_bucket_with_scratch(pool, queue, entry, records, next, &mut scratch)
 }
 
-/// Diffs `next` against `prev` and recycles unused `SDFShaderFeatureMetadata` buffers into `scratch`.
+/// Diffs `next` against what the buffer holds for `entry`, writes only the coalesced dirty quad
+/// ranges and recycles unused `SDFShaderFeatureMetadata` buffers into `scratch`.
 pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scratch<
     Q: Queue<B>,
     B,
@@ -140,7 +145,7 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
     pool: &BufferPool<Q, B, V, I, TM, SDFShaderFeatureMetadata>,
     queue: &Q,
     entry: &IndexEntry,
-    prev: Option<&CachedBucketMetadata>,
+    records: &mut BufferRecords,
     next: Vec<SDFShaderFeatureMetadata>,
     scratch: &mut MetadataScratchPool,
 ) -> CachedBucketMetadata {
@@ -153,9 +158,8 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
         return CachedBucketMetadata::empty(allocation_id);
     }
 
-    let prev_slice = prev
-        .filter(|cached| cached.allocation_id == allocation_id)
-        .map_or(&[][..], |cached| cached.quads.as_slice());
+    let prev = records.remove(&allocation_id).unwrap_or_default();
+    let prev_slice = prev.as_slice();
 
     // Fast path 1: all symbols hidden on a newly zeroed allocation or already-zeroed bucket.
     if next.is_empty() && prev_slice.is_empty() {
@@ -168,6 +172,7 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
         scratch.recycle(next);
         let limit = prev_slice.len().min(allocated_quads);
         zero_dirty_quads(pool, queue, entry, prev_slice, 0, limit, scratch);
+        scratch.recycle(prev);
         return CachedBucketMetadata::empty(allocation_id);
     }
 
@@ -190,6 +195,7 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
         let tail_end = prev_slice.len().min(allocated_quads);
         zero_dirty_quads(pool, queue, entry, prev_slice, limit, tail_end, scratch);
     }
+    scratch.recycle(prev);
 
     let (has_target_visible, latest_fade_start_ms) = summarize_bucket_fade(&next);
     let max_retained_cap = if cfg!(target_arch = "wasm32") {
@@ -200,11 +206,11 @@ pub(in crate::layers::sdf::collision_system) fn diff_and_upload_bucket_with_scra
     if next.capacity() > max_retained_cap {
         next.shrink_to_fit();
     }
+    records.insert(allocation_id, next);
     CachedBucketMetadata {
         allocation_id,
         has_target_visible,
         latest_fade_start_ms,
-        quads: next,
     }
 }
 
@@ -248,8 +254,9 @@ fn summarize_bucket_fade(next: &[SDFShaderFeatureMetadata]) -> (bool, f32) {
     (has_target_visible, latest_fade_start_ms)
 }
 
-/// Settles all cached fade metadata at `start_time_ms = 0.0` in both CPU cache and GPU buffers
-/// when `PlacementHistory::rebase_clock_if_idle` resets the fade clock.
+/// Settles the fade metadata of the placed buckets at `start_time_ms = 0.0`, here and in the GPU
+/// buffers, when `PlacementHistory::rebase_clock_if_idle` resets the fade clock. A bucket outside
+/// the view is not drawn and keeps its records until it is placed again.
 pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
     Q: Queue<B>,
     B,
@@ -259,34 +266,32 @@ pub(in crate::layers::sdf::collision_system) fn rebase_uploaded_metadata<
 >(
     pool: &BufferPool<Q, B, V, I, TM, SDFShaderFeatureMetadata>,
     queue: &Q,
-    uploaded: &mut rustc_hash::FxHashMap<
+    records: &mut BufferRecords,
+    uploaded: &mut FxHashMap<
         (crate::coords::WorldTileCoords, crate::style::StyleLayerId),
         CachedBucketMetadata,
     >,
 ) {
-    for ((coords, layer_id), cached) in uploaded.iter_mut() {
+    for ((coords, _), cached) in uploaded.iter_mut() {
         cached.latest_fade_start_ms = if cached.has_target_visible { 0.0 } else { -1.0 };
-        if cached.quads.is_empty() {
+        let Some(quads) = records.get_mut(&cached.allocation_id) else {
             continue;
-        }
-        for quad in &mut cached.quads {
+        };
+        for quad in quads.iter_mut() {
             quad.rebase_settled_fade_to_zero();
         }
         let Some(entry) = pool.as_ref().get_layers(*coords).and_then(|entries| {
             entries
                 .iter()
-                .find(|entry| entry.style_layer_id == *layer_id)
+                .find(|entry| entry.allocation_id() == cached.allocation_id)
         }) else {
             continue;
         };
-        if entry.allocation_id() != cached.allocation_id {
-            continue;
-        }
         let stride = size_of::<SDFShaderFeatureMetadata>() as u64;
         let range = entry.feature_metadata_buffer_range();
         let allocated_quads = ((range.end - range.start) / stride) as usize;
-        let limit = cached.quads.len().min(allocated_quads);
-        if let Some(slice) = cached.quads.get(..limit).filter(|s| !s.is_empty()) {
+        let limit = quads.len().min(allocated_quads);
+        if let Some(slice) = quads.get(..limit).filter(|s| !s.is_empty()) {
             pool.update_feature_metadata_range(queue, entry, 0, slice);
         }
     }
@@ -342,20 +347,16 @@ mod tests {
         }
     }
 
-    fn test_pool_with_bucket(
-        quad_count: usize,
-    ) -> (
-        BufferPool<
-            RecordingQueue,
-            u32,
-            GpuSymbolQuad,
-            u32,
-            ShaderLayerMetadata,
-            SDFShaderFeatureMetadata,
-        >,
+    type TestPool = BufferPool<
         RecordingQueue,
-        WorldTileCoords,
-    ) {
+        u32,
+        GpuSymbolQuad,
+        u32,
+        ShaderLayerMetadata,
+        SDFShaderFeatureMetadata,
+    >;
+
+    fn test_pool_with_bucket(quad_count: usize) -> (TestPool, RecordingQueue, WorldTileCoords) {
         let mut pool = BufferPool::new(
             BackingBufferDescriptor::new(1_u32, 64 * 1024),
             BackingBufferDescriptor::new(2_u32, 64 * 1024),
@@ -368,6 +369,16 @@ mod tests {
             y: 0,
             z: ZoomLevel::from(10),
         };
+        allocate_bucket(&mut pool, &queue, coords, quad_count);
+        (pool, queue, coords)
+    }
+
+    fn allocate_bucket(
+        pool: &mut TestPool,
+        queue: &RecordingQueue,
+        coords: WorldTileCoords,
+        quad_count: usize,
+    ) {
         let buffer = OverAlignedVertexBuffer::from_vecs(
             vec![GpuSymbolQuad::default(); quad_count],
             Vec::new(),
@@ -379,7 +390,7 @@ mod tests {
             ..Default::default()
         };
         pool.replace_layer_geometry_uniform_unless(
-            &queue,
+            queue,
             coords,
             crate::render::resource::UniformLayerUpload {
                 style_layer: style_layer.into(),
@@ -392,7 +403,6 @@ mod tests {
         )
         .expect("allocate test symbol bucket");
         queue.writes.borrow_mut().clear();
-        (pool, queue, coords)
     }
 
     #[test]
@@ -407,18 +417,19 @@ mod tests {
         if let Some(q) = next.get_mut(25) {
             q.set_target_opacity(1.0);
         }
-        let cached = diff_and_upload_bucket(&pool, &queue, entry, None, next.clone());
+        let mut records = BufferRecords::default();
+        diff_and_upload_bucket(&pool, &queue, entry, &mut records, next.clone());
         assert_eq!(*queue.writes.borrow(), vec![((25 * stride) as u64, stride)]);
 
         // Identical follow-up epoch issues 0 writes.
         queue.writes.borrow_mut().clear();
-        let cached = diff_and_upload_bucket(&pool, &queue, entry, Some(&cached), next.clone());
+        diff_and_upload_bucket(&pool, &queue, entry, &mut records, next);
         assert!(queue.writes.borrow().is_empty());
 
         // Hiding that single quad zeroes only that 1 record.
-        let cached = diff_and_upload_bucket(&pool, &queue, entry, Some(&cached), Vec::new());
+        diff_and_upload_bucket(&pool, &queue, entry, &mut records, Vec::new());
         assert_eq!(*queue.writes.borrow(), vec![((25 * stride) as u64, stride)]);
-        assert!(cached.quads.is_empty());
+        assert!(records.is_empty());
     }
 
     #[test]
@@ -436,7 +447,7 @@ mod tests {
                 q.set_target_opacity(1.0);
             }
         }
-        let _ = diff_and_upload_bucket(&pool, &queue, entry, None, next);
+        diff_and_upload_bucket(&pool, &queue, entry, &mut BufferRecords::default(), next);
         assert_eq!(
             *queue.writes.borrow(),
             vec![
@@ -444,5 +455,42 @@ mod tests {
                 ((30 * stride) as u64, stride),
             ]
         );
+    }
+
+    #[test]
+    fn returning_bucket_is_diffed_against_its_records_and_a_reused_range_against_zeros() {
+        let (mut pool, queue, coords) = test_pool_with_bucket(50);
+        let stride = size_of::<SDFShaderFeatureMetadata>();
+        let mut shown = vec![SDFShaderFeatureMetadata::default(); 50];
+        for idx in [2, 5, 30] {
+            shown[idx].set_target_opacity(1.0);
+        }
+        let mut records = BufferRecords::default();
+        let first = pool.index().get_layers(coords).expect("layers")[0].clone();
+        diff_and_upload_bucket(&pool, &queue, &first, &mut records, shown.clone());
+
+        // The tile returns to the view and placement now hides all of its labels.
+        queue.writes.borrow_mut().clear();
+        diff_and_upload_bucket(&pool, &queue, &first, &mut records, Vec::new());
+        assert_eq!(
+            *queue.writes.borrow(),
+            vec![
+                ((2 * stride) as u64, 4 * stride),
+                ((30 * stride) as u64, stride),
+            ]
+        );
+
+        // The range goes to another tile while the records of the first one are still known.
+        diff_and_upload_bucket(&pool, &queue, &first, &mut records, shown);
+        pool.remove_tile(coords);
+        let other = WorldTileCoords { x: 1, ..coords };
+        allocate_bucket(&mut pool, &queue, other, 50);
+        let second = &pool.index().get_layers(other).expect("layers")[0];
+        assert_eq!(
+            second.feature_metadata_buffer_range(),
+            first.feature_metadata_buffer_range()
+        );
+        diff_and_upload_bucket(&pool, &queue, second, &mut records, Vec::new());
+        assert!(queue.writes.borrow().is_empty(), "the new bucket is zeroed");
     }
 }

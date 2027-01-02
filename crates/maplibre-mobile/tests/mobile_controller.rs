@@ -255,3 +255,173 @@ fn runtime_set_style_json_resolves_local_file_tilejson() {
 
     drop(std::fs::remove_dir_all(&dir));
 }
+
+#[test]
+fn globe_north_lock_pan_zoom_orbit_and_snap() {
+    let style = json!({
+        "version": 8,
+        "projection": { "type": "vertical-perspective" },
+        "sky": {},
+        "center": [-98.5, 39.8],
+        "zoom": 3.0,
+        "sources": {},
+        "layers": [
+            {
+                "id": "bg",
+                "type": "background",
+                "paint": { "background-color": "#0b1420" }
+            }
+        ]
+    })
+    .to_string();
+    let map = MapController::new(
+        MapConfig {
+            width: 320,
+            height: 320,
+            pixel_ratio: 1.0,
+            cache_dir: None,
+            max_pitch_deg: 75.0,
+        },
+        style,
+    )
+    .expect("vertical-perspective MapController creation should succeed");
+    map.step_frame(0.016).unwrap();
+
+    // 1. North-locked pan holds bearing near 0° while translating center.
+    let before = map.camera().unwrap();
+    let anchor = map.screen_to_ground(160.0, 160.0).unwrap();
+    assert!(anchor.is_some(), "center ray should hit globe");
+    let _ = map
+        .pan_globe(anchor, 160.0, 160.0, 210.0, 120.0, true, true)
+        .unwrap();
+    let after_pan = map.camera().unwrap();
+    assert!(
+        (after_pan.longitude - before.longitude).abs() > 0.1
+            || (after_pan.latitude - before.latitude).abs() > 0.1
+    );
+    assert!(
+        after_pan.bearing_deg.abs() < 0.05,
+        "north_locked pan drifted bearing to {}",
+        after_pan.bearing_deg
+    );
+
+    // 2. North-locked zoom holds bearing near 0°.
+    map.zoom_globe(180.0, 140.0, 1.4, 0.5, 18.0, 75.0, true)
+        .unwrap();
+    let after_zoom = map.camera().unwrap();
+    assert!(
+        after_zoom.bearing_deg.abs() < 0.05,
+        "north_locked zoom drifted bearing to {}",
+        after_zoom.bearing_deg
+    );
+
+    // 3. North-locked orbit tilts pitch while holding bearing at 0°; unlocked orbit rotates.
+    map.orbit_globe(25.0, 20.0, 75.0, true).unwrap();
+    let tilted = map.camera().unwrap();
+    assert!(
+        tilted.pitch_deg > 10.0,
+        "expected pitch > 10, got {}",
+        tilted.pitch_deg
+    );
+    assert!(
+        tilted.bearing_deg.abs() < 0.05,
+        "north_locked orbit drifted bearing to {}",
+        tilted.bearing_deg
+    );
+
+    map.orbit_globe(32.0, 0.0, 75.0, false).unwrap();
+    let rotated = map.camera().unwrap();
+    assert!(
+        rotated.bearing_deg.abs() > 20.0,
+        "unlocked orbit should rotate bearing, got {}",
+        rotated.bearing_deg
+    );
+
+    // 4. Snap back toward north with lock_north resets bearing to 0°.
+    map.snap_globe_toward(true, 0.0, true, 0.0, 1.0, 75.0, true)
+        .unwrap();
+    let snapped = map.camera().unwrap();
+    assert!(
+        snapped.bearing_deg.abs() < 0.05,
+        "snap_globe_toward should return bearing to 0, got {}",
+        snapped.bearing_deg
+    );
+    assert!(
+        snapped.pitch_deg.abs() < 0.1,
+        "snap_globe_toward should return pitch to 0, got {}",
+        snapped.pitch_deg
+    );
+}
+
+#[test]
+fn drain_missing_images_reports_once_and_clears_after_add() {
+    let style = json!({
+        "version": 8,
+        "center": [0.0, 0.0],
+        "zoom": 1.0,
+        "sources": {
+            "pins": {
+                "type": "geojson",
+                "data": {
+                    "type": "FeatureCollection",
+                    "features": [{
+                        "type": "Feature",
+                        "geometry": { "type": "Point", "coordinates": [0.0, 0.0] },
+                        "properties": { "icon": "test-shield-missing" }
+                    }]
+                }
+            }
+        },
+        "layers": [
+            { "id": "bg", "type": "background", "paint": { "background-color": "#000000" } },
+            {
+                "id": "pin-layer",
+                "type": "symbol",
+                "source": "pins",
+                "layout": {
+                    "icon-image": ["get", "icon"],
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true
+                }
+            }
+        ]
+    })
+    .to_string();
+    let map = MapController::new(
+        MapConfig {
+            width: 128,
+            height: 128,
+            pixel_ratio: 1.0,
+            cache_dir: None,
+            max_pitch_deg: 60.0,
+        },
+        style,
+    )
+    .expect("missing-image MapController creation should succeed");
+
+    let mut seen = Vec::new();
+    for _ in 0..80 {
+        map.step_frame(0.016).unwrap();
+        seen.extend(map.drain_missing_images().unwrap());
+        if seen.contains(&"test-shield-missing".to_owned()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        seen.contains(&"test-shield-missing".to_owned()),
+        "expected StyleImageMissing for test-shield-missing, saw {seen:?}"
+    );
+    assert!(
+        map.drain_missing_images().unwrap().is_empty(),
+        "drain_missing_images should clear queued ids"
+    );
+
+    let rgba = [0_u8, 255, 0, 255].repeat(4 * 4);
+    map.add_image_rgba8("test-shield-missing".to_owned(), 4, 4, rgba, 1.0, false)
+        .unwrap();
+    for _ in 0..10 {
+        map.step_frame(0.016).unwrap();
+    }
+    assert!(map.drain_missing_images().unwrap().is_empty());
+}

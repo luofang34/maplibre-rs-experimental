@@ -1,11 +1,13 @@
 //! Exhaustive swap state and RAII guard for per-slot resources in multi-view frames.
 
+#[cfg(feature = "raster")]
+use crate::raster::cross_fade::RasterCrossFade;
 use crate::{
     engine::context::MapContext,
     render::{
         eventually::Eventually,
         resource::{Surface, Texture},
-        Renderer,
+        AttachmentKey, Renderer,
     },
     sdf::SymbolDepth,
     tcs::world::World,
@@ -27,6 +29,7 @@ pub(super) struct ViewSlotSwapState {
     pub(super) depth_texture: Eventually<Texture>,
     pub(super) depth_readout_texture: Eventually<Texture>,
     pub(super) multisampling_texture: Eventually<Option<Texture>>,
+    pub(super) prepared_for: Option<AttachmentKey>,
     pub(super) symbol_depth: Eventually<SymbolDepth>,
     #[cfg(feature = "experimental")]
     pub(super) sun_depth: Eventually<SunDepth>,
@@ -37,6 +40,8 @@ pub(super) struct ViewSlotSwapState {
     #[cfg(feature = "experimental")]
     pub(super) probe_gpu: Eventually<ProbeGpu>,
     pub(super) edge_cache: EdgeCache,
+    #[cfg(feature = "raster")]
+    pub(super) raster_fade: RasterCrossFade,
 }
 
 impl ViewSlotSwapState {
@@ -48,6 +53,7 @@ impl ViewSlotSwapState {
             depth_texture: Eventually::Uninitialized,
             depth_readout_texture: Eventually::Uninitialized,
             multisampling_texture: Eventually::Uninitialized,
+            prepared_for: None,
             symbol_depth: Eventually::Uninitialized,
             #[cfg(feature = "experimental")]
             sun_depth: Eventually::Uninitialized,
@@ -58,6 +64,8 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu: Eventually::Uninitialized,
             edge_cache: EdgeCache::default(),
+            #[cfg(feature = "raster")]
+            raster_fade: RasterCrossFade::default(),
         }
     }
 
@@ -68,6 +76,7 @@ impl ViewSlotSwapState {
             depth_texture,
             depth_readout_texture,
             multisampling_texture,
+            prepared_for,
             symbol_depth,
             #[cfg(feature = "experimental")]
             sun_depth,
@@ -78,6 +87,8 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu,
             edge_cache,
+            #[cfg(feature = "raster")]
+            raster_fade,
         } = self;
 
         std::mem::swap(surface, &mut renderer.resources.surface);
@@ -91,6 +102,7 @@ impl ViewSlotSwapState {
             multisampling_texture,
             &mut renderer.resources.multisampling_texture,
         );
+        std::mem::swap(prepared_for, &mut renderer.resources.prepared_for);
         if let Some(world_symbol_depth) = world.resources.get_mut::<Eventually<SymbolDepth>>() {
             std::mem::swap(symbol_depth, world_symbol_depth);
         }
@@ -111,6 +123,11 @@ impl ViewSlotSwapState {
             std::mem::swap(probe_gpu, world_probe_gpu);
         }
         std::mem::swap(edge_cache, world.resources.get_or_init_mut::<EdgeCache>());
+        #[cfg(feature = "raster")]
+        std::mem::swap(
+            raster_fade,
+            world.resources.get_or_init_mut::<RasterCrossFade>(),
+        );
     }
 }
 

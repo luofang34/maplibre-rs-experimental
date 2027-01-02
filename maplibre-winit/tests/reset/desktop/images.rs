@@ -94,7 +94,7 @@ fn assert_value(map: &Map<Environment>, dem: bool) {
             panic!("valid elevation");
         };
         assert_eq!(
-            loaded.tile.get(0, 0),
+            loaded.get(0, 0),
             100.0,
             "old DEM cannot replace current elevation after Map.reset"
         );

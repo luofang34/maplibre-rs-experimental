@@ -1,10 +1,12 @@
 //! Placement history follows a symbol across tile replacement, with GPU-interpolated fades.
 use std::time::Duration;
 
+mod bucket;
 pub(in crate::layers::sdf::collision_system) mod repeat_spacing;
 mod state;
 pub(in crate::layers::sdf) mod upload_diff;
 
+use bucket::StateBucket;
 use rustc_hash::FxHashMap;
 use state::{feature_hash, tile_scale, State};
 
@@ -59,7 +61,7 @@ pub(crate) use state::request_memory_trim;
 pub(super) use state::take_trim;
 
 pub(in crate::layers::sdf::collision_system) struct PlacementHistory {
-    states: FxHashMap<StyleLayerId, FxHashMap<u64, Vec<State>>>,
+    states: FxHashMap<StyleLayerId, FxHashMap<u64, StateBucket>>,
     now: Duration,
     prev_now: Option<Duration>,
     active_frame_touched_at: Duration,
@@ -120,8 +122,7 @@ impl PlacementHistory {
         self.states
             .get(&layer_id)?
             .get(&feature_hash(feature))?
-            .iter()
-            .find(|state| state.matches(coords, feature))
+            .find(coords, feature, |_| true)
     }
 
     pub(in crate::layers::sdf::collision_system) fn yielded_to_previous_repeat(&self) -> bool {
@@ -171,14 +172,14 @@ impl PlacementHistory {
         let mut fade_until = self.fade_until_ms;
         for layer_states in self.states.values_mut() {
             for states in layer_states.values_mut() {
-                for state in states.iter_mut() {
+                states.for_each_mut(|state| {
                     fade_until = fade_until.max(state.reanchor_if_started_since(
                         frame,
                         epoch_start_ms,
                         commit_ms,
                         duration_ms,
                     ));
-                }
+                });
             }
         }
         self.fade_until_ms = fade_until;
@@ -215,9 +216,7 @@ impl PlacementHistory {
         self.fade_until_ms = 0.0;
         for layer_states in self.states.values_mut() {
             for states in layer_states.values_mut() {
-                for state in states.iter_mut() {
-                    state.rebase_settled();
-                }
+                states.for_each_mut(State::rebase_settled);
             }
         }
         true
@@ -260,7 +259,7 @@ impl PlacementHistory {
         let retention = Duration::from_secs(1).max(fade_duration);
         self.states.retain(|_, layer_states| {
             layer_states.retain(|_, states| {
-                states.retain_mut(|state| {
+                states.retain(|state| {
                     state.touch_and_is_retained(prev_frame, touched, now, retention)
                 });
                 !states.is_empty()
@@ -299,9 +298,7 @@ impl PlacementHistory {
         self.states.retain(|_, layer_states| {
             let inner_before = layer_states.len();
             layer_states.retain(|_, states| {
-                let vec_before = states.len();
-                states.retain(|state| keep(state, now_ms, fade_ms));
-                if states.len() < vec_before {
+                if states.retain(|state| keep(state, now_ms, fade_ms)) {
                     states.shrink_to_fit();
                 }
                 !states.is_empty()
@@ -338,9 +335,12 @@ impl PlacementHistory {
             return false;
         };
         let (center_x, center_y, half_span) = tile_center_and_half_span(tile);
-        layer_states.values().flatten().any(|state| {
-            state.is_active() && state.overlaps_tile(tile, center_x, center_y, half_span)
-        })
+        layer_states
+            .values()
+            .flat_map(StateBucket::iter)
+            .any(|state| {
+                state.is_active() && state.overlaps_tile(tile, center_x, center_y, half_span)
+            })
     }
 
     /// Whether another tile's copy of the label already took it this frame, so this copy is
@@ -359,9 +359,8 @@ impl PlacementHistory {
             .get(&feature_hash(feature))
             .is_some_and(|states| {
                 states
-                    .iter()
-                    .find(|state| {
-                        state.matches(coords, feature) && !state.is_claimed_by_tile(frame, coords)
+                    .find(coords, feature, |state| {
+                        !state.is_claimed_by_tile(frame, coords)
                     })
                     .is_some_and(|state| state.is_claimed_in_frame(frame))
             })
@@ -396,8 +395,8 @@ impl PlacementHistory {
             .or_default();
         // A state a same-tile feature already took this frame belongs to that feature, so a
         // second feature of the tile with the same key is tracked separately.
-        let existing = states.iter().position(|state| {
-            state.matches(layer.coords, feature) && !state.is_claimed_by_tile(frame, layer.coords)
+        let existing = states.position_of(layer.coords, feature, |state| {
+            !state.is_claimed_by_tile(frame, layer.coords)
         });
         let Some(index) = existing.or_else(|| {
             any_target.then(|| {
@@ -409,24 +408,26 @@ impl PlacementHistory {
                     now_ms,
                     immediate,
                     frame.wrapping_sub(1),
-                ));
-                states.len() - 1
+                ))
             })
         }) else {
             return [FadeRamp::default(); 2];
         };
-        let Some(state) = states.get_mut(index) else {
+        let taken = states.update(index, |state| {
+            // A label repeated across tiles is drawn once, so a parent and child that are both
+            // visible do not double up.
+            if state.is_claimed_in_frame(frame) {
+                return None;
+            }
+            let fade_until = state.update_ramps(target, now_ms, fade_duration_ms);
+            state.claim_for_frame(target, self.now, frame, layer.coords, feature);
+            Some((state.ramps(), fade_until))
+        });
+        let Some((ramps, fade_until)) = taken.flatten() else {
             return [FadeRamp::default(); 2];
         };
-        // A label repeated across tiles is drawn once, so a parent and child that are both
-        // visible do not double up.
-        if state.is_claimed_in_frame(frame) {
-            return [FadeRamp::default(); 2];
-        }
-        let fade_until = state.update_ramps(target, now_ms, fade_duration_ms);
         self.fade_until_ms = self.fade_until_ms.max(fade_until);
-        state.claim_for_frame(target, self.now, frame, layer.coords, feature);
-        state.ramps()
+        ramps
     }
 
     #[cfg(test)]
@@ -469,17 +470,20 @@ impl PlacementHistory {
         let frame = self.frame;
         let now_ms = self.clock_ms;
         let fade_duration_ms = self.fade_duration_ms;
-        if let Some(state) = self
+        let Some(states) = self
             .states
             .get_mut(&layer_id)
             .and_then(|layer_states| layer_states.get_mut(&feature_hash(feature)))
-            .and_then(|states| {
-                states.iter_mut().find(|state| {
-                    state.is_claimed_by_tile(frame, coords) && state.matches(coords, feature)
-                })
-            })
-        {
-            state.update_anchor(anchor, now_ms, fade_duration_ms);
+        else {
+            return;
+        };
+        let claimed = states.position_of(coords, feature, |state| {
+            state.is_claimed_by_tile(frame, coords)
+        });
+        if let Some(index) = claimed {
+            states.update(index, |state| {
+                state.update_anchor(anchor, now_ms, fade_duration_ms);
+            });
         }
     }
 }

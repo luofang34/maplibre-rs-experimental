@@ -107,4 +107,4 @@ maplibre = { version = "0.1.0", features = ["headless"] }
 
 `create_headless_renderer(width, height, cache_path)` initializes an offscreen `Kernel` and `Renderer` (backed by Metal on macOS, DX12/Vulkan on Windows, or Vulkan/Lavapipe on Linux CI), and `HeadlessMap` renders deterministic frames once all requested tiles settle.
 
-See the [Examples](../examples/index.md) chapter for 22 runnable style, terrain, globe, clustering, heatmap, and interactive `MapHandle` examples.
+See the [Examples](../examples/index.md) chapter for runnable style, terrain, globe, clustering, heatmap, and interactive `MapHandle` examples.

@@ -1,34 +1,29 @@
 # Debugging
 
-* log crate
+## Logs
 
+`maplibre-demo` writes its log to standard error at the level `info`. `RUST_LOG` selects another level,
+for everything or for one crate:
 
+```bash
+RUST_LOG=maplibre=debug cargo run -p maplibre-demo
+```
 
-## GPU Debugging
+Release builds contain warnings and errors only, whatever `RUST_LOG` says.
 
-* For WebGL there is SpectorJS is enabled by default right now. For debugging on a desktop environment you can use
-  [RenderDoc](https://renderdoc.org/).
+## GPU debugging
 
-## Frame Profiling
+On Windows and Linux, [RenderDoc](https://renderdoc.org/) captures the frames of the demo.
 
-maplibre-rs is set up to use the Tracy profiler (https://github.com/wolfpld/tracy). It's mainly designed for C++ but has some Rust support.
+## Frame profiling
 
-The connection to Rust uses a project that connects to the tracing crate (https://github.com/nagisa/rust_tracy_client). This uses a set of three crates (tracing-tracy, tracy-client, tracy-client-sys).
+The `trace` feature sends the spans of the renderer to the profiler
+[Tracy](https://github.com/wolfpld/tracy). The host turns it on with
+`maplibre::platform::trace::enable_tracing()` before it installs a `tracing` subscriber of its own: a
+process has only one, and the call changes nothing when there is one already. `maplibre-demo` installs
+the subscriber for its log first, so its own `trace` feature sends no spans to Tracy. Use a debug build,
+because release builds leave the spans out.
 
-Unfortunately, the Tracy project does not use semantic versioning, whereas tracing-tracy, tracy-client, tracy-client sys do.
-
-The current version of the Rust client is at v0.8.1 of Tracy. See the correlating versions in the table below (original at https://github.com/nagisa/rust_tracy_client#version-support-table):
-
-| Tracy  | tracy-client-sys | tracy-client | tracing-tracy |
-|--------|------------------|--------------|---------------|
-| 0.7.1  | 0.9.0            | 0.8.0        | 0.2.0         |
-| 0.7.3  | 0.10.0           | 0.9.0        | 0.3.0         |
-| 0.7.4  | 0.11.0           | 0.10.0       | 0.4.0         |
-| 0.7.5  | 0.12.0           | 0.11.0       | 0.5.0         |
-| 0.7.6  | 0.13.0, 0.14.0   | 0.12.*       | 0.6.*         |
-| v0.7.7 | 0.15.0           | 0.12.*       | 0.6.*         |
-| v0.7.8 | 0.16.0           | 0.12.*       | 0.6.*         |
-| v0.7.8 | 0.16.0           | 0.12.*       | 0.7.*         |
-| v0.7.8 | 0.16.0           | 0.12.*       | 0.8.*         |
-| v0.8.1 | 0.17.*           | 0.13.*       | 0.9.*         |
-| v0.8.1 | 0.17.*           | 0.14.*       | 0.10.*        |
+Tracy and its Rust client must fit together. The
+[version table](https://github.com/nagisa/rust_tracy_client#version-support-table) of the client says
+which Tracy belongs to the version of `tracing-tracy` in the workspace's `Cargo.toml`.
