@@ -63,7 +63,7 @@ impl BufferRecords {
         self.buckets.retain(|&allocation_id, _| keep(allocation_id));
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "headless", feature = "thread-safe-futures"))]
     pub(in crate::layers::sdf::collision_system) fn allocations(
         &self,
     ) -> impl Iterator<Item = u64> + '_ {
