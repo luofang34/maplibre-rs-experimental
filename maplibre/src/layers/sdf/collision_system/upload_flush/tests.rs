@@ -54,7 +54,6 @@ fn placed_meta(allocation_id: u64) -> CachedBucketMetadata {
         allocation_id,
         has_target_visible: true,
         latest_fade_start_ms: -1.0,
-        quads: Vec::new(),
     }
 }
 
