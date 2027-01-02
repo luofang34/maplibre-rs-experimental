@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use maplibre_ffi::MapEngine;
 
-use crate::image_provider::{MobileImageProvider, MobileProviderAdapter};
-use crate::types::{
-    CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
-    MobileMapError, ViewportSize,
+use crate::{
+    image_provider::{MobileImageProvider, MobileProviderAdapter},
+    types::{
+        CameraPose, EdgePadding, GeoBounds, GeoPoint, GroundAnchor, MapConfig, MapProjection,
+        MobileMapError, ViewportSize,
+    },
 };
 
 /// Thread-safe mobile map controller exported to Swift 6 and Kotlin via UniFFI.

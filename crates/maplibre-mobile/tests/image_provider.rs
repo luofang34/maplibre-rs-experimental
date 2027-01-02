@@ -4,8 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
 };
 
 use maplibre_mobile::{
@@ -127,7 +127,10 @@ fn image_provider_resolves_dynamic_shields_without_missing_events_or_reloads() {
             Box::new(SharedProvider(Arc::clone(&recorder))),
         )
         .expect("register_image_provider should succeed");
-    assert!(registered, "headless map must expose image provider registry");
+    assert!(
+        registered,
+        "headless map must expose image provider registry"
+    );
 
     for _ in 0..80 {
         map.step_frame(0.016).unwrap();
