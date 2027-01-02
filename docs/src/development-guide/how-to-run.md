@@ -10,7 +10,10 @@ depending on your operating system.
 * **web** - targets browsers via WebAssembly (`wasm32-unknown-unknown`) with WebGPU and WebGL2 backends.
 * **maplibre (`--features headless`)** - renders maps offscreen without a windowing system via `maplibre::headless::map::HeadlessMap` (used by server rendering, multi-view hosts, and the `render-tests` conformance runner).
 
-All the targets below require you to install [rustup](https://rustup.rs/) to manage your Rust toolchain.
+All the targets below require [rustup](https://rustup.rs/), which manages your Rust toolchain, and the protobuf
+compiler `protoc`, which the build of `maplibre` runs. Install `protoc` with `apt install protobuf-compiler`,
+`brew install protobuf`, or from its [releases](https://github.com/protocolbuffers/protobuf/releases). The `just`
+commands need [just](https://github.com/casey/just).
 
 > __Note__: Make sure you have selected the right toolchain target within rustup. You can use `rustup show` to see your
 > active toolchain. If you want to change the target of the build manually, use the cargo `--target` parameter.
@@ -58,22 +61,11 @@ the projection.
 
 ### Windows
 
-Windows has two additional prerequisites to be able to run. You will need CMake, Visual Studio C++ build tools and the
-sqlite3 library.
+Windows also needs the C++ build tools. Download the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) from the Microsoft website and select
+*C++ build tools* during the installation. SQLite needs no setup, because the build compiles its own copy.
 
-Install [CMake](https://cmake.org/download/) and add it to your path environment variables.
-
-For the C++ build tools, download the [Visual Studio 2022 Build tools](https://visualstudio.microsoft.com/downloads/)
-from the Microsoft website. After the download, while installing the Build tools, make sure that you select the
-*C++ build tools*.
-
-To install sqlite3 you need to build the sqlite3.lib manually with the following
-[steps](https://gist.github.com/zeljic/d8b542788b225b1bcb5fce169ee28c55). This will generate a .lib file that
-you will have to add to the SQLITE3_LIB_DIR environment variable.
-
-Restart your shell to make sure you are using up-to-date environment variables.
-
-Finally, the command below should execute successfully:
+Restart your shell and run the demo:
 
 ```bash
 cargo run -p maplibre-demo
@@ -141,12 +133,6 @@ If not, then you must enable WebGL support:
 ```bash
 just web-lib build --webgl # WebGL
 just web-lib build --webgl --multithreaded # WebGL + multithreaded
-```
-
-Instead of building it is also possible to watch for changes. The same flags as with `web-lib build` are supported:
-
-```bash
-just web-lib watch --webgl
 ```
 
 After building the library you can run the demo server:

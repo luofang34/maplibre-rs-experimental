@@ -44,7 +44,8 @@ declares every function. The main ones are:
 When the app passes a cache directory, the map writes its log to `maplibre.log` in that directory.
 `scripts/check-immersive-stability.py` reads the log of a session in which the camera stands still. It
 fails when the camera moved, when the geometry of the map or its labels changed, when loading did not
-finish, when detailed terrain is missing, or when the map logged an error:
+finish, when detailed terrain is missing, or when the map logged an error. Use a debug build of the
+library, because release builds log only warnings and errors:
 
 ```bash
 python3 scripts/check-immersive-stability.py maplibre.log
