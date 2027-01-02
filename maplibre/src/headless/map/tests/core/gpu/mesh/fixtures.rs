@@ -307,9 +307,7 @@ pub(super) async fn settle_live_frames(
         if predicate(&pixels) {
             return pixels;
         }
-        for _ in 0..8 {
-            crate::headless::map::test_async::yield_once().await;
-        }
+        crate::headless::map::test_async::finish_worker_calls(map).await;
     }
     pixels
 }
