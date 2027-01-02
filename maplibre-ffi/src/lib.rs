@@ -26,13 +26,9 @@ pub use custom_layer_api::{
     maplibre_map_register_custom_layer, maplibre_map_remove_custom_layer,
     MaplibreCustomLayerCallbacks,
 };
-pub use engine::MapEngine;
-pub use lifecycle::{
-    maplibre_handle_destroy, maplibre_handle_set_camera, maplibre_handle_set_feature_state_json,
-    maplibre_handle_set_style_json, maplibre_last_error_message, maplibre_map_clone_handle,
-    maplibre_map_create, maplibre_map_destroy, maplibre_map_get_camera, maplibre_map_resize,
-    maplibre_map_set_camera, maplibre_string_free, maplibre_version, MaplibreCamera,
-    MaplibreConfig, MaplibreHandle, MaplibreMap,
+pub use engine::{
+    compass_heading, max_allowed_pitch, normalize_degrees, north_lock_config,
+    shortest_signed_angle_deg, CompassHeadingInfo, MapEngine, MotionStepOutcome, NorthLockConfig,
 };
 pub use maplibre::{
     sdf::assets::{
@@ -40,6 +36,13 @@ pub use maplibre::{
         StyleImageProvider,
     },
     style::StyleImage,
+};
+pub use lifecycle::{
+    maplibre_handle_destroy, maplibre_handle_set_camera, maplibre_handle_set_feature_state_json,
+    maplibre_handle_set_style_json, maplibre_last_error_message, maplibre_map_clone_handle,
+    maplibre_map_create, maplibre_map_destroy, maplibre_map_get_camera, maplibre_map_resize,
+    maplibre_map_set_camera, maplibre_string_free, maplibre_version, MaplibreCamera,
+    MaplibreConfig, MaplibreHandle, MaplibreMap,
 };
 pub use render_api::{
     maplibre_map_needs_redraw, maplibre_map_query_rendered_features_json, maplibre_map_render_rgba8,

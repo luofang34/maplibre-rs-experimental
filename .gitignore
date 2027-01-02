@@ -58,5 +58,7 @@ apple/build/
 apple/MapLibreKit/.build/
 apple/MapLibreKit/.swiftpm/
 apple/MapLibreKit/Sources/MapLibreKit/Generated/
+android/maplibre-kit/src/main/kotlin/uniffi/
+android/maplibre-kit/src/main/jniLibs/
 apple/MapLibreKit/Sources/maplibre_mobileFFI/include/*.h
 *.xcframework/
