@@ -168,10 +168,9 @@ mod tests {
     fn work_and_memory_of_this_process_are_measured() {
         let before = cpu_time().expect("process CPU time");
         let started = std::time::Instant::now();
-        let mut sum = 0_u64;
-        // Windows counts in steps of 15.625 ms.
-        while started.elapsed() < Duration::from_millis(100) {
-            sum = std::hint::black_box(sum.wrapping_add(1));
+        // The clock moves in steps, of 15.625 ms on Windows, and a busy machine shares its time.
+        while cpu_time().expect("process CPU time") == before {
+            assert!(started.elapsed() < Duration::from_secs(30));
         }
         assert!(cpu_time().expect("process CPU time") > before);
         let resident = resident_mib();
