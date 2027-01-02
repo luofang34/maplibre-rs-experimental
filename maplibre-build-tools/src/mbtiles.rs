@@ -11,7 +11,7 @@ pub struct Error {
     input: std::path::PathBuf,
     output: std::path::PathBuf,
     #[source]
-    source: ExtractionError,
+    source: Box<ExtractionError>,
 }
 
 /// Extracts gzipped vector tiles and metadata into a new output directory.
@@ -26,7 +26,7 @@ pub fn extract_blocking(
         Error {
             input: input.as_ref().into(),
             output: output.as_ref().into(),
-            source,
+            source: Box::new(source),
         }
     })
 }

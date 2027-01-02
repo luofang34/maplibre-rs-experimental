@@ -35,6 +35,10 @@ jobs:
       - name: Check x86_64 windows
         shell: powershell
         run: just check maplibre-demo x86_64-pc-windows-msvc
+      # The demo leaves some features off, and file access differs on Windows.
+      - name: Lint every feature of maplibre
+        shell: powershell
+        run: cargo clippy -p maplibre --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
       - name: Test x86_64 windows
         shell: powershell
         run: just test maplibre-demo x86_64-pc-windows-msvc

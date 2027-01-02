@@ -32,7 +32,7 @@ jobs:
           just stable-install-clippy
           cargo clippy -p maplibre --all-targets --features "headless thread-safe-futures" \
             --target x86_64-unknown-linux-gnu -- -D warnings
-          cargo clippy -p maplibre --all-targets --features "headless thread-safe-futures experimental chartpack" \
+          cargo clippy -p maplibre --all-targets --all-features \
             --target x86_64-unknown-linux-gnu -- -D warnings
       - name: Build unit and integration tests
         shell: bash
