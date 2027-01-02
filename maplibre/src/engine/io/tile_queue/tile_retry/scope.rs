@@ -1,7 +1,5 @@
 //! What the next request for a tile is for, and which sources it asks.
 
-use std::collections::BTreeSet;
-
 /// What the next request for a tile is for, so that it can leave the tile's other sources as
 /// they are.
 #[derive(Clone, Debug, Default)]
@@ -9,8 +7,8 @@ pub(super) enum Scope {
     /// Nothing changed since the last request was made.
     #[default]
     Nothing,
-    /// The data of these sources changed, or their pauses ran out.
-    Sources(BTreeSet<String>),
+    /// The data of these sources changed, or their pauses ran out. Sorted, each once.
+    Sources(Vec<String>),
     /// Anything about the tile may have changed.
     Everything,
 }
@@ -18,14 +16,18 @@ pub(super) enum Scope {
 impl Scope {
     /// Adds `sources`, or everything (`None`), which outranks any sources, whichever comes first.
     pub(super) fn add(&mut self, sources: Option<&[String]>) {
-        match (&mut *self, sources) {
-            (Self::Everything, _) => {}
-            (Self::Sources(scope), Some(sources)) => scope.extend(sources.iter().cloned()),
-            (Self::Nothing, Some(sources)) => {
-                *self = Self::Sources(sources.iter().cloned().collect());
-            }
-            (_, None) => *self = Self::Everything,
-        }
+        let (Some(sources), false) = (sources, matches!(self, Self::Everything)) else {
+            *self = Self::Everything;
+            return;
+        };
+        let mut scope = match std::mem::take(self) {
+            Self::Sources(scope) => scope,
+            Self::Nothing | Self::Everything => Vec::new(),
+        };
+        scope.extend_from_slice(sources);
+        scope.sort_unstable();
+        scope.dedup();
+        *self = Self::Sources(scope);
     }
 
     /// Adds what `other` is for.
@@ -34,7 +36,7 @@ impl Scope {
             Self::Nothing => {}
             Self::Everything => *self = Self::Everything,
             Self::Sources(sources) => {
-                self.add(Some(&sources.into_iter().collect::<Vec<_>>()));
+                self.add(Some(&sources));
             }
         }
     }

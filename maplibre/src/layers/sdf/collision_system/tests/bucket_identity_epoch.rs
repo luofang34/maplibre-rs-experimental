@@ -208,6 +208,7 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
             style: &style,
             queue: &renderer.queue,
             history: &mut history,
+            records: &mut FxHashMap::default(),
             uploaded: &mut uploaded,
             scratch: &mut scratch,
             sliced: true,
@@ -228,6 +229,7 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
             style: &style,
             queue: &renderer.queue,
             history: &mut history,
+            records: &mut FxHashMap::default(),
             uploaded: &mut uploaded,
             scratch: &mut scratch,
             sliced: true,
@@ -237,6 +239,40 @@ async fn mirrored_group_skips_tile_when_leader_allocation_changed() {
     assert!(!uploaded.contains_key(&(coords_a, follower_id)));
     assert!(uploaded.contains_key(&(coords_b, follower_id)));
     assert!(epoch.into_committed().saw_background_change);
+}
+
+#[tokio::test]
+async fn records_end_with_their_allocation_even_when_no_bucket_is_placed() {
+    let (_, renderer) = create_headless_renderer(64, 64, None)
+        .await
+        .expect("renderer");
+    let sizes = BufferPoolSizes {
+        vertices: 64,
+        indices: 128,
+        feature_metadata: 64,
+        layer_metadata: 16,
+    };
+    let mut pool = SymbolBufferPool::from_device_with_sizes(&renderer.device, sizes);
+    let (_, evicted) = test_view_and_tile();
+    let resident = WorldTileCoords::from((1, 0, ZoomLevel::new(4)));
+    let [evicted_id, resident_id] = [evicted, resident].map(|coords| {
+        let layer = StyleLayer::default();
+        upsert_test_bucket(&mut pool, &renderer.queue, coords, layer, 1, false)
+    });
+    let mut system = CollisionSystem::default();
+    for id in [evicted_id, resident_id] {
+        system
+            .records
+            .insert(id, vec![SDFShaderFeatureMetadata::zeroed()]);
+    }
+
+    pool.remove_tile(evicted);
+    let mut world = World::default();
+    world.resources.insert(Eventually::Initialized(pool));
+    system.prune_evicted_uploads(&world);
+
+    let kept: Vec<u64> = system.records.keys().copied().collect();
+    assert_eq!(kept, [resident_id]);
 }
 
 #[tokio::test]

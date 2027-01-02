@@ -8,10 +8,7 @@
 //! namespace was invalidated, the display's pixel ratio changed, or a provider was
 //! temporarily unavailable.
 
-use std::{
-    collections::{BTreeMap, HashSet},
-    time::Duration,
-};
+use std::{collections::HashSet, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +18,7 @@ use crate::{
         apc::{IntoMessage, Message, MessageTag},
         tile_retry::{self, RequestKind},
     },
-    tcs::{tiles::TileComponent, world::World},
+    tcs::{tiles::TileComponent, vec_map::VecMap, world::World},
 };
 
 /// The wait before a tile whose provider was unavailable is requested again, doubling with
@@ -91,7 +88,7 @@ pub(crate) use crate::render::view_state::{set_pixel_ratio, DisplayPixelRatio};
 /// `only_sources` refreshes preserve provided images belonging to untouched sources.
 #[derive(Default)]
 pub(crate) struct TileProvidedImages {
-    by_source: BTreeMap<String, Vec<String>>,
+    by_source: VecMap<String, Vec<String>>,
     pixel_ratio: f32,
     /// The request whose worker still waits for images.
     awaiting: Option<u64>,

@@ -1,9 +1,6 @@
 //! Coalescing best-fit range suballocator for fixed-capacity GPU buffer pages.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Range,
-};
+use std::{collections::BTreeSet, ops::Range};
 
 use super::{BackingBufferType, WorldTileCoords};
 
@@ -94,8 +91,8 @@ pub(super) const fn lockstep_vertex_alignment(vertex_stride: u64, record_stride:
 pub(super) struct RangeAllocator {
     capacity: u64,
     used_bytes: u64,
-    /// Disjoint, non-adjacent free intervals keyed by `start -> len`.
-    free_by_offset: BTreeMap<u64, u64>,
+    /// Disjoint, non-adjacent free intervals ordered by `(start, len)`.
+    free_by_offset: BTreeSet<(u64, u64)>,
     /// Identical free intervals ordered by `(len, start)` for `O(log F)` best-fit search.
     free_by_size: BTreeSet<(u64, u64)>,
 }
@@ -103,18 +100,14 @@ pub(super) struct RangeAllocator {
 impl RangeAllocator {
     /// Creates an allocator with `[0, capacity)` initially free.
     pub(super) fn new(capacity: u64) -> Self {
-        let mut free_by_offset = BTreeMap::new();
-        let mut free_by_size = BTreeSet::new();
-        if capacity > 0 {
-            free_by_offset.insert(0, capacity);
-            free_by_size.insert((capacity, 0));
-        }
-        Self {
+        let mut allocator = Self {
             capacity,
             used_bytes: 0,
-            free_by_offset,
-            free_by_size,
-        }
+            free_by_offset: BTreeSet::new(),
+            free_by_size: BTreeSet::new(),
+        };
+        allocator.clear();
+        allocator
     }
 
     /// Resets the allocator back to `[0, capacity)` completely free.
@@ -123,9 +116,18 @@ impl RangeAllocator {
         self.free_by_offset.clear();
         self.free_by_size.clear();
         if self.capacity > 0 {
-            self.free_by_offset.insert(0, self.capacity);
-            self.free_by_size.insert((self.capacity, 0));
+            self.insert_free(0, self.capacity);
         }
+    }
+
+    fn insert_free(&mut self, start: u64, len: u64) {
+        self.free_by_offset.insert((start, len));
+        self.free_by_size.insert((len, start));
+    }
+
+    fn remove_free(&mut self, start: u64, len: u64) {
+        self.free_by_offset.remove(&(start, len));
+        self.free_by_size.remove(&(len, start));
     }
 
     /// Size in bytes of the largest contiguous free block currently available.
@@ -146,18 +148,12 @@ impl RangeAllocator {
         let block_end = block_start + block_len;
         let alloc_end = aligned_start + size;
 
-        self.free_by_offset.remove(&block_start);
-        self.free_by_size.remove(&(block_len, block_start));
-
+        self.remove_free(block_start, block_len);
         if aligned_start > block_start {
-            let prefix_len = aligned_start - block_start;
-            self.free_by_offset.insert(block_start, prefix_len);
-            self.free_by_size.insert((prefix_len, block_start));
+            self.insert_free(block_start, aligned_start - block_start);
         }
         if alloc_end < block_end {
-            let suffix_len = block_end - alloc_end;
-            self.free_by_offset.insert(alloc_end, suffix_len);
-            self.free_by_size.insert((suffix_len, alloc_end));
+            self.insert_free(alloc_end, block_end - alloc_end);
         }
 
         self.used_bytes += size;
@@ -175,26 +171,25 @@ impl RangeAllocator {
         debug_assert!(end <= self.capacity && len <= self.used_bytes);
         self.used_bytes = self.used_bytes.saturating_sub(len);
 
-        if let Some((&prev_start, &prev_len)) = self.free_by_offset.range(..=start).next_back() {
+        let mut up_to_start = self.free_by_offset.range(..=(start, u64::MAX));
+        if let Some(&(prev_start, prev_len)) = up_to_start.next_back() {
             debug_assert!(
                 prev_start + prev_len <= start,
                 "overlapping free in RangeAllocator"
             );
             if prev_start + prev_len == start {
-                self.free_by_offset.remove(&prev_start);
-                self.free_by_size.remove(&(prev_len, prev_start));
+                self.remove_free(prev_start, prev_len);
                 start = prev_start;
             }
         }
 
-        if let Some(next_len) = self.free_by_offset.remove(&end) {
-            self.free_by_size.remove(&(next_len, end));
+        let mut from_end = self.free_by_offset.range((end, 0)..=(end, u64::MAX));
+        if let Some(&(next_start, next_len)) = from_end.next() {
+            self.remove_free(next_start, next_len);
             end += next_len;
         }
 
-        let merged_len = end - start;
-        self.free_by_offset.insert(start, merged_len);
-        self.free_by_size.insert((merged_len, start));
+        self.insert_free(start, end - start);
     }
 
     fn find_best_fit(&self, size: u64, align: u64) -> Option<(u64, u64, u64)> {

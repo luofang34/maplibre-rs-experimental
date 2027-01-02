@@ -21,12 +21,13 @@
     )
 )]
 
-use std::path::PathBuf;
+use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
 #[cfg(feature = "headless")]
 use maplibre::coords::LatLon;
 use maplibre::{projection::ProjectionType, render::settings::WgpuSettings};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 #[cfg(any(feature = "headless", test))]
 mod coordinates;
 #[cfg(feature = "headless")]
@@ -177,6 +178,20 @@ struct BenchArgs {
     /// Emit structured JSON benchmark report to stdout.
     #[clap(long)]
     json: bool,
+    /// Draw this scene file of the shared native comparison instead of a scenario, and print its
+    /// JSON report.
+    #[clap(
+        long,
+        requires_all = ["fixtures", "image_dir"],
+        conflicts_with_all = ["scenario", "style", "width", "height", "frames", "timeout_secs", "json"]
+    )]
+    scene: Option<PathBuf>,
+    /// Directory of the data snapshot the scene names.
+    #[clap(long, requires = "scene")]
+    fixtures: Option<PathBuf>,
+    /// Existing empty directory for the pictures the scene asks for.
+    #[clap(long, requires = "scene")]
+    image_dir: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -276,7 +291,20 @@ fn run_snapshot_command(args: &SnapshotArgs) -> Result<(), Box<dyn std::error::E
 }
 
 #[cfg(feature = "headless")]
-fn run_bench_command(args: &BenchArgs) -> Result<(), Box<dyn std::error::Error>> {
+fn run_bench_command(
+    args: &BenchArgs,
+    warnings: bench::scene::EngineWarnings,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    if let (Some(scene), Some(fixtures), Some(image_dir)) =
+        (&args.scene, &args.fixtures, &args.image_dir)
+    {
+        return bench::scene::run(&bench::scene::SceneOptions {
+            scene: scene.clone(),
+            fixtures: fixtures.clone(),
+            image_dir: image_dir.clone(),
+            warnings,
+        });
+    }
     bench::run_bench(&bench::BenchOptions {
         scenario: args.scenario,
         style_override: args.style.clone(),
@@ -285,18 +313,24 @@ fn run_bench_command(args: &BenchArgs) -> Result<(), Box<dyn std::error::Error>>
         frames: args.frames,
         timeout_secs: args.timeout_secs,
         json: args.json,
-    })
+    })?;
+    Ok(ExitCode::SUCCESS)
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     // Captures both tracing events and `log` records; RUST_LOG selects the level.
-    tracing_subscriber::fmt()
+    let log = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_env_filter(
+        .with_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+        );
+    let log = tracing_subscriber::registry().with(log);
+    #[cfg(feature = "headless")]
+    let warnings = bench::scene::EngineWarnings::default();
+    #[cfg(feature = "headless")]
+    let log = log.with(warnings.layer());
+    log.init();
 
     #[cfg(feature = "trace")]
     maplibre::platform::trace::enable_tracing();
@@ -304,7 +338,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     match &cli.command {
-        Commands::Headed(args) => run_headed_command(args),
+        Commands::Headed(args) => run_headed_command(args)?,
         #[cfg(feature = "headless")]
         Commands::Headless {
             tile_size,
@@ -312,12 +346,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             max,
         } => maplibre::platform::run_multithreaded(async {
             headless::run_headless(*tile_size, *min, *max).await
-        })?,
+        })??,
         #[cfg(feature = "headless")]
-        Commands::Snapshot(args) => run_snapshot_command(args),
+        Commands::Snapshot(args) => run_snapshot_command(args)?,
         #[cfg(feature = "headless")]
-        Commands::Bench(args) => run_bench_command(args),
+        Commands::Bench(args) => return run_bench_command(args, warnings),
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]

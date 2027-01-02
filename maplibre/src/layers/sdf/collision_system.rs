@@ -57,6 +57,7 @@ pub struct CollisionSystem {
     depth_occlusion: upload_flush::DepthOcclusionState,
     uploaded:
         FxHashMap<(WorldTileCoords, crate::style::StyleLayerId), upload_diff::CachedBucketMetadata>,
+    records: upload_diff::BufferRecords,
     scratch: upload_diff::MetadataScratchPool,
     draw_sort: policy::draw_sort::DrawSort,
     /// Persistent scratch set of currently visible covering tile coordinates.
@@ -284,9 +285,6 @@ impl CollisionSystem {
     }
 
     fn prune_evicted_uploads(&mut self, world: &crate::tcs::world::World) {
-        if self.uploaded.is_empty() {
-            return;
-        }
         let Some(Eventually::Initialized(pool)) =
             world.resources.get::<Eventually<SymbolBufferPool>>()
         else {
@@ -298,14 +296,12 @@ impl CollisionSystem {
         }
         self.last_pool_revision = rev;
         let index = pool.as_ref();
-        self.uploaded.retain(|(coords, layer_id), cached| {
-            let keep = index
+        self.records
+            .retain(|&allocation, _| index.holds(allocation));
+        self.uploaded.retain(|(coords, layer_id), _| {
+            index
                 .get_layers(*coords)
-                .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == *layer_id));
-            if !keep {
-                self.scratch.recycle(std::mem::take(&mut cached.quads));
-            }
-            keep
+                .is_some_and(|entries| entries.iter().any(|e| e.style_layer_id == *layer_id))
         });
     }
 
@@ -318,6 +314,7 @@ impl CollisionSystem {
                 (self.grid_cache, self.draw_sort) = Default::default();
                 (self.sig_cache, self.scratch) = Default::default();
                 self.uploaded.shrink_to_fit();
+                self.records.shrink_to_fit();
                 self.seen.shrink_to_fit();
             }
         }
@@ -434,6 +431,7 @@ impl CollisionSystem {
                 upload_diff::rebase_uploaded_metadata(
                     pool,
                     &ctx.renderer.queue,
+                    &mut self.records,
                     &mut self.uploaded,
                 );
             }
@@ -468,6 +466,7 @@ impl System for CollisionSystem {
         if !super::style_has_symbol_layers(&ctx.style)
             && super::symbol_pool_empty(&ctx.world)
             && self.uploaded.is_empty()
+            && self.records.is_empty()
             && self.active_epoch.is_none()
             && !self.history.is_fading()
         {
