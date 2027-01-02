@@ -93,3 +93,26 @@ fn missing_directory_returns_a_walk_error() {
     );
     assert!(matches!(result, Err(super::WgslError::Walk(_))));
 }
+
+#[test]
+fn rewritten_shaders_differ_by_what_they_do_but_not_by_local_names() -> Result<(), super::WgslError>
+{
+    let mut validator = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    );
+    let mut rewritten =
+        |source: &str| super::rewritten(&mut validator, Path::new("test.wgsl"), source);
+    let original = rewritten(
+        "fn f(left: f32, right: f32) -> f32 { let half = left * 0.5; return half - right; }",
+    )?;
+    assert_eq!(
+        rewritten("fn f(a:f32,b:f32)->f32{let c=a*0.5;return c-b;}")?,
+        original
+    );
+    assert_ne!(
+        rewritten("fn f(a:f32,b:f32)->f32{let c=a*0.5;return c-a;}")?,
+        original
+    );
+    Ok(())
+}
