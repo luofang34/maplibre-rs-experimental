@@ -15,12 +15,49 @@ use crate::{
             SlotResidencyFloor,
         },
         frame_input::FrameInput,
-        frame_signals::FollowUp,
-        view_state::ViewState,
+        frame_signals::{mark_dirty, FollowUp},
+        view_state::{flight::CameraFlights, ViewState},
+        xr::PrefetchView,
     },
     schedule::{RenderStageLabel, StageLabel},
     sdf::provided::DisplayPixelRatio,
+    tcs::world::World,
 };
+
+/// The input and the camera moves of the map's own view, and the view it will soon need tiles
+/// for, kept from a frame that draws other views.
+struct OwnView {
+    input: FrameInput,
+    flights: Option<CameraFlights>,
+    ahead: Option<PrefetchView>,
+}
+
+impl OwnView {
+    fn set_aside(world: &mut World) -> Self {
+        let resources = &mut world.resources;
+        Self {
+            input: *resources.get_or_init_mut::<FrameInput>(),
+            flights: resources.remove::<CameraFlights>(),
+            ahead: resources.remove::<PrefetchView>(),
+        }
+    }
+
+    /// Puts the own view back, asking for another frame while its camera is on the move.
+    fn put_back(self, world: &mut World) {
+        world.resources.insert(self.input);
+        if let Some(ahead) = self.ahead {
+            world.resources.insert(ahead);
+        }
+        let Some(flights) = self.flights else {
+            return;
+        };
+        let moving = flights.active.is_some();
+        world.resources.insert(flights);
+        if moving {
+            mark_dirty(world);
+        }
+    }
+}
 
 impl HeadlessMap {
     fn collect_active_slots(
@@ -72,6 +109,10 @@ impl HeadlessMap {
 
     /// Renders all active slots in `frame` over one shared `World`, retaining tiles and drapes
     /// for both active and skipped registered slots.
+    ///
+    /// The time of `frame` becomes the map's. The map's own view keeps its camera and the eye
+    /// the host set for it. A camera move of the own view goes on with that view's next frame,
+    /// and [`Self::needs_redraw`] asks for one until the move ends.
     pub fn run_multi_view_frame(&mut self, frame: MultiViewFrame) -> Result<(), MultiViewError> {
         use crate::io::apc::AsyncProcedureCall as _;
         self.map_context
@@ -95,7 +136,9 @@ impl HeadlessMap {
         registry.frame_counter = registry.frame_counter.wrapping_add(1);
         let frame_number = registry.frame_counter;
 
+        let own_view = OwnView::set_aside(&mut self.map_context.world);
         let result = self.execute_multi_view(&frame, &active, &mut registry, frame_number);
+        own_view.put_back(&mut self.map_context.world);
 
         self.map_context
             .world
