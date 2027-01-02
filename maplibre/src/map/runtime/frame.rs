@@ -4,12 +4,13 @@ use crate::{
     context::MapContext,
     projection::ProjectionType,
     render::{
-        eye_covering,
+        eye_covering::{self, MultiViewExtractCovering},
         frame_input::{apply_frame_input, FrameInput},
         frame_signals, frame_trace,
         memory_budget::FrameUploads,
         resolved_view::ResolvedFrameView,
         tracked_pass::RenderStats,
+        view_state::ViewState,
     },
     schedule::{
         system::{timings::FrameTimings, SystemResult},
@@ -111,10 +112,9 @@ pub fn frame_input_system(
         tracing::error!(%error, "host view rejected; preserving the last valid view");
     }
     if !reuses_content {
-        let moved = if input.view.is_some() {
-            external_camera_moved(world, view_state)
-        } else {
-            frame_signals::camera_moved(world, view_state)
+        let moved = match world.resources.get::<MultiViewExtractCovering>() {
+            Some(multi) if multi.active => multi.camera_moved,
+            _ => moved_since_drawn(frame_signals::last_camera(world), view_state),
         };
         let moving = !input.timestamp.is_zero() && moved;
         world
@@ -134,16 +134,17 @@ fn camera_snapshot_moved(drawn: &[f64; 24], current: &[f64; 24]) -> bool {
     })
 }
 
-fn external_camera_moved(
-    world: &crate::tcs::world::World,
-    view_state: &crate::render::view_state::ViewState,
-) -> bool {
+/// Whether a view moved away from `drawn`, the camera it drew last. The pose a host reports for
+/// a resting eye carries noise, which is no movement.
+pub(crate) fn moved_since_drawn(drawn: Option<&[f64; 24]>, view_state: &ViewState) -> bool {
     let current = frame_signals::camera_of(view_state);
-    world
-        .resources
-        .get::<frame_signals::FrameSignals>()
-        .and_then(|signals| signals.cameras.get(frame_signals::eye_index(world)))
-        .is_some_and(|drawn| camera_snapshot_moved(drawn, &current))
+    drawn.is_some_and(|drawn| {
+        if view_state.has_external_view() {
+            camera_snapshot_moved(drawn, &current)
+        } else {
+            *drawn != current
+        }
+    })
 }
 
 /// Publishes or refreshes [`ResolvedFrameView`] in `world.resources` when camera or projection

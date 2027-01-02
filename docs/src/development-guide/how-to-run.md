@@ -5,12 +5,15 @@ There are multiple demos of maplibre-rs for different targets. Some targets have
 depending on your operating system.
 
 * **maplibre-demo** - targets Windows, macOS and Linux, it is built directly with cargo.
-* **apple** - targets iOS and macOS and relies on the xcode IDE (`apple/visionos` targets Apple Vision Pro via C ABI + Metal).
+* **MapLibreKit** - Swift package for iOS and macOS apps; see [Apple](#apple).
 * **android** - targets 64-bit Android devices and emulators (`arm64-v8a` and `x86_64`, `minSdk 23`) in Android Studio / Gradle.
 * **web** - targets browsers via WebAssembly (`wasm32-unknown-unknown`) with WebGPU and WebGL2 backends.
 * **maplibre (`--features headless`)** - renders maps offscreen without a windowing system via `maplibre::headless::map::HeadlessMap` (used by server rendering, multi-view hosts, and the `render-tests` conformance runner).
 
-All the targets below require you to install [rustup](https://rustup.rs/) to manage your Rust toolchain.
+All the targets below require [rustup](https://rustup.rs/), which manages your Rust toolchain, and the protobuf
+compiler `protoc`, which the build of `maplibre` runs. Install `protoc` with `apt install protobuf-compiler`,
+`brew install protobuf`, or from its [releases](https://github.com/protocolbuffers/protobuf/releases). The `just`
+commands need [just](https://github.com/casey/just).
 
 > __Note__: Make sure you have selected the right toolchain target within rustup. You can use `rustup show` to see your
 > active toolchain. If you want to change the target of the build manually, use the cargo `--target` parameter.
@@ -58,22 +61,11 @@ the projection.
 
 ### Windows
 
-Windows has two additional prerequisites to be able to run. You will need CMake, Visual Studio C++ build tools and the
-sqlite3 library.
+Windows also needs the C++ build tools. Download the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) from the Microsoft website and select
+*C++ build tools* during the installation. SQLite needs no setup, because the build compiles its own copy.
 
-Install [CMake](https://cmake.org/download/) and add it to your path environment variables.
-
-For the C++ build tools, download the [Visual Studio 2022 Build tools](https://visualstudio.microsoft.com/downloads/)
-from the Microsoft website. After the download, while installing the Build tools, make sure that you select the
-*C++ build tools*.
-
-To install sqlite3 you need to build the sqlite3.lib manually with the following
-[steps](https://gist.github.com/zeljic/d8b542788b225b1bcb5fce169ee28c55). This will generate a .lib file that
-you will have to add to the SQLITE3_LIB_DIR environment variable.
-
-Restart your shell to make sure you are using up-to-date environment variables.
-
-Finally, the command below should execute successfully:
+Restart your shell and run the demo:
 
 ```bash
 cargo run -p maplibre-demo
@@ -107,28 +99,18 @@ Finally, run the `demo` configuration in Android Studio to launch the maplibre-r
  
 ## Apple
 
-Apple builds rely on the [XCode IDE](https://apps.apple.com/us/app/xcode/id497799835?ls=1&mt=12).
-Start by installing XCode and open the project within `./apple/xcode`.
+There is no iOS app in this repository. iOS and macOS apps use the Swift package `MapLibreKit`. Building it
+needs the full Xcode, because Apple's separate Command Line Tools have no iOS SDK. Build and test it from
+the command line:
 
-> Cargo is used in to build the maplibre library in the build phases of the XCode project configuration.
+```bash
+just build-maplibrekit-xcframework
+just test-maplibrekit
+```
 
-### iOS
-
-You can use XCode to run on a iOS Simulator or a real device. Install a simulator in XCode.
-Version 9 is the minimum version supported theoretically.
-
-Select the scheme called *example (iOS)* and click on run. This will start the iOS application.
-
-### macOS
-
-As you might have seen in the maplibre-demo section, you can build Unix executables directly with Cargo.
-In order to build a proper macOS application (in OSX terminology) you have to use the `./apple/xcode` project.
-
-Open the project from the folder `./apple/xcode` with XCode. Select the scheme called *example (macOS)* and
-click on run. This will start the macOS application. 
-
-> The minimum target OSX version for the macOS build is defined inside *Build settings -> Deployment -> macOS deployment target*.
-> If you are using a lower version of OSX, you will not be able to run the application on your computer.
+See [Apple](../development-documents/library-packaging/apple.md) for what the package contains. To see a
+map on a Mac, run `maplibre-demo`. The [visionOS](../development-documents/library-packaging/visionos.md)
+library is built on its own.
 
 ## Web (WebGL, WebGPU)
 
@@ -151,12 +133,6 @@ If not, then you must enable WebGL support:
 ```bash
 just web-lib build --webgl # WebGL
 just web-lib build --webgl --multithreaded # WebGL + multithreaded
-```
-
-Instead of building it is also possible to watch for changes. The same flags as with `web-lib build` are supported:
-
-```bash
-just web-lib watch --webgl
 ```
 
 After building the library you can run the demo server:

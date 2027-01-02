@@ -16,6 +16,10 @@ fn validated(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo
     )
     .validate(&module)
     .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    // The build checks each file with the parts that it includes, and this text is the one the
+    // engine joins itself.
+    maplibre_build_tools::wgsl::check_derivatives(&module, source)
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
     (module, info)
 }
 

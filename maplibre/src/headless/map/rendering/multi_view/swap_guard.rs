@@ -6,6 +6,7 @@ use crate::{
     engine::context::MapContext,
     render::{
         eventually::Eventually,
+        frame_signals::signals,
         resource::{Surface, Texture},
         AttachmentKey, Renderer,
     },
@@ -40,6 +41,8 @@ pub(super) struct ViewSlotSwapState {
     #[cfg(feature = "experimental")]
     pub(super) probe_gpu: Eventually<ProbeGpu>,
     pub(super) edge_cache: EdgeCache,
+    /// The camera the slot drew last; empty before its first frame.
+    pub(super) cameras: Vec<[f64; 24]>,
     #[cfg(feature = "raster")]
     pub(super) raster_fade: RasterCrossFade,
 }
@@ -64,6 +67,7 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu: Eventually::Uninitialized,
             edge_cache: EdgeCache::default(),
+            cameras: Vec::new(),
             #[cfg(feature = "raster")]
             raster_fade: RasterCrossFade::default(),
         }
@@ -87,6 +91,7 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu,
             edge_cache,
+            cameras,
             #[cfg(feature = "raster")]
             raster_fade,
         } = self;
@@ -123,6 +128,7 @@ impl ViewSlotSwapState {
             std::mem::swap(probe_gpu, world_probe_gpu);
         }
         std::mem::swap(edge_cache, world.resources.get_or_init_mut::<EdgeCache>());
+        std::mem::swap(cameras, &mut signals(world).cameras);
         #[cfg(feature = "raster")]
         std::mem::swap(
             raster_fade,

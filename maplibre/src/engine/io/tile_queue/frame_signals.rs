@@ -103,8 +103,7 @@ impl FrameStats {
 
     /// Adds what the views drawn before this one in the same host frame cost, so a host that
     /// draws several views in one call reads the cost of the call and not of its last view.
-    /// Draw calls are already counted across views, and the GPU time stays that of the
-    /// latest pass measured.
+    /// The GPU time stays that of the latest pass measured.
     #[cfg(feature = "headless")]
     pub(crate) fn add_earlier_views(&mut self, earlier: &FrameStats) {
         for (stage, spent) in &earlier.stages {
@@ -117,6 +116,7 @@ impl FrameStats {
         self.upload_bytes = self.upload_bytes.saturating_add(earlier.upload_bytes);
         self.drape_redraws = self.drape_redraws.saturating_add(earlier.drape_redraws);
         self.prefetch_drapes = self.prefetch_drapes.saturating_add(earlier.prefetch_drapes);
+        self.draws = self.draws.saturating_add(earlier.draws);
     }
 }
 
@@ -165,12 +165,14 @@ pub struct FrameSignals {
     /// The last finished frame put uploads off, in any of its views.
     pub(crate) uploads_deferred: bool,
     pub(crate) host_frame: u64,
-    /// The camera each eye drew last, by eye index; a map without eyes is eye 0.
+    /// The camera each eye drew last, by eye index; a map without eyes is eye 0. While a view
+    /// slot is drawn, the camera that slot drew last stands here instead.
     pub(crate) cameras: Vec<[f64; 24]>,
     /// The map's own camera at the end of a frame of several views, which drew the cameras of
     /// the views and not this one. Absent after a frame that drew the map's own view.
     pub(crate) undrawn_camera: Option<[f64; 24]>,
-    /// Counts the frames whose first eye drew a camera other than the frame before.
+    /// Counts the frames whose first eye drew another camera than before, and the frames of view
+    /// slots in which any slot did.
     pub(crate) camera_revision: u64,
     /// True after a finished frame completed with no loading tiles and no deferred uploads.
     pub(crate) initial_load_complete: bool,
@@ -295,14 +297,6 @@ pub(crate) fn total_frame_stats(world: &mut World, earlier: Option<&FrameStats>)
 /// A resource finished loading; the map is dirty and the host is told.
 pub(crate) fn resource_ready(world: &mut World, ready: ResourceReady) {
     signals(world).record_resource_ready(ready);
-}
-
-/// The eye being drawn: its index in an XR frame, 0 otherwise.
-pub(crate) fn eye_index(world: &World) -> usize {
-    world
-        .resources
-        .get::<EyeInFrame>()
-        .map_or(0, |eye| eye.index)
 }
 
 /// Counts terrain drapes drawn again this frame.

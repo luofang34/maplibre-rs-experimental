@@ -3,15 +3,15 @@
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use cgmath::Deg;
 use maplibre::{
     custom_layer::CustomStyleLayer,
+    event::MapEvent,
     headless::{
         map::{
             readback::{FrameReadback, PixelLayout},
@@ -21,7 +21,7 @@ use maplibre::{
     },
     map::handle::MapClosed,
     sdf::query::{QueryGeometry, QueryOptions},
-    style::{feature_state::FeatureId, StyleImage},
+    style::feature_state::FeatureId,
     window::PhysicalSize,
 };
 use serde::Deserialize;
@@ -32,9 +32,18 @@ use crate::types::{
     parse_feature_state_args, parse_style_json, CameraState, FfiError, MapEngineConfig,
 };
 
+mod android_surface;
 mod camera;
 mod frame;
 mod geojson;
+mod globe_pose;
+mod images;
+mod motion;
+
+pub use motion::{
+    compass_heading, max_allowed_pitch, normalize_degrees, north_lock_config,
+    shortest_signed_angle_deg, CompassHeadingInfo, MotionStepOutcome, NorthLockConfig,
+};
 
 #[derive(Default, Deserialize)]
 struct QueryOptionsWire {
@@ -56,6 +65,16 @@ fn unpack_size(packed: u64) -> (u32, u32) {
 pub struct MapEngine {
     runtime: HeadlessRuntimeThread,
     packed_size: Arc<AtomicU64>,
+    missing_images: Arc<Mutex<Vec<String>>>,
+    motion: Arc<Mutex<motion::CameraMotionState>>,
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(
+            dead_code,
+            reason = "Used only when presenting to an Android ANativeWindow"
+        )
+    )]
+    android_surface: Arc<Mutex<android_surface::PresenterSlot>>,
 }
 
 impl MapEngine {
@@ -90,9 +109,24 @@ impl MapEngine {
             renderer_settings: compact_renderer_settings(),
             worker_threads: 2,
         })?;
+        let missing_images = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&missing_images);
+        runtime.handle().call_blocking(move |map| {
+            let _ = map.on_event(move |event| {
+                if let MapEvent::StyleImageMissing { id } = event
+                    && let Ok(mut queue) = sink.lock()
+                    && !queue.contains(id)
+                {
+                    queue.push(id.clone());
+                }
+            });
+        })?;
         Ok(Self {
             runtime,
             packed_size: Arc::new(AtomicU64::new(pack_size(config.width, config.height))),
+            missing_images,
+            motion: Arc::new(Mutex::new(motion::CameraMotionState::default())),
+            android_surface: android_surface::new_presenter_cell(),
         })
     }
 
@@ -130,18 +164,10 @@ impl MapEngine {
 
     /// Reads the current camera state.
     pub fn camera(&self) -> Result<CameraState, FfiError> {
-        Ok(self.runtime.handle().call_blocking(|map| {
-            let view = map.view_state();
-            let center = view.center_lat_lon();
-            let cam = view.camera();
-            CameraState {
-                latitude: center.latitude,
-                longitude: center.longitude,
-                zoom: view.zoom().value(),
-                bearing_deg: Deg::from(cam.get_bearing()).0,
-                pitch_deg: Deg::from(cam.get_pitch()).0,
-            }
-        })?)
+        Ok(self
+            .runtime
+            .handle()
+            .call_blocking(|map| camera::read_camera_state(map))?)
     }
 
     /// Jumps the camera immediately to `camera`.
@@ -294,49 +320,6 @@ impl MapEngine {
         self.runtime.handle().call_blocking(move |map| {
             map.remove_feature_state(&target, id, key.as_deref());
         })?;
-        Ok(())
-    }
-
-    /// Adds or replaces a named sprite/icon image from straight-alpha RGBA8 pixels.
-    pub fn add_image_rgba8(
-        &self,
-        image_id: &str,
-        width: u32,
-        height: u32,
-        rgba: &[u8],
-        pixel_ratio: f32,
-        sdf: bool,
-    ) -> Result<(), FfiError> {
-        if width == 0 || height == 0 {
-            return Err(FfiError::InvalidSize { width, height });
-        }
-        if !pixel_ratio.is_finite() {
-            return Err(FfiError::InvalidNumber("pixel_ratio"));
-        }
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|px| px.checked_mul(4))
-            .ok_or(FfiError::InvalidSize { width, height })?;
-        if rgba.len() != expected {
-            return Err(FfiError::InvalidBufferLength {
-                expected,
-                actual: rgba.len(),
-            });
-        }
-        let ratio = if pixel_ratio > 0.0 { pixel_ratio } else { 1.0 };
-        let id = image_id.to_owned();
-        let image = StyleImage {
-            width,
-            height,
-            data: rgba.to_vec(),
-            pixel_ratio: ratio,
-            sdf,
-        };
-        self.runtime.handle().call_blocking(move |map| {
-            map.mutate_style(|style| Ok(style.add_image(&id, image)))
-                .map(|_| ())
-                .map_err(FfiError::from)
-        })??;
         Ok(())
     }
 

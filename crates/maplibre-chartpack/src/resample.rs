@@ -231,5 +231,5 @@ pub fn render(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "encode"))]
 mod tests;

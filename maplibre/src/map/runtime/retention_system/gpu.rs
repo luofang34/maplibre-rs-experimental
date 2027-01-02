@@ -10,10 +10,26 @@ use crate::{
         eventually::{Eventually, Eventually::Initialized},
         upload_queue::UploadQueue,
     },
-    tcs::world::World,
+    tcs::{resources::Resources, world::World},
     terrain::resources::TerrainResources,
     vector::VectorBufferPool,
 };
+
+/// Bytes of raster imagery the graphics card holds for a tile. Uploading releases the decoded
+/// pixels, so the tile's own components no longer account for them.
+#[cfg(feature = "raster")]
+pub(super) fn tile_imagery_bytes(resources: &Resources, coords: WorldTileCoords) -> usize {
+    match resources.get::<Eventually<RasterResources>>() {
+        Some(Initialized(raster)) => raster.tile_imagery_bytes(coords),
+        _ => 0,
+    }
+}
+
+/// Without raster layers no tile holds imagery.
+#[cfg(not(feature = "raster"))]
+pub(super) fn tile_imagery_bytes(_: &Resources, _: WorldTileCoords) -> usize {
+    0
+}
 
 pub(super) fn drop_gpu_data_with_queue(
     world: &mut World,

@@ -1,7 +1,5 @@
 //! Elevation-based `fill-extrusion-color` ramp sampling and per-feature opacity helpers.
 
-use std::collections::BTreeSet;
-
 use super::paint::FillExtrusionPaint;
 use crate::style::{
     expression::{ColorSpace, EvaluationContext, Expression, Global, Interpolation, Value},
@@ -164,12 +162,10 @@ fn constant_number(expr: &Expression) -> Option<f64> {
 fn sample_general_elevation_ramp(expr: &Expression, zoom: f64) -> Vec<(f32, [f32; 4])> {
     let mut keys = Vec::new();
     collect_breakpoints(expr, &mut keys);
-    let mut unique: BTreeSet<i64> = BTreeSet::new();
     let quant = |v: f64| (v.clamp(-1e6, 1e6) * 1000.0).round() as i64;
-    for &k in &keys {
-        unique.insert(quant(k));
-    }
-    let (min_e, max_e) = match (unique.first().copied(), unique.last().copied()) {
+    let breakpoints: Vec<i64> = keys.iter().map(|&k| quant(k)).collect();
+    let mut unique = breakpoints.clone();
+    let (min_e, max_e) = match (unique.iter().min().copied(), unique.iter().max().copied()) {
         (Some(lo), Some(hi)) if lo < hi => (lo as f64 / 1000.0, hi as f64 / 1000.0),
         (Some(single), Some(_)) => {
             let v = single as f64 / 1000.0;
@@ -180,17 +176,17 @@ fn sample_general_elevation_ramp(expr: &Expression, zoom: f64) -> Vec<(f32, [f32
     let dense = (MAX_RAMP_STOPS / 2).max(16);
     for i in 0..=dense {
         let e = min_e + (max_e - min_e) * (i as f64 / dense as f64);
-        unique.insert(quant(e));
+        unique.push(quant(e));
     }
+    unique.sort_unstable();
+    unique.dedup();
     while unique.len() > MAX_RAMP_STOPS {
         // Drop intermediate dense samples while preferring to keep explicit breakpoints.
-        let bp: BTreeSet<i64> = keys.iter().map(|&k| quant(k)).collect();
-        let victim = unique.iter().copied().skip(1).find(|k| !bp.contains(k));
-        if let Some(v) = victim {
-            unique.remove(&v);
-        } else {
+        let victim = unique.iter().skip(1).position(|k| !breakpoints.contains(k));
+        let Some(index) = victim else {
             break;
-        }
+        };
+        unique.remove(index + 1);
     }
     unique
         .into_iter()
@@ -295,5 +291,29 @@ mod tests {
         let gen_ramp = general.elevation_ramp_at(14.0);
         assert!(!gen_ramp.is_empty());
         assert!(gen_ramp.len() <= MAX_RAMP_STOPS);
+    }
+
+    #[test]
+    fn a_crowded_ramp_drops_samples_between_thresholds_but_no_threshold() {
+        let thresholds = || (1..=20u8).map(|band| (f64::from(band) * 10.0, band));
+        let mut bands = vec![serde_json::json!("case")];
+        for (threshold, band) in thresholds().rev() {
+            bands.push(serde_json::json!([">=", ["elevation"], threshold]));
+            bands.push(serde_json::json!(format!("rgb({band}, 0, 0)")));
+        }
+        bands.push(serde_json::json!("rgb(0, 0, 0)"));
+        let ramp = parse_paint(serde_json::json!({ "fill-extrusion-color": bands }))
+            .elevation_ramp_at(14.0);
+
+        assert_eq!(ramp.len(), MAX_RAMP_STOPS);
+        assert!(ramp.is_sorted_by(|(low, _), (high, _)| low < high));
+        let red_at = |elevation: f64| {
+            let stop = ramp.iter().find(|(e, _)| *e == elevation as f32);
+            stop.map(|(_, color)| (color[0] * 255.0).round() as u8)
+        };
+        for (threshold, band) in thresholds() {
+            assert_eq!(red_at(threshold - 1e-3), Some(band - 1));
+            assert_eq!(red_at(threshold), Some(band));
+        }
     }
 }

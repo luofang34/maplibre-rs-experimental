@@ -19,7 +19,7 @@ const QUIET_FRAMES: usize = 30;
 /// whichever view drew them; the view a frame draws last, a sensor looking down at a few
 /// tiles, draws far fewer than the eye before it.
 #[test]
-fn a_frame_of_two_views_reports_the_drapes_both_drew() {
+fn a_frame_of_two_views_reports_the_draws_and_drapes_of_both() {
     crate::headless::map::test_async::run_async_multi_thread(async {
         let tiles = LateTiles::default();
         let (mut map, eye_slot) = flying_map(&tiles, None).await;
@@ -47,6 +47,11 @@ fn a_frame_of_two_views_reports_the_drapes_both_drew() {
             })
             .expect("frame");
             let stats = map.last_frame_stats();
+            assert_eq!(
+                stats.draws,
+                map.take_render_stats().draws,
+                "the draws of both views"
+            );
             reported += stats.drape_redraws as usize;
             let stages: std::collections::HashSet<_> =
                 stats.stages.iter().map(|(stage, _)| stage).collect();

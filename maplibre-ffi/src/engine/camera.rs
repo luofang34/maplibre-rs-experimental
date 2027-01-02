@@ -17,8 +17,19 @@ use crate::types::{CameraState, FfiError, MapProjection};
 const WORLD_TILE_PX: f64 = 512.0;
 const MERCATOR_LAT_LIMIT: f64 = 85.051_128_78;
 
-fn read_camera_state(map: &maplibre::headless::map::HeadlessMap) -> CameraState {
+pub(super) fn read_camera_state(map: &maplibre::headless::map::HeadlessMap) -> CameraState {
     let view = map.view_state();
+    if view.navigation_mode() == NavigationMode::FreeGlobe
+        && let Some(pv) = view.pose_view()
+    {
+        return CameraState {
+            latitude: pv.center.latitude,
+            longitude: pv.center.longitude,
+            zoom: pv.style_zoom,
+            bearing_deg: pv.bearing_degrees,
+            pitch_deg: pv.pitch_degrees,
+        };
+    }
     let center = view.center_lat_lon();
     let cam = view.camera();
     CameraState {
@@ -30,7 +41,7 @@ fn read_camera_state(map: &maplibre::headless::map::HeadlessMap) -> CameraState 
     }
 }
 
-fn pan_center_for_delta(
+pub(super) fn pan_center_for_delta(
     center: LatLon,
     zoom: f64,
     bearing_deg: f64,
@@ -126,6 +137,9 @@ impl MapEngine {
     pub fn set_projection(&self, projection: MapProjection) -> Result<(), FfiError> {
         let spec = projection.to_spec();
         self.runtime.handle().call_blocking(move |map| {
+            if projection == MapProjection::Mercator {
+                map.set_navigation_mode(NavigationMode::Constrained).ok();
+            }
             drop(map.set_projection(Some(spec)));
         })?;
         Ok(())

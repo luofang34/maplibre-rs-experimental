@@ -44,7 +44,6 @@
               pkgs.cargo-criterion
               pkgs.nixpkgs-fmt
               # System dependencies
-              pkgs.flatbuffers
               pkgs.protobuf
               pkgs.jdk17
               pkgs.sqlite

@@ -1,12 +1,12 @@
 //! Tile records, their typed CPU components, and optional feature-query storage.
 
-use std::{any::TypeId, collections::BTreeMap};
+use std::any::TypeId;
 
 use downcast_rs::{impl_downcast, Downcast};
 use maplibre_coords::{Quadkey, WorldTileCoords};
 use rustc_hash::FxHashMap;
 
-use crate::{disjoint::DisjointSliceBorrow, pyramid::TilePyramid};
+use crate::{disjoint::DisjointSliceBorrow, pyramid::TilePyramid, vec_map::VecMap};
 
 static EMPTY_PYRAMID: TilePyramid<()> = TilePyramid::new();
 
@@ -39,7 +39,7 @@ impl_downcast!(TileComponent);
 /// Owns tile records, typed components and their feature-query index.
 /// Component references borrow this store and exclude mutation of its tile membership.
 pub struct Tiles<G: TileGeometryStore = ()> {
-    tiles: BTreeMap<Quadkey, Tile>,
+    tiles: VecMap<Quadkey, Tile>,
     /// Dense component slots under each tile's key, indexed by registered component type ID.
     /// Use [`TileSpawnResult::insert`] to preserve one component per type and release replaced values.
     pub components: FxHashMap<Quadkey, Vec<Option<Box<dyn TileComponent>>>>,
@@ -55,7 +55,7 @@ pub struct Tiles<G: TileGeometryStore = ()> {
 impl<G: TileGeometryStore> Default for Tiles<G> {
     fn default() -> Self {
         Self {
-            tiles: BTreeMap::default(),
+            tiles: VecMap::default(),
             components: FxHashMap::default(),
             geometry_index: G::default(),
             pyramid: TilePyramid::default(),
