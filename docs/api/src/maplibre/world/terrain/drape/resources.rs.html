@@ -163,7 +163,7 @@
 <a href=#163 id=163 data-nosnippet>163</a>    mipmaps: <span class="prelude-ty">Option</span>&lt;MipmapGenerator&gt;,
 <a href=#164 id=164 data-nosnippet>164</a>    vertex_buffer: wgpu::Buffer,
 <a href=#165 id=165 data-nosnippet>165</a>    index_buffer: wgpu::Buffer,
-<a href=#166 id=166 data-nosnippet>166</a>    index_count: u32,
+<a href=#166 id=166 data-nosnippet>166</a>    mesh_ranges: <span class="kw">crate</span>::terrain::mesh::TerrainMeshRanges,
 <a href=#167 id=167 data-nosnippet>167</a>    uniform_buffer: wgpu::Buffer,
 <a href=#168 id=168 data-nosnippet>168</a>    last_uploaded_uniforms: <span class="prelude-ty">Option</span>&lt;(u64, u64, usize)&gt;,
 <a href=#169 id=169 data-nosnippet>169</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) replay_uniforms_scratch: Vec&lt;TerrainTileUniforms&gt;,
@@ -249,7 +249,7 @@
 <a href=#249 id=249 data-nosnippet>249</a>            mipmaps,
 <a href=#250 id=250 data-nosnippet>250</a>            vertex_buffer: gpu.vertex_buffer,
 <a href=#251 id=251 data-nosnippet>251</a>            index_buffer: gpu.index_buffer,
-<a href=#252 id=252 data-nosnippet>252</a>            index_count: gpu.index_count,
+<a href=#252 id=252 data-nosnippet>252</a>            mesh_ranges: gpu.mesh_ranges,
 <a href=#253 id=253 data-nosnippet>253</a>            uniform_buffer: gpu.uniform_buffer,
 <a href=#254 id=254 data-nosnippet>254</a>            last_uploaded_uniforms: <span class="prelude-val">None</span>,
 <a href=#255 id=255 data-nosnippet>255</a>            replay_uniforms_scratch: Vec::new(),
@@ -303,7 +303,7 @@
 <a href=#303 id=303 data-nosnippet>303</a>
 <a href=#304 id=304 data-nosnippet>304</a>    <span class="doccomment">/// Number of indices in the shared grid.
 <a href=#305 id=305 data-nosnippet>305</a>    </span><span class="kw">pub fn </span>index_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="self">self</span>.index_count
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="self">self</span>.mesh_ranges.index_count()
 <a href=#307 id=307 data-nosnippet>307</a>    }
 <a href=#308 id=308 data-nosnippet>308</a>
 <a href=#309 id=309 data-nosnippet>309</a>    <span class="doccomment">/// Sample count the drape passes and terrain pipeline were built for.
