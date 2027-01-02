@@ -2,6 +2,8 @@
 //! image.
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod drape_detail_tests;
+mod drape_pace_tests;
 mod hidden_views_tests;
 
 use std::time::Duration;
