@@ -182,10 +182,10 @@ fn headless_processing_keeps_the_symbol_bucket_of_a_label_layer() {
     assert_eq!(symbols.style_layer_id, "label");
     assert_eq!(
         symbols.buffer.buffer.vertices.len(),
-        12,
-        "four vertices per glyph of V12"
+        3,
+        "one quad per glyph of V12"
     );
-    assert_eq!(symbols.buffer.usable_indices, 18);
+    assert_eq!(symbols.buffer.usable_indices, 3, "one instance per quad");
     assert!(symbols.buffer.buffer.indices.is_empty());
     assert_eq!(
         label_texts(&layers),

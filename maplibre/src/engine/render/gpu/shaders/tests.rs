@@ -125,15 +125,14 @@ fn every_shader_file_is_part_of_a_pipeline() {
     let stages = stages();
     let directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine/render/gpu/shaders");
-    let out_directory =
-        std::path::Path::new(env!("OUT_DIR")).join("wgsl/engine/render/gpu/shaders");
     for entry in std::fs::read_dir(&directory).expect("shader directory") {
         let path = entry.expect("entry").path();
         if path.extension().and_then(|extension| extension.to_str()) != Some("wgsl") {
             continue;
         }
-        let file_name = path.file_name().expect("shader filename");
-        let minified = std::fs::read_to_string(out_directory.join(file_name)).expect("minified");
+        // The build directory is absent where a test archive runs, so minify the checkout's copy.
+        let source = std::fs::read_to_string(&path).expect("shader source");
+        let minified = maplibre_build_tools::wgsl::minify_wgsl(&source);
         assert!(
             stages
                 .iter()

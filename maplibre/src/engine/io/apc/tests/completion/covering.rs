@@ -32,6 +32,7 @@ async fn setup_covering() -> (
         RenderStageLabel::Request,
         RenderStageLabel::Prepare,
         RenderStageLabel::Queue,
+        RenderStageLabel::PhaseSort,
     ] {
         schedule
             .add_stage(stage, SystemStage::default())
