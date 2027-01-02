@@ -2,11 +2,15 @@
 
 use serde_json::json;
 
-use super::bitmask_and_prewarm::{empty_vector_map, process_source, read_frame_rgba};
+use super::bitmask_and_prewarm::{
+    empty_vector_map, process_source, px, queued_vector_masks, read_frame_rgba,
+};
 use crate::{
     coords::{WorldTileCoords, ZoomLevel},
+    custom_layer::{CustomLayerContext, CustomStyleLayer},
     headless::map::{HeadlessMap, ProcessedLayers},
     io::tile_retry::{self, RequestDisposition, RequestKind, TileRequestOutcome},
+    raster::AvailableRasterLayerData,
     render::{
         eventually::Eventually,
         eye_covering::EyeInFrame,
@@ -187,5 +191,186 @@ fn whole_tiles_look_the_same_once_their_buildings_draw_without_a_clip_test() {
         let drawn = pixels.iter().filter(|&p| Some(p) != background).count();
         assert!(drawn > 10_000, "buildings must cover the view, got {drawn}");
         assert_eq!(clipped, whole);
+    })
+}
+
+/// Covers the view in blue and sets every stencil bit.
+#[derive(Default)]
+struct StencilFillingLayer {
+    pipeline: Option<wgpu::RenderPipeline>,
+}
+
+impl CustomStyleLayer for StencilFillingLayer {
+    fn id(&self) -> &str {
+        "custom"
+    }
+
+    fn prepare(&mut self, ctx: &CustomLayerContext<'_>) {
+        let module = ctx
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: None,
+                source: wgpu::ShaderSource::Wgsl(
+                    "@vertex
+                    fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+                        return vec4(f32(i & 1u) * 4.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+                    }
+                    @fragment
+                    fn fragment() -> @location(0) vec4<f32> {
+                        return vec4(0.0, 0.0, 1.0, 1.0);
+                    }"
+                    .into(),
+                ),
+            });
+        let replace = wgpu::StencilFaceState {
+            pass_op: wgpu::StencilOperation::Replace,
+            ..wgpu::StencilFaceState::IGNORE
+        };
+        let pipeline = ctx
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: None,
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: None,
+                    compilation_options: Default::default(),
+                    targets: &[Some(ctx.color_format.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    stencil: wgpu::StencilState {
+                        front: replace,
+                        back: replace,
+                        read_mask: 0xff,
+                        write_mask: 0xff,
+                    },
+                    ..ctx.painter_depth_stencil_state()
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: ctx.sample_count,
+                    ..Default::default()
+                },
+                multiview_mask: None,
+                cache: None,
+            });
+        self.pipeline = Some(pipeline);
+    }
+
+    fn render<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>, _: &CustomLayerContext<'_>) {
+        if let Some(pipeline) = &self.pipeline {
+            pass.set_stencil_reference(0xff);
+            pass.set_pipeline(pipeline);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+/// Draws a building above `below`, and above both a red picture fill that covers the building's
+/// south side. Each of two tiles holds its half of them, because the mask value of the first tile
+/// is 0, as in a wiped stencil. Returns from both tiles the pixels of the building, of the fill on
+/// it and beside it, and of `below`.
+async fn pixels_above(below: serde_json::Value) -> [[[u8; 4]; 2]; 4] {
+    let style: Style = serde_json::from_value(json!({
+        "version": 8,
+        "center": [0.02197265625, -0.010986327456],
+        "zoom": 15.0,
+        "images": {
+            "red": {"width": 1, "height": 1, "data": [255, 0, 0, 255]},
+            "blue": {"width": 1, "height": 1, "data": [0, 0, 255, 255]}
+        },
+        "sources": {
+            "src": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}},
+            "imagery": {"type": "raster", "tiles": ["https://imagery.invalid/{z}/{x}/{y}.png"]}
+        },
+        "layers": [
+            below,
+            {
+                "id": "ext",
+                "type": "fill-extrusion",
+                "source": "src",
+                "filter": ["==", ["get", "kind"], "building"],
+                "paint": {"fill-extrusion-color": "#00ff00", "fill-extrusion-height": 20.0}
+            },
+            {
+                "id": "top",
+                "type": "fill",
+                "source": "src",
+                "filter": ["==", ["get", "kind"], "top"],
+                "paint": {"fill-pattern": "red"}
+            }
+        ]
+    }))
+    .expect("style");
+    let edge = 0.02197265625;
+    let east = WorldTileCoords {
+        x: TILE.x + 1,
+        ..TILE
+    };
+    let mut data = ProcessedLayers::default();
+    let mut imagery = Vec::new();
+    for (coords, w, e) in [(TILE, 0.020, edge), (east, edge, 0.024)] {
+        let area = |kind: &str, s: f64, n: f64| {
+            json!({"type": "Feature", "properties": {"kind": kind}, "geometry": {
+                "type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}})
+        };
+        let geojson = json!({"type": "FeatureCollection", "features": [
+            area("floor", -0.021, -0.001),
+            area("building", -0.0120, -0.0100),
+            area("top", -0.0130, -0.0112)
+        ]});
+        data.append(&mut process_source(&style, "src", &geojson, coords));
+        imagery.push(AvailableRasterLayerData {
+            coords,
+            source: "imagery".into(),
+            image: image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 255, 255])),
+        });
+    }
+    let mut map = empty_vector_map(style, 256, 256).await;
+    map.register_custom_layer(StencilFillingLayer::default());
+    map.render_frames_with_terrain(data, imagery, vec![], 6)
+        .expect("frames");
+    let pixels = read_frame_rgba(&map, 256, 256);
+    let masks = queued_vector_masks(&mut map);
+    assert_eq!(masks, 2, "the picture fill must test the tile masks");
+    [110, 155, 200, 20].map(|y| [50, 206].map(|x| px(&pixels, 256, x, y)))
+}
+
+#[test]
+fn buildings_and_picture_fills_show_above_layers_that_change_the_stencil() {
+    crate::headless::map::test_async::run_async(async {
+        let plain = pixels_above(json!({
+            "id": "background", "type": "background", "paint": {"background-color": "#0000ff"}
+        }))
+        .await;
+        let [building, top @ .., below] = plain;
+        assert!(
+            building.iter().all(|p| p[1] > 100 && p[2] < 50),
+            "got {building:?}"
+        );
+        assert_eq!(top, [[[255, 0, 0, 255]; 2]; 2]);
+        assert_eq!(below, [[0, 0, 255, 255]; 2]);
+
+        for below in [
+            json!({
+                "id": "floor", "type": "fill", "source": "src",
+                "filter": ["==", ["get", "kind"], "floor"],
+                "paint": {"fill-pattern": "blue"}
+            }),
+            json!({
+                "id": "raster", "type": "raster", "source": "imagery",
+                "paint": {"raster-fade-duration": 0}
+            }),
+            json!({"id": "custom", "type": "custom"}),
+        ] {
+            let name = below["id"].clone();
+            assert_eq!(pixels_above(below).await, plain, "above {name}");
+        }
     })
 }
