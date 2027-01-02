@@ -1,5 +1,7 @@
 //! Exhaustive swap state and RAII guard for per-slot resources in multi-view frames.
 
+#[cfg(feature = "raster")]
+use crate::raster::cross_fade::RasterCrossFade;
 use crate::{
     engine::context::MapContext,
     render::{
@@ -38,6 +40,8 @@ pub(super) struct ViewSlotSwapState {
     #[cfg(feature = "experimental")]
     pub(super) probe_gpu: Eventually<ProbeGpu>,
     pub(super) edge_cache: EdgeCache,
+    #[cfg(feature = "raster")]
+    pub(super) raster_fade: RasterCrossFade,
 }
 
 impl ViewSlotSwapState {
@@ -60,6 +64,8 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu: Eventually::Uninitialized,
             edge_cache: EdgeCache::default(),
+            #[cfg(feature = "raster")]
+            raster_fade: RasterCrossFade::default(),
         }
     }
 
@@ -81,6 +87,8 @@ impl ViewSlotSwapState {
             #[cfg(feature = "experimental")]
             probe_gpu,
             edge_cache,
+            #[cfg(feature = "raster")]
+            raster_fade,
         } = self;
 
         std::mem::swap(surface, &mut renderer.resources.surface);
@@ -115,6 +123,11 @@ impl ViewSlotSwapState {
             std::mem::swap(probe_gpu, world_probe_gpu);
         }
         std::mem::swap(edge_cache, world.resources.get_or_init_mut::<EdgeCache>());
+        #[cfg(feature = "raster")]
+        std::mem::swap(
+            raster_fade,
+            world.resources.get_or_init_mut::<RasterCrossFade>(),
+        );
     }
 }
 
