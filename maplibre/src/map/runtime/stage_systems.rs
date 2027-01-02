@@ -349,6 +349,18 @@ pub(crate) fn cleanup_system(
         world, view_state, ..
     }: &mut MapContext,
 ) -> SystemResult {
+    clear_phases(world)?;
+    view_state.update_references();
+    Ok(())
+}
+
+/// Empties the phases before a view queues its items. A frame of several views runs the stages from
+/// Prepare to Render once per view and Cleanup only after the last, or not at all when one fails.
+pub(crate) fn begin_phases_system(MapContext { world, .. }: &mut MapContext) -> SystemResult {
+    clear_phases(world)
+}
+
+fn clear_phases(world: &mut World) -> SystemResult {
     let Some((layer_item_phase, tile_mask_phase, translucent_phase)) =
         world.resources.query_mut::<(
             &mut RenderPhase<LayerItem>,
@@ -358,13 +370,9 @@ pub(crate) fn cleanup_system(
     else {
         return Err(SystemError::Dependencies);
     };
-
     layer_item_phase.clear();
     tile_mask_phase.clear();
     translucent_phase.clear();
-
-    view_state.update_references();
-
     Ok(())
 }
 
