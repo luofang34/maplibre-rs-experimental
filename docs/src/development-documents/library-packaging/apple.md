@@ -9,7 +9,7 @@ The package has two parts:
 * `MapController` drives a map: camera, style, sources and drawing. UniFFI generates this Swift
   class from the Rust crate
   [`maplibre-mobile`](https://github.com/luofang34/maplibre-rs-experimental/tree/main/crates/maplibre-mobile).
-* `MapLibreView` is a SwiftUI view with pan, pinch, rotate and tap gestures. It exists on iOS only.
+* `MapLibreView` is a SwiftUI view with pan, pinch, rotate, tilt and tap gestures. It exists on iOS only.
 
 ## Building
 
