@@ -43,7 +43,7 @@ Globe projection, terrain draping, stereo and multi-view rendering, upload and m
 
 ## Features
 
-* **Platforms**: macOS, Linux and Windows through `maplibre-winit` and `maplibre-demo`; WebAssembly (`web/`) on WebGPU or WebGL2, single- or multi-threaded; Android (`android/`) and iOS/macOS (`apple/`) launchers; visionOS (`apple/visionos`) as a C ABI static library with a Swift host app; headless offscreen rendering (`headless` feature).
+* **Platforms**: macOS, Linux and Windows through `maplibre-winit` and `maplibre-demo`; WebAssembly (`web/`) on WebGPU or WebGL2, single- or multi-threaded; Android (`android/`); iOS and macOS apps through the Swift package `MapLibreKit` (`apple/MapLibreKit`); visionOS (`apple/visionos`) as a C ABI static library; headless offscreen rendering (`headless` feature).
 * **Embedding**: `HeadlessMap` renders on its own device or on a host-supplied `wgpu` device, into host textures, for one view or several view slots sharing one tile world (`run_multi_view_frame`, `run_xr_frame`). A host reports free memory with `set_available_memory`, and the engine lowers drape, in-flight tile and upload budgets under pressure.
 * **Optional native I/O**: the default `native-io` feature supplies the Tokio scheduler and Reqwest HTTP client. Without it a native host supplies its own scheduler and tile loader.
 * **Projections and terrain**: Mercator, globe and vertical-perspective projections, including projection expressions; raster-DEM terrain with draping and exaggeration; hillshade, color-relief, sky and atmosphere; stars and celestial bodies (`experimental` feature).
@@ -52,7 +52,7 @@ Globe projection, terrain draping, stereo and multi-view rendering, upload and m
 * **Expressions**: parser, type checker, constant folder and evaluator for the style-spec operators, including `let`/`var`, `match`, `case`, `coalesce`, `interpolate`, `interpolate-hcl`, `interpolate-lab`, `step`, `format`, `collator`, `number-format`, `within`, `distance`, `at`, `split`, `join`, `error`, `feature-state` and `global-state`.
 * **Runtime styling**: add, remove and move layers; `set_paint_property`, `set_layout_property`, `set_filter`, `set_layer_zoom_range`; add and remove sources; `set_geojson_data`; `set_global_state`; `set_feature_state` and `remove_feature_state`. Paint, ordering, visibility and feature-state edits that leave geometry unchanged update GPU buffers in place without re-fetching tiles.
 * **Queries and camera**: `query_rendered_features`, `query_rendered_symbols` and `query_source_features`; `jump_to` and `fly_to`; constrained and free-globe navigation modes.
-* **Text**: bidirectional text (`unicode-bidi`), Arabic presentation-form shaping and `text-writing-mode: vertical`.
+* **Text**: bidirectional text (`unicode-bidi`) and `text-writing-mode: vertical`; full OpenType shaping with `harfrust` for font files (`font-shaping` feature), and Arabic presentation forms for glyph ranges.
 
 ## Building & Running
 
@@ -89,18 +89,7 @@ The [book](https://luofang34.github.io/maplibre-rs-experimental/docs/book/develo
 
 ## Cargo Features
 
-Features of the `maplibre` crate:
-
-| Feature | Default | Purpose |
-| --- | --- | --- |
-| `native-io` | yes | Tokio scheduler and Reqwest HTTP client on native targets |
-| `mlt` | yes | MapLibre Tiles decoding |
-| `experimental` | yes | Celestial bodies, starfield and overlay plugins |
-| `headless` | no | Offscreen rendering, readback and `HeadlessMap` |
-| `web-webgl` | no | WebGL2 backend for the browser |
-| `thread-safe-futures` | no | `Send` futures for multi-threaded hosts |
-| `trace` | no | Tracy profiling |
-| `embed-static-tiles` | no | Tiles embedded at build time |
+The features of the `maplibre` crate and their defaults are listed under [Supported Platforms](docs/src/supported-platforms.md#feature-flags-maplibre).
 
 ## Rust Setup
 
@@ -122,7 +111,7 @@ The [book](https://luofang34.github.io/maplibre-rs-experimental/docs/book/) give
 
 ## RFCs
 
-Major changes are described through the RFC process in [rfc/0001-rfc-process.md](rfc/0001-rfc-process.md).
+Major changes are described through the RFC process in [docs/src/rfc/0001-rfc-process.md](docs/src/rfc/0001-rfc-process.md).
 
 
 ## License

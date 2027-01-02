@@ -113,4 +113,4 @@ The view slots of a map share its tiles and its style, but each has a camera, la
 - `set_view_slot_navigation_hud` shows the navigation HUD in a slot.
 - `set_view_slot_label_obstacles` names the areas of a slot, in its own logical pixels, where the map places no label, as `set_label_obstacles` does for the map's own view. Every slot starts without any.
 
-See the [Examples](../examples/index.md) chapter for 22 runnable style, terrain, globe, clustering, heatmap, and interactive `MapHandle` examples.
+See the [Examples](../examples/index.md) chapter for runnable style, terrain, globe, clustering, heatmap, and interactive `MapHandle` examples.
