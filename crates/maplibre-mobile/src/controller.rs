@@ -12,6 +12,8 @@ use crate::{
     },
 };
 
+mod motion;
+
 /// Thread-safe mobile map controller exported to Swift 6 and Kotlin via UniFFI.
 #[derive(uniffi::Object)]
 pub struct MapController {
@@ -115,7 +117,7 @@ impl MapController {
     /// Pans the map with singularity-free `SO(3)` ground-anchor tracking and optional north lock.
     #[expect(
         clippy::too_many_arguments,
-        reason = "Matches the cross-platform ground-anchored globe pan signature"
+        reason = "Matches the cross-platform globe pan signature"
     )]
     pub fn pan_globe(
         &self,
@@ -142,7 +144,7 @@ impl MapController {
     /// Zooms by `scale_factor` anchored around `(anchor_x, anchor_y)`, preserving north lock.
     #[expect(
         clippy::too_many_arguments,
-        reason = "Matches the cross-platform anchored globe zoom signature"
+        reason = "Matches the cross-platform globe zoom signature"
     )]
     pub fn zoom_globe(
         &self,
@@ -184,7 +186,7 @@ impl MapController {
     /// Smoothly steps camera bearing and/or pitch toward target angles by `fraction` in `[0, 1]`.
     #[expect(
         clippy::too_many_arguments,
-        reason = "Matches the cross-platform bearing/pitch snap ramp signature"
+        reason = "Matches the cross-platform snap ramp signature"
     )]
     pub fn snap_globe_toward(
         &self,
@@ -370,8 +372,7 @@ impl MapController {
             .add_image_rgba8(&image_id, width, height, &rgba, pixel_ratio, sdf)?)
     }
 
-    /// Registers a thread-safe dynamic image provider for `namespace:<id>` icons resolved inside
-    /// tile workers without mutating the style or reloading symbol tiles.
+    /// Registers a thread-safe dynamic image provider for `namespace:<id>` icons inside tile workers.
     pub fn register_image_provider(
         &self,
         namespace: String,
@@ -438,5 +439,28 @@ impl MapController {
     /// Advances one live frame and returns the offscreen `id<MTLTexture>` address on Apple targets.
     pub fn render_metal_texture_address(&self, dt_seconds: f64) -> Result<u64, MobileMapError> {
         Ok(self.engine.render_metal_texture_ptr(dt_seconds)? as u64)
+    }
+
+    /// Attaches an Android `ANativeWindow` handle for zero-copy GPU swapchain presentation.
+    pub fn attach_android_surface(
+        &self,
+        native_window_ptr: u64,
+        width: u32,
+        height: u32,
+        pixel_ratio: f64,
+    ) -> Result<(), MobileMapError> {
+        Ok(self
+            .engine
+            .attach_android_surface(native_window_ptr, width, height, pixel_ratio)?)
+    }
+
+    /// Detaches any currently attached Android `ANativeWindow` surface before destruction.
+    pub fn detach_android_surface(&self) -> Result<(), MobileMapError> {
+        Ok(self.engine.detach_android_surface()?)
+    }
+
+    /// Advances one live frame and blits `head_texture()` onto the attached Android swapchain.
+    pub fn render_android_surface_frame(&self, dt_seconds: f64) -> Result<bool, MobileMapError> {
+        Ok(self.engine.render_android_surface_frame(dt_seconds)?)
     }
 }

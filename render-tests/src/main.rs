@@ -205,6 +205,16 @@ enum CaseKind {
     Query,
 }
 
+impl CaseKind {
+    fn of(test_dir: &std::path::Path) -> Self {
+        if test_dir.join("expected.json").is_file() {
+            Self::Query
+        } else {
+            Self::Render
+        }
+    }
+}
+
 #[derive(Debug)]
 struct TestOutcome {
     id: String,
@@ -228,11 +238,7 @@ async fn run_test(
     retry_on_fail: bool,
     ignored: bool,
 ) -> (TestOutcome, FixtureTelemetry) {
-    let kind = if test_dir.join("expected.json").is_file() {
-        CaseKind::Query
-    } else {
-        CaseKind::Render
-    };
+    let kind = CaseKind::of(&test_dir);
     let (mut result, mut telemetry) = run_test_isolated(&test_dir);
     let mut attempts = 1_u8;
     while retry_on_fail && matches!(result, TestResult::Fail(_)) && attempts < 3 {

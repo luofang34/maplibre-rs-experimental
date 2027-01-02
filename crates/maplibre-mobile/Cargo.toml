@@ -20,6 +20,9 @@ maplibre-ffi = { path = "../../maplibre-ffi" }
 thiserror.workspace = true
 uniffi.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true
 

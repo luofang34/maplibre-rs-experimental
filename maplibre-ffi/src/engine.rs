@@ -32,11 +32,18 @@ use crate::types::{
     parse_feature_state_args, parse_style_json, CameraState, FfiError, MapEngineConfig,
 };
 
+mod android_surface;
 mod camera;
 mod frame;
 mod geojson;
 mod globe_pose;
 mod images;
+mod motion;
+
+pub use motion::{
+    compass_heading, max_allowed_pitch, normalize_degrees, north_lock_config,
+    shortest_signed_angle_deg, CompassHeadingInfo, MotionStepOutcome, NorthLockConfig,
+};
 
 #[derive(Default, Deserialize)]
 struct QueryOptionsWire {
@@ -59,6 +66,15 @@ pub struct MapEngine {
     runtime: HeadlessRuntimeThread,
     packed_size: Arc<AtomicU64>,
     missing_images: Arc<Mutex<Vec<String>>>,
+    motion: Arc<Mutex<motion::CameraMotionState>>,
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(
+            dead_code,
+            reason = "Used only when presenting to an Android ANativeWindow"
+        )
+    )]
+    android_surface: Arc<Mutex<android_surface::PresenterSlot>>,
 }
 
 impl MapEngine {
@@ -109,6 +125,8 @@ impl MapEngine {
             runtime,
             packed_size: Arc::new(AtomicU64::new(pack_size(config.width, config.height))),
             missing_images,
+            motion: Arc::new(Mutex::new(motion::CameraMotionState::default())),
+            android_surface: android_surface::new_presenter_cell(),
         })
     }
 

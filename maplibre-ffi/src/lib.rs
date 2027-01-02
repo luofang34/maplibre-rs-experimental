@@ -26,7 +26,10 @@ pub use custom_layer_api::{
     maplibre_map_register_custom_layer, maplibre_map_remove_custom_layer,
     MaplibreCustomLayerCallbacks,
 };
-pub use engine::MapEngine;
+pub use engine::{
+    compass_heading, max_allowed_pitch, normalize_degrees, north_lock_config,
+    shortest_signed_angle_deg, CompassHeadingInfo, MapEngine, MotionStepOutcome, NorthLockConfig,
+};
 pub use lifecycle::{
     maplibre_handle_destroy, maplibre_handle_set_camera, maplibre_handle_set_feature_state_json,
     maplibre_handle_set_style_json, maplibre_last_error_message, maplibre_map_clone_handle,
