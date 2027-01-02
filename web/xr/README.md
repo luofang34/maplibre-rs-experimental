@@ -2,7 +2,7 @@
 
 An isolated browser adapter: MapLibre GL JS supplies the globe and map surface; Three.js
 draws a continuous elevation mesh, altitude-aware recording, and per-eye WebXR views.
-Style and recordings are read directly from the visionOS demo and copied at build time.
+Style and recordings come from `test-data/xr-fixtures` and are copied at build time.
 This does **not** run the native maplibre-rs renderer in WebXR.
 
 ```sh

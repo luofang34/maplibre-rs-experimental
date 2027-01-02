@@ -1,49 +1,19 @@
 # Font Rendering
 
-There exists no universally perfect solution to font rendering. Depending on the runtime environment a method needs to
-be chosen. [This StackOverflow post](https://stackoverflow.com/a/5278471) outlines some state-of-the-art methods. Some
-more approaches are described [here](https://aras-p.info/blog/2017/02/15/Font-Rendering-is-Getting-Interesting/).
+Text is drawn from signed distance fields (SDF). Each glyph is a small image whose pixels say how far they
+are from the outline. The shader turns the distance into a sharp edge at any size and draws halos from the
+same image.
 
-From my perspective the following approaches could work potentially:
+A glyph comes from one of three places:
 
-1. Tessellate Fonts
-2. SDF Font Rendering
-3. GPU Text Rendering directly from Bezier Curves
-4. Draw text using a Web Canvas and load them to GPU
+* **Glyph ranges**: the `glyphs` URL of a style serves finished distance fields, 256 characters at a time.
+* **Font files**: with the `font-shaping` feature, the renderer reads the fonts of the style's
+  `font-faces`, fonts the host registers, and on native targets the fonts of the system. `harfrust`
+  shapes the text, and `skrifa` and `ab_glyph_rasterizer` turn each outline into a distance field.
+* **The browser**: a web build draws Chinese, Japanese and Korean characters, and text whose glyph ranges
+  are missing, on a canvas and turns the result into distance fields.
 
-There is a thesis which summarizes some methods [here](https://lup.lub.lu.se/luur/download?func=downloadFile&recordOId=9024910&fileOId=9024911).
-A link collection about font related projects can be viewed [here](../appendix/link-collection.md#font-rendering).
+Glyphs and icons are packed into shared atlas textures.
 
-## Approaches
-
-### Tessellate Fonts
-There is [ttf2mesh](https://github.com/fetisov/ttf2mesh) which generates meshes. I was already able to generate about 1k
-glyphs with ~40FPS.
-
-### SDF Font Rendering
-
-There is a blogpost by Mapbox [here](https://blog.mapbox.com/drawing-text-with-signed-distance-fields-in-mapbox-gl-b0933af6f817).
-Some more implementation documents are available [here](https://github.com/mapbox/mapbox-gl-native/wiki/Text-Rendering).
-A good foundation for SDF fonts was created by Chlumsky with [msdfgen](https://github.com/Chlumsky/msdfgen).
-
-
-### GPU Text Rendering from Bezier Curves
-
-The solutions exist:
-
-* [By Will Dobbie](https://wdobbie.com/post/gpu-text-rendering-with-vector-textures/) with an
-  implementation [here](https://github.com/azsn/gllabel)
-* [Slug Library](http://sluglibrary.com/) which is patented and probably therefore not usable
-
-[Here](https://jcgt.org/published/0006/02/02/paper.pdf) is the whitepaper of the Slug library. There is also
-a [poster](http://sluglibrary.com/slug_algorithm.pdf) about it. There also exists
-an [open implementation](https://github.com/mightycow/Sluggish).
-
-### Draw text using a Web Canvas
-
-This approach has the downside that we can not dynamically scale rendered fonts according to the current zoom level.
-
-
-## Other Approaches
-
-* [16x AA font rendering using coverage masks](https://superluminal.eu/16x-aa-font-rendering-using-coverage-masks-part-iii/)
+The [link collection](../appendix/link-collection.md#font-rendering) lists articles and projects about
+distance fields and about other methods.

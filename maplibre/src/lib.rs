@@ -3,10 +3,10 @@
 //! A multi-platform library for rendering vector tile maps with WebGPU.
 //!
 //! Maplibre-rs is a map renderer that can run natively on MacOS, Linux, Windows, Android, iOS and the web.
-//! It takes advantage of Lyon to tessellate vector tiles and WebGPU to display them efficiently.
+//! It tessellates vector tiles with earcut and Lyon and draws them with WebGPU.
 //! The `headless` feature renders supplied tiles into offscreen textures and raster images.
 //!
-//! The official guide book can be found [here](https://maplibre.org/maplibre-rs/docs/book/).
+//! The [book](https://luofang34.github.io/maplibre-rs-experimental/docs/book/) is the guide for users and developers.
 //!
 #![forbid(unsafe_code)]
 #![cfg_attr(maplibre_wasm_opt_speed, feature(optimize_attribute))]

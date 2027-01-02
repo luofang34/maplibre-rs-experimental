@@ -89,9 +89,6 @@ web-install PROJECT:
 
 # Example: just web-lib build
 # Example: just web-lib build-webgl
-# Example: just web-lib watch
-
-# Example: just web-lib watch-webgl
 web-lib TARGET *FLAGS: nightly-toolchain (nightly-targets "wasm32-unknown-unknown") (web-install "lib")
     export RUSTUP_TOOLCHAIN=$NIGHTLY_TOOLCHAIN && cd web/lib && npm run {{ TARGET }} -- {{ FLAGS }}
 

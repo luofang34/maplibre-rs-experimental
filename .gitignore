@@ -44,8 +44,6 @@ frame_*.png
 .direnv/
 /.dpm/
 
-xcode/libs/*/**
-
 # Local agent phase harness state
 .harness/
 
