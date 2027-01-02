@@ -11,7 +11,8 @@ on:
       - main
 
 # A newer push to a pull request or to main supersedes the run before it: merging a stack
-# pushes main once per pull request and rebases each one left.
+# pushes main once per pull request and rebases each one left. The benchmarks compare every push
+# with the one before it, so they run to the end in benchmark-main.yml.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -21,8 +22,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/run-checks.yml
-  run-benchmarks:
-    uses: ./.github/workflows/run-benchmarks.yml
   run-tests:
     uses: ./.github/workflows/run-tests.yml
   run-render-tests:

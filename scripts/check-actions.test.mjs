@@ -37,6 +37,13 @@ test('requires pull request and branch push workflows to cancel superseded runs'
   checkConcurrency([['release.yml','on:\n  push:\n    tags: [\"v*\"]\n']]);
 });
 
+test('lets the comparison of every push to main finish',()=>{
+  const workflow=(group,cancels)=>[['benchmark-main.yml',`on:\n  push:\n    branches:\n      - main\nconcurrency:\n  group: ${group}\n  cancel-in-progress: ${cancels}\n`]];
+  checkConcurrency(workflow('benchmarks-${{ github.sha }}',false));
+  assert.throws(()=>checkConcurrency(workflow('benchmarks-${{ github.sha }}',true)),/benchmark-main\.yml must finish/);
+  assert.throws(()=>checkConcurrency(workflow('benchmarks-${{ github.ref }}',false)),/benchmark-main\.yml must finish/);
+});
+
 test('runs slow workflows on pull requests into main only, and on every push to main',()=>{
   const edit="github.event.action != 'edited' || github.event.changes.base";
   const job=(name,uses,condition)=>`  ${name}:\n    if: \${{ ${condition} }}\n    uses: ./.github/workflows/${uses}\n`;
